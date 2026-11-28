@@ -46,8 +46,8 @@ pub mod rendering {
     pub fn depth_stencil_state_for(needs_depth: bool) -> Option<wgpu::DepthStencilState> {
         needs_depth.then_some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: true,
-            depth_compare: wgpu::CompareFunction::LessEqual,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         })
@@ -60,8 +60,8 @@ pub mod rendering {
     pub fn depth_stencil_state_read_only_for(needs_depth: bool) -> Option<wgpu::DepthStencilState> {
         needs_depth.then_some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: false,
-            depth_compare: wgpu::CompareFunction::LessEqual,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         })
@@ -100,7 +100,7 @@ mod tests {
     fn test_depth_stencil_state_for_ui_has_depth_format() {
         let state = depth_stencil_state_for(true).expect("普通 UI 渲染应启用 depth-stencil 状态");
         assert_eq!(state.format, DEPTH_FORMAT);
-        assert!(state.depth_write_enabled);
+        assert_eq!(state.depth_write_enabled, Some(true));
     }
 
     #[test]

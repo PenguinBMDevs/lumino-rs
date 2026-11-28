@@ -3,7 +3,7 @@
 //! 全局标志语义：置位 =「停止渲染，等待重连」。置位来源：
 //! - `SharedGpu` 的 device-lost 回调（TDR / 驱动复位）——见 [`on_device_lost`]，
 //!   由 `Context` 初始化时接线；回调内只允许日志 + 原子写（红线 C1）；
-//! - `Context::handle_frame_error` 遇 `SurfaceError::Lost / OutOfMemory`。
+//! - `Context::handle_frame_error` 遇 `FrameErrorKind::Lost`。
 //!
 //! 消费方：
 //! - 渲染线程主循环每轮首行检查，置位则有序退出（不再对死设备发命令）；
@@ -67,7 +67,7 @@ pub fn clear_device_lost() {
 /// ⚠️ 禁止在 `Context::rebind_device` / `configure_surface_stable` 内调用：
 /// 重连恢复路径在标志仍置位时必须继续 configure（标志到
 /// `restart_render_threads` 才撤销）；若在此早退，新 surface 会留在未配置态，
-/// `get_current_texture` 退化为 `SurfaceError::Other` 热循环。
+/// `get_current_texture` 持续返回 `Validation` 热循环。
 pub(crate) fn ensure_device_available() -> Result<(), crate::ContextError> {
     if DEVICE_LOST.load(Ordering::SeqCst) {
         Err(crate::ContextError::DeviceLost)

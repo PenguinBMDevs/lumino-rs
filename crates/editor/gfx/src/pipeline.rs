@@ -18,8 +18,8 @@ pub struct RenderPipelineBuilder<'a> {
     shader: &'a wgpu::ShaderModule,
     vertex_entry: &'a str,
     fragment_entry: Option<&'a str>,
-    bind_group_layouts: Vec<&'a wgpu::BindGroupLayout>,
-    vertex_buffers: Vec<wgpu::VertexBufferLayout<'a>>,
+    bind_group_layouts: Vec<Option<&'a wgpu::BindGroupLayout>>,
+    vertex_buffers: Vec<Option<wgpu::VertexBufferLayout<'a>>>,
     targets: Vec<Option<wgpu::ColorTargetState>>,
     primitive: wgpu::PrimitiveState,
     depth_stencil: Option<wgpu::DepthStencilState>,
@@ -44,13 +44,13 @@ impl<'a> RenderPipelineBuilder<'a> {
 
     /// 添加 bind group layout（按声明顺序绑定）。
     pub fn bind_group(mut self, layout: &'a wgpu::BindGroupLayout) -> Self {
-        self.bind_group_layouts.push(layout);
+        self.bind_group_layouts.push(Some(layout));
         self
     }
 
     /// 添加 vertex buffer layout（按声明顺序绑定）。
     pub fn vertex_buffer(mut self, layout: wgpu::VertexBufferLayout<'a>) -> Self {
-        self.vertex_buffers.push(layout);
+        self.vertex_buffers.push(Some(layout));
         self
     }
 
@@ -121,7 +121,7 @@ impl<'a> RenderPipelineBuilder<'a> {
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(layout_label.as_str()),
                 bind_group_layouts: &self.bind_group_layouts,
-                push_constant_ranges: &[],
+                immediate_size: 0,
             });
 
         self.device
@@ -143,7 +143,7 @@ impl<'a> RenderPipelineBuilder<'a> {
                 primitive: self.primitive,
                 depth_stencil: self.depth_stencil,
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             })
     }
@@ -158,7 +158,7 @@ pub struct ComputePipelineBuilder<'a> {
     label: &'a str,
     shader: &'a wgpu::ShaderModule,
     entry_point: &'a str,
-    bind_group_layouts: Vec<&'a wgpu::BindGroupLayout>,
+    bind_group_layouts: Vec<Option<&'a wgpu::BindGroupLayout>>,
 }
 
 impl<'a> ComputePipelineBuilder<'a> {
@@ -175,7 +175,7 @@ impl<'a> ComputePipelineBuilder<'a> {
 
     /// 添加 bind group layout（按声明顺序绑定）。
     pub fn bind_group(mut self, layout: &'a wgpu::BindGroupLayout) -> Self {
-        self.bind_group_layouts.push(layout);
+        self.bind_group_layouts.push(Some(layout));
         self
     }
 
@@ -187,7 +187,7 @@ impl<'a> ComputePipelineBuilder<'a> {
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(layout_label.as_str()),
                 bind_group_layouts: &self.bind_group_layouts,
-                push_constant_ranges: &[],
+                immediate_size: 0,
             });
 
         self.device

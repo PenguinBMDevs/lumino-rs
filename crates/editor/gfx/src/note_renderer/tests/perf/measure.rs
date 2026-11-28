@@ -107,6 +107,7 @@ pub(super) fn measure(gpu: &BenchGpu, count: usize, zoomed: bool, iters: usize) 
             depth_stencil_attachment: Some(depth_attachment()),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
     }));
 
@@ -131,6 +132,7 @@ pub(super) fn measure(gpu: &BenchGpu, count: usize, zoomed: bool, iters: usize) 
             depth_stencil_attachment: Some(depth_attachment()),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         renderer.draw(&mut pass, true, None);
     }));
@@ -144,6 +146,7 @@ pub(super) fn measure(gpu: &BenchGpu, count: usize, zoomed: bool, iters: usize) 
             depth_stencil_attachment: Some(depth_attachment()),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         renderer.draw(&mut pass, true, None);
     }));
@@ -157,6 +160,7 @@ pub(super) fn measure(gpu: &BenchGpu, count: usize, zoomed: bool, iters: usize) 
             depth_stencil_attachment: Some(depth_attachment()),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         renderer.draw_points(&mut pass, true, None);
     }));

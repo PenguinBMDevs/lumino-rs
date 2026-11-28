@@ -176,6 +176,7 @@ pub(super) fn measure_frame_paths(
                             ),
                             timestamp_writes: None,
                             occlusion_query_set: None,
+                            multiview_mask: None,
                         });
                         renderer.draw(&mut pass, true, None);
                     }
@@ -204,6 +205,7 @@ pub(super) fn measure_frame_paths(
                             ),
                             timestamp_writes: None,
                             occlusion_query_set: None,
+                            multiview_mask: None,
                         });
                         renderer.draw_direct(&mut pass, true, None);
                     }

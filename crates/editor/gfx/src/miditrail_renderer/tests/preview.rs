@@ -94,7 +94,7 @@ fn test_frame_renders_visible_content() {
         .expect("map_async 回调未收到")
         .expect("map_async 失败");
 
-    let data = slice.get_mapped_range();
+    let data = slice.get_mapped_range().expect("映射范围应有效");
     let mut non_black_pixels = 0usize;
     for row in 0..180 {
         let row_start = (row * padded_bytes_per_row) as usize;
@@ -228,7 +228,7 @@ fn test_export_preview_png() {
         .expect("map_async 回调未收到")
         .expect("map_async 失败");
 
-    let data = slice.get_mapped_range();
+    let data = slice.get_mapped_range().expect("映射范围应有效");
     let mut image_data = Vec::with_capacity(1280 * 720 * 4);
     for row in 0..720 {
         let row_start = (row * padded_bytes_per_row) as usize;

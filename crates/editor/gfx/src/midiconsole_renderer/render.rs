@@ -371,6 +371,7 @@ impl MidiconsoleRenderer {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
@@ -468,7 +469,7 @@ impl MidiconsoleRenderer {
         // get_mapped_range 走 facade panic——catch 后按读回失败处理。
         let mapped =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| slice.get_mapped_range()));
-        let Ok(data) = mapped else {
+        let Ok(Ok(data)) = mapped else {
             crate::device_status::safe_unmap(staging);
             tracing::warn!("midiconsole 读回竞态（缓冲已随 TDR 销毁），放弃本帧");
             return false;

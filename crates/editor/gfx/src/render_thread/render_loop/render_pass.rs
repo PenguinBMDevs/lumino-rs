@@ -173,6 +173,7 @@ fn draw_arrangement(
         depth_stencil_attachment,
         timestamp_writes: None,
         occlusion_query_set: None,
+        multiview_mask: None,
     });
 
     render_pass.set_scissor_rect(arr_scissor_x, arr_scissor_y, arr_scissor_w, arr_scissor_h);
@@ -265,6 +266,7 @@ fn draw_roll_pass(
         depth_stencil_attachment,
         timestamp_writes: None,
         occlusion_query_set: None,
+        multiview_mask: None,
     });
 
     // 计算裁剪区域

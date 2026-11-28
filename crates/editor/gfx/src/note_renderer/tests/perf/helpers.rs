@@ -138,7 +138,7 @@ pub(super) fn read_u32(
         }
     }
     let value = {
-        let data = slice.get_mapped_range();
+        let data = slice.get_mapped_range().expect("映射范围应有效");
         u32::from_ne_bytes([data[0], data[1], data[2], data[3]])
     };
     staging.unmap();

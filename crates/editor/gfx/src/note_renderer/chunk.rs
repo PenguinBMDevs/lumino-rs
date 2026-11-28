@@ -30,7 +30,7 @@ impl ChunkLayout {
         let slot_align = storage_align.max(uniform_align).max(256) as u64;
 
         // binding range 上限向下取整到对齐值，再除以实例大小
-        let max_bytes = limits.max_storage_buffer_binding_size as u64 / slot_align * slot_align;
+        let max_bytes = limits.max_storage_buffer_binding_size / slot_align * slot_align;
         let mut instances_per_chunk =
             (max_bytes / std::mem::size_of::<crate::NoteInstance>() as u64).max(1) as usize;
         // 可见索引 buffer 按 u32（4B）切片：chunk 起始 offset = start*4 必须满足
@@ -163,9 +163,6 @@ mod tests {
         let layout = ChunkLayout::from_limits(&limits);
         assert_eq!(layout.slot_align, 512);
         // offset 对齐后 binding 字节范围仍不超上限
-        assert!(
-            (layout.instances_per_chunk as u64) * 16
-                <= limits.max_storage_buffer_binding_size as u64
-        );
+        assert!((layout.instances_per_chunk as u64) * 16 <= limits.max_storage_buffer_binding_size);
     }
 }

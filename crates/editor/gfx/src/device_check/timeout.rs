@@ -87,10 +87,10 @@ pub fn probe_adapter_fingerprints() -> Vec<String> {
         std::thread::sleep(Duration::from_secs(30));
     }
 
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: required_backends(),
         flags: crate::context::instance_flags(),
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     enumerate(&instance, required_backends())
         .into_iter()

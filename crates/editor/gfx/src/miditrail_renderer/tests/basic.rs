@@ -68,7 +68,7 @@ pub(super) fn render_and_count_non_black(
         .expect("map_async 回调未收到")
         .expect("map_async 失败");
 
-    let data = slice.get_mapped_range();
+    let data = slice.get_mapped_range().expect("映射范围应有效");
     let mut non_black = 0usize;
     for row in 0..height {
         let row_start = (row * padded_bytes_per_row) as usize;

@@ -338,7 +338,7 @@ impl StagingRing {
         let mapped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             buf.buffer.inner().slice(..).get_mapped_range()
         }));
-        let Ok(data) = mapped else {
+        let Ok(Ok(data)) = mapped else {
             tracing::warn!("staging ring 读回竞态（缓冲已随 TDR 销毁），按 map 失败处理");
             self.skip_current_slot();
             return None;

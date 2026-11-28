@@ -63,6 +63,7 @@ fn test_wgpu_basic_red_triangle() {
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         pass.set_pipeline(&pipeline);
         pass.draw(0..3, 0..1);
@@ -110,7 +111,7 @@ fn test_wgpu_basic_red_triangle() {
     rx.recv_timeout(std::time::Duration::from_secs(30))
         .expect("map_async 回调未收到")
         .expect("map_async 失败");
-    let data = slice.get_mapped_range();
+    let data = slice.get_mapped_range().expect("映射范围应有效");
     let mut red_count = 0usize;
     for row in 0..32 {
         let row_start = (row * bytes_per_row) as usize;

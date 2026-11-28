@@ -96,7 +96,7 @@ fn read_cull_instance_count(
             Err(std::sync::mpsc::TryRecvError::Disconnected) => panic!("cull 计数回调丢失"),
         }
     }
-    let data = slice.get_mapped_range().to_vec();
+    let data = slice.get_mapped_range().expect("映射范围应有效").to_vec();
     staging.unmap();
     u32::from_le_bytes([data[4], data[5], data[6], data[7]])
 }
@@ -131,6 +131,7 @@ fn render_cull(
             depth_stencil_attachment: Some(depth_attachment(&depth_view)),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         renderer.draw(&mut pass, true, None);
     }
