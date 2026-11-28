@@ -104,7 +104,7 @@ struct VertexOutput {
     @location(1) @interpolate(flat) rect_min: vec2<f32>,
     // 音符矩形尺寸（屏幕像素宽高）。**flat**：同上。
     @location(2) @interpolate(flat) screen_size: vec2<f32>,
-    @location(3) border_width: u32,  // 透传到 FS（低 16 位边框宽，高 16 位轨道编码）
+    @location(3) @interpolate(flat) border_width: u32,  // 透传到 FS（低 16 位边框宽，高 16 位轨道编码）
 };
 
 /// 解包 key_color → vec4 RGBA（alpha 恒为 1.0）

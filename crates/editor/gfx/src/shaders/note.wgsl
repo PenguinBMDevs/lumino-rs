@@ -96,7 +96,7 @@ struct VertexOutput {
     @location(0) color: vec4<f32>,
     @location(1) uv: vec2<f32>,           // [0,1]² UV，用于边距判定
     @location(2) screen_size: vec2<f32>,  // 屏幕像素宽高（用于 UV 边距反算）
-    @location(3) border_width: u32,       // 透传到 FS
+    @location(3) @interpolate(flat) border_width: u32,       // 透传到 FS
 };
 
 /// 解包 key_color → vec4 RGBA（alpha 恒为 1.0，与 wasabi 一致）

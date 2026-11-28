@@ -83,7 +83,7 @@ struct VertexOutput {
     @location(0) color: vec4<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) screen_size: vec2<f32>,
-    @location(3) border_width: u32,
+    @location(3) @interpolate(flat) border_width: u32,
 };
 
 fn unpack_key_color(packed: u32) -> vec4<f32> {
