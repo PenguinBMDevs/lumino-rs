@@ -8,7 +8,7 @@ members = [
     "crates/audio/gpu-synth",
     # editor — UI / 渲染 / 编辑
     "crates/editor/dialog", "crates/editor/editor-state", "crates/editor/gfx", "crates/editor/ui", "crates/editor/ui-core", "crates/editor/ui-editor", "crates/editor/ui-settings", "crates/editor/ui-egui",
-    "crates/editor/arrangement-core", "crates/editor/egui-bridge", "crates/editor/cpu-onion",
+    "crates/editor/arrangement-core", "crates/editor/cpu-onion",
     # 原生 egui 运行时（winit + wgpu + egui）——专用分支的迁移目标
     "crates/editor/ui-runtime",
     # network — 协作 / 云
@@ -69,7 +69,6 @@ lumino-ui-core = { path = "crates/editor/ui-core", version = "0.2.1-crates-io-pr
 lumino-ui-settings = { path = "crates/editor/ui-settings", version = "0.2.1-crates-io-preview1" }
 lumino-ui-editor = { path = "crates/editor/ui-editor", version = "0.2.1-crates-io-preview1" }
 lumino-ui-egui = { path = "crates/editor/ui-egui", version = "0.2.1-crates-io-preview1", default-features = false }
-lumino-egui-bridge = { path = "crates/editor/egui-bridge", version = "0.2.1-crates-io-preview1" }
 lumino-collaboration = { path = "crates/network/collaboration", version = "0.2.1-crates-io-preview1" }
 lumino-note-core = { path = "crates/audio/note-core", version = "0.2.1-crates-io-preview1" }
 lumino-editor-state = { path = "crates/editor/editor-state", version = "0.2.1-crates-io-preview1" }
@@ -94,6 +93,7 @@ async-trait = "0.1"
 # egui 0.37 / egui-wgpu 0.37 要求 wgpu 30；全仓统一到 30，避免双版本共存。
 egui = { version = "0.37.0", features = ["default_fonts", "monochrome_emoji_fonts"] }
 egui_extras = "0.37.0"
+egui-wgpu = "0.37.0"
 egui_kittest = { version = "0.37.0", features = ["wgpu"] }
 wgpu = "30.0"
 # GPU 合成后端（lumino-gpu-synth）所需音频/系统依赖

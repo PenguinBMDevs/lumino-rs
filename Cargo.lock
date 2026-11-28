@@ -4109,17 +4109,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lumino-egui-bridge"
-version = "0.2.1"
-dependencies = [
- "bytemuck",
- "egui",
- "pollster 0.4.0",
- "tracing",
- "wgpu",
-]
-
-[[package]]
 name = "lumino-export"
 version = "0.2.1"
 dependencies = [
@@ -4410,7 +4399,6 @@ dependencies = [
  "lumino-cpu-onion",
  "lumino-diagnostics",
  "lumino-editor-state",
- "lumino-egui-bridge",
  "lumino-export",
  "lumino-extras",
  "lumino-gfx",
@@ -4481,13 +4469,13 @@ dependencies = [
  "anyhow",
  "clap 4.6.1",
  "egui",
+ "egui-wgpu",
  "egui_extras",
  "egui_kittest",
  "image",
  "lumino-arrangement-core",
  "lumino-core",
  "lumino-editor-state",
- "lumino-egui-bridge",
  "lumino-message",
  "once_cell",
  "pollster 0.4.0",
@@ -4507,7 +4495,6 @@ version = "0.2.1"
 dependencies = [
  "egui",
  "lumino-core",
- "lumino-egui-bridge",
  "lumino-gfx",
  "lumino-message",
  "lumino-midi-loader",

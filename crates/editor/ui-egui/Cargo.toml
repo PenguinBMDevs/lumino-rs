@@ -12,8 +12,8 @@ workspace = true
 
 [features]
 default = ["capture"]
-# 无头截图（`egui_kittest` 会引入 egui-wgpu + wgpu30）。生产 UI 依赖本 crate 时
-# 必须 `default-features = false`，否则主程序会同时链接 wgpu27 与 wgpu30。
+# 无头截图（`egui_kittest`）。wgpu 已统一到 30，`default-features = false`
+# 不再用于隔离双版本，仅用于避免把测试框架带进生产依赖树。
 capture = ["dep:egui_kittest"]
 
 [dependencies]
@@ -23,6 +23,9 @@ lumino-arrangement-core = { workspace = true }
 lumino-editor-state = { workspace = true }
 egui = { workspace = true }
 egui_extras = { workspace = true }
+# egui → wgpu 的官方绘制后端：渲染器 / 纹理上传 / PREDICTABLE 选项
+egui-wgpu = { workspace = true }
+wgpu = { workspace = true }
 egui_kittest = { workspace = true, optional = true }
 resvg = { workspace = true }
 usvg = { workspace = true }
@@ -45,6 +48,4 @@ name = "compare_egui"
 path = "src/bin/compare_egui.rs"
 
 [dev-dependencies]
-lumino-egui-bridge = { workspace = true }
 pollster = { workspace = true }
-wgpu = { workspace = true }

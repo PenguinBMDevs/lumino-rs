@@ -1,4 +1,4 @@
-//! 最小原生运行时：winit 事件循环 + wgpu 27 Surface + egui 0.37 + 自有 bridge。
+//! 最小原生运行时：winit 事件循环 + wgpu 30 Surface + egui 0.37 + 官方 `egui-wgpu` 渲染器。
 //!
 //! 结构：`state`（窗口 / GPU / 画布 / 帧间缓存）、`events`（winit → egui 输入与
 //! 编辑器动作）、`render`（音符上传 / 渲染参数 / 画布纹理 / 外壳 / present）。
