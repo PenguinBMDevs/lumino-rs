@@ -4120,9 +4120,9 @@ dependencies = [
  "lumino-gpu-synth",
  "lumino-midi-loader",
  "lumino-midi-model",
- "lumino-midiplayer",
  "lumino-midly",
  "lumino-project",
+ "lumino-waterfall",
  "memmap2",
  "serde",
  "serde_json",
@@ -4161,8 +4161,8 @@ dependencies = [
  "lumino-extras",
  "lumino-midi-loader",
  "lumino-midi-model",
- "lumino-midiplayer",
  "lumino-note-core",
+ "lumino-waterfall",
  "naga",
  "png 0.17.16",
  "puffin",
@@ -4264,26 +4264,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.20",
  "tracing",
-]
-
-[[package]]
-name = "lumino-midiplayer"
-version = "0.2.1"
-dependencies = [
- "bincode",
- "bytemuck",
- "futures",
- "lumino-core",
- "lumino-diagnostics",
- "lumino-midi-loader",
- "lumino-note-core",
- "rayon",
- "serde",
- "thiserror 2.0.20",
- "tracing",
- "wgpu",
- "xxhash-rust",
- "zstd",
 ]
 
 [[package]]
@@ -4511,6 +4491,26 @@ dependencies = [
  "lumino-message",
  "lumino-platform",
  "tracing",
+]
+
+[[package]]
+name = "lumino-waterfall"
+version = "0.2.1"
+dependencies = [
+ "bincode",
+ "bytemuck",
+ "futures",
+ "lumino-core",
+ "lumino-diagnostics",
+ "lumino-midi-loader",
+ "lumino-note-core",
+ "rayon",
+ "serde",
+ "thiserror 2.0.20",
+ "tracing",
+ "wgpu",
+ "xxhash-rust",
+ "zstd",
 ]
 
 [[package]]

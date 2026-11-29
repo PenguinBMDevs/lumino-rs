@@ -14,7 +14,7 @@ use super::onion_segments::{OnionSegment, process_main_track_events};
 use super::preview::{ensure_offscreen_textures_and_upload_notes, render_offscreen_pass};
 use super::video_export::advance_export_inflight;
 use crate::gpu_resource_tracker::TrackedTexture;
-use lumino_midiplayer::texture_waterfall::{
+use lumino_waterfall::texture_waterfall::{
     WaterfallGpuCtx, WaterfallStreamMsg, drain_waterfall_stream,
 };
 

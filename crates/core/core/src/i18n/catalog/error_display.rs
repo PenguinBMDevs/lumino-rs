@@ -17,7 +17,7 @@
 //!
 //! 已覆盖（13 个源码文件、59 条本域 key）：
 //! `tools/export`、`tools/export/video`、`network/cloud`、`network/collaboration`、
-//! `audio/midi-loader`、`audio/midiplayer/texture_waterfall`（cache/config/scheduler）、
+//! `audio/midi-loader`、`editor/waterfall/texture_waterfall`（cache/config/scheduler）、
 //! `editor/gfx`（context/global_bucket/device_check）、`editor/ui-core`、`src/runner`。
 
 /// 查本域英文译文；未登记返回 `None`。
@@ -117,7 +117,7 @@ fn lookup_error_display_2(zh: &str) -> Option<&'static str> {
         }
         "解压库错误" => Some("Extraction library error"),
 
-        // `crates/audio/midiplayer/src/texture_waterfall/cache/core.rs`（WaterfallCacheError）
+        // `crates/editor/waterfall/src/texture_waterfall/cache/core.rs`（WaterfallCacheError）
         "magic 不匹配" => Some("Magic mismatch"),
 
         "版本不匹配" => Some("Version mismatch"),
@@ -129,7 +129,7 @@ fn lookup_error_display_2(zh: &str) -> Option<&'static str> {
 
         "规格不匹配（缓存失效）" => Some("Specification mismatch (cache invalidated)"),
 
-        // `crates/audio/midiplayer/src/texture_waterfall/config.rs`（WaterfallConfigError）
+        // `crates/editor/waterfall/src/texture_waterfall/config.rs`（WaterfallConfigError）
         "组内小节数必须在 1..=16 之间，当前为" => {
             Some("Measures per group must be within 1..=16, currently")
         }
@@ -140,7 +140,7 @@ fn lookup_error_display_2(zh: &str) -> Option<&'static str> {
             Some("Cooldown must be within 3..=60 seconds, currently")
         }
 
-        // `crates/audio/midiplayer/src/texture_waterfall/scheduler.rs`（WaterfallGenerateError）
+        // `crates/editor/waterfall/src/texture_waterfall/scheduler.rs`（WaterfallGenerateError）
         "缓存 IO 错误" => Some("Cache I/O error"),
 
         // `crates/editor/gfx/src/context.rs`（ContextError）

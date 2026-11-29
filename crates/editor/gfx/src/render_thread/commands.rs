@@ -40,7 +40,7 @@ pub enum ControlCommand {
     Shutdown,
     /// 贴图瀑布流控制命令（生成/释放/重生成/脏覆层/视频上传）
     ///
-    /// 命令定义与处理逻辑位于 lumino-midiplayer，本变体仅做转发。
+    /// 命令定义与处理逻辑位于 lumino-waterfall，本变体仅做转发。
     Waterfall(WaterfallCommand),
     /// 启动视频导出：初始化 GPU→CPU 读回管线
     StartVideoExport {

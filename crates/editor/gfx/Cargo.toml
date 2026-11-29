@@ -33,7 +33,7 @@ crossbeam-channel = { workspace = true }
 lumino-core = { workspace = true }
 lumino-note-core = { workspace = true }
 lumino-midi-loader = { workspace = true }
-lumino-midiplayer = { workspace = true }
+lumino-waterfall = { workspace = true }
 lumino-diagnostics = { workspace = true }
 # 性能剖析（optional，由 `tracy` feature 开启）
 tracy-client = { workspace = true, optional = true }

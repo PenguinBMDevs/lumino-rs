@@ -79,10 +79,10 @@ pub use global_bucket::{
 pub use gpu_note_buffer::{GpuNoteBuffer, NoteEvent, OnionSkinStreamMsg};
 pub use grid::{generate_ruler_instances, is_black_key};
 pub use grid_renderer::{GridOrientation, GridPrepareParams, GridRenderer};
-/// 贴图瀑布流音符类型（从 lumino-midiplayer 重导出）
-pub use lumino_midiplayer::texture_waterfall::WaterfallNote;
-/// 贴图瀑布流渲染器（从 lumino-midiplayer 重导出）
-pub use lumino_midiplayer::texture_waterfall::{
+/// 贴图瀑布流音符类型（从 lumino-waterfall 重导出）
+pub use lumino_waterfall::texture_waterfall::WaterfallNote;
+/// 贴图瀑布流渲染器（从 lumino-waterfall 重导出）
+pub use lumino_waterfall::texture_waterfall::{
     TextureWaterfallConfig, TextureWaterfallProgressCallback, TextureWaterfallRenderMode,
     TextureWaterfallRenderer, TextureWaterfallUniform, WATERFALL_TRACKS_PER_GROUP,
     WaterfallCacheMeta, WaterfallCommand, WaterfallGenContext, WaterfallGenerateError,

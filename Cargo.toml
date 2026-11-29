@@ -4,11 +4,11 @@ members = [
     # core — 基础数据与基础设施
     "crates/core/core", "crates/core/diagnostics", "crates/core/message", "crates/core/platform", "crates/core/project",
     # audio — MIDI / 音频 / 播放
-    "crates/audio/midi-io", "crates/audio/midi-loader", "crates/audio/midi-model", "crates/audio/midiplayer", "crates/audio/note-core",
+    "crates/audio/midi-io", "crates/audio/midi-loader", "crates/audio/midi-model", "crates/audio/note-core",
     "crates/audio/gpu-synth",
     # editor — UI / 渲染 / 编辑
     "crates/editor/dialog", "crates/editor/editor-state", "crates/editor/gfx", "crates/editor/ui", "crates/editor/ui-core", "crates/editor/ui-editor", "crates/editor/ui-settings", "crates/editor/ui-egui",
-    "crates/editor/arrangement-core", "crates/editor/cpu-onion",
+    "crates/editor/arrangement-core", "crates/editor/cpu-onion", "crates/editor/waterfall",
     # 原生 egui 运行时（winit + wgpu + egui）——专用分支的迁移目标
     "crates/editor/ui-runtime",
     # network — 协作 / 云
@@ -55,7 +55,7 @@ lumino-gfx = { path = "crates/editor/gfx", version = "0.2.1-crates-io-preview1" 
 lumino-midi-io = { path = "crates/audio/midi-io", version = "0.2.1-crates-io-preview1" }
 lumino-gpu-synth = { path = "crates/audio/gpu-synth", version = "0.1.0" }
 lumino-midi-loader = { path = "crates/audio/midi-loader", version = "0.2.1-crates-io-preview1" }
-lumino-midiplayer = { path = "crates/audio/midiplayer", version = "0.2.1-crates-io-preview1" }
+lumino-waterfall = { path = "crates/editor/waterfall", version = "0.2.1-crates-io-preview1" }
 lumino-diagnostics = { path = "crates/core/diagnostics", version = "0.2.1-crates-io-preview1" }
 lumino-platform = { path = "crates/core/platform", version = "0.2.1-crates-io-preview1" }
 lumino-midi-model = { path = "crates/audio/midi-model", version = "0.2.1-crates-io-preview1" }

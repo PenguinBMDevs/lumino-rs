@@ -1,4 +1,4 @@
-use lumino_midiplayer::texture_waterfall::{
+use lumino_waterfall::texture_waterfall::{
     WaterfallGpuCtx, WaterfallViewportParams, update_waterfall_viewport,
 };
 

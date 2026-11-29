@@ -8,10 +8,10 @@ use std::path::Path;
 
 use lumino_extras::palette::onion_track_color;
 use lumino_midi_model::compact::{CompactEvent, EventKind};
-use lumino_midiplayer::texture_waterfall::WaterfallNote;
-use lumino_midiplayer::texture_waterfall::{TextureWaterfallConfig, generate_waterfall_tiles};
 use lumino_project::project::metadata::ImageMetadata;
 use lumino_project::project::{LuminoProject, TrackSlot};
+use lumino_waterfall::texture_waterfall::WaterfallNote;
+use lumino_waterfall::texture_waterfall::{TextureWaterfallConfig, generate_waterfall_tiles};
 
 use crate::ExportResult;
 

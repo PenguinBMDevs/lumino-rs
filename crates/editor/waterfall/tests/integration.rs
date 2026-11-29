@@ -2,7 +2,7 @@
 //!
 //! 验证 generate → cache → merge 完整流程，跨模块串联。
 
-use lumino_midiplayer::texture_waterfall::{
+use lumino_waterfall::texture_waterfall::{
     TextureWaterfallConfig, WaterfallCacheMeta, WaterfallNote, WaterfallTileCoord,
     compute_waterfall_cache_hash, generate_waterfall_track_tile, merge_waterfall_group_tiles,
     read_waterfall_track_tile_cache, write_waterfall_track_tile_cache,
@@ -24,7 +24,7 @@ fn test_cache_dir() -> PathBuf {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let id = COUNTER.fetch_add(1, Ordering::SeqCst);
     let dir = std::env::temp_dir()
-        .join("lumino-midiplayer-integ")
+        .join("lumino-waterfall-integ")
         .join(format!("{}-{id}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir

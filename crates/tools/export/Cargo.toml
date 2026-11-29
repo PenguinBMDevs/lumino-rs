@@ -24,7 +24,7 @@ lumino-extras = { workspace = true }
 lumino-midi-model = { workspace = true }
 lumino-midi-loader = { workspace = true }
 lumino-diagnostics = { workspace = true }
-lumino-midiplayer = { workspace = true }
+lumino-waterfall = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 midly = { workspace = true }

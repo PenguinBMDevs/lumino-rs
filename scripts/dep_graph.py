@@ -18,9 +18,14 @@ import sys
 
 # 分组按 manifest 路径推断，避免把 crate 名单写死在脚本里。
 # 新增目录分组时只需在这里补一条前缀映射。
+# 顺序敏感：更具体的前缀必须排在更宽的前缀之前（waterfall 属于 editor，但层不同）。
 GROUP_PREFIXES = [
     ("crates/core", "core"),
     ("crates/audio", "audio"),
+    # 贴图瀑布流渲染库：被 editor/gfx 与 tools/export 共用。
+    # 它属于渲染基础设施，不是 editor 的 UI 层——否则 tools(1) → render(2)
+    # 会被误报成"向上依赖"，而这是两个消费者对同一个库的平视关系。
+    ("crates/editor/waterfall", "render"),
     ("crates/editor", "editor"),
     ("crates/network", "network"),
     ("crates/tools", "tools"),
@@ -28,7 +33,7 @@ GROUP_PREFIXES = [
 ]
 
 # 分组层次：数值越小越底层。用于报告"向上依赖"（反向边）。
-GROUP_ORDER = {"core": 0, "audio": 1, "editor": 2, "network": 1, "tools": 1, "root": 3, "example": 3}
+GROUP_ORDER = {"core": 0, "audio": 1, "render": 1, "editor": 2, "network": 1, "tools": 1, "root": 3, "example": 3}
 
 
 def run_metadata(with_deps: bool) -> dict:

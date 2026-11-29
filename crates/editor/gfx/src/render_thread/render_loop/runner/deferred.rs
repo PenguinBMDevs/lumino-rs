@@ -1,4 +1,4 @@
-use lumino_midiplayer::texture_waterfall::{
+use lumino_waterfall::texture_waterfall::{
     WaterfallCommand, WaterfallGenerateContext, WaterfallGpuCtx, WaterfallUploadTileParams,
     handle_regenerate_waterfall_track, handle_waterfall_dirty_overlay, handle_waterfall_dispose,
     handle_waterfall_generate, upload_waterfall_video_tiles,
@@ -70,14 +70,14 @@ pub(super) fn handle_deferred_command(
             *context.export_frame_tx = None;
             *context.export_renderers = None;
         }
-        // ── 贴图瀑布流命令：转发到 lumino-midiplayer runner ──
+        // ── 贴图瀑布流命令：转发到 lumino-waterfall runner ──
         ControlCommand::Waterfall(cmd) => handle_waterfall_command(cmd, context),
         // 其余命令在 classify_command 阶段已处理，不会走到这里
         ControlCommand::Resize { .. } | ControlCommand::Shutdown => {}
     }
 }
 
-/// 分发贴图瀑布流命令到 midiplayer runner（构造 WaterfallGpuCtx 解耦宿主上下文）。
+/// 分发贴图瀑布流命令到 waterfall runner（构造 WaterfallGpuCtx 解耦宿主上下文）。
 fn handle_waterfall_command(cmd: WaterfallCommand, context: &mut DeferredCommandContext<'_>) {
     let gpu = WaterfallGpuCtx {
         device: &context.ctx.device,

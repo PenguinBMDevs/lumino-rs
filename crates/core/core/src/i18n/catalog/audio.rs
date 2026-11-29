@@ -218,7 +218,7 @@ fn lookup_audio_3(zh: &str) -> Option<&'static str> {
 
         "提取音符失败: {e}" => Some("Failed to extract notes: {e}"),
 
-        // ── midiplayer：贴图瀑布流生成进度与状态 ──
+        // ── waterfall：贴图瀑布流生成进度与状态 ──
         "正在后台生成贴图瀑布流\u{2026}" => {
             Some("Generating texture waterfall in the background\u{2026}")
         }
