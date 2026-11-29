@@ -132,10 +132,10 @@ fn create_instanced_pipeline(
         .opaque_target(wgpu::TextureFormat::Rgba8Unorm)
         .depth_stencil(Some(wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: depth_write,
+            depth_write_enabled: Some(depth_write),
             // 回退到 LessEqual（2026-09-05 driven 实验前的原始状态）：
             // UI 实测键盘顶层/前面层异常，先恢复最后已知良好状态再查根因。
-            depth_compare: wgpu::CompareFunction::LessEqual,
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }))

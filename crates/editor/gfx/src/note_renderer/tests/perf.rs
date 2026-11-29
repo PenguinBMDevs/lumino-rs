@@ -63,7 +63,7 @@ struct BenchGpu {
     format: wgpu::TextureFormat,
     adapter_info: String,
     /// 单次 storage binding 上限（打印用，解释分块行为）
-    binding_limit: u32,
+    binding_limit: u64,
     /// 单 buffer 上限
     buffer_limit: u64,
 }
@@ -75,7 +75,7 @@ impl BenchGpu {
     fn new() -> Self {
         use futures::executor::block_on;
 
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
             .expect("基准需要可用适配器");
         let info = adapter.get_info();
@@ -123,7 +123,7 @@ impl BenchGpu {
     fn max_instances(&self, visible_buffer_bytes_per_instance: u64) -> usize {
         let per_instance =
             std::mem::size_of::<NoteInstance>() as u64 + visible_buffer_bytes_per_instance;
-        let chunk_cap = u64::from(self.binding_limit);
+        let chunk_cap = self.binding_limit;
         let budget = self.buffer_limit.min(chunk_cap).saturating_mul(3) / 4;
         (budget / per_instance) as usize
     }

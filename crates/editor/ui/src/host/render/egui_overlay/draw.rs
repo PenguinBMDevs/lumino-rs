@@ -187,28 +187,22 @@ impl EguiOverlay {
         let mut textures = output.textures_delta;
         let egui_cursor = output.platform_output.cursor_icon;
         let ime = output.platform_output.ime;
-        self.painter
-            .update_textures(frame.device, frame.queue, &mut textures);
-        let primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
+        let mut primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
 
-        let mut encoder = frame
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("lumino_egui_overlay_encoder"),
-            });
-        let drawn = self.painter.render(
+        // 纹理上传、uniform/顶点/索引写入、绘制与提交由绘制器内部完成：
+        // `TexturesDelta::free` 必须等提交之后才能销毁（见 `render` 模块注释）。
+        let drawn = self.painter.paint(
             frame.device,
             frame.queue,
-            &mut encoder,
             frame.view,
             Screen {
                 size_px: frame.size_px,
                 pixels_per_point: frame.pixels_per_point,
                 clear: frame.clear,
             },
-            &primitives,
+            &mut primitives,
+            &mut textures,
         );
-        frame.queue.submit(Some(encoder.finish()));
         if self.frames == 1 {
             tracing::info!(
                 "egui 外壳首帧：size={:?} ppp={} format={:?} app_frame={} primitives={} drawn={drawn}",

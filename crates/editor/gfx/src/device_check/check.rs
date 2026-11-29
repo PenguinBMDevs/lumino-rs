@@ -82,10 +82,10 @@ fn check_inner(when: FallbackDiagnostics) -> GpuCheckReport {
         return report;
     }
 
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: required_backends(),
         flags: crate::context::instance_flags(),
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let mut adapters = enumerate(&instance, required_backends());
 
@@ -94,6 +94,7 @@ fn check_inner(when: FallbackDiagnostics) -> GpuCheckReport {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
             compatible_surface: None,
+            apply_limit_buckets: false,
         })) {
             Ok(adapter) => adapter,
             Err(e) => {
@@ -215,8 +216,7 @@ pub(super) fn enumerate(
     instance: &wgpu::Instance,
     backends: wgpu::Backends,
 ) -> Vec<GpuAdapterSummary> {
-    instance
-        .enumerate_adapters(backends)
+    futures::executor::block_on(instance.enumerate_adapters(backends))
         .iter()
         .map(|adapter| GpuAdapterSummary::from_info(&adapter.get_info()))
         .collect()
@@ -224,14 +224,13 @@ pub(super) fn enumerate(
 
 /// 枚举非要求后端的适配器（仅诊断用途，不创建设备）
 fn enumerate_fallback() -> Vec<GpuAdapterSummary> {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::all(),
         flags: crate::context::instance_flags(),
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let required = required_backend();
-    instance
-        .enumerate_adapters(wgpu::Backends::all())
+    futures::executor::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
         .into_iter()
         .filter(|adapter| adapter.get_info().backend != required)
         .map(|adapter| GpuAdapterSummary::from_info(&adapter.get_info()))

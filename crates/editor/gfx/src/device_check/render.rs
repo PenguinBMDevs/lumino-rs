@@ -87,6 +87,7 @@ pub(super) fn render_test(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         renderer.draw(&mut pass, true, None);
     }
@@ -164,7 +165,13 @@ fn readback_has_content(
     loop {
         if let Ok(result) = rx.try_recv() {
             result.map_err(|e| trf!("回读映射失败: {e}", e = e))?;
-            let data = staging.slice(..).get_mapped_range();
+            let data = match staging.slice(..).get_mapped_range() {
+                Ok(data) => data,
+                Err(e) => {
+                    crate::device_status::safe_unmap(staging);
+                    return Err(trf!("回读映射失败: {e}", e = e));
+                }
+            };
             let drawn = data
                 .as_chunks::<4>()
                 .0

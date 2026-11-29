@@ -22,7 +22,7 @@ pub(super) fn transient_device() -> (wgpu::Instance, wgpu::Device, wgpu::Queue) 
     use futures::executor::block_on;
 
     let force_fallback = std::env::var_os("LUMINO_GFX_TEST_FALLBACK").is_some();
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         force_fallback_adapter: force_fallback,
         ..Default::default()
@@ -92,6 +92,7 @@ pub(super) fn render_and_readback(
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         renderer.draw(&mut pass, frame);
     }
@@ -187,7 +188,7 @@ fn readback_rgba8(
     loop {
         if let Ok(result) = rx.try_recv() {
             result.expect("CPU 洋葱皮 GPU 测试：回读 map 失败");
-            let data = slice.get_mapped_range();
+            let data = slice.get_mapped_range().expect("映射范围应有效");
             let row_bytes = (width * 4) as usize;
             let mut out = Vec::with_capacity(row_bytes * height as usize);
             for row in 0..height as usize {

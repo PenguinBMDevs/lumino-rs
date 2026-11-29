@@ -53,7 +53,7 @@ impl GridColors {
     /// gfx 离屏目标是 sRGB 纹理（`Bgra8UnormSrgb`，见
     /// `gfx::render_thread::render_loop::textures`）：着色器输出被硬件按
     /// 「线性 → sRGB」编码一次；egui 采样后再按 sRGB 解码一次
-    /// （`egui-bridge::egui.wgsl` 的 `fs_main_srgb`），净变换是恒等。
+    /// （`egui-wgpu` 的 sRGB 片元路径，见 `lumino_ui_egui::render`），净变换是恒等。
     ///
     /// 因此 uniform 里必须放**线性**值，屏幕像素才等于主题色板值。若直接塞
     /// 主题的 sRGB 分量，画面会被额外编码一次：主题 `#24283B` 的卷帘背景在屏

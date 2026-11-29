@@ -72,8 +72,8 @@ fn cpu_onion_uniform_carries_physical_rect_and_viewport() {
 fn cpu_onion_pipeline_depth_state_matches_ui_pass_contract() {
     let state = pipeline::depth_stencil_state();
     assert_eq!(state.format, DEPTH_FORMAT, "depth 格式必须与 UI pass 一致");
-    assert!(!state.depth_write_enabled, "叠加层不得写深度");
-    assert_eq!(state.depth_compare, wgpu::CompareFunction::Always);
+    assert_eq!(state.depth_write_enabled, Some(false), "叠加层不得写深度");
+    assert_eq!(state.depth_compare, Some(wgpu::CompareFunction::Always));
     assert_eq!(state.bias.constant, 0);
     assert_eq!(state.bias.slope_scale, 0.0);
     assert_eq!(state.bias.clamp, 0.0);

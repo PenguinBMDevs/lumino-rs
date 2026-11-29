@@ -121,7 +121,10 @@ pub fn readback_u32_vec(
     loop {
         if let Ok(map_result) = rx.try_recv() {
             map_result.expect("测试回读 map 失败");
-            let data = staging.slice(..).get_mapped_range();
+            let data = staging
+                .slice(..)
+                .get_mapped_range()
+                .expect("映射范围应有效");
             let out: Vec<u32> = bytemuck::cast_slice(&data).to_vec();
             drop(data);
             staging.unmap();
@@ -184,7 +187,10 @@ pub fn readback_texture(
     loop {
         if let Ok(map_result) = rx.try_recv() {
             map_result.expect("等价测试回读 map 失败");
-            let data = staging.slice(..).get_mapped_range();
+            let data = staging
+                .slice(..)
+                .get_mapped_range()
+                .expect("映射范围应有效");
             let out = data.to_vec();
             drop(data);
             staging.unmap();

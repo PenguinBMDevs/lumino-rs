@@ -5,7 +5,8 @@
 //! 草稿骨架，用于与 `tests/ui-baseline/legacy/` 做视觉对比。
 //!
 //! 设计约束：
-//! - 不依赖 `lumino-ui` / `lumino-ui-core`（它们会把 上一代 / wgpu27 带进来）；
+//! - 不依赖 `lumino-ui` / `lumino-ui-core`（它们会把 上一代 代码带进来）；
+//! - 绘制后端是官方 `egui-wgpu`（见 [`render`]），不自维护着色器与管线；
 //! - 真实 SVG 图标、真实尺寸、真实主题色；
 //! - 复杂排版优先使用 `egui_extras` 的 `TableBuilder` / `StripBuilder`，
 //!   表单优先使用 `egui::Grid`，避免手写绝对坐标堆叠。
@@ -50,6 +51,7 @@ pub mod port_soundfonts_unsupported;
 pub mod project_settings;
 pub mod recover_track;
 pub mod remote_cursors;
+pub mod render;
 pub mod renderer_panel;
 pub mod scene;
 pub mod scrollbar;

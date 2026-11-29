@@ -131,7 +131,7 @@ pub(super) fn readback_pixels(
     loop {
         if let Ok(result) = rx.try_recv() {
             result.expect("深度顺序测试回读 map 失败");
-            let data = slice.get_mapped_range();
+            let data = slice.get_mapped_range().expect("映射范围应有效");
             let out = data.to_vec();
             drop(data);
             staging.unmap();
@@ -336,6 +336,7 @@ pub(super) fn probe_region_depth(
             depth_stencil_attachment: Some(depth_attachment(&depth_view)),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         onion.draw(&mut pass, true, None);
     }

@@ -12,7 +12,7 @@ use crate::ContextError;
 use crate::context::{Context, Result};
 use crate::device_status;
 use crate::epoch::GpuEpoch;
-use crate::frame_error::{FrameErrorAction, classify_frame_error};
+use crate::frame_error::{FrameErrorAction, FrameErrorKind, classify_frame_error};
 
 impl Context {
     /// 本上下文所属 GPU 代次（REND-019 PR-B：跨帧资源比对基准）。
@@ -141,7 +141,7 @@ impl Context {
     /// ⚠️ REND-020（#166）：本函数**不**做停帧守卫——`rebind_device` 在重连安装
     /// 新 device 后立即调用它，而停帧标志要到 `restart_render_threads` 才撤销。
     /// 若在此处早退，新 surface 会永远停留在未配置态（`get_current_texture`
-    /// 退化为 `SurfaceError::Other` 热循环）。守卫放调用点：`resize` /
+    /// 持续返回 `Validation`，形成热循环）。守卫放调用点：`resize` /
     /// `Context::new` / `handle_frame_error` 经
     /// [`crate::device_status::ensure_device_available`] 早退。
     fn configure_surface_stable(&self) {
@@ -150,10 +150,10 @@ impl Context {
     }
 
     /// 交换链级错误：重配即可恢复，与「设备丢失」语义无关。
-    fn is_swapchain_only(e: &wgpu::SurfaceError) -> bool {
+    fn is_swapchain_only(kind: FrameErrorKind) -> bool {
         matches!(
-            e,
-            wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated | wgpu::SurfaceError::Timeout
+            kind,
+            FrameErrorKind::Lost | FrameErrorKind::Outdated | FrameErrorKind::Timeout
         )
     }
 
@@ -173,33 +173,34 @@ impl Context {
         // 零尺寸无法配置（wgpu-core `ZeroArea`），重试无意义
         if self.surface_config.width == 0 || self.surface_config.height == 0 {
             log::error!("交换链尺寸为 0，跳过取帧（等待窗口 Resized 拉正）");
-            return Err(ContextError::FrameAcquisition(wgpu::SurfaceError::Lost));
+            return Err(ContextError::FrameAcquisition(FrameErrorKind::Lost));
         }
 
-        let mut last = wgpu::SurfaceError::Lost;
+        let mut last = FrameErrorKind::Lost;
         for attempt in 0..=3u8 {
             if attempt > 0 {
                 self.configure_surface_stable();
                 #[cfg(target_os = "android")]
                 std::thread::sleep(std::time::Duration::from_millis(8));
             }
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let kind = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 self.surface.get_current_texture()
             })) {
-                Ok(Ok(frame)) => return Ok(frame),
-                Ok(Err(wgpu::SurfaceError::OutOfMemory)) => {
-                    tracing::error!("Swapchain error: OutOfMemory. Rendering cannot continue.");
-                    return Err(ContextError::FrameAcquisition(
-                        wgpu::SurfaceError::OutOfMemory,
-                    ));
+                Ok(wgpu::CurrentSurfaceTexture::Success(frame)) => return Ok(frame),
+                Ok(wgpu::CurrentSurfaceTexture::Suboptimal(frame)) => {
+                    // 仍可呈现；下一帧若仍不匹配会走 Outdated 重配路径。
+                    log::warn!("取帧成功但交换链 Suboptimal：本帧照常呈现，等待后续重配");
+                    return Ok(frame);
                 }
-                Ok(Err(e)) => {
-                    log::warn!("取帧失败（第 {} 次）：{e:?}", attempt + 1);
-                    let recoverable = Self::is_swapchain_only(&e);
-                    last = e;
-                    if !recoverable {
-                        break;
-                    }
+                Ok(wgpu::CurrentSurfaceTexture::Outdated) => FrameErrorKind::Outdated,
+                Ok(wgpu::CurrentSurfaceTexture::Timeout) => FrameErrorKind::Timeout,
+                Ok(wgpu::CurrentSurfaceTexture::Occluded) => FrameErrorKind::Occluded,
+                Ok(wgpu::CurrentSurfaceTexture::Lost) => FrameErrorKind::Lost,
+                Ok(wgpu::CurrentSurfaceTexture::Validation) => {
+                    // 校验错误已由 error scope / uncaptured handler 记录；重试或
+                    // 重配都不会改变结果，直接交调用方放弃本帧。
+                    log::error!("取帧触发校验错误：本帧放弃（详见 wgpu 错误日志）");
+                    return Err(ContextError::FrameAcquisition(FrameErrorKind::Validation));
                 }
                 Err(payload) => {
                     let detail = panic_payload_text(&payload);
@@ -209,8 +210,13 @@ impl Context {
                         self.surface_config.width,
                         self.surface_config.height
                     );
-                    last = wgpu::SurfaceError::Lost;
+                    FrameErrorKind::Lost
                 }
+            };
+            log::warn!("取帧失败（第 {} 次）：{kind:?}", attempt + 1);
+            last = kind;
+            if !Self::is_swapchain_only(kind) {
+                break;
             }
         }
         Err(ContextError::FrameAcquisition(last))
@@ -250,7 +256,7 @@ impl Context {
             let _ = self.device.poll(wgpu::PollType::Poll);
         }
         if device_status::device_lost() {
-            return Err(ContextError::FrameAcquisition(wgpu::SurfaceError::Lost));
+            return Err(ContextError::FrameAcquisition(FrameErrorKind::Lost));
         }
 
         // 两个真正的 GPU 同步点：获取交换链帧（可能在 GPU 忙时阻塞）与 present
@@ -297,7 +303,7 @@ impl Context {
             }
             {
                 puffin::profile_scope!("present");
-                frame.present(); // 对丢失设备 fatal → 由外层 catch 截断
+                self.queue.present(frame); // 对丢失设备 fatal → 由外层 catch 截断
             }
         }));
         if let Err(payload) = present_outcome {
@@ -310,7 +316,7 @@ impl Context {
                 "with_frame：present/discard 触发 wgpu fatal panic（设备丢失在途）——按设备丢失处理: {detail}"
             );
             let _ = device_status::mark_device_lost();
-            return Err(ContextError::FrameAcquisition(wgpu::SurfaceError::Lost));
+            return Err(ContextError::FrameAcquisition(FrameErrorKind::Lost));
         }
 
         Ok(())
@@ -329,18 +335,18 @@ impl Context {
     /// （REND-019 PR-B：自 context.rs 主文件搬移至此；逻辑与 PR-A 完全一致。）
     #[must_use]
     pub fn handle_frame_error(&self, err: &ContextError) -> FrameErrorAction {
-        let ContextError::FrameAcquisition(surface_err) = err else {
+        let ContextError::FrameAcquisition(kind) = err else {
             // with_frame 只产出 FrameAcquisition；其他变体按本帧放弃处理
             tracing::warn!("handle_frame_error：非帧获取类错误按本帧放弃处理: {err}");
             return FrameErrorAction::SkipFrame;
         };
-        let action = classify_frame_error(surface_err);
+        let action = classify_frame_error(*kind);
         // Android 实测（2026-10-19 真机）：交换链级 `Lost`（设备本身未丢——真正的
         // 设备丢失由 `on_device_lost` 回调置位）在首帧 / 窗口重建后是常态。
         // 若按 `Stop` 处理会 `mark_device_lost()` 把整个 device 判死 → 渲染永久
         // 停止（表现：界面黑屏不再刷新）。此处仅重配交换链并按本帧放弃，
         // 下一帧重试，窗口 `Resized` 后自然恢复。
-        if matches!(surface_err, wgpu::SurfaceError::Lost) && !device_status::device_lost() {
+        if matches!(kind, FrameErrorKind::Lost) && !device_status::device_lost() {
             log::warn!("Surface Lost（设备未丢）：按交换链级错误重配，下一帧重试");
             self.configure_surface_stable();
             return FrameErrorAction::SkipFrame;
@@ -361,19 +367,15 @@ impl Context {
                 self.configure_surface_stable();
             }
             FrameErrorAction::SkipFrame => {
-                tracing::debug!("Surface Timeout：本帧放弃，下一帧重试");
+                tracing::debug!("Surface {kind:?}：本帧放弃，下一帧重试");
             }
             FrameErrorAction::Stop => {
                 // REND-019（R2 实测）：停帧窗口内重绘循环每帧都会走到本分支——
                 // 仅首次置位时告警（此前每帧一条 ERROR，2.3s 窗口实测 5594 条）。
                 if device_status::mark_device_lost() {
-                    tracing::error!(
-                        "Surface {surface_err:?}：置停帧标志，等待重连接管（禁止盲重绘）"
-                    );
+                    tracing::error!("Surface {kind:?}：置停帧标志，等待重连接管（禁止盲重绘）");
                 } else {
-                    tracing::debug!(
-                        "Surface {surface_err:?}：停帧标志已置位（本帧放弃，等待重连接管）"
-                    );
+                    tracing::debug!("Surface {kind:?}：停帧标志已置位（本帧放弃，等待重连接管）");
                 }
             }
         }

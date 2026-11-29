@@ -42,7 +42,7 @@ pub fn lock_gpu() -> MutexGuard<'static, ()> {
 pub fn shared() -> &'static (wgpu::Instance, wgpu::Device, wgpu::Queue) {
     SHARED.get_or_init(|| {
         use futures::executor::block_on;
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
             .expect("像素对比需要可用的 wgpu 适配器");
         let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -214,6 +214,7 @@ pub fn render_gpu(
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         renderer.draw(&mut pass, true, None);
     }
@@ -266,7 +267,7 @@ pub fn readback(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Text
     loop {
         if let Ok(result) = rx.try_recv() {
             result.expect("像素对比回读 map 失败");
-            let data = slice.get_mapped_range();
+            let data = slice.get_mapped_range().expect("映射范围应有效");
             let out = data.to_vec();
             drop(data);
             staging.unmap();

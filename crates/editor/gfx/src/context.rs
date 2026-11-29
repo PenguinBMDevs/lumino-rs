@@ -3,6 +3,7 @@ use thiserror::Error;
 
 use crate::device_status;
 use crate::epoch::GpuEpoch;
+use crate::frame_error::FrameErrorKind;
 
 // REND-020（#166）：构造路径拆到 `context/create.rs`，运行时操作在
 // `context/ops.rs`——主文件守住 600 行红线（红线 10），行为不变。
@@ -122,9 +123,9 @@ pub enum ContextError {
     /// 设备已丢失、等待重连（REND-020：停帧窗口内禁止创建依赖死设备的上下文）
     #[error("{}", lumino_core::i18n::tr("GPU 设备已丢失（等待重连）"))]
     DeviceLost,
-    /// 获取交换链帧失败（含 `wgpu::SurfaceError`）
-    #[error("{}: {}", lumino_core::i18n::tr("获取帧失败"), .0)]
-    FrameAcquisition(#[from] wgpu::SurfaceError),
+    /// 获取交换链帧失败（wgpu 30 起 `SurfaceError` 已移除，改由本地类别表达）
+    #[error("{}: {:?}", lumino_core::i18n::tr("获取帧失败"), .0)]
+    FrameAcquisition(FrameErrorKind),
 }
 
 /// 图形上下文操作的通用结果类型
@@ -210,7 +211,7 @@ fn select_reconnect_adapter(
 ) -> std::result::Result<wgpu::Adapter, String> {
     // ① 用户显式指定优先（与初建同源：`WGPU_ADAPTER_NAME`，重连不得覆盖）。
     if std::env::var_os("WGPU_ADAPTER_NAME").is_some() {
-        match wgpu::util::initialize_adapter_from_env(instance, None) {
+        match futures::executor::block_on(wgpu::util::initialize_adapter_from_env(instance, None)) {
             Ok(adapter) => {
                 log_adapter_selection("重连（WGPU_ADAPTER_NAME 指定）", &adapter);
                 return Ok(adapter);
@@ -226,7 +227,8 @@ fn select_reconnect_adapter(
     }
 
     // ② 原适配器身份匹配：同一张卡。
-    let candidates = instance.enumerate_adapters(wgpu::Backends::all());
+    let candidates =
+        futures::executor::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
     let infos: Vec<wgpu::AdapterInfo> = candidates.iter().map(wgpu::Adapter::get_info).collect();
     if let Some(index) = matching_adapter_index(&infos, previous)
         && let Some(adapter) = candidates.into_iter().nth(index)

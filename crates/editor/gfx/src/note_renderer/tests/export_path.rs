@@ -193,6 +193,7 @@ fn render_export_frame(cull: bool) -> (usize, Vec<u8>) {
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         renderer.draw_direct(&mut pass, true, None);
     }
@@ -261,7 +262,7 @@ fn read_pixels(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Textu
             Err(std::sync::mpsc::TryRecvError::Disconnected) => panic!("回读回调丢失"),
         }
     }
-    let data = slice.get_mapped_range().to_vec();
+    let data = slice.get_mapped_range().expect("映射范围应有效").to_vec();
     staging.unmap();
     data
 }

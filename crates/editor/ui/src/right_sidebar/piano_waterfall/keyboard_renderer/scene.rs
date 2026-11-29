@@ -99,6 +99,7 @@ impl KeyboardRenderer {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
 
             // 绘制顺序：音符 → 键盘，键盘覆盖落点线

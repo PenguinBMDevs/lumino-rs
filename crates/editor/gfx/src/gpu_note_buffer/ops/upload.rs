@@ -23,7 +23,7 @@ impl GpuNoteBuffer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, epoch: GpuEpoch) -> Self {
         let instance_buffer = Self::create_buffer(device, Self::INITIAL_CAPACITY);
 
-        let max_binding_size = device.limits().max_storage_buffer_binding_size as u64;
+        let max_binding_size = device.limits().max_storage_buffer_binding_size;
         let max_buffer_size = device.limits().max_buffer_size;
         let max_bytes = max_binding_size.min(max_buffer_size) as usize;
         // 硬件限制仍需保留（wgpu 物理限制无法绕过），但不再叠加软件 MAX_CAPACITY 截断

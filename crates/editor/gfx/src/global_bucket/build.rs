@@ -340,8 +340,8 @@ fn create_pipelines(device: &wgpu::Device) -> Result<PipelineSet, GlobalBucketEr
     });
     let pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("global_bucket_sort_layout"),
-        bind_group_layouts: &[&layout],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
     });
     let entry_pipes = [
         "tile_hist",

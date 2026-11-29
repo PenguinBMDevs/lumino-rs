@@ -125,10 +125,10 @@ pub(crate) fn readback_bytes_sync(
             let mapped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 staging.slice(..len as u64).get_mapped_range()
             }));
-            let Ok(data) = mapped else {
+            let Ok(Ok(data)) = mapped else {
                 crate::device_status::safe_unmap(staging);
                 return Err(GlobalBucketError::MapFailed(
-                    "TDR 竞态：缓冲已销毁".to_string(),
+                    "TDR 竞态或取范围失败：缓冲已销毁".to_string(),
                 ));
             };
             let out = data.to_vec();

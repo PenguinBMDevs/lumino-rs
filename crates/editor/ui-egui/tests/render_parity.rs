@@ -1,40 +1,44 @@
-//! 桥接对齐测试：`lumino-egui-bridge`（wgpu 27）应重现
+//! 渲染后端一致性测试：`lumino_ui_egui::render::Painter` 应逐像素重现
 //! `egui_kittest`（egui-wgpu 0.37 / wgpu 30）生成的主窗口基线。
 //!
-//! 同一份 `SceneState` + 同一份 tessellation，差异只可能来自绘制后端；
-//! 因此这里用主窗口场景做整帧对比，作为 Task 1.1 的验收证据。
+//! 基线由 `egui_kittest` 的 wgpu 后端采集，同样使用
+//! `RendererOptions::PREDICTABLE`；因此本用例校验的是适配层本身——
+//! 目标颜色格式、`ScreenDescriptor`、清屏语义与外部纹理改号，是否把官方渲染器
+//! 的输出原样搬进 Lumino 的帧里。
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use lumino_egui_bridge::{Painter, Screen};
+use lumino_ui_egui::render::{Painter, Screen};
 use lumino_ui_egui::scene::{self, SceneId, SceneState};
 
 /// 通道容差（与 `compare_egui` 一致）。
 const TOLERANCE: u8 = 2;
-/// 允许超容差像素占比：桥接与 egui-wgpu 的着色/采样逐行对齐，实测为 0。
+/// 允许超容差像素占比：适配层与 `egui_kittest` 走同一个渲染器与同一组选项，
+/// 实测为 0。
 const MAX_OVER_RATIO: f64 = 0.0;
 
 fn gpu() -> &'static (wgpu::Instance, wgpu::Device, wgpu::Queue) {
     static GPU: OnceLock<(wgpu::Instance, wgpu::Device, wgpu::Queue)> = OnceLock::new();
     GPU.get_or_init(|| {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::default(),
             compatible_surface: None,
             force_fallback_adapter: false,
+            apply_limit_buckets: false,
         }))
-        .expect("桥接对齐测试需要可用的 wgpu 适配器");
+        .expect("渲染一致性测试需要可用的 wgpu 适配器");
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("egui_bridge_parity_device"),
+            label: Some("egui_render_parity_device"),
             required_features: adapter.features() & wgpu::Features::default(),
             required_limits: wgpu::Limits::default(),
             memory_hints: wgpu::MemoryHints::default(),
             trace: wgpu::Trace::Off,
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
         }))
-        .expect("请求桥接对齐测试设备失败");
+        .expect("请求渲染一致性测试设备失败");
         (instance, device, queue)
     })
 }
@@ -49,13 +53,13 @@ fn readback(
     let unpadded = width * 4;
     let bytes_per_row = unpadded.div_ceil(256) * 256;
     let staging = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("egui_bridge_parity_staging"),
+        label: Some("egui_render_parity_staging"),
         size: u64::from(bytes_per_row) * u64::from(height),
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("egui_bridge_parity_readback"),
+        label: Some("egui_render_parity_readback"),
     });
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
@@ -88,8 +92,10 @@ fn readback(
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Ok(result) = rx.try_recv() {
-            result.expect("桥接对齐测试回读 map 失败");
-            let data = slice.get_mapped_range();
+            result.expect("渲染一致性测试回读 map 失败");
+            let data = slice
+                .get_mapped_range()
+                .expect("渲染一致性测试映射范围应有效");
             let mut packed = Vec::with_capacity((unpadded * height) as usize);
             for row in 0..height {
                 let start = (row * bytes_per_row) as usize;
@@ -101,14 +107,14 @@ fn readback(
         }
         assert!(
             Instant::now() < deadline,
-            "桥接对齐测试回读超时（30s，GPU 可能被驱动重置）"
+            "渲染一致性测试回读超时（30s，GPU 可能被驱动重置）"
         );
         let _ = device.poll(wgpu::PollType::Poll);
         std::thread::sleep(Duration::from_millis(1));
     }
 }
 
-/// 用桥接渲染一个场景，返回 RGBA8。
+/// 用生产绘制器渲染一个场景，返回 RGBA8。
 fn render_scene(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -134,7 +140,7 @@ fn render_scene(
     };
 
     // 与 `egui_kittest` 无表面路径一致：目标是 gamma 格式（`Rgba8Unorm`），
-    // 着色器走 `fs_main_gamma`，快照字节可直接比较。
+    // 渲染器走 gamma 片元路径，快照字节可直接比较。
     let mut painter = Painter::new(device, wgpu::TextureFormat::Rgba8Unorm);
     let mut primitives = Vec::new();
     for _ in 0..8 {
@@ -152,7 +158,7 @@ fn render_scene(
     }
 
     let target = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("egui_bridge_parity_target"),
+        label: Some("egui_render_parity_target"),
         size: wgpu::Extent3d {
             width,
             height,
@@ -166,39 +172,20 @@ fn render_scene(
         view_formats: &[],
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("egui_bridge_parity_encoder"),
-    });
-    {
-        let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("egui_bridge_parity_clear"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-                depth_slice: None,
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
-    }
-    let _ = painter.render(
+    let mut textures = egui::TexturesDelta::default();
+    painter.paint(
         device,
         queue,
-        &mut encoder,
         &view,
         Screen {
             size_px: [width, height],
             pixels_per_point,
-            clear: None,
+            // 透明清屏：基线由 `egui_kittest` 在未初始化纹理上直接绘制得到。
+            clear: Some(wgpu::Color::TRANSPARENT),
         },
-        &primitives,
+        &mut primitives,
+        &mut textures,
     );
-    queue.submit(Some(encoder.finish()));
 
     (
         readback(device, queue, &target, width, height),
@@ -212,7 +199,7 @@ fn baseline_path(scene_id: SceneId, scale: f32) -> PathBuf {
 }
 
 #[test]
-fn bridge_matches_egui_baselines() {
+fn painter_matches_egui_baselines() {
     let (_, device, queue) = gpu();
     let mut failures = Vec::new();
 
@@ -225,7 +212,7 @@ fn bridge_matches_egui_baselines() {
         assert_eq!(
             (baseline.width(), baseline.height()),
             (width, height),
-            "{} 基线尺寸与桥接目标不一致",
+            "{} 基线尺寸与渲染目标不一致",
             scene_id.slug()
         );
 
@@ -235,9 +222,9 @@ fn bridge_matches_egui_baselines() {
             .nth(3)
             .expect("测试目录必须有工作区根")
             .join("target")
-            .join(format!("bridge-{}-dpi100.png", scene_id.slug()));
+            .join(format!("render-{}-dpi100.png", scene_id.slug()));
         image::save_buffer(&debug_path, &rgba, width, height, image::ColorType::Rgba8)
-            .expect("写入桥接调试图失败");
+            .expect("写入渲染调试图失败");
 
         let mut over = 0_u64;
         let mut max_delta = 0_u8;
@@ -275,7 +262,7 @@ fn bridge_matches_egui_baselines() {
 
     assert!(
         failures.is_empty(),
-        "桥接输出与 egui 基线差异过大：\n{}",
+        "绘制器输出与 egui 基线差异过大：\n{}",
         failures.join("\n")
     );
 }

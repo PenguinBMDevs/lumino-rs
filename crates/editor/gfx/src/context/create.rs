@@ -116,10 +116,10 @@ const DEFAULT_FRAME_LATENCY: u32 = 1;
 
 /// 创建临时 wgpu 实例（共享 GPU 尚未初始化时使用）。
 fn create_instance() -> wgpu::Instance {
-    wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::all(),
         flags: super::instance_flags(),
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     })
 }
 
@@ -247,6 +247,8 @@ fn build_surface_config(
         // `COPY_DST` 由 `surface_usage()` 统一给出（不可省，见该函数注释）。
         usage: crate::context::surface_usage(),
         format,
+        // 保持历史行为：默认 sRGB，不启用 HDR / 广色域。
+        color_space: wgpu::SurfaceColorSpace::Auto,
         width,
         height,
         present_mode,

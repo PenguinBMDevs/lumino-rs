@@ -44,7 +44,10 @@ fn readback_buffer(
     loop {
         if let Ok(map_result) = rx.try_recv() {
             map_result.expect("测试回读 map 失败");
-            let data = staging.slice(..).get_mapped_range();
+            let data = staging
+                .slice(..)
+                .get_mapped_range()
+                .expect("映射范围应有效");
             let out = data.to_vec();
             drop(data);
             staging.unmap();

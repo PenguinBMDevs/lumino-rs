@@ -57,6 +57,7 @@ fn test_overlap_pixels_are_draw_order_independent() {
                 depth_stencil_attachment: Some(depth_attachment(&depth_view)),
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             // 与生产同序：洋葱皮（含主音轨）先画，预览音符后画
             onion.draw(&mut pass, true, None);
@@ -176,6 +177,7 @@ fn test_chunk_start_is_folded_into_depth() {
                 depth_stencil_attachment: Some(depth_attachment(&depth_view)),
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             for renderer in renderers {
                 renderer.draw(&mut pass, true, None);
@@ -238,6 +240,7 @@ fn test_depthless_pass_keeps_note_coverage() {
             depth_stencil_attachment: Some(depth_attachment(&depth_view)),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         with_depth.draw(&mut pass, true, None);
     }
@@ -248,6 +251,7 @@ fn test_depthless_pass_keeps_note_coverage() {
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         no_depth.draw(&mut pass, true, None);
     }
@@ -304,7 +308,7 @@ fn test_onion_skin_depthless_pipeline_is_pass_compatible() {
     let color_texture = make_color_texture(&device, format);
     let color_view = color_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("note_onion_depthless_encoder"),
     });
@@ -315,6 +319,7 @@ fn test_onion_skin_depthless_pipeline_is_pass_compatible() {
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         onion.draw(&mut pass, true, None);
     }
@@ -324,7 +329,7 @@ fn test_onion_skin_depthless_pipeline_is_pass_compatible() {
         submission_index: None,
         timeout: Some(std::time::Duration::from_secs(30)),
     });
-    let error = futures::executor::block_on(device.pop_error_scope());
+    let error = futures::executor::block_on(scope.pop());
     assert!(
         error.is_none(),
         "无 depth RenderPass 中绘制洋葱皮触发了 wgpu 校验错误：{error:?}"
@@ -359,6 +364,7 @@ fn test_onion_skin_depthless_pipeline_is_pass_compatible() {
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         muted_onion.draw(&mut pass, true, None);
     }

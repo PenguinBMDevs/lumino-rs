@@ -1,6 +1,7 @@
 //! egui 整窗外壳（唯一生产 UI 层）。
 //!
-//! 在真实窗口 surface / 真实 `Device` 上运行 `lumino-egui-bridge`；外壳 band、
+//! 在真实窗口 surface / 真实 `Device` 上运行官方 `egui-wgpu` 渲染器（经
+//! [`lumino_ui_egui::render`] 适配）；外壳 band、
 //! 对话框、面板与编辑器骨架全部由 egui 绘制，编辑器画布底层采样 gfx 离屏纹理。
 //!
 //! # 输入
@@ -9,9 +10,9 @@
 //! 由 `ctx.layer_id_at` 判定，画布输入在浮层覆盖时让位。
 
 use egui::Rect;
-use lumino_egui_bridge::{Painter, Screen};
 use lumino_ui_egui::chrome::{self, ChromeModel};
 use lumino_ui_egui::icons::IconCache;
+use lumino_ui_egui::render::{Painter, Screen};
 use wgpu;
 
 use crate::host::Host;
@@ -134,7 +135,7 @@ pub(crate) struct EguiOverlay {
     icons: IconCache,
     /// 上次写入 egui 的 `pixels_per_point`（避免逐帧重设字体栅格）。
     pixels_per_point: f32,
-    /// wgpu27 绘制桥。
+    /// egui 绘制器（官方 `egui-wgpu` 渲染器 + 目标语义适配）。
     painter: Painter,
     /// 帧时钟：egui 的点击 / 长按 / 双击判定都是**时间**语义，
     /// 每帧必须把真实秒数填进 `RawInput::time`（见 `clock` 模块注释）。

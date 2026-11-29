@@ -5,7 +5,7 @@ use super::{CellGpu, MidiconsoleGpuContext, MidiconsoleRenderer};
 impl MidiconsoleGpuContext {
     /// 创建 GPU 上下文（无可用适配器时返回 `None`）。
     pub fn new(width: u32, height: u32) -> Option<Self> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = futures::executor::block_on(
             instance.request_adapter(&wgpu::RequestAdapterOptions::default()),
         )

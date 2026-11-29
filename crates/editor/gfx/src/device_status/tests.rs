@@ -37,7 +37,7 @@ fn request_independent_device(label: &'static str) -> (wgpu::Device, wgpu::Queue
     // 并对 adapter 申请重试（DX12 栈在并发建/销 Device 风暴期会瞬时返回 NotFound，
     // 2026-11 CI 实测：失败点恰在 request_adapter 而 device 侧已有重试）。
     let force_fallback = std::env::var_os("LUMINO_GFX_TEST_FALLBACK").is_some();
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = {
         let mut found = None;
         let mut last_err = None;
@@ -260,7 +260,7 @@ fn test_rend_022_safe_unmap_swallows_mapped_view_panic() {
 
     // 持有 mapped view 不释放：这正是 R5-b 的 panic 条件
     //（`MapContext::reset` 断言 "cannot unmap a buffer that still has accessible mapped views"）
-    let view = buffer.slice(..).get_mapped_range();
+    let view = buffer.slice(..).get_mapped_range().expect("映射范围应有效");
 
     let raw = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| buffer.unmap()));
     assert!(

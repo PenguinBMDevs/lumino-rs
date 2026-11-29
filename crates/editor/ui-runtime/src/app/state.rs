@@ -41,7 +41,7 @@ pub(super) struct Gpu {
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
     pub(super) config: wgpu::SurfaceConfiguration,
-    pub(super) painter: lumino_egui_bridge::Painter,
+    pub(super) painter: lumino_ui_egui::render::Painter,
 }
 
 /// 主音轨音符描边编码：低 16 位 = 描边像素，高 16 位 = `track_enc`（`track_id + 1`）。
@@ -128,7 +128,7 @@ impl GfxCanvas {
 
 impl Gpu {
     pub(super) fn new(window: Arc<Window>) -> Result<Self, String> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance
             .create_surface(window.clone())
             .map_err(|error| format!("创建 Surface 失败: {error}"))?;
@@ -136,6 +136,7 @@ impl Gpu {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: Some(&surface),
             force_fallback_adapter: false,
+            apply_limit_buckets: false,
         }))
         .map_err(|error| format!("请求 GPU 适配器失败: {error:?}"))?;
         let (device, queue) =
@@ -147,7 +148,7 @@ impl Gpu {
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or_else(|| "Surface 不支持默认配置".to_owned())?;
         surface.configure(&device, &config);
-        let painter = lumino_egui_bridge::Painter::new(&device, config.format);
+        let painter = lumino_ui_egui::render::Painter::new(&device, config.format);
 
         Ok(Self {
             surface,
@@ -168,29 +169,29 @@ impl Gpu {
     }
 
     pub(super) fn present(&mut self, ctx: &egui::Context, mut output: egui::FullOutput) {
-        let Ok(frame) = self.surface.get_current_texture() else {
-            return;
+        let frame = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(frame) => frame,
+            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
+                tracing::warn!("交换链进入次优状态，本帧仍按原配置呈现");
+                frame
+            }
+            other => {
+                tracing::warn!("获取帧失败，跳过本帧：{other:?}");
+                return;
+            }
         };
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("lumino-runtime-encoder"),
-            });
 
-        // 清屏由 `Painter` 的 clear 参数完成（单 pass：clear + 图元）。
-        let primitives =
+        // 清屏由 `Screen::clear` 完成（单 pass：clear + 图元）。
+        let mut primitives =
             ctx.tessellate(std::mem::take(&mut output.shapes), output.pixels_per_point);
-        self.painter
-            .update_textures(&self.device, &self.queue, &mut output.textures_delta);
-        self.painter.render(
+        self.painter.paint(
             &self.device,
             &self.queue,
-            &mut encoder,
             &view,
-            lumino_egui_bridge::Screen {
+            lumino_ui_egui::render::Screen {
                 size_px: [self.config.width, self.config.height],
                 pixels_per_point: output.pixels_per_point,
                 clear: Some(wgpu::Color {
@@ -200,10 +201,10 @@ impl Gpu {
                     a: 1.0,
                 }),
             },
-            &primitives,
+            &mut primitives,
+            &mut output.textures_delta,
         );
 
-        self.queue.submit([encoder.finish()]);
-        frame.present();
+        self.queue.present(frame);
     }
 }

@@ -37,7 +37,7 @@ pub(crate) fn shared_instance_device() -> (wgpu::Instance, wgpu::Device, wgpu::Q
 fn create() -> (wgpu::Instance, wgpu::Device, wgpu::Queue) {
     use futures::executor::block_on;
     let force_fallback = std::env::var_os("LUMINO_GFX_TEST_FALLBACK").is_some();
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         force_fallback_adapter: force_fallback,
         ..Default::default()

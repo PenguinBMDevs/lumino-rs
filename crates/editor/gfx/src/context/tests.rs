@@ -9,9 +9,14 @@ fn adapter_info(name: &str, backend: wgpu::Backend, vendor: u32, device: u32) ->
         vendor,
         device,
         device_type: wgpu::DeviceType::DiscreteGpu,
+        device_pci_bus_id: String::new(),
         driver: String::new(),
         driver_info: String::new(),
         backend,
+        subgroup_min_size: 0,
+        subgroup_max_size: 0,
+        transient_saves_memory: None,
+        limit_bucket: None,
     }
 }
 

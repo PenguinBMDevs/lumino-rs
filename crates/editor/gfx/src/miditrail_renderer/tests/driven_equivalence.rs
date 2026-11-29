@@ -124,7 +124,7 @@ pub(crate) fn readback_pixels(
     rx.recv_timeout(std::time::Duration::from_secs(30))
         .expect("map_async 回调未收到")
         .expect("map_async 失败");
-    let data = slice.get_mapped_range();
+    let data = slice.get_mapped_range().expect("映射范围应有效");
     let mut out = Vec::with_capacity((width * height * 4) as usize);
     for row in 0..height {
         let s = (row * padded) as usize;
