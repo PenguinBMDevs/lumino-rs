@@ -21,7 +21,7 @@
 
 ```bash
 # 生成当前 egui 截图到临时目录（不覆盖归档）
-cargo run -q -p lumino-ui-egui --bin capture_egui -- --out-dir target/egui-now
+cargo run -q -p lumino-ui-egui --features capture --bin capture_egui -- --out-dir target/egui-now
 ```
 
 如需与 iced 历史外观比对，直接打开本目录中的同名文件并排查看。

@@ -11,9 +11,11 @@ edition.workspace = true
 workspace = true
 
 [features]
-default = ["capture"]
-# 无头截图（`egui_kittest`）。wgpu 已统一到 30，`default-features = false`
-# 不再用于隔离双版本，仅用于避免把测试框架带进生产依赖树。
+default = []
+# 无头截图（`egui_kittest`）。测试框架不进默认依赖树：默认构建不再带
+# `egui_kittest`，也就不会引入第二份 `pollster`（1.x）。
+# 需要截图/校验时显式加 `--features capture`；`capture_egui` 由
+# `required-features` 约束，缺特性时不会参与构建。
 capture = ["dep:egui_kittest"]
 
 [dependencies]
@@ -41,10 +43,14 @@ serde_json = { workspace = true }
 [[bin]]
 name = "capture_egui"
 path = "src/bin/capture_egui.rs"
+required-features = ["capture"]
 
 [[bin]]
 name = "compare_egui"
 path = "src/bin/compare_egui.rs"
 
 [dev-dependencies]
+# 集成测试（tests/ 下 69/74 个文件）直接使用 `egui_kittest` 的 Harness；
+# 它是测试专用依赖，因此放在 dev-dependencies，而不是靠 `capture` 默认特性带进来。
+egui_kittest = { workspace = true }
 pollster = { workspace = true }
