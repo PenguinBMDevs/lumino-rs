@@ -4379,7 +4379,6 @@ dependencies = [
  "lumino-cpu-onion",
  "lumino-diagnostics",
  "lumino-editor-state",
- "lumino-export",
  "lumino-extras",
  "lumino-gfx",
  "lumino-message",

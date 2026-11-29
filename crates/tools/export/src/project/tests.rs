@@ -173,6 +173,23 @@ fn test_working_time_survives_save_load_roundtrip() {
 }
 
 #[test]
+fn test_project_to_parsed_midi_from_saved_material() {
+    // 素材拖放到卷帘的数据源：素材归档 → ParsedMidi。
+    // save_material 的实现已下沉到 lumino_project，这里只钉住本 crate 的转换入口。
+    let dir = tempdir().expect("临时目录应创建成功");
+    let material_path = dir.path().join("drag.lmmaterial");
+    let project = make_test_project();
+    lumino_project::project::material::save_material(&project, "Drag", &material_path)
+        .expect("保存素材失败");
+
+    let loaded = load_project(&material_path).expect("加载素材失败");
+    let parsed = project_to_parsed_midi(&loaded, &material_path).expect("重建 ParsedMidi 失败");
+    let document = parsed.document.expect("应包含 MidiDocument");
+    assert_eq!(document.track_count(), 1);
+    assert_eq!(document.notes[0].len(), 1);
+}
+
+#[test]
 fn test_load_project_image_metadata() {
     let dir = tempdir().expect("临时目录应创建成功");
     let entry_path = dir.path().join("img_project.lmpj");

@@ -94,7 +94,11 @@ impl RunnerInner {
         tokio::spawn(async move {
             cb(tr!("正在导出素材"), 0.3);
             match tokio::task::spawn_blocking(move || {
-                lumino_export::save_material(&project, &material_name2, &save_path2)
+                lumino_project::project::material::save_material(
+                    &project,
+                    &material_name2,
+                    &save_path2,
+                )
             })
             .await
             {

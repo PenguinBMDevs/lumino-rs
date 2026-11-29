@@ -122,9 +122,11 @@ impl Root {
             return;
         }
         // 加载工程 → 以新名称重新保存（同步 metadata.project.name）→ 删除旧文件
-        match lumino_export::load_project(old_path) {
+        match lumino_project::project::load::load_project(old_path) {
             Ok(project) => {
-                if let Err(e) = lumino_export::save_material(&project, &new_name, &new_path) {
+                if let Err(e) =
+                    lumino_project::project::material::save_material(&project, &new_name, &new_path)
+                {
                     self.toast
                         .push(ToastLevel::Error, trf!("素材重命名失败：{e}", e = e));
                     return;

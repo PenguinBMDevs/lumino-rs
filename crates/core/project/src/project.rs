@@ -11,6 +11,7 @@ pub mod data_formats;
 pub mod deleted_track;
 pub mod folder;
 pub mod load;
+pub mod material;
 pub mod metadata;
 pub mod save;
 pub mod track;

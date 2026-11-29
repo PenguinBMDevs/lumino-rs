@@ -21,7 +21,6 @@ pub mod converter;
 pub mod error;
 /// `.lmpj` 二进制编码 / 解码
 pub mod format;
-pub mod material;
 pub mod midi;
 pub mod project;
 pub mod video;
@@ -70,7 +69,11 @@ pub use waterfall_export::export_waterfall_tiles;
 // ── 工程文件 ──
 
 /// 素材文件（.lmmaterial）保存 / 路径判断
-pub use material::{is_material_path, save_material};
+///
+/// 实现已下沉到 `lumino_project::project::material`：素材只是工程归档的一种形态，
+/// 与导出链路无关。此处保留再导出，仅为兼容既有外部调用方；
+/// 仓库内部请直接使用 `lumino_project`。
+pub use lumino_project::project::material::{is_material_path, save_material};
 /// 文件夹工程入口文件
 pub use project::LuminoEntryFile;
 /// 读取 `.lmpj` 入口文件对应的贴图瀑布流元数据

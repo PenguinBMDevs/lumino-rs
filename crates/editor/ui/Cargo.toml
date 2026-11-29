@@ -21,7 +21,6 @@ lumino-ui-egui = { workspace = true }
 lumino-core = { workspace = true }
 lumino-note-core = { workspace = true }
 lumino-extras = { workspace = true }
-lumino-export = { workspace = true }
 lumino-project = { workspace = true }
 lumino-editor-state = { workspace = true }
 lumino-gfx = { workspace = true }

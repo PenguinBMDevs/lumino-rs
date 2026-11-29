@@ -16,9 +16,9 @@
 //! 并依赖它）都会在这里暴露。
 
 use lumino_editor_state::EditorData;
-use lumino_export::LuminoProject;
 use lumino_midi_loader::MidiDocument;
 use lumino_note_core::midi_types::TempoPoint;
+use lumino_project::LuminoProject;
 
 use crate::root::Root;
 use lumino_core::storage::config::UiConfig;

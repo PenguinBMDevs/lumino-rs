@@ -2,7 +2,8 @@
 //!
 //! 核心类型已迁移到 `lumino-core`，本模块保留旧版 LMPJ 兼容加载、
 //! 文件夹工程 `.lmpj` 入口读写与 Runner 便捷扩展
-//! （`LuminoProject -> ParsedMidi`）。素材（.lmmaterial）见 `material` 模块。
+//! （`LuminoProject -> ParsedMidi`）。素材（.lmmaterial）读写见
+//! `lumino_project::project::material`。
 //!
 //! 该模块已拆分为以下子模块：
 //! - `entry`: 文件夹工程 `.lmpj` 入口读写（save/load image 元数据）

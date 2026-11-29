@@ -177,7 +177,7 @@ impl RunnerInner {
             self.load_lmpj_project(path, archive_guard);
             return;
         }
-        if lumino_export::is_material_path(&path) {
+        if lumino_project::project::material::is_material_path(&path) {
             self.load_material_project(path, archive_guard);
             return;
         }

@@ -202,7 +202,8 @@ fn test_build_material_compacts_multi_track_slots() {
     ));
     std::fs::create_dir_all(&dir).expect("临时目录应创建成功");
     let path = dir.join("multi_track.lmmaterial");
-    lumino_export::save_material(&project, "MultiTrack", &path).expect("保存素材失败");
+    lumino_project::project::material::save_material(&project, "MultiTrack", &path)
+        .expect("保存素材失败");
 
     let loaded = lumino_export::load_project(&path).expect("加载素材失败");
     assert_eq!(

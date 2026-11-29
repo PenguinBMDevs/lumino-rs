@@ -102,7 +102,7 @@ impl MaterialEntry {
         let Some(path) = &self.path else {
             return;
         };
-        let project = match lumino_export::load_project(path) {
+        let project = match lumino_project::project::load::load_project(path) {
             Ok(project) => project,
             Err(e) => {
                 tracing::warn!("本地素材 {} 解析失败: {e}", path.display());

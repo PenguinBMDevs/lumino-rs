@@ -148,7 +148,7 @@ impl Root {
             {
                 Some(path) => {
                     // 校验素材格式（从 metadata 判断是否为素材文件）
-                    let valid_material = lumino_export::load_project(&path)
+                    let valid_material = lumino_project::project::load::load_project(&path)
                         .map(|p| p.metadata.is_material_file())
                         .unwrap_or(false);
                     if !valid_material {
