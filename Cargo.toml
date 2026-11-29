@@ -69,6 +69,7 @@ lumino-ui-core = { path = "crates/editor/ui-core", version = "0.2.1-crates-io-pr
 lumino-ui-settings = { path = "crates/editor/ui-settings", version = "0.2.1-crates-io-preview1" }
 lumino-ui-editor = { path = "crates/editor/ui-editor", version = "0.2.1-crates-io-preview1" }
 lumino-ui-egui = { path = "crates/editor/ui-egui", version = "0.2.1-crates-io-preview1", default-features = false }
+lumino-ui-runtime = { path = "crates/editor/ui-runtime", version = "0.2.1-crates-io-preview1" }
 lumino-collaboration = { path = "crates/network/collaboration", version = "0.2.1-crates-io-preview1" }
 lumino-note-core = { path = "crates/audio/note-core", version = "0.2.1-crates-io-preview1" }
 lumino-editor-state = { path = "crates/editor/editor-state", version = "0.2.1-crates-io-preview1" }
@@ -122,7 +123,7 @@ log = "0.4"
 clap = { version = "4.4", features = ["derive"] }
 futures = "0.3.31"
 directories = "6.0.0"
-toml = "0.9.11"
+toml = "1.1"
 bytemuck = "1.0"
 puffin_http = "0.16.1"
 chrono = "0.4"
@@ -242,7 +243,7 @@ lumino-midi-loader = { workspace = true }
 lumino-midi-model = { workspace = true }
 lumino-diagnostics = { workspace = true }
 lumino-ui = { workspace = true }
-lumino-ui-runtime = { path = "crates/editor/ui-runtime" }
+lumino-ui-runtime = { workspace = true }
 lumino-note-core = { workspace = true }
 lumino-extras = { workspace = true }
 lumino-project = { workspace = true }
@@ -361,7 +362,6 @@ embed-resource = { workspace = true }
 
 [dev-dependencies]
 wgpu = { workspace = true }
-chrono = { workspace = true }
 # 剪贴板探测示例 (examples/domino_clipboard_probe.rs) 依赖
 encoding_rs = { workspace = true }
 
