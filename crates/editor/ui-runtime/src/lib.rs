@@ -1,15 +1,18 @@
 //! 原生 egui 运行时（winit + wgpu 30 + egui，**无 上一代**）。
 //!
-//! 这是 `feat/egui-native-runtime` 分支的第一块地基：用最小可运行窗口证明
-//! 「winit 事件循环 + wgpu Surface + 官方 `egui-wgpu` 渲染器」这条链路可用，
-//! 绘制器经 `lumino_ui_egui::render` 适配（wgpu 30 已与全工作区统一）。
+//! 运行时本体只负责「事件循环 + 窗口 + surface」：`RuntimeApp` 调用约定与
+//! [`NativeWindow`] 的创建，应用层不再直接拼 winit 生命周期。
 //!
-//! 目前为探针程序：`cargo run -p lumino-ui-runtime --bin egui-runtime-probe`。
+//! 探针程序（`egui-runtime-probe`）演示最小可运行链路，所需的应用层依赖
+//! （`lumino-ui` / `lumino-ui-egui` 等）由 `probe` 特性门控，默认构建不进依赖树：
+//! `cargo run -p lumino-ui-runtime --features probe --bin egui-runtime-probe`。
 
+#[cfg(feature = "probe")]
 mod app;
 mod runtime;
 mod window;
 
+#[cfg(feature = "probe")]
 pub use app::{NativeApp, run};
 pub use runtime::{RuntimeApp, run_with_event_loop};
 pub use window::NativeWindow;

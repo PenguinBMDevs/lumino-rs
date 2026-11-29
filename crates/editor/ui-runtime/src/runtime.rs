@@ -95,6 +95,9 @@ where
 /// 创建默认事件循环并运行应用。
 ///
 /// Android / Linux 需要平台自定义入口时用 [`run_with_event_loop`]。
+/// 仅供探针程序使用；应用层（`lumino-rs`）自行构建事件循环并调用
+/// [`run_with_event_loop`]。
+#[cfg(feature = "probe")]
 pub fn run<A, E>(build: impl FnOnce(&EventLoop<E>) -> A) -> Result<(), winit::error::EventLoopError>
 where
     A: RuntimeApp<E>,

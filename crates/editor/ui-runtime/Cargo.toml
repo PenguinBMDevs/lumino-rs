@@ -10,21 +10,37 @@ edition.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+# 探针程序（`egui-runtime-probe`）：演示 winit + wgpu + egui 的最小链路。
+# 运行时本体（`RuntimeApp` / `NativeWindow`）不依赖应用层；探针所需依赖
+# 只在开启本特性时进入依赖树，避免 75k 行的 `lumino-ui` 被运行时反向拖入。
+probe = [
+    "dep:egui",
+    "dep:lumino-ui",
+    "dep:lumino-ui-egui",
+    "dep:lumino-message",
+    "dep:lumino-midi-loader",
+    "dep:pollster",
+    "dep:tracing-subscriber",
+]
+
 [[bin]]
 name = "egui-runtime-probe"
 path = "src/main.rs"
+required-features = ["probe"]
 
 [dependencies]
-egui = { workspace = true }
+egui = { workspace = true, optional = true }
 wgpu = { workspace = true }
 winit = { workspace = true }
-pollster = { workspace = true }
+pollster = { workspace = true, optional = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
-lumino-ui-egui = { path = "../ui-egui", default-features = false }
-lumino-ui = { path = "../ui" }
+tracing-subscriber = { workspace = true, optional = true }
+lumino-ui-egui = { path = "../ui-egui", default-features = false, optional = true }
+lumino-ui = { path = "../ui", optional = true }
 lumino-ui-core = { path = "../ui-core" }
-lumino-message = { workspace = true }
-lumino-midi-loader = { workspace = true }
+lumino-message = { workspace = true, optional = true }
+lumino-midi-loader = { workspace = true, optional = true }
 lumino-gfx = { path = "../gfx" }
 lumino-core = { workspace = true }

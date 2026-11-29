@@ -59,12 +59,18 @@ def build_graph(meta: dict):
 
     graphs = {"normal": collections.defaultdict(set),
               "dev": collections.defaultdict(set),
-              "build": collections.defaultdict(set)}
+              "build": collections.defaultdict(set),
+              "optional": collections.defaultdict(set)}
     for p in pkgs.values():
         for dep in p["dependencies"]:
             if dep["name"] not in names:
                 continue
-            graphs[classify(dep)][p["name"]].add(dep["name"])
+            # 可选依赖默认不激活，单独统计；prod 图只算默认生效的边，
+            # 否则 feature 门控的解耦在指标上等于没做。
+            if dep.get("optional"):
+                graphs["optional"][p["name"]].add(dep["name"])
+            else:
+                graphs[classify(dep)][p["name"]].add(dep["name"])
 
     return root, pkgs, names, graphs
 
@@ -167,7 +173,13 @@ def main() -> int:
         for t in targets:
             fan_in[t] += 1
 
-    cycles = {kind: strongly_connected(names, g) for kind, g in graphs.items()}
+    # 环检测覆盖全部边（含可选/开发/构建）：可选边一旦被同时开启同样成环。
+    all_edges = collections.defaultdict(set)
+    for g in graphs.values():
+        for src, targets in g.items():
+            all_edges[src] |= targets
+    cycles = strongly_connected(names, all_edges)
+    optional_edges = sum(len(v) for v in graphs["optional"].values())
     ws_total, ws_single = workspace_dep_usage(root, pkgs)
     pkg_total, dups, extra_copies = duplicate_versions(full)
 
@@ -181,9 +193,10 @@ def main() -> int:
         print(json.dumps({
             "members": len(names),
             "internal_edges": edges,
+            "optional_edges": optional_edges,
             "avg_fan_out": round(edges / max(len(names), 1), 2),
             "longest_chain": {"length": chain_len + 1, "path": chain},
-            "cycles": {k: v for k, v in cycles.items() if v},
+            "cycles": cycles,
             "upward_edges": upward,
             "workspace_dependencies": {"total": ws_total, "single_use": len(ws_single), "list": ws_single},
             "packages": pkg_total,
@@ -195,14 +208,12 @@ def main() -> int:
     print("== crate 依赖图审计 ==")
     print(f"成员 crate          : {len(names)}")
     print(f"内部 prod 依赖边    : {edges}（平均 fan-out {edges / max(len(names), 1):.2f}）")
+    print(f"可选（feature 门控）: {optional_edges} 条，默认不计入 prod 图")
     print(f"最长依赖链          : {chain_len + 1} 个 crate")
     print(f"                      {' -> '.join(chain)}")
 
-    print("\n== 环检测（Tarjan SCC） ==")
-    for kind in ("normal", "dev", "build"):
-        found = cycles[kind]
-        label = {"normal": "prod", "dev": "dev", "build": "build"}[kind]
-        print(f"  {label:5}: {'、'.join('、'.join(c) for c in found) if found else '无'}")
+    print("\n== 环检测（Tarjan SCC，含可选/开发/构建边） ==")
+    print(f"  {'、'.join('、'.join(c) for c in cycles) if cycles else '无'}")
 
     print("\n== 向上依赖（分组层次 core < audio < editor < app） ==")
     if upward:
