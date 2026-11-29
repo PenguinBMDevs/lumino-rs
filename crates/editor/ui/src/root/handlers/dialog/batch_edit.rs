@@ -3,7 +3,7 @@
 use crate::host::DialogResult;
 use crate::message::{BatchEditAction, BatchEditField, Message};
 use crate::root::Root;
-use lumino_ui_core::state::parse_batch_edit_input;
+use lumino_note_core::parse_batch_edit_input;
 
 use super::DialogHandler;
 

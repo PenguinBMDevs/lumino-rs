@@ -4430,7 +4430,6 @@ dependencies = [
  "lumino-arrangement-core",
  "lumino-core",
  "lumino-message",
- "lumino-note-core",
 ]
 
 [[package]]

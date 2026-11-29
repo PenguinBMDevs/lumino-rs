@@ -25,7 +25,7 @@ pub mod video_export_state;
 pub use about_egg::AboutEggState;
 pub use audio_export_state::AudioExportDialogState;
 pub use autosave_recover_state::AutosaveRecoverDialogState;
-pub use batch_edit_state::{BatchEditDialogState, BatchEditOperation, parse_batch_edit_input};
+pub use batch_edit_state::BatchEditDialogState;
 pub use collaboration_state::{CollaborationDialogState, CollaborationViewState};
 pub use custom_precision_state::CustomPrecisionDialogState;
 pub use echo_cave::EchoCaveState;
