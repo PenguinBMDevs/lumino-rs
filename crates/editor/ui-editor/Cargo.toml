@@ -62,7 +62,6 @@ lumino-diagnostics = { workspace = true }
 lumino-midi-model = { workspace = true }
 rayon = { workspace = true }
 tracing = { workspace = true }
-once_cell = { workspace = true }
 im = { workspace = true }
 serde_json = { workspace = true }
 puffin = { workspace = true }

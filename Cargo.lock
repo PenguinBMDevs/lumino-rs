@@ -4431,9 +4431,6 @@ dependencies = [
  "lumino-core",
  "lumino-message",
  "lumino-note-core",
- "once_cell",
- "thiserror 2.0.20",
- "tracing",
 ]
 
 [[package]]
@@ -4454,7 +4451,6 @@ dependencies = [
  "lumino-note-core",
  "lumino-platform",
  "lumino-ui-core",
- "once_cell",
  "puffin",
  "rayon",
  "serde_json",
@@ -4477,7 +4473,6 @@ dependencies = [
  "lumino-core",
  "lumino-editor-state",
  "lumino-message",
- "once_cell",
  "pollster 0.4.0",
  "resvg",
  "serde",
@@ -4515,7 +4510,6 @@ dependencies = [
  "lumino-core",
  "lumino-extras",
  "lumino-message",
- "lumino-note-core",
  "lumino-platform",
  "tracing",
 ]
