@@ -57,6 +57,20 @@ fn test_freeze_bbox_covers_notes_only() {
 }
 
 #[test]
+fn test_offset_does_not_shift_frozen_track() {
+    // `offset` 只平移 tick 与 key；冻结集的音轨必须原地不动，
+    // 否则 `contains` 会落到不存在的视觉轨上（矩形与冻结集分叉）。
+    let mut sel = ArrangeSelection::new();
+    sel.freeze([(1u16, 300u32, 400u32, 60u8)]);
+    sel.offset(10, 5);
+
+    assert_eq!(sel.rects[0].track_low, 1, "矩形音轨不应随 delta_keys 变化");
+    assert_eq!(sel.rects[0].track_high, 1);
+    assert!(sel.contains(1, 310, 65), "tick/key 应已偏移，音轨保持 1");
+    assert!(!sel.contains(6, 310, 65), "冻结集不得被平移到音轨 6");
+}
+
+#[test]
 fn test_freeze_offset_keeps_exact_set_in_sync() {
     let mut sel = ArrangeSelection::new();
     sel.freeze([(0u16, 300u32, 400u32, 60u8)]);

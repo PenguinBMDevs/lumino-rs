@@ -297,7 +297,10 @@ impl ArrangeSelection {
         if let Some(frozen) = &mut self.frozen {
             frozen.transform(|track, start_tick, key| {
                 (
-                    (track as i32 + delta_keys).clamp(0, 127) as u16,
+                    // 音轨不属于 `offset` 的平移维度：矩形的 track 区间也不变。
+                    // 若这里跟随 `delta_keys`，冻结集会与矩形分叉，`contains`
+                    // 落到错误音轨（历史上无生产调用方，故未暴露）。
+                    track,
                     (start_tick as i64 + delta_ticks).max(0) as u32,
                     (key as i32 + delta_keys).clamp(0, 127) as u8,
                 )
