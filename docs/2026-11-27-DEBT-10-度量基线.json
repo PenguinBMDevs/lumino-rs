@@ -1,6 +1,6 @@
 {
-  "files_total": 2353,
-  "lines_total": 431499,
+  "files_total": 2349,
+  "lines_total": 430981,
   "files_over_600": [
     {
       "path": "crates/audio/midi-io/src/ui_sfx.rs",
@@ -202,7 +202,7 @@
     ],
     [
       "GpuSynth",
-      110
+      112
     ],
     [
       "Sidebar",
