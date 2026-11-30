@@ -81,51 +81,10 @@ impl GpuSynth {
             }
         }
 
-        let out_ok = out_res.unwrap_or(false);
-        if out_ok {
-            let slice = self.out_readback[p.out_slot].slice(..);
-            let mapped = match slice.get_mapped_range() {
-                Ok(mapped) => mapped,
-                Err(e) => {
-                    // 映射已建立但取范围失败时必须解映射，否则下一次提交会因
-                    // 「buffer is still mapped」被 wgpu 校验拒绝。
-                    safe_unmap(&self.out_readback[p.out_slot]);
-                    return Err(SynthError::Gpu(format!(
-                        "output readback map range failed: {e:?}"
-                    )));
-                }
-            };
-            let mut bytes = std::mem::take(&mut self.readback_out_scratch);
-            bytes.clear();
-            bytes.extend_from_slice(&mapped);
-            drop(mapped);
-            safe_unmap(&self.out_readback[p.out_slot]);
-            self.last_out = Some(bytes);
-        } else {
-            return Err(SynthError::Gpu("output readback map failed".into()));
-        }
-        let states_ok = states_res.unwrap_or(false);
-        if states_ok {
-            let rb = self.states_readback[p.states_slot].buffer();
-            let slice = rb.slice(..);
-            let mapped = match slice.get_mapped_range() {
-                Ok(mapped) => mapped,
-                Err(e) => {
-                    safe_unmap(rb);
-                    return Err(SynthError::Gpu(format!(
-                        "states readback map range failed: {e:?}"
-                    )));
-                }
-            };
-            let mut bytes = self.last_states.take().unwrap_or_default();
-            bytes.clear();
-            bytes.extend_from_slice(&mapped);
-            drop(mapped);
-            safe_unmap(rb);
-            self.last_states = Some(bytes);
-        } else {
-            return Err(SynthError::Gpu("states readback map failed".into()));
-        }
+        // 先 output 后 states：两次映射都在 poll 循环里完成，取数据顺序不影响
+        // 结果，但必须保持「取完即解映射」的成对关系。
+        self.collect_output_readback(p.out_slot, out_res.unwrap_or(false))?;
+        self.collect_states_readback(p.states_slot, states_res.unwrap_or(false))?;
 
         // Both readback buffers are free again; alternate the slots.
         self.out_readback_cur ^= 1;
@@ -136,6 +95,61 @@ impl GpuSynth {
         // only re-enter the free pool after the GPU releases them, so a chunk
         // can never be overwritten while in flight.
         self.belt.recall();
+        Ok(())
+    }
+
+    /// 取回 output 槽的映射数据并写入 `last_out`。
+    ///
+    /// `ok` 必须是本轮代际回调的结果；映射失败时先解映射再返回错误，否则
+    /// 下一次提交会因「buffer is still mapped」被 wgpu 校验拒绝。
+    fn collect_output_readback(&mut self, slot: usize, ok: bool) -> Result<(), SynthError> {
+        if !ok {
+            return Err(SynthError::Gpu("output readback map failed".into()));
+        }
+        let slice = self.out_readback[slot].slice(..);
+        let mapped = match slice.get_mapped_range() {
+            Ok(mapped) => mapped,
+            Err(e) => {
+                // 映射已建立但取范围失败时必须解映射，否则下一次提交会因
+                // 「buffer is still mapped」被 wgpu 校验拒绝。
+                safe_unmap(&self.out_readback[slot]);
+                return Err(SynthError::Gpu(format!(
+                    "output readback map range failed: {e:?}"
+                )));
+            }
+        };
+        let mut bytes = std::mem::take(&mut self.readback_out_scratch);
+        bytes.clear();
+        bytes.extend_from_slice(&mapped);
+        drop(mapped);
+        safe_unmap(&self.out_readback[slot]);
+        self.last_out = Some(bytes);
+        Ok(())
+    }
+
+    /// 取回 states 槽的映射数据并写入 `last_states`。取范围失败时同样先解
+    /// 映射，约束与 [`Self::collect_output_readback`] 一致。
+    fn collect_states_readback(&mut self, slot: usize, ok: bool) -> Result<(), SynthError> {
+        if !ok {
+            return Err(SynthError::Gpu("states readback map failed".into()));
+        }
+        let rb = self.states_readback[slot].buffer();
+        let slice = rb.slice(..);
+        let mapped = match slice.get_mapped_range() {
+            Ok(mapped) => mapped,
+            Err(e) => {
+                safe_unmap(rb);
+                return Err(SynthError::Gpu(format!(
+                    "states readback map range failed: {e:?}"
+                )));
+            }
+        };
+        let mut bytes = self.last_states.take().unwrap_or_default();
+        bytes.clear();
+        bytes.extend_from_slice(&mapped);
+        drop(mapped);
+        safe_unmap(rb);
+        self.last_states = Some(bytes);
         Ok(())
     }
 
