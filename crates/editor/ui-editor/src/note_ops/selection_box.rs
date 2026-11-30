@@ -189,7 +189,7 @@ fn selection_rects_from_ghost_scan(editor: &Editor, ghost: &GhostState) -> Vec<S
     let pending_copy = &editor.transient.pending_copy;
 
     // 逐音符 drag delta：pending 只对 pending.selected 里的音符叠加
-    let (drag_dt, drag_dk) = match edit_state {
+    let (drag_delta_tick, drag_delta_key) = match edit_state {
         EditState::Dragging { drag_state, .. } | EditState::DraggingSelection { drag_state } => {
             (drag_state.delta_tick, drag_state.delta_key)
         }
@@ -219,8 +219,8 @@ fn selection_rects_from_ghost_scan(editor: &Editor, ghost: &GhostState) -> Vec<S
             }
         } else if ghost.move_active {
             // 移动 ghost bounds（原件 + 移动 delta）
-            let mut dt = drag_dt;
-            let mut dk = drag_dk;
+            let mut dt = drag_delta_tick;
+            let mut dk = drag_delta_key;
             if let Some(pending) = pending
                 && i < pending.selected.len()
                 && pending.selected[i]

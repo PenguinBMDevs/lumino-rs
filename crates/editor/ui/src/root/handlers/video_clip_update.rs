@@ -51,9 +51,13 @@ impl Root {
 
     /// 剪辑面板内容真实时长（秒）：文档轨尾标换算，空工程回退画布默认
     pub(crate) fn clip_real_duration_secs(&self) -> f64 {
-        let v = &self.editor.editor_state.view;
+        let view = &self.editor.editor_state.view;
         let tempos = self.tempo_pairs();
-        crate::root::video_clip_math::duration_seconds(self.clip_real_total_ticks(), v.ppq, &tempos)
+        crate::root::video_clip_math::duration_seconds(
+            self.clip_real_total_ticks(),
+            view.ppq,
+            &tempos,
+        )
     }
 
     /// 剪辑面板是否处于首级入口（Renderer 分组且未进入子面板/瀑布流模式）
@@ -204,11 +208,13 @@ impl Root {
             }
             VideoClipAction::ClipPlayToggled => {
                 let content_secs = self.clip_timeline_content_secs();
-                let s = &mut self.state.video_clip;
-                s.clip_toggle_play();
+                let video_clip = &mut self.state.video_clip;
+                video_clip.clip_toggle_play();
                 // 已停在时间轴末尾时按播放 → 从 0 重新走，否则一按就停
-                if s.clip_playing && s.clip_position_secs >= content_secs - f32::EPSILON {
-                    s.clip_position_secs = 0.0;
+                if video_clip.clip_playing
+                    && video_clip.clip_position_secs >= content_secs - f32::EPSILON
+                {
+                    video_clip.clip_position_secs = 0.0;
                 }
                 true
             }

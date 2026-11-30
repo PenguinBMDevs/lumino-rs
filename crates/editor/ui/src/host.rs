@@ -222,8 +222,8 @@ impl Host {
     ///
     /// `Some(msg)` 显示消息，`None` 恢复默认"就绪"。悬停工具栏按钮时
     /// 优先显示按钮解释文字，悬停离开后恢复显示此消息。
-    pub fn set_status_message(&mut self, msg: Option<String>) {
-        self.root.statusbar.set_status_message(msg);
+    pub fn set_status_message(&mut self, status: Option<String>) {
+        self.root.statusbar.set_status_message(status);
     }
 
     /// 获取当前 wgpu 纹理格式（用于视频导出时匹配 ffmpeg `-pix_fmt`）
@@ -327,7 +327,7 @@ impl Host {
     }
 
     /// 路由消息：先检查直接处理，未处理则通过路由器分发
-    pub(crate) fn route_message(&mut self, msg: message::Message) {
+    pub(crate) fn route_message(&mut self, message: message::Message) {
         self.root.poll_midi_input();
         self.root.poll_pending_i2m();
         self.root.poll_material_scan();
@@ -338,14 +338,14 @@ impl Host {
         if !self.window_ctx.is_mouse_pressed {
             self.root.cancel_stale_material_follow();
         }
-        if let message::Message::Batch(messages) = msg {
-            for m in messages {
-                self.route_message(m);
+        if let message::Message::Batch(messages) = message {
+            for message in messages {
+                self.route_message(message);
             }
             return;
         }
-        if !self.root.try_handle_direct(&msg) {
-            self.message_router.route(&mut self.root, msg);
+        if !self.root.try_handle_direct(&message) {
+            self.message_router.route(&mut self.root, message);
         }
     }
 }

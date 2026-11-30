@@ -243,7 +243,7 @@ fn draw_right_end(
 ) -> Rect {
     // 右端「粗细」+ 齿轮。
     let thickness = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(BUTTON));
-    let resp = item_cell(
+    let response = item_cell(
         ui,
         icons,
         crate::icons::Icon::Thickness,
@@ -252,14 +252,14 @@ fn draw_right_end(
         model.thickness_selected,
         "lumino.tool-panel.thickness",
     );
-    let resp = resp.on_hover_text(&model.thickness_tooltip);
-    if resp.clicked() {
+    let response = response.on_hover_text(&model.thickness_tooltip);
+    if response.clicked() {
         toolbar_popup::push_action(ui.ctx(), ToolbarAction::ThicknessToggle);
     }
     x += BUTTON + SPACING;
 
     let gear = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(BUTTON));
-    let resp = item_cell(
+    let response = item_cell(
         ui,
         icons,
         crate::icons::Icon::Gear,
@@ -268,8 +268,8 @@ fn draw_right_end(
         false,
         "lumino.tool-panel.gear",
     );
-    let resp = crate::widgets::hover_text(resp, &model.gear_tooltip);
-    if resp.clicked() {
+    let response = crate::widgets::hover_text(response, &model.gear_tooltip);
+    if response.clicked() {
         toolbar_popup::push_action(ui.ctx(), ToolbarAction::OpenDrawSettings);
     }
     thickness

@@ -95,7 +95,7 @@ impl Editor {
             _ => {}
         }
 
-        let (drag_dt, drag_dk) = current_drag_delta(edit_state);
+        let (drag_delta_tick, drag_delta_key) = current_drag_delta(edit_state);
 
         // 复制模式：副本实例走预览通道，本方法禁用增量
         let any_copy =
@@ -115,8 +115,15 @@ impl Editor {
             else {
                 continue;
             };
-            let (tick, key) =
-                apply_ghost_delta(tick, key, drag_dt, drag_dk, pending, note_idx, max_key);
+            let (tick, key) = apply_ghost_delta(
+                tick,
+                key,
+                drag_delta_tick,
+                drag_delta_key,
+                pending,
+                note_idx,
+                max_key,
+            );
             out.push((note_idx, (tick, key, length)));
         }
         out
@@ -218,14 +225,14 @@ fn build_resize_end_ghost_positions(
 pub(super) fn apply_ghost_delta(
     tick: f32,
     key: u16,
-    drag_dt: i64,
-    drag_dk: i16,
+    drag_delta_tick: i64,
+    drag_delta_key: i16,
     pending: &Option<lumino_editor_state::DragState>,
     i: usize,
     max_key: u16,
 ) -> (f32, u16) {
-    let mut dt = drag_dt;
-    let mut dk = drag_dk;
+    let mut dt = drag_delta_tick;
+    let mut dk = drag_delta_key;
     if let Some(pending) = pending
         && i < pending.selected.len()
         && pending.selected[i]

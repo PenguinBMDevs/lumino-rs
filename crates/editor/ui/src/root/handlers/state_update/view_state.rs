@@ -10,12 +10,12 @@ impl Root {
         if self.editor.editor_state.is_vertical_roll {
             self.editor.set_vertical_time_scroll(x);
         } else {
-            let v = &self.editor.editor_state.view;
+            let view = &self.editor.editor_state.view;
             self.editor.set_scroll_x(
                 x,
-                v.keyboard_width,
+                view.keyboard_width,
                 self.editor.editor_state.canvas.size_x,
-                v.zoom_x,
+                view.zoom_x,
             );
         }
         true

@@ -142,7 +142,7 @@ fn collect_via_index(
         &mut indices_buf,
     );
 
-    let (drag_dt, drag_dk) = current_drag_delta(edit_state);
+    let (drag_delta_tick, drag_delta_key) = current_drag_delta(edit_state);
 
     let data = &editor.editor_state.data;
     // 2026-08 单一权威源：current_track_notes 返回 &[NoteEvent]（u32 tick/u8 key）
@@ -161,8 +161,8 @@ fn collect_via_index(
                     apply_ghost_delta(
                         note.start_tick as f32,
                         note.key as u16,
-                        drag_dt,
-                        drag_dk,
+                        drag_delta_tick,
+                        drag_delta_key,
                         pending,
                         i,
                         max_key,
@@ -231,7 +231,7 @@ fn collect_via_window(
     pending_copy: &Option<lumino_editor_state::DragState>,
     needs_ghost: bool,
 ) {
-    let (drag_dt, drag_dk) = current_drag_delta(edit_state);
+    let (drag_delta_tick, drag_delta_key) = current_drag_delta(edit_state);
     let data = &editor.editor_state.data;
     // 2026-08 单一权威源：current_track_notes 返回分块容器（u32 tick/u8 key）
     let track_notes = data.current_track_notes();
@@ -249,8 +249,8 @@ fn collect_via_window(
                 apply_ghost_delta(
                     note.start_tick as f32,
                     note.key as u16,
-                    drag_dt,
-                    drag_dk,
+                    drag_delta_tick,
+                    drag_delta_key,
                     pending,
                     i,
                     max_key,
