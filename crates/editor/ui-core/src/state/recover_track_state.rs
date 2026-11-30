@@ -25,7 +25,7 @@ pub struct RecoverTrackEntry {
     pub channel: u8,
     /// 音符总数
     pub note_count: u64,
-    /// 删除时间（ISO 8601 格式字符串）
+    /// 删除时间标签：`ts:<unix秒>`（旧缓存可能是纯数字或其他文本）
     pub deleted_at: String,
     /// 在 sidebar.tracks 中的原始位置索引
     pub original_index: usize,

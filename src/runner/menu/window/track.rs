@@ -64,7 +64,7 @@ impl RunnerInner {
             port: payload.port,
             channel: payload.channel,
             note_count,
-            deleted_at: now_iso8601(),
+            deleted_at: deleted_at_tag(),
             original_index: payload.original_index,
             is_drum: payload.is_drum,
             max_tick: payload.max_tick,
@@ -267,8 +267,12 @@ fn build_payload_from_deleted(
     }
 }
 
-/// 生成当前时间的 ISO 8601 字符串（用于 deleted_at 字段）
-fn now_iso8601() -> String {
+/// 生成 `deleted_at` 的存储标签（`ts:<unix秒>`）
+///
+/// 名字必须如实描述输出：这里**不是** ISO 8601。该格式已随旧缓存落盘，
+/// 因此只修正语义与命名，输出字节保持不变（读取端兼容见
+/// `lumino_project::parse_deleted_at_secs`）。
+fn deleted_at_tag() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)

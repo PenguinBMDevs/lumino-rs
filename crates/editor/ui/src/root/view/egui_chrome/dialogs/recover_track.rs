@@ -26,7 +26,7 @@ impl crate::root::Root {
                 .enumerate()
                 .map(|(index, entry)| RecoverTrackRowModel {
                     filename: entry.filename.clone(),
-                    deleted_at: entry.deleted_at.clone(),
+                    deleted_at: lumino_project::format_deleted_at_tag(&entry.deleted_at),
                     note_count: entry.note_count.to_string(),
                     selected: state.selected_index == Some(index),
                 })
