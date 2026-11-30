@@ -42,8 +42,18 @@ fn test_freeze_bbox_covers_notes_only() {
     // 冻结后矩形为紧致边界（显示/命中用），四项并集
     let mut sel = ArrangeSelection::new();
     sel.freeze([(2u16, 100u32, 200u32, 60u8), (2, 400, 500, 72)]);
-    let (ts, te, kl, kh, tl, th) = sel.rects[0];
-    assert_eq!((ts, te, kl, kh, tl, th), (100, 500, 60, 72, 2, 2));
+    let rect = sel.rects[0];
+    assert_eq!(
+        (
+            rect.tick_start,
+            rect.tick_end,
+            rect.key_low,
+            rect.key_high,
+            rect.track_low,
+            rect.track_high,
+        ),
+        (100, 500, 60, 72, 2, 2)
+    );
 }
 
 #[test]

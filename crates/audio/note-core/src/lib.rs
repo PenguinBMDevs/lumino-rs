@@ -13,7 +13,7 @@ pub mod note;
 pub mod note_store;
 pub mod spatial_index;
 
-pub use arrange_selection::ArrangeSelection;
+pub use arrange_selection::{ArrangeSelection, SelectionRect, TickKeyRect};
 pub use automation::curve::{MAX_BEND_SAMPLE_EVENTS, bezier_value};
 pub use automation::{
     AutomationEdit, AutomationEvent, AutomationLane, AutomationTarget, SegmentShape,

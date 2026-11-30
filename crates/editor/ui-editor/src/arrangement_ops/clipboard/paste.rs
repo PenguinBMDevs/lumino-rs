@@ -184,7 +184,7 @@ impl Editor {
         }
         let mut min_visual = usize::MAX;
         for rect in &selection.rects {
-            let v = rect.4 as usize;
+            let v = rect.track_low as usize;
             if v < min_visual {
                 min_visual = v;
             }

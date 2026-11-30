@@ -4,6 +4,7 @@
 
 use crate::{EditState, Editor};
 use lumino_editor_state::SelectionSet;
+use lumino_note_core::arrange_selection::TickKeyRect;
 
 use crate::note_ops::Bounds;
 
@@ -163,24 +164,33 @@ fn apply_selection_delta(
     new_max_k: u16,
 ) {
     let (old_min_t, old_max_t, old_min_k, old_max_k) = old_bounds;
-    let mut delta_rects: Vec<(f32, f32, u16, u16)> = Vec::with_capacity(8);
+    let mut delta_rects: Vec<TickKeyRect> = Vec::with_capacity(8);
+    let old_rect = TickKeyRect {
+        tick_start: old_min_t,
+        tick_end: old_max_t,
+        key_low: old_min_k,
+        key_high: old_max_k,
+    };
+    let new_rect = TickKeyRect {
+        tick_start: new_min_t,
+        tick_end: new_max_t,
+        key_low: new_min_k,
+        key_high: new_max_k,
+    };
 
     // 减少区域（old 里有，new 里没有）
-    rect_subtract(
-        old_min_t,
-        old_max_t,
-        old_min_k,
-        old_max_k,
-        new_min_t,
-        new_max_t,
-        new_min_k,
-        new_max_k,
-        &mut delta_rects,
-    );
+    rect_subtract(old_rect, new_rect, &mut delta_rects);
 
     let mut remove_list: Vec<usize> = Vec::new();
-    for &(t_min, t_max, k_min, k_max) in &delta_rects {
-        query_rect_indices(editor, t_min, t_max, k_min, k_max, &mut remove_list);
+    for rect in &delta_rects {
+        query_rect_indices(
+            editor,
+            rect.tick_start,
+            rect.tick_end,
+            rect.key_low,
+            rect.key_high,
+            &mut remove_list,
+        );
     }
     // 跨边界长音符保护（重叠语义 × 矩形差集的固有缺陷）：
     // 差集按「矩形相减」切薄条，而命中语义是「与选框**重叠**」。一条跨越 remove
@@ -212,21 +222,18 @@ fn apply_selection_delta(
     delta_rects.clear();
 
     // 新增区域（new 里有，old 里没有）
-    rect_subtract(
-        new_min_t,
-        new_max_t,
-        new_min_k,
-        new_max_k,
-        old_min_t,
-        old_max_t,
-        old_min_k,
-        old_max_k,
-        &mut delta_rects,
-    );
+    rect_subtract(new_rect, old_rect, &mut delta_rects);
 
     let mut added_indices: Vec<usize> = Vec::new();
-    for &(t_min, t_max, k_min, k_max) in &delta_rects {
-        query_rect_indices(editor, t_min, t_max, k_min, k_max, &mut added_indices);
+    for rect in &delta_rects {
+        query_rect_indices(
+            editor,
+            rect.tick_start,
+            rect.tick_end,
+            rect.key_low,
+            rect.key_high,
+            &mut added_indices,
+        );
     }
     let added = added_indices.len();
     for i in added_indices {
@@ -255,49 +262,56 @@ fn apply_selection_delta(
 ///
 /// 调用方另需注意：差集是「矩形相减」，而命中语义是「重叠」——跨越 remove 薄条
 /// 且同时与新选框重叠的长音符会落在差集里，需由 `apply_selection_delta` 二次过滤。
-#[allow(clippy::too_many_arguments)]
-fn rect_subtract(
-    outer_t_min: f32,
-    outer_t_max: f32,
-    outer_k_min: u16,
-    outer_k_max: u16,
-    inner_t_min: f32,
-    inner_t_max: f32,
-    inner_k_min: u16,
-    inner_k_max: u16,
-    result: &mut Vec<(f32, f32, u16, u16)>,
-) {
-    // Clamp inner to outer bounds
-    let ic_t_min = inner_t_min.max(outer_t_min);
-    let ic_t_max = inner_t_max.min(outer_t_max);
-    let ic_k_min = inner_k_min.max(outer_k_min);
-    let ic_k_max = inner_k_max.min(outer_k_max);
+fn rect_subtract(outer: TickKeyRect, inner: TickKeyRect, result: &mut Vec<TickKeyRect>) {
+    // 把 inner 夹到 outer 边界内
+    let clamped = TickKeyRect {
+        tick_start: inner.tick_start.max(outer.tick_start),
+        tick_end: inner.tick_end.min(outer.tick_end),
+        key_low: inner.key_low.max(outer.key_low),
+        key_high: inner.key_high.min(outer.key_high),
+    };
 
     // 无重叠 → 整个 outer 都是差集。
-    // key 轴为闭区间：单行重叠（ic_k_min == ic_k_max）**算重叠**，必须继续切 strip。
+    // key 轴为闭区间：单行重叠（clamped.key_low == clamped.key_high）**算重叠**，必须继续切 strip。
     // 写成 `>=` 会把单行交集误判为无重叠——虽因 remove+add 互相抵消而不产生错误结果，
     // 但会使增量退化为整框查询，并掩盖下方 strip 的 ±1 语义。
-    if ic_t_min >= ic_t_max || ic_k_min > ic_k_max {
-        result.push((outer_t_min, outer_t_max, outer_k_min, outer_k_max));
+    if clamped.tick_start >= clamped.tick_end || clamped.key_low > clamped.key_high {
+        result.push(outer);
         return;
     }
 
-    // 上 strip（outer 在 ic 上方的部分，对应更小的 key 值）：[outer_k_min, ic_k_min - 1]
-    // key 闭区间 ⇒ 必须 -1，否则与 inner 重叠一行；前提 ic_k_min > outer_k_min ⇒ 不会下溢
-    if ic_k_min > outer_k_min {
-        result.push((outer_t_min, outer_t_max, outer_k_min, ic_k_min - 1));
+    // 上 strip（outer 在 clamped 上方的部分，对应更小的 key 值）：[outer.key_low, clamped.key_low - 1]
+    // key 闭区间 ⇒ 必须 -1，否则与 inner 重叠一行；前提 clamped.key_low > outer.key_low ⇒ 不会下溢
+    if clamped.key_low > outer.key_low {
+        result.push(TickKeyRect {
+            key_high: clamped.key_low - 1,
+            ..outer
+        });
     }
-    // 下 strip（outer 在 ic 下方的部分，对应更大的 key 值）：[ic_k_max + 1, outer_k_max]
-    if ic_k_max < outer_k_max {
-        result.push((outer_t_min, outer_t_max, ic_k_max + 1, outer_k_max));
+    // 下 strip（outer 在 clamped 下方的部分，对应更大的 key 值）：[clamped.key_high + 1, outer.key_high]
+    if clamped.key_high < outer.key_high {
+        result.push(TickKeyRect {
+            key_low: clamped.key_high + 1,
+            ..outer
+        });
     }
-    // 左 strip（outer 在 ic 左侧、上下之间）
-    if ic_t_min > outer_t_min {
-        result.push((outer_t_min, ic_t_min, ic_k_min, ic_k_max));
+    // 左 strip（outer 在 clamped 左侧、上下之间）
+    if clamped.tick_start > outer.tick_start {
+        result.push(TickKeyRect {
+            tick_end: clamped.tick_start,
+            key_low: clamped.key_low,
+            key_high: clamped.key_high,
+            ..outer
+        });
     }
-    // 右 strip（outer 在 ic 右侧、上下之间）
-    if ic_t_max < outer_t_max {
-        result.push((ic_t_max, outer_t_max, ic_k_min, ic_k_max));
+    // 右 strip（outer 在 clamped 右侧、上下之间）
+    if clamped.tick_end < outer.tick_end {
+        result.push(TickKeyRect {
+            tick_start: clamped.tick_end,
+            key_low: clamped.key_low,
+            key_high: clamped.key_high,
+            ..outer
+        });
     }
 }
 

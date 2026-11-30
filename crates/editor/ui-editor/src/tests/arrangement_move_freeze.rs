@@ -11,6 +11,7 @@
 use crate::Editor;
 use crate::note::Note;
 use crate::tests::test_helpers::seed_notes;
+use lumino_note_core::arrange_selection::SelectionRect;
 
 /// 音轨音符值列表 `(start_tick, key)`（升序，按值断言避免索引漂移干扰）
 fn track_values(editor: &Editor, track: usize) -> Vec<(u32, u8)> {
@@ -82,7 +83,7 @@ fn test_arrangement_move_freezes_selection_without_friendly_fire() {
     // 矩形降级为紧致边界（显示 / 命中用）
     assert_eq!(
         selection.rects,
-        vec![(1100, 1400, 60, 60, 0, 0)],
+        vec![SelectionRect::new(1100, 1400, 60, 60, 0, 0)],
         "选择矩形应为移动后音符的紧致边界"
     );
 
@@ -171,7 +172,10 @@ fn test_arrangement_move_without_hits_keeps_selection() {
     assert_eq!(moved, 0, "无命中音符时不移动");
     let selection = &editor.editor_state.data.arrange_selection;
     assert!(selection.frozen().is_none(), "不应产生冻结集");
-    assert_eq!(selection.rects, vec![(2000, 3000, 0, 127, 0, 0)]);
+    assert_eq!(
+        selection.rects,
+        vec![SelectionRect::new(2000, 3000, 0, 127, 0, 0)]
+    );
 }
 
 /// 视觉音轨映射：冻结条目必须记录**视觉位置**（侧边栏顺序），与 `contains` 同空间
@@ -216,7 +220,7 @@ fn test_freeze_uses_visual_track_position() {
     assert!(!selection.contains(1, 100, 60));
     assert_eq!(
         selection.rects,
-        vec![(100, 200, 60, 60, 2, 2)],
+        vec![SelectionRect::new(100, 200, 60, 60, 2, 2)],
         "紧致边界同样按视觉位置给出"
     );
 }
@@ -262,7 +266,7 @@ fn test_arrange_speed_change_freezes_selection() {
     );
     assert_eq!(
         selection.rects,
-        vec![(0, 300, 60, 64, 0, 0)],
+        vec![SelectionRect::new(0, 300, 60, 64, 0, 0)],
         "选择矩形应为变速后音符的紧致边界"
     );
 

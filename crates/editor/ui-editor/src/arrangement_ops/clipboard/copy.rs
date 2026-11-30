@@ -130,11 +130,11 @@ fn collect_selected_notes_for_clipboard(editor: &Editor) -> Vec<(usize, NoteEven
     // 去重：同一音符可能因重叠矩形被多次命中（用值做幂等键，无 ID）
     let mut seen: std::collections::HashSet<(usize, u32, u32, u8, u8, u8)> =
         std::collections::HashSet::new();
-    for &(ts, te, _kl, _kh, tl, th) in &selection.rects {
-        for v in tl..=th {
+    for rect in &selection.rects {
+        for v in rect.track_low..=rect.track_high {
             let doc_track = editor_data.document_track_at(v as usize);
             let notes = editor_data.track_notes(doc_track);
-            let (lo, hi) = notes.window_range(ts, te, 0);
+            let (lo, hi) = notes.window_range(rect.tick_start, rect.tick_end, 0);
             for (_, note_event) in notes.iter_window(lo, hi) {
                 if selection.contains(v, note_event.start_tick, note_event.key)
                     && seen.insert((
