@@ -141,6 +141,25 @@ cargo clippy --fix
 - Types: PascalCase
 - Functions/variables: snake_case
 - Constants: UPPER_SNAKE_CASE
+- Units (new fields and parameters):
+  - a position on the timeline uses `_tick` (`start_tick`, `end_tick`, `origin_tick`, `current_tick`)
+  - a length or a count uses `_ticks` (`duration_ticks`, `total_ticks`, `step_ticks`)
+  - other units use `_beats` / `_samples` / `_secs` / `_ms`
+  - never a bare `duration` or `time` for a new domain quantity; `len` is for container length only
+- `track` vocabulary (new public API):
+  - document / stable index: `track_id` (matches `MidiDocument` and `LmtrackData`)
+  - sidebar visual position: `visual_position` / `visual_pos` (matches `visual_position_of`)
+  - `document_track` only for a local that contrasts with `visual_pos`; do not introduce `visual_track`
+- `key` vocabulary (new field declarations only):
+  - pitch: `note_key` / `pitch`; key signature: `key_signature`; shortcut: `shortcut_key`
+  - existing public fields such as `NoteEvent.key` are not renamed by this rule
+- Messages: an application message is `message`, a MIDI message is `midi_message`, status text is `status`
+- Spell `config` and `response` in full; do not introduce new `cfg` / `resp`
+- No new type suffixes such as `tick_u32` / `key_u8`, and no new non-mathematical single-letter names
+- Renaming a persisted field requires `#[serde(alias = "...")]`, a legacy-project regression run and a
+  format decision; the DSP read-only zone is never renamed
+- These are review conventions, not a CI gate: `similar_names` is deliberately not enabled in
+  `[workspace.lints.clippy]`, where only `mod_module_files` and `unwrap_used` are denied
 
 ### Imports
 ```rust
