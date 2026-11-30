@@ -244,8 +244,8 @@ fn replace_bar_placeholders(
     let zeroes = cfg.padding_zeroes;
 
     let ticks = format_int(tick as u64, cfg.ticks_pad, use_comma, zeroes);
-    let tticks = format_int(total_ticks as u64, cfg.ticks_pad, use_comma, zeroes);
-    let rticks = format_int(
+    let total_ticks_text = format_int(total_ticks as u64, cfg.ticks_pad, use_comma, zeroes);
+    let remaining_ticks_text = format_int(
         total_ticks.saturating_sub(tick) as u64,
         cfg.ticks_pad,
         use_comma,
@@ -262,8 +262,8 @@ fn replace_bar_placeholders(
 
     for (key, val) in [
         ("{currticks}", ticks.as_str()),
-        ("{totalticks}", tticks.as_str()),
-        ("{remticks}", rticks.as_str()),
+        ("{totalticks}", total_ticks_text.as_str()),
+        ("{remticks}", remaining_ticks_text.as_str()),
         ("{currbars}", bars.as_str()),
         ("{totalbars}", tbars.as_str()),
         ("{rembars}", rbars.as_str()),
@@ -297,8 +297,8 @@ fn replace_progress_placeholders(
     let zeroes = cfg.padding_zeroes;
 
     let frames = format_int(curr_frames, cfg.frames_pad, use_comma, zeroes);
-    let tframes = format_int(total_frames, cfg.frames_pad, use_comma, zeroes);
-    let rframes = format_int(rem_frames, cfg.frames_pad, use_comma, zeroes);
+    let total_frames_text = format_int(total_frames, cfg.frames_pad, use_comma, zeroes);
+    let remaining_frames_text = format_int(rem_frames, cfg.frames_pad, use_comma, zeroes);
 
     let avgnps = format!("{avg_nps:.2}");
     let notep = format_percent(st.note_count as f64, total_notes as f64);
@@ -311,8 +311,8 @@ fn replace_progress_placeholders(
         ("{tsd}", tsd.to_string().as_str()),
         ("{avgnps}", avgnps.as_str()),
         ("{currframes}", frames.as_str()),
-        ("{totalframes}", tframes.as_str()),
-        ("{remframes}", rframes.as_str()),
+        ("{totalframes}", total_frames_text.as_str()),
+        ("{remframes}", remaining_frames_text.as_str()),
         ("{notep}", notep.as_str()),
         ("{tickp}", tickp.as_str()),
         ("{timep}", timep.as_str()),
