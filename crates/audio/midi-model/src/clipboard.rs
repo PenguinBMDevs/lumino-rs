@@ -27,12 +27,16 @@ pub const CLIP_VERSION: u8 = 1;
 pub struct ClipRecord {
     /// 相对 `origin_tick` 的 tick 偏移（编码时按 MIDI 风格做 delta 累积为绝对偏移）
     pub tick_offset: u32,
-    /// 相对 `origin_key` 的键偏移（0-127，u8 足够）
+    /// 音符时长（tick）：`end_tick - start_tick`
     pub length: u32,
+    /// 相对 `origin_key` 的键偏移（0-127，u8 足够）
     pub key_offset: u8,
     pub velocity: u8,
     pub channel: u8,
-    /// 目标音轨（绝对文档轨索引）
+    /// 相对锚点**视觉轨**的偏移（不是文档轨索引）
+    ///
+    /// 钢琴卷帘为单轨编辑器，恒写 0；走带写 `visual - origin_visual`。
+    /// 绝对落轨由粘贴端结合载荷锚点解析，`record_to_note_event` 不消费本字段。
     pub track: u16,
 }
 
@@ -60,10 +64,15 @@ impl ClipRecord {
 /// 剪贴板载荷头（解码后回传的元数据）
 #[derive(Debug, Clone, Copy)]
 pub struct ClipMeta {
+    /// 源工程 PPQN（供粘贴端一致性重采样）
     pub division: u16,
+    /// `ClipRecord::tick_offset` 的锚点绝对 tick
     pub origin_tick: u32,
+    /// `ClipRecord::key_offset` 的锚点音高
     pub origin_key: u8,
+    /// 锚点视觉轨；走带二进制子格式复用为哨兵值以区分载荷来源
     pub track_hint: u16,
+    /// 记录总数（来自载荷头，属不可信字段，容量需按载荷长度夹紧）
     pub count: u32,
 }
 
