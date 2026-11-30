@@ -229,12 +229,12 @@ pub fn prefix_counts_layered(
             acc = acc.saturating_add(counts[k]);
         }
     }
-    let mut o = 0u32;
+    let mut offset = 0u32;
     for k in 0..key_count {
-        offsets[k] = o;
-        o = o.saturating_add(counts[k]);
+        offsets[k] = offset;
+        offset = offset.saturating_add(counts[k]);
     }
-    offsets[key_count] = o;
+    offsets[key_count] = offset;
     (offsets, bases, acc as usize)
 }
 
