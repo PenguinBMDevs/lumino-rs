@@ -72,6 +72,7 @@ impl Host {
             root,
             canvas_input: lumino_ui_editor::grid::GridInteractionState::default(),
             egui_editor_texture: None,
+            canvas_cursor: None,
             last_frame_time: Instant::now(),
             last_fps_update: Instant::now(),
             last_midi_devices_scan: None,

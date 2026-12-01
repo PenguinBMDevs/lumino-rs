@@ -27,6 +27,7 @@ impl Host {
         let logical_height = size.height as f32 / pixels_per_point;
         let (model, content_area, window_area) =
             self.overlay_geometry(logical_width, logical_height);
+        let canvas_hit = self.canvas_hit_model();
         let (shape_drawer, shape_canvas) = self.shape_overlay_panels(logical_width, logical_height);
         let (video_export, audio_export) =
             self.export_overlay_panels(&model, logical_width, logical_height);
@@ -82,6 +83,7 @@ impl Host {
             velocity_panel: self.root.velocity_panel_model(),
             render_preview: self.root.waterfall_player.view.clone(),
             editor_texture: self.egui_editor_texture.clone(),
+            canvas_hit,
             events,
             focused,
             clear,

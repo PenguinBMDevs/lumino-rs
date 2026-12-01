@@ -68,6 +68,8 @@ pub(super) struct OverlayFrame<'a> {
     renderer_panel: Option<lumino_ui_egui::renderer_panel::RendererPanelModel>,
     /// 编辑器画布（卷帘 / 走带）离屏纹理；`Some` 时 egui 整窗采样它作底层。
     editor_texture: Option<std::sync::Arc<wgpu::TextureView>>,
+    /// 画布命中模型：矩形 + 光标；`Some` 时 egui 用 hover `Response` 承载光标。
+    canvas_hit: Option<lumino_ui_egui::chrome::CanvasHitModel>,
     /// 走带标尺模型；`Some` 且开关打开时由 egui 绘制。
     arrangement: Option<lumino_ui_egui::chrome::ArrangementModel>,
     /// 遮罩参数面板；`Some` 时由 egui 绘制并接管输入。

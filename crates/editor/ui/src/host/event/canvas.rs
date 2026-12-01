@@ -170,9 +170,11 @@ impl Host {
     fn refresh_canvas_cursor(&mut self) {
         let canvas = &self.root.editor.editor_state.canvas;
         let Some(position) = self.window_ctx.cursor_position else {
+            self.canvas_cursor = None;
             return;
         };
         if self.egui_owns_pointer() {
+            self.canvas_cursor = None;
             return;
         }
         let bounds = lumino_ui_core::geom::Rectangle::new(
@@ -193,6 +195,9 @@ impl Host {
                 cursor,
             )
         };
+        // 同一条 `Interaction` 有两个落地目标：窗口光标（本函数）与 egui 的
+        // 画布 hover `Response`（随帧下发，`egui` 拥有平台输出的光标）。
+        self.canvas_cursor = Some(crate::host::convert::interaction_to_egui(interaction));
         self.apply_cursor_interaction(interaction);
     }
 

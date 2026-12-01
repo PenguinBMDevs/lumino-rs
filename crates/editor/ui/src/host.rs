@@ -76,6 +76,11 @@ pub struct Host {
     /// 编辑器画布（卷帘 / 走带）离屏纹理视图；`Some` 时 egui 采样它作底层，
     /// 并跳过 gfx → surface 的直接 blit。
     pub(crate) egui_editor_texture: Option<std::sync::Arc<wgpu::TextureView>>,
+    /// 画布当前应有的光标（`None` = 指针不在画布上 / 被 egui 占用）。
+    ///
+    /// 由 [`Self::refresh_canvas_cursor`] 在事件路径上算出，随帧下发给 egui：
+    /// 画布不是 widget，用一个 `Sense::hover()` 的 `Response` 承载光标语义。
+    pub(crate) canvas_cursor: Option<egui::CursorIcon>,
     /// 上一帧时间
     pub(crate) last_frame_time: Instant,
     /// 上次 FPS 更新时间

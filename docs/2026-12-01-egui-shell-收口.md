@@ -98,13 +98,13 @@
 
 ## 五、阶段划分
 
-| 阶段 | 内容 | 验收 |
+| 阶段 | 内容 | 状态 |
 |---|---|---|
-| P1 | `ui-runtime` 引入 `egui-winit`，新增 `EguiInput` 包装（不接线） | `cargo check -p lumino-ui-runtime` |
-| P2 | 主窗接线：事件走 `EguiInput`，`Host` 收 `RawInput`，`commands` 交给剪贴板 | `nextest -p lumino-rs --lib` + 手工冒烟 |
-| P3 | 对话框 / 浮窗接线；删除 `OverlayInput` / `input_scale` / `wants_keyboard` 缓存 | `nextest -p lumino-dialog -p lumino-rs --lib` |
-| P4 | 画布 hover `Response`；`PlatformOutput` 全量交 `egui-winit`；删除 `ime.rs` / `apply_egui_cursor` | `nextest -p lumino-ui` + 光标 / 输入法手工冒烟 |
-| P5 | 命名 `Overlay*` → `Shell*`；`clear` 改必选；文档与注释校正 | `clippy -D warnings` + 全量 scoped nextest |
+| P1 | `ui-runtime` 引入 `egui-winit`，新增 `EguiInput` 包装（不接线） | ✅ `9232ae20` |
+| P2 | 画布 hover `Response` + 光标通道（行为不变，为 egui 接管光标铺路） | ✅ `b545536b` |
+| P3 | 三个窗口接入 `EguiInput`：事件翻译 + `RawInput` 进 `Host`；删除 `OverlayInput` / `clock.rs` | 待做 |
+| P4 | `PlatformOutput` 全量交 `egui-winit`：剪贴板 / OpenUrl / IME / 光标；删除 `ime.rs` / `apply_egui_cursor` / `apply_cursor_interaction` | 待做 |
+| P5 | 命名 `Overlay*` → `Shell*`；`clear` 改必选；文档与注释校正 | 待做 |
 
 每个阶段独立提交，提交前跑：
 
@@ -113,6 +113,10 @@ cargo fmt
 cargo clippy -p <改动 crate> --all-targets -- -D warnings
 cargo nextest run -p <改动 crate>
 ```
+
+`lumino-ui-runtime` 目前没有默认测试（探针测试在 `probe` 特性下），
+本 crate 的验收用 `cargo nextest run -p lumino-ui-runtime --no-tests pass`，
+真正的行为覆盖落在 P3 / P4 的 `lumino-ui` / `lumino-dialog` / `lumino-rs` 用例。
 
 ## 六、不做
 

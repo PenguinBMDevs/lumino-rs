@@ -155,6 +155,8 @@ impl EguiOverlay {
         // 外壳是不透明 band，颜色必须跟随当前主题（默认配置是 Light）。
         lumino_ui_egui::theme::set_palette(frame.palette);
         self.sync_external_textures(&frame);
+        // 画布 hover 响应：矩形与光标由宿主算出，egui 负责落到 `platform_output`。
+        lumino_ui_egui::chrome::set_canvas_hit(&self.ctx, frame.canvas_hit);
         self.apply_dpi(frame.pixels_per_point);
 
         let logical = [

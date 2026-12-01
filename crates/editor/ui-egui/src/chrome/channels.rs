@@ -118,6 +118,29 @@ pub(super) fn base_texture(ctx: &egui::Context) -> Option<egui::TextureId> {
         .flatten()
 }
 
+/// 画布命中模型：编辑器画布矩形 + 该处应有的系统光标。
+///
+/// 只用于让 egui 拥有光标（`Response::on_hover_cursor`）。画布的按下 / 拖拽
+/// 仍由宿主翻译成 `CanvasEvent`，不改成 widget 交互（亿级音符不走 widget 布局）。
+#[derive(Clone, Copy, Debug)]
+pub struct CanvasHitModel {
+    /// 编辑器画布矩形（逻辑点）。
+    pub rect: egui::Rect,
+    /// 指针落在该矩形内时应使用的光标。
+    pub cursor: egui::CursorIcon,
+}
+
+/// 记录本帧画布命中模型（`None` = 画布不在屏幕上 / 指针被 egui 占用）。
+pub fn set_canvas_hit(ctx: &egui::Context, model: Option<CanvasHitModel>) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("lumino.canvas-hit"), model));
+}
+
+/// 取本帧画布命中模型。
+pub(super) fn canvas_hit(ctx: &egui::Context) -> Option<CanvasHitModel> {
+    ctx.data(|d| d.get_temp::<Option<CanvasHitModel>>(egui::Id::unique("lumino.canvas-hit")))
+        .flatten()
+}
+
 /// 时间轴动作通道（一帧可多条）。
 const VIDEO_TIMELINE_ACTION_ID: &str = "lumino.video-timeline.action";
 
