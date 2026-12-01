@@ -15,8 +15,7 @@ impl Host {
         frame: &wgpu::SurfaceTexture,
         view: &wgpu::TextureView,
         clear: Option<wgpu::Color>,
-        egui_events: Vec<egui::Event>,
-        egui_focused: bool,
+        egui_input: egui::RawInput,
     ) {
         let format = frame.texture.format();
         let size = self.render_ctx.viewport.physical_size();
@@ -33,9 +32,6 @@ impl Host {
             self.export_overlay_panels(&model, logical_width, logical_height);
         let palette = self.root.egui_palette();
         let waterfall = self.waterfall_overlay_texture();
-        // 取走本帧累积的指针 / 滚轮 / 修饰键 / 焦点事件。
-        let events = egui_events;
-        let focused = egui_focused;
         // Device/Queue 是 Arc 句柄，克隆避免与 `egui_overlay` 的可变借用冲突。
         let device = self.render_ctx.device.clone();
         let queue = self.render_ctx.queue.clone();
@@ -84,8 +80,7 @@ impl Host {
             render_preview: self.root.waterfall_player.view.clone(),
             editor_texture: self.egui_editor_texture.clone(),
             canvas_hit,
-            events,
-            focused,
+            input: egui_input,
             clear,
         };
         self.present_overlay_frame(overlay_frame, logical_width);
@@ -97,10 +92,11 @@ impl Host {
     fn present_overlay_frame(&mut self, frame: OverlayFrame<'_>, logical_width: f32) {
         // 动作按逻辑点换算命中区域，IME 锚点按物理像素换算，二者共用本帧 DPI。
         let pixels_per_point = frame.pixels_per_point;
+        let egui_ctx = self.egui_ctx.clone();
         let overlay = self
             .render_ctx
             .egui_overlay
-            .get_or_insert_with(|| EguiOverlay::new(frame.device, frame.format));
+            .get_or_insert_with(|| EguiOverlay::new(frame.device, frame.format, egui_ctx));
         let overlay_output = overlay.draw(frame);
         // 各通道动作统一取走并分发（`actions.rs`）。
         let actions = actions::OverlayActions::take(&overlay.ctx);
@@ -292,14 +288,6 @@ impl Host {
             .ctx
             .layer_id_at(pos)
             .is_some_and(|layer| layer.order != egui::Order::Background)
-    }
-
-    /// egui 本帧是否正在编辑文本（下一帧键盘事件只给它）。
-    pub fn egui_wants_keyboard(&self) -> bool {
-        self.render_ctx
-            .egui_overlay
-            .as_ref()
-            .is_some_and(|overlay| overlay.ctx.text_edit_focused())
     }
 
     /// 把 egui 的 IME 锚点应用到系统窗口。

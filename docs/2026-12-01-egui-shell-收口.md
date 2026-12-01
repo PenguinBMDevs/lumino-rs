@@ -102,7 +102,7 @@
 |---|---|---|
 | P1 | `ui-runtime` 引入 `egui-winit`，新增 `EguiInput` 包装（不接线） | ✅ `9232ae20` |
 | P2 | 画布 hover `Response` + 光标通道（行为不变，为 egui 接管光标铺路） | ✅ `b545536b` |
-| P3 | 三个窗口接入 `EguiInput`：事件翻译 + `RawInput` 进 `Host`；删除 `OverlayInput` / `clock.rs` | 待做 |
+| P3 | 三个窗口接入 `EguiInput`：事件翻译 + `RawInput` 进 `Host`；删除 `OverlayInput` / `clock.rs` | ✅ 本提交 |
 | P4 | `PlatformOutput` 全量交 `egui-winit`：剪贴板 / OpenUrl / IME / 光标；删除 `ime.rs` / `apply_egui_cursor` / `apply_cursor_interaction` | 待做 |
 | P5 | 命名 `Overlay*` → `Shell*`；`clear` 改必选；文档与注释校正 | 待做 |
 

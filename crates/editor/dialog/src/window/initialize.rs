@@ -92,6 +92,15 @@ impl DialogWindow {
         // `DialogManager::update` 调用）——那时同帧的内容注入也已完成。
         self.ui = Some(ui);
 
+        // egui 输入 / 输出桥：在 Host 建好后创建，复用同一个 ctx。
+        if let Some(ui) = self.ui.as_ref() {
+            self.egui_input = Some(lumino_ui_runtime::EguiInput::new(
+                ui.egui_context(),
+                &self.window,
+                None,
+            ));
+        }
+
         Ok(())
     }
 }

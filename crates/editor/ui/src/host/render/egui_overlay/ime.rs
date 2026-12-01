@@ -47,15 +47,3 @@ pub(super) fn apply_ime_to_window(
     let (position, size) = ime_cursor_area(ime.cursor_rect, pixels_per_point);
     window.set_ime_cursor_area(position, size);
 }
-
-/// 指针事件的坐标除数。
-///
-/// 布局与绘制都以 `pixels_per_point` 为准；指针必须用**同一个**值换算到点空间。
-/// winit 的 `CursorMoved.position` 是**物理像素**，egui 用逻辑点：只除一次 ppp。
-///
-/// 此前这里多除了一次（ppp²），指针坐标比绘制位置小 1.25 倍。真机取证：
-/// 客户端逻辑 (24,240) 在 egui 里变成 (19.2,192)，于是窗口下方约 20% 的区域
-/// 永远命中不到——混音台与路由栏底部按钮「点了没反应」都是这个原因。
-pub(crate) fn input_scale(ppp: f32) -> f32 {
-    if ppp > 0.0 { ppp } else { 1.0 }
-}

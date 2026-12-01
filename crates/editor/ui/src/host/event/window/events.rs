@@ -37,23 +37,16 @@ impl Host {
 
     /// 处理窗口事件
     ///
-    /// `egui_input` 由窗口（主窗口 / 对话框 / 进度窗）持有；本函数只负责翻译，
-    /// 不再保存输入状态。
+    /// `egui_consumed` 由窗口宿主向 `egui_winit` 查询得出（文本编辑中按 Tab、
+    /// 输入框里的可打印字符都会被 egui 消费）。本函数只负责把**未消费**的部分
+    /// 翻译给画布 / 快捷键 / 触摸手势，不再维护第二份输入状态。
     pub fn handle_events(
         &mut self,
         event: winit::event::WindowEvent,
         modifiers: winit::keyboard::ModifiersState,
-        egui_input: &mut crate::host::OverlayInput,
+        egui_consumed: bool,
     ) {
         use winit::event::WindowEvent::*;
-
-        // 先把指针 / 滚轮 / 修饰键 / 焦点同步给 egui；输入事件驱动一次重绘。
-        let scale =
-            crate::host::render::egui_overlay::input_scale(self.render_ctx.viewport.scale_factor());
-        if egui_input.feed(&event, scale, self.cursor_egui()) {
-            self.window_ctx.window.request_redraw();
-        }
-        let egui_wants_keyboard = egui_input.wants_keyboard();
 
         match &event {
             Resized(_) => self.handle_resized_event(),
@@ -65,7 +58,7 @@ impl Host {
             KeyboardInput { event, .. } => {
                 // egui 正在编辑文本（输入框 / 文本框）时，按键只给 egui：
                 // 否则裸字母会切工具（B/C/E/S…）、Ctrl+C 会复制音符，输入框直接失控。
-                if !egui_wants_keyboard {
+                if !egui_consumed {
                     self.handle_keyboard_input_event(event, modifiers);
                 }
             }
@@ -134,9 +127,9 @@ impl Host {
 
     /// 处理待处理的事件队列
     ///
-    /// widget 树**不再构建**（egui 已是唯一的绘制与输入通道）：窗口事件只经
-    /// `OverlayInput::feed`（egui）与 winit 直连（画布 / 快捷键 / 触摸手势）
-    /// 消费，本队列只作为历史缓冲，逐帧清空。触摸长按判定仍需每帧轮询。
+    /// widget 树**不再构建**（egui 已是唯一的绘制与输入通道）：窗口事件由窗口
+    /// 宿主的 `EguiInput`（egui）与 winit 直连（画布 / 快捷键 / 触摸手势）分食，
+    /// 本队列只作为历史缓冲，逐帧清空。触摸长按判定仍需每帧轮询。
     pub(crate) fn process_pending_events(&mut self) {
         puffin::profile_function!();
 

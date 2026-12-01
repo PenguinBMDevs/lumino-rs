@@ -1,14 +1,20 @@
-//! `EguiOverlay` 的创建、逐帧绘制、面板阻挡区与时钟诊断。
+//! `EguiOverlay` 的创建、逐帧绘制与面板阻挡区。
 //!
 //! 这里是 egui 全窗口绘制的唯一入口；绘制顺序（背景 → 面板 → 浮层）不可调整。
+//! 帧输入（时间 / 屏幕矩形 / 事件）由窗口宿主的 `EguiInput` 提供，本模块不再自建。
 
 use super::*;
 
 impl EguiOverlay {
     /// 用当前 surface 格式创建叠加层。
-    pub(super) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+    ///
+    /// `ctx` 由 `Host` 创建并与窗口宿主的 `EguiInput` 共享；这里只安装主题与字体。
+    pub(super) fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        ctx: egui::Context,
+    ) -> Self {
         tracing::info!("egui 外壳叠加层已启用：目标格式 {format:?}");
-        let ctx = egui::Context::default();
         lumino_ui_egui::theme::apply(&ctx);
         lumino_ui_egui::fonts::install(&ctx);
         Self {
@@ -16,9 +22,6 @@ impl EguiOverlay {
             icons: IconCache::default(),
             pixels_per_point: 0.0,
             painter: Painter::new(device, format),
-            clock: clock::FrameClock::new(),
-            legacy_clock: std::env::var_os("LUMINO_EGUI_LEGACY_CLOCK").is_some_and(|v| v != "0"),
-            clock_diag: std::env::var_os("LUMINO_CLOCK_DIAG").is_some(),
             frames: 0,
             blocked: Vec::new(),
         }
@@ -147,8 +150,8 @@ impl EguiOverlay {
 
     /// 渲染一帧外壳并提交到目标纹理。
     ///
-    /// 返回值末尾的 `bool` 表示 egui 本帧是否需要键盘输入（文本编辑中），
-    /// 调用方据此决定下一帧按键事件是否只给 egui。
+    /// 指针归属与文本焦点由 egui 本帧结果决定，调用方在下一帧据此决定
+    /// 按键事件是否只给 egui。
     pub(super) fn draw(&mut self, mut frame: OverlayFrame<'_>) -> OverlayOutput {
         self.frames = self.frames.wrapping_add(1);
 
@@ -159,22 +162,10 @@ impl EguiOverlay {
         lumino_ui_egui::chrome::set_canvas_hit(&self.ctx, frame.canvas_hit);
         self.apply_dpi(frame.pixels_per_point);
 
-        let logical = [
-            frame.size_px[0] as f32 / frame.pixels_per_point,
-            frame.size_px[1] as f32 / frame.pixels_per_point,
-        ];
-        // 事件向量在此一次性消费，之后不再读取；用 take 取出以保留后续按帧整体借用。
-        let mut input = clock::raw_input(
-            std::mem::take(&mut frame.events),
-            [logical[0], logical[1]],
-            frame.focused,
-            self.clock.elapsed(),
-        );
-        let input_time = input.time;
-        if self.legacy_clock {
-            // 诊断 A/B：退回「不填 time，egui 按 predicted_dt 推时钟」的旧行为。
-            input.time = None;
-        }
+        // 帧输入由窗口宿主的 `EguiInput::take_input` 组装：时间、屏幕矩形与
+        // 事件列表都来自 `egui-winit`，本模块不再维护第二份时钟。
+        // 用 `take` 取出以保留后续对 `frame` 的只读借用（模型字段还要下发）。
+        let input = std::mem::take(&mut frame.input);
 
         let ctx = self.ctx.clone();
         self.publish_chrome(&ctx, &frame);
@@ -183,7 +174,6 @@ impl EguiOverlay {
 
         // `run_ui` 不返回闭包值：动作统一由 `OverlayActions::take` 取走，
         // 这里只要占用矩形与文本焦点。
-        self.diagnose_clock(&ctx, input_time);
         let blocked = self.take_blocked(&ctx, &frame);
 
         let mut textures = output.textures_delta;
@@ -229,31 +219,6 @@ impl EguiOverlay {
     /// 后者覆盖 `Area` / `Window` 弹层。
     pub(super) fn pointer_blocked(&self, pos: egui::Pos2) -> bool {
         self.blocked.iter().any(|rect| rect.contains(pos))
-    }
-
-    /// 时钟错位诊断（`LUMINO_CLOCK_DIAG=1`）。
-    ///
-    /// egui 的点击 / 长按 / 双击判定都读 `InputState::time`。若 `RawInput::time`
-    /// 漏填，egui 会按 `predicted_dt` 每帧推进，虚拟时钟在高刷新率下比真实
-    /// 时间快数倍，正常点击被判超时——真机表现就是「点不动」。
-    ///
-    /// 这里把 egui 内部时钟与宿主真实秒数对一次，偏差超过 0.25s 就打点，
-    /// 便于在用户机器上直接取证（不设变量时零开销）。
-    fn diagnose_clock(&self, ctx: &egui::Context, input_time: Option<f64>) {
-        if !self.clock_diag {
-            return;
-        }
-        let egui_time = ctx.input(|i| i.time);
-        let Some(real) = input_time else {
-            log::warn!("[CLOCK] RawInput::time 为空：egui 按帧推时钟，高刷新率下点击会失效");
-            return;
-        };
-        let drift = egui_time - real;
-        if drift.abs() > 0.25 {
-            log::warn!(
-                "[CLOCK] egui={egui_time:.3}s real={real:.3}s drift={drift:+.3}s（>0.25s 时点击判定会失真）"
-            );
-        }
     }
 }
 

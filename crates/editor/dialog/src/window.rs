@@ -40,8 +40,8 @@ pub struct DialogWindow {
     window: Arc<Window>,
     gfx: Option<lumino_gfx::Context>,
     ui: Option<lumino_ui::Host>,
-    /// egui 输入缓冲（窗口持有）
-    egui_input: lumino_ui::host::OverlayInput,
+    /// egui 输入 / 输出桥（`Host` 建好后创建；与 Host 共用同一个 ctx）
+    egui_input: Option<lumino_ui_runtime::EguiInput>,
     pub(crate) dialog_type: DialogType,
     should_close: bool,
     result_data: Option<DialogResult>,
@@ -94,7 +94,7 @@ impl DialogWindow {
             window,
             gfx: None,
             ui: None,
-            egui_input: lumino_ui::host::OverlayInput::default(),
+            egui_input: None,
             dialog_type,
             should_close: false,
             result_data: None,

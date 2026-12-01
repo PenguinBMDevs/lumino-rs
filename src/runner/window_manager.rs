@@ -16,8 +16,8 @@ pub struct WindowManager {
     gfx: lumino_gfx::Context,
     /// UI 主机
     ui: lumino_ui::Host,
-    /// egui 输入缓冲（主窗口持有；Host 只负责翻译）
-    egui_input: lumino_ui::host::OverlayInput,
+    /// egui 输入 / 输出桥（主窗口持有；Host 只消费翻译后的结果）
+    egui_input: lumino_ui_runtime::EguiInput,
     /// 修饰键状态
     modifiers: winit::keyboard::ModifiersState,
     /// 是否需要调整大小
@@ -122,11 +122,19 @@ impl WindowManager {
             crate::platform::windows::setup_resize_border(&window)?;
         }
 
+        // egui 输入 / 输出桥：与 `Host` 共用同一个 `egui::Context`。
+        // 纹理尺寸上限取渲染设备能力，避免超大字体图集被驱动拒绝。
+        let egui_input = lumino_ui_runtime::EguiInput::new(
+            ui.egui_context(),
+            &window,
+            Some(gfx.device.limits().max_texture_dimension_2d as usize),
+        );
+
         Ok(Self {
             window,
             gfx,
             ui,
-            egui_input: lumino_ui::host::OverlayInput::default(),
+            egui_input,
             modifiers: winit::keyboard::ModifiersState::default(),
             resized: false,
             redraw_pending: false,

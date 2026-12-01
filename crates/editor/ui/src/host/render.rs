@@ -41,8 +41,7 @@ impl Host {
         frame: &wgpu::SurfaceTexture,
         view: &wgpu::TextureView,
         _gfx: &lumino_gfx::Context,
-        egui_events: Vec<egui::Event>,
-        egui_focused: bool,
+        egui_input: egui::RawInput,
     ) {
         // 通知 puffin 新的一帧开始 - 必须在 profile_function 之前调用
         puffin::GlobalProfiler::lock().new_frame();
@@ -74,11 +73,11 @@ impl Host {
 
         if self.render_ctx.wgpu_render_thread.is_some() {
             // 主窗口：分离渲染线程模式
-            self.render_with_separate_thread(frame, egui_events, egui_focused);
+            self.render_with_separate_thread(frame, egui_input);
         } else {
             // 轻量窗口（dialog/progress）：直接渲染 上一代 UI
             if !self.skip_ui_rendering {
-                self.render_ui(frame, view, None, egui_events, egui_focused);
+                self.render_ui(frame, view, None, egui_input);
             }
         }
     }

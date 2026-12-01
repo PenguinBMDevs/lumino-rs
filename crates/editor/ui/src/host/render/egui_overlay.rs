@@ -19,18 +19,14 @@ use crate::host::Host;
 
 mod actions;
 mod canvas;
-mod clock;
 mod draw;
 mod host;
 mod ime;
-pub(crate) mod input;
 
 pub use actions::OverlayActions;
 use ime::apply_ime_to_window;
 #[cfg(test)]
 use ime::ime_cursor_area;
-pub(crate) use ime::input_scale;
-pub use input::OverlayInput;
 
 /// 一帧叠加层绘制结果（渲染之外的宿主副作用）。
 pub(crate) struct OverlayOutput {
@@ -120,10 +116,8 @@ pub(super) struct OverlayFrame<'a> {
     /// 模型携带「是否有工程」两态：无工程时右栏带操作按钮，有工程时只显示
     /// 品牌块（见 `first_screen::FirstScreenModel`）。
     first_screen: Option<lumino_ui_egui::chrome::first_screen::FirstScreenModel>,
-    /// 本帧要提交给 egui 的指针 / 滚轮 / 修饰键 / 焦点事件。
-    events: Vec<egui::Event>,
-    /// 窗口是否持有焦点。
-    focused: bool,
+    /// 本帧要提交给 egui 的输入（时间 / 屏幕矩形 / 事件由 `egui-winit` 给出）。
+    input: egui::RawInput,
     /// 清屏色：`Some` 表示 egui 独占整窗（生产渲染路径），
     /// `None` 表示叠加在 上一代 `present` 之上（回退路径）。
     clear: Option<wgpu::Color>,
@@ -131,7 +125,7 @@ pub(super) struct OverlayFrame<'a> {
 
 /// 叠加层状态（首次启用时创建，跨帧保留纹理与管线）。
 pub(crate) struct EguiOverlay {
-    /// egui 上下文。
+    /// egui 上下文（由 `Host` 创建，窗口宿主的 `EguiInput` 共用同一实例）。
     ctx: egui::Context,
     /// 图标纹理缓存（真实 SVG，按物理像素缓存）。
     icons: IconCache,
@@ -139,16 +133,6 @@ pub(crate) struct EguiOverlay {
     pixels_per_point: f32,
     /// egui 绘制器（官方 `egui-wgpu` 渲染器 + 目标语义适配）。
     painter: Painter,
-    /// 帧时钟：egui 的点击 / 长按 / 双击判定都是**时间**语义，
-    /// 每帧必须把真实秒数填进 `RawInput::time`（见 `clock` 模块注释）。
-    clock: clock::FrameClock,
-    /// 诊断开关：`LUMINO_EGUI_LEGACY_CLOCK=1` 时退回「不填 `time`」的旧行为。
-    ///
-    /// 只用于真机 A/B 复现（同一份二进制对比修复前后），正常启动必须为 `false`。
-    /// 构造时读一次，避免每帧查询环境变量。
-    legacy_clock: bool,
-    /// 诊断开关：`LUMINO_CLOCK_DIAG=1` 时每帧比对 egui 内部时钟与真实时间。
-    clock_diag: bool,
     /// 叠加层已绘制帧数。
     frames: u32,
     /// 本帧 egui 占用区（菜单 / 弹层 / 面板 / 模态，逻辑点）。

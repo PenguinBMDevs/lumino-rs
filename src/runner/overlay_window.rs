@@ -43,7 +43,7 @@ pub(crate) struct OverlayWindow {
     window: Option<Arc<Window>>,
     gfx: Option<lumino_gfx::Context>,
     ui: Option<lumino_ui::Host>,
-    egui_input: lumino_ui::host::OverlayInput,
+    egui_input: lumino_ui_runtime::EguiInput,
     modifiers: winit::keyboard::ModifiersState,
     close_policy: ClosePolicy,
     redraw_on_input: bool,
@@ -147,6 +147,11 @@ impl OverlayWindow {
         .map_err(|e| format!("初始化浮窗图形上下文失败: {e}"))?;
 
         let ui = build_host(&window, &gfx, physical_size);
+        let egui_input = lumino_ui_runtime::EguiInput::new(
+            ui.egui_context(),
+            &window,
+            Some(gfx.device.limits().max_texture_dimension_2d as usize),
+        );
         if spec.initial_redraw {
             window.request_redraw();
         }
@@ -155,7 +160,7 @@ impl OverlayWindow {
             window: Some(window),
             gfx: Some(gfx),
             ui: Some(ui),
-            egui_input: lumino_ui::host::OverlayInput::default(),
+            egui_input,
             modifiers: winit::keyboard::ModifiersState::default(),
             close_policy: spec.close_policy,
             redraw_on_input: spec.redraw_on_input,
@@ -183,6 +188,15 @@ impl OverlayWindow {
         let Some(window) = self.window.clone() else {
             return;
         };
+
+        // 先把事件交给 egui：浮窗里的输入框 / 按钮同样由它翻译。
+        let egui = self.egui_input.on_window_event(&window, &event);
+        // `RedrawRequested` 已在下面的分支里绘制，不能据 `repaint` 再排一帧（自旋）；
+        // `CloseRequested` 之后窗口已销毁，不再请求重绘。
+        let repaint_guard = !matches!(
+            event,
+            WindowEvent::RedrawRequested | WindowEvent::CloseRequested
+        );
 
         match event {
             WindowEvent::RedrawRequested => {
@@ -224,33 +238,33 @@ impl OverlayWindow {
             },
             _ => {
                 if let Some(ref mut ui) = self.ui {
-                    ui.handle_events(event, self.modifiers, &mut self.egui_input);
+                    ui.handle_events(event, self.modifiers, egui.consumed);
                 }
                 if self.redraw_on_input {
                     window.request_redraw();
                 }
             }
         }
+
+        // egui 请求的重绘（悬停态 / 弹层测量）与旧「任何输入事件都补一帧」等价。
+        if egui.repaint && repaint_guard {
+            window.request_redraw();
+        }
     }
 
     /// 处理重绘
     fn handle_redraw(&mut self, window: &Arc<Window>) {
-        let egui_events = self.egui_input.take();
-        let egui_focused = self.egui_input.focused();
+        let egui_input = self.egui_input.take_input(window);
         if let Some(ref mut ui) = self.ui
             && let Some(ref gfx) = self.gfx
-            && let Err(e) = gfx.with_frame(|frame, view| {
-                ui.redraw_requested(frame, view, gfx, egui_events, egui_focused)
-            })
+            && let Err(e) =
+                gfx.with_frame(|frame, view| ui.redraw_requested(frame, view, gfx, egui_input))
         {
             // REND-019（PR-A §1.6）：仅可恢复错误安排重绘；
             // Lost/OOM 已置停帧标志（等重连），禁止盲重绘忙循环
             if gfx.handle_frame_error(&e).should_redraw() {
                 window.request_redraw();
             }
-        }
-        if let Some(ui) = self.ui.as_ref() {
-            self.egui_input.set_wants_keyboard(ui.egui_wants_keyboard());
         }
     }
 

@@ -58,8 +58,7 @@ impl Host {
     pub(crate) fn render_with_separate_thread(
         &mut self,
         frame: &wgpu::SurfaceTexture,
-        egui_events: Vec<egui::Event>,
-        egui_focused: bool,
+        egui_input: egui::RawInput,
     ) {
         // REND-019（PR-A §1.6）：设备已丢失（TDR）——本帧不渲染任何内容
         // （含 blit 与 egui 覆盖层），等待重连接管；避免对死设备/死渲染
@@ -97,7 +96,7 @@ impl Host {
                     .texture
                     .create_view(&wgpu::TextureViewDescriptor::default());
                 let bg = self.root.theme().palette().background;
-                self.render_ui(frame, &view, Some(bg), egui_events, egui_focused);
+                self.render_ui(frame, &view, Some(bg), egui_input);
             }
             return;
         }
@@ -144,7 +143,7 @@ impl Host {
             let view = frame
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default());
-            self.render_ui(frame, &view, None, egui_events, egui_focused);
+            self.render_ui(frame, &view, None, egui_input);
         }
     }
 
