@@ -10,16 +10,16 @@ impl Root {
     /// 自定义 BPM 上限对话框模型。
     pub(crate) fn tempo_max_bpm_model(&self) -> TempoMaxBpmModel {
         let state = &self.state.tempo_max_bpm_dialog;
-        let t = lumino_core::i18n::settings_translations(self.settings.display.language);
+        let translations = lumino_core::i18n::settings_translations(self.settings.display.language);
         TempoMaxBpmModel {
             titlebar: !self.settings.synth.use_native_titlebar,
             title: lumino_core::tr!("自定义 BPM 上限").to_string(),
-            label: t.editing_tempo_max_bpm.to_owned(),
+            label: translations.editing_tempo_max_bpm.to_owned(),
             input: state.input.clone(),
             hint: lumino_core::tr!("上限越大，Tempo 曲线越平坦").to_string(),
             error: state.error.clone(),
-            ok: t.confirm.to_owned(),
-            cancel: t.cancel.to_owned(),
+            ok: translations.confirm.to_owned(),
+            cancel: translations.cancel.to_owned(),
         }
     }
 

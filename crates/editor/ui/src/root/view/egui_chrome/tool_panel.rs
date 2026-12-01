@@ -25,7 +25,7 @@ pub(super) fn model(root: &Root, left_inset: f32, top_inset: f32) -> Option<Tool
         return None;
     }
     let language = root.settings.display.language;
-    let t = main_translations(language);
+    let translations = main_translations(language);
     let cur = root.toolbar.current_tool;
     let fill = root.toolbar.fill_enabled;
     let tip = |tool: Tool, fallback: &str| {
@@ -37,14 +37,14 @@ pub(super) fn model(root: &Root, left_inset: f32, top_inset: f32) -> Option<Tool
         ToolPanelItemModel {
             kind: ToolPanelItemKind::Mouse,
             icon: Icon::MousePointer,
-            tooltip: tip(Tool::ShapeSelect, t.tool_mouse),
+            tooltip: tip(Tool::ShapeSelect, translations.tool_mouse),
             selected: cur == Tool::ShapeSelect,
             settings_request: false,
         },
         ToolPanelItemModel {
             kind: ToolPanelItemKind::Curve,
             icon: Icon::Curve,
-            tooltip: tip(Tool::Curve, t.tool_curve),
+            tooltip: tip(Tool::Curve, translations.tool_curve),
             selected: cur == Tool::Curve && !root.toolbar.arc_mode,
             settings_request: false,
         },
@@ -58,28 +58,28 @@ pub(super) fn model(root: &Root, left_inset: f32, top_inset: f32) -> Option<Tool
         ToolPanelItemModel {
             kind: ToolPanelItemKind::FillBucket,
             icon: Icon::PaintBucket,
-            tooltip: t.tool_fill.to_owned(),
+            tooltip: translations.tool_fill.to_owned(),
             selected: fill,
             settings_request: fill,
         },
         ToolPanelItemModel {
             kind: ToolPanelItemKind::Brush,
             icon: Icon::BrushTool,
-            tooltip: tip(Tool::Brush, t.tool_brush),
+            tooltip: tip(Tool::Brush, translations.tool_brush),
             selected: cur == Tool::Brush,
             settings_request: cur == Tool::Brush,
         },
         ToolPanelItemModel {
             kind: ToolPanelItemKind::Shape,
             icon: shape_icon(root.toolbar.current_shape),
-            tooltip: tip(Tool::Shape, t.tool_shape),
+            tooltip: tip(Tool::Shape, translations.tool_shape),
             selected: cur == Tool::Shape,
             settings_request: cur == Tool::Shape,
         },
         ToolPanelItemModel {
             kind: ToolPanelItemKind::Text,
             icon: Icon::TextInput,
-            tooltip: tip(Tool::Text, t.tool_text),
+            tooltip: tip(Tool::Text, translations.tool_text),
             selected: cur == Tool::Text,
             settings_request: cur == Tool::Text,
         },
@@ -91,7 +91,7 @@ pub(super) fn model(root: &Root, left_inset: f32, top_inset: f32) -> Option<Tool
         top_inset,
         grip_tooltip: tr!("拖动工具条").to_owned(),
         gear_tooltip: tr!("打开绘制工具设置").to_owned(),
-        thickness_tooltip: t.tool_thickness.to_owned(),
+        thickness_tooltip: translations.tool_thickness.to_owned(),
         items,
         thickness_selected: root.toolbar.is_popover_open(Popover::ThicknessPanel),
         panel: panel_model(root, language),
@@ -103,7 +103,7 @@ fn panel_model(
     root: &Root,
     language: lumino_core::i18n::Language,
 ) -> Option<ToolPanelSettingsPanel> {
-    let t = main_translations(language);
+    let translations = main_translations(language);
     if root.toolbar.is_popover_open(Popover::BrushDropdown) {
         let thickness = root
             .toolbar
@@ -114,10 +114,10 @@ fn panel_model(
             thickness,
             min: BrushConfig::MIN_THICKNESS,
             max: BrushConfig::MAX_THICKNESS,
-            title: t.tool_thickness.to_owned(),
+            title: translations.tool_thickness.to_owned(),
             value: format!(
                 "{thickness} {} / {}",
-                t.draw_thickness_unit,
+                translations.draw_thickness_unit,
                 BrushConfig::MAX_THICKNESS
             ),
             behavior: tr!("绘制行为").to_owned(),
@@ -140,12 +140,12 @@ fn panel_model(
             FillDivisionPanelModel {
                 value: dialog.value.clone(),
                 error: dialog.error.clone(),
-                prefix: t.fill_division_prefix.to_owned(),
-                suffix: t.fill_division_suffix.to_owned(),
-                hint: t.fill_division_hint.to_owned(),
-                disable: t.fill_division_disable.to_owned(),
-                cancel: t.precision_cancel.to_owned(),
-                ok: t.precision_ok.to_owned(),
+                prefix: translations.fill_division_prefix.to_owned(),
+                suffix: translations.fill_division_suffix.to_owned(),
+                hint: translations.fill_division_hint.to_owned(),
+                disable: translations.fill_division_disable.to_owned(),
+                cancel: translations.precision_cancel.to_owned(),
+                ok: translations.precision_ok.to_owned(),
             },
         ));
     }
@@ -180,14 +180,14 @@ fn panel_model(
             value,
             min: BrushConfig::MIN_THICKNESS,
             max: BrushConfig::MAX_THICKNESS,
-            title: t.tool_thickness.to_owned(),
+            title: translations.tool_thickness.to_owned(),
             value_text: format!(
                 "{value} {} ({} - {})",
-                t.draw_thickness_unit,
+                translations.draw_thickness_unit,
                 BrushConfig::MIN_THICKNESS,
                 BrushConfig::MAX_THICKNESS
             ),
-            hint: t.draw_thickness_hint.to_owned(),
+            hint: translations.draw_thickness_hint.to_owned(),
         }));
     }
     None

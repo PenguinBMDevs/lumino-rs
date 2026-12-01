@@ -10,13 +10,13 @@ impl crate::root::Root {
     /// 自定义精度模型：三连音数 / 分音符 / 附点 / 除数 / 错误 / 按钮。
     pub(super) fn custom_precision_model(&self) -> CustomPrecisionModel {
         let language = self.settings.display.language;
-        let t = main_translations(language);
+        let translations = main_translations(language);
         let state = &self.state.custom_precision_dialog;
         CustomPrecisionModel {
             titlebar: !self.settings.synth.use_native_titlebar,
             tuplet_count: state.tuplet_count.clone(),
             note_value: state.note_value.clone(),
-            note_label: t.precision_note_label.to_owned(),
+            note_label: translations.precision_note_label.to_owned(),
             dot_label: tr!("附点").to_string(),
             dots: lumino_core::DotType::all()
                 .iter()
@@ -27,11 +27,11 @@ impl crate::root::Root {
                     selected: state.dot_type == dot,
                 })
                 .collect(),
-            divide_label: t.precision_divide_by.to_owned(),
+            divide_label: translations.precision_divide_by.to_owned(),
             divisor: state.divisor.clone(),
             error: state.error.clone(),
-            ok: t.precision_ok.to_owned(),
-            cancel: t.precision_cancel.to_owned(),
+            ok: translations.precision_ok.to_owned(),
+            cancel: translations.precision_cancel.to_owned(),
         }
     }
 

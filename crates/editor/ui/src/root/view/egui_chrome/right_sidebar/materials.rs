@@ -21,7 +21,7 @@ use crate::root::Root;
 /// 构造素材库面板模型。
 pub(super) fn model(root: &Root) -> MaterialsPanelModel {
     let language = root.settings.display.language;
-    let t = main_translations(language);
+    let translations = main_translations(language);
     let materials = &root.right_sidebar.materials;
 
     let item = |entry: &MaterialEntry, index: usize| MaterialItemModel {
@@ -33,7 +33,7 @@ pub(super) fn model(root: &Root) -> MaterialsPanelModel {
             .as_ref()
             .filter(|(target, _)| *target == index)
             .map(|(_, buffer)| buffer.clone()),
-        tooltip: tooltip_lines(entry, t),
+        tooltip: tooltip_lines(entry, translations),
     };
     let section = |source: MaterialSource, label: &str| MaterialSectionModel {
         label: label.to_owned(),
@@ -47,19 +47,22 @@ pub(super) fn model(root: &Root) -> MaterialsPanelModel {
     };
 
     let mut sections = Vec::new();
-    let builtin = section(MaterialSource::BuiltIn, t.material_section_builtin);
+    let builtin = section(
+        MaterialSource::BuiltIn,
+        translations.material_section_builtin,
+    );
     if !builtin.entries.is_empty() {
         sections.push(builtin);
     }
-    let user = section(MaterialSource::User, t.material_section_user);
+    let user = section(MaterialSource::User, translations.material_section_user);
     if !user.entries.is_empty() {
         sections.push(user);
     }
 
     let placeholder = if !materials.is_initialized() {
-        Some(t.material_invalid.to_owned())
+        Some(translations.material_invalid.to_owned())
     } else if materials.entries.is_empty() {
-        Some(t.material_section_user.to_owned())
+        Some(translations.material_section_user.to_owned())
     } else {
         None
     };
@@ -67,11 +70,11 @@ pub(super) fn model(root: &Root) -> MaterialsPanelModel {
     let add_menu = materials.add_menu_open.then(|| {
         vec![
             MaterialMenuEntryModel {
-                label: t.material_download_web.to_owned(),
+                label: translations.material_download_web.to_owned(),
                 kind: MaterialMenuKind::DownloadFromWeb,
             },
             MaterialMenuEntryModel {
-                label: t.material_import_local.to_owned(),
+                label: translations.material_import_local.to_owned(),
                 kind: MaterialMenuKind::ImportFromLocal,
             },
         ]
@@ -89,8 +92,8 @@ pub(super) fn model(root: &Root) -> MaterialsPanelModel {
     });
 
     MaterialsPanelModel {
-        title: t.material_library.to_owned(),
-        add_label: format!("+ {}", t.material_add),
+        title: translations.material_library.to_owned(),
+        add_label: format!("+ {}", translations.material_add),
         add_menu,
         placeholder,
         rename_placeholder: lumino_core::tr!("素材名称").to_string(),
@@ -107,26 +110,39 @@ pub(super) fn model(root: &Root) -> MaterialsPanelModel {
 /// 悬停提示行：名称 / 作者 / 位置 / 轨道数 / 来源；无效素材只显示「素材无效」。
 fn tooltip_lines(
     entry: &MaterialEntry,
-    t: &'static lumino_core::i18n::MainTranslations,
+    translations: &'static lumino_core::i18n::MainTranslations,
 ) -> Vec<String> {
     if !entry.valid {
-        return vec![t.material_invalid.to_owned()];
+        return vec![translations.material_invalid.to_owned()];
     }
-    let mut lines = vec![format!("{}{}", t.material_name_label, entry.name)];
+    let mut lines = vec![format!(
+        "{}{}",
+        translations.material_name_label, entry.name
+    )];
     if !entry.author.is_empty() {
-        lines.push(format!("{}{}", t.material_author_label, entry.author));
+        lines.push(format!(
+            "{}{}",
+            translations.material_author_label, entry.author
+        ));
     }
     if let Some(path) = &entry.path {
-        lines.push(format!("{}{}", t.material_location_label, path.display()));
+        lines.push(format!(
+            "{}{}",
+            translations.material_location_label,
+            path.display()
+        ));
     }
     if entry.track_count > 0 {
-        lines.push(format!("{}{}", t.material_track_label, entry.track_count));
+        lines.push(format!(
+            "{}{}",
+            translations.material_track_label, entry.track_count
+        ));
     }
     let source = match entry.source {
-        MaterialSource::BuiltIn => t.material_section_builtin,
-        MaterialSource::User => t.material_section_user,
+        MaterialSource::BuiltIn => translations.material_section_builtin,
+        MaterialSource::User => translations.material_section_user,
     };
-    lines.push(format!("{}{}", t.material_source_label, source));
+    lines.push(format!("{}{}", translations.material_source_label, source));
     lines
 }
 

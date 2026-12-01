@@ -14,17 +14,17 @@ use crate::root::Root;
 /// 编辑页。
 pub(super) fn editing_page(root: &Root) -> UiPageModel {
     let settings = &root.settings;
-    let t = settings_translations(settings.display.language);
+    let translations = settings_translations(settings.display.language);
     let editing = &settings.editing;
     let mut rows = vec![
         UiRow::Section {
-            title: t.editing_history_section.to_owned(),
+            title: translations.editing_history_section.to_owned(),
             hint: String::new(),
         },
         UiRow::Text {
             field: UiField::HistoryTotalLimit,
-            label: t.editing_history_total_limit.to_owned(),
-            hint: t.editing_history_total_limit_hint.to_owned(),
+            label: translations.editing_history_total_limit.to_owned(),
+            hint: translations.editing_history_total_limit_hint.to_owned(),
             value: editing.history_total_limit.to_string(),
             placeholder: "100".to_owned(),
             width: 80.0,
@@ -32,8 +32,8 @@ pub(super) fn editing_page(root: &Root) -> UiPageModel {
         },
         UiRow::Text {
             field: UiField::HistoryEntryLimit,
-            label: t.editing_history_entry_limit.to_owned(),
-            hint: t.editing_history_entry_limit_hint.to_owned(),
+            label: translations.editing_history_entry_limit.to_owned(),
+            hint: translations.editing_history_entry_limit_hint.to_owned(),
             value: editing.history_entry_limit.to_string(),
             placeholder: "1000".to_owned(),
             width: 80.0,
@@ -41,34 +41,34 @@ pub(super) fn editing_page(root: &Root) -> UiPageModel {
         },
         UiRow::Text {
             field: UiField::MergeWindowMs,
-            label: t.editing_merge_window.to_owned(),
-            hint: t.editing_merge_window_hint.to_owned(),
+            label: translations.editing_merge_window.to_owned(),
+            hint: translations.editing_merge_window_hint.to_owned(),
             value: editing.merge_window_ms.to_string(),
             placeholder: "300".to_owned(),
             width: 80.0,
             suffix: String::new(),
         },
         UiRow::Section {
-            title: t.editing_autosave_section.to_owned(),
+            title: translations.editing_autosave_section.to_owned(),
             hint: String::new(),
         },
         UiRow::Checkbox {
             field: UiField::AutosaveEnabled,
-            label: t.editing_autosave_enabled.to_owned(),
-            hint: t.editing_autosave_enabled_hint.to_owned(),
+            label: translations.editing_autosave_enabled.to_owned(),
+            hint: translations.editing_autosave_enabled_hint.to_owned(),
             checked: editing.autosave_enabled,
         },
         UiRow::Text {
             field: UiField::AutosaveInterval,
-            label: t.editing_autosave_interval.to_owned(),
-            hint: t.editing_autosave_interval_hint.to_owned(),
+            label: translations.editing_autosave_interval.to_owned(),
+            hint: translations.editing_autosave_interval_hint.to_owned(),
             value: editing.autosave_interval_mins.clone(),
             placeholder: "5".to_owned(),
             width: 80.0,
             suffix: String::new(),
         },
         UiRow::Section {
-            title: t.editing_tempo_max_bpm.to_owned(),
+            title: translations.editing_tempo_max_bpm.to_owned(),
             hint: String::new(),
         },
     ];
@@ -78,32 +78,32 @@ pub(super) fn editing_page(root: &Root) -> UiPageModel {
     ];
     let mut tempo_options: Vec<String> =
         presets.iter().map(|value| format!("{value:.0}")).collect();
-    tempo_options.push(t.editing_tempo_custom_option.to_owned());
+    tempo_options.push(translations.editing_tempo_custom_option.to_owned());
     let tempo_selected = presets
         .iter()
         .position(|value| (value - editing.tempo_max_bpm).abs() < f64::EPSILON)
         .unwrap_or(presets.len());
     rows.push(UiRow::Combo {
         field: UiField::TempoMaxBpm,
-        label: t.editing_tempo_max_bpm.to_owned(),
-        hint: t.editing_tempo_max_bpm_hint.to_owned(),
+        label: translations.editing_tempo_max_bpm.to_owned(),
+        hint: translations.editing_tempo_max_bpm_hint.to_owned(),
         options: tempo_options,
         selected: tempo_selected,
         width: 120.0,
     });
     rows.push(UiRow::Section {
-        title: t.editing_intercept_section.to_owned(),
+        title: translations.editing_intercept_section.to_owned(),
         hint: String::new(),
     });
     rows.push(UiRow::Checkbox {
         field: UiField::InterceptNotification,
-        label: t.editing_intercept_notification.to_owned(),
-        hint: t.editing_intercept_notification_hint.to_owned(),
+        label: translations.editing_intercept_notification.to_owned(),
+        hint: translations.editing_intercept_notification_hint.to_owned(),
         checked: editing.intercept_notification_enabled,
     });
 
     UiPageModel {
-        title: t.editing_title.to_owned(),
+        title: translations.editing_title.to_owned(),
         rows,
     }
 }
@@ -111,14 +111,17 @@ pub(super) fn editing_page(root: &Root) -> UiPageModel {
 /// 调色板页。
 pub(super) fn palette_page(root: &Root) -> UiPageModel {
     let settings = &root.settings;
-    let t = settings_translations(settings.display.language);
+    let translations = settings_translations(settings.display.language);
     let palette_name = settings.display.selected_palette.clone();
     let locked = lumino_extras::palette::is_palette_locked();
     let mut rows = Vec::new();
-    let picker_label = t.palette_select.to_owned();
+    let picker_label = translations.palette_select.to_owned();
     if locked {
         rows.push(UiRow::Static {
-            text: format!("{picker_label} {palette_name} (MIDI {})", t.palette_locked),
+            text: format!(
+                "{picker_label} {palette_name} (MIDI {})",
+                translations.palette_locked
+            ),
         });
     } else {
         let options: Vec<String> = settings
@@ -134,14 +137,14 @@ pub(super) fn palette_page(root: &Root) -> UiPageModel {
         rows.push(UiRow::Combo {
             field: UiField::Palette,
             label: picker_label,
-            hint: t.palette_hint.to_owned(),
+            hint: translations.palette_hint.to_owned(),
             options,
             selected,
             width: 300.0,
         });
     }
     rows.push(UiRow::Static {
-        text: t.palette_colors_info.to_owned(),
+        text: translations.palette_colors_info.to_owned(),
     });
 
     let manager = &*lumino_extras::palette::PALETTE_MANAGER;
@@ -157,12 +160,12 @@ pub(super) fn palette_page(root: &Root) -> UiPageModel {
         });
     } else {
         rows.push(UiRow::Static {
-            text: t.palette_no_preview.to_owned(),
+            text: translations.palette_no_preview.to_owned(),
         });
     }
 
     UiPageModel {
-        title: t.palette_title.to_owned(),
+        title: translations.palette_title.to_owned(),
         rows,
     }
 }
@@ -207,7 +210,7 @@ pub(super) fn cloud_page(root: &Root) -> CloudPageModel {
 /// 关于页（logo / 版本信息 / 回声洞）。
 pub(super) fn about_page(root: &Root) -> UiPageModel {
     let settings = &root.settings;
-    let t = settings_translations(settings.display.language);
+    let translations = settings_translations(settings.display.language);
     let egg = &root.state.about_egg;
     let echo = &root.state.echo_cave;
     let mut rows = vec![
@@ -219,19 +222,19 @@ pub(super) fn about_page(root: &Root) -> UiPageModel {
             visible: egg.is_visible_in_page(),
         },
         UiRow::Section {
-            title: t.about_title.to_owned(),
+            title: translations.about_title.to_owned(),
             hint: String::new(),
         },
         UiRow::Section {
-            title: t.app_name.to_owned(),
+            title: translations.app_name.to_owned(),
             hint: String::new(),
         },
         UiRow::Static {
             // 版本号取编译期值，i18n 表只保留「版本 / Version」前缀。
-            text: format!("{} {}", t.version, crate::APP_VERSION),
+            text: format!("{} {}", translations.version, crate::APP_VERSION),
         },
         UiRow::Static {
-            text: t.app_description.to_owned(),
+            text: translations.app_description.to_owned(),
         },
         UiRow::EchoCave {
             text: echo.text().to_owned(),

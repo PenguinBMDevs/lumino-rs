@@ -124,13 +124,13 @@ impl Root {
         mode: EditMode,
         selected_cc: u8,
     ) -> (String, bool, String, String) {
-        let t = main_translations(self.settings.display.language);
+        let translations = main_translations(self.settings.display.language);
         let is_tempo = mode == EditMode::Tempo;
         let is_velocity = mode == EditMode::Velocity;
         let mode_label = if is_tempo {
-            t.velocity_panel_tempo.to_owned()
+            translations.velocity_panel_tempo.to_owned()
         } else if is_velocity {
-            t.velocity_panel_velocity.to_owned()
+            translations.velocity_panel_velocity.to_owned()
         } else if mode == EditMode::Bend {
             "Bend".to_owned()
         } else {
@@ -143,9 +143,9 @@ impl Root {
             lumino_note_core::CcDisplay(selected_cc).to_string()
         };
         let info = if is_tempo {
-            t.velocity_panel_tempo_info.to_owned()
+            translations.velocity_panel_tempo_info.to_owned()
         } else if is_velocity {
-            t.velocity_panel_velocity_info.to_owned()
+            translations.velocity_panel_velocity_info.to_owned()
         } else if mode == EditMode::Bend {
             "Bend: -8192..8191".to_owned()
         } else {

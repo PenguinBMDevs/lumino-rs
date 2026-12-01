@@ -10,20 +10,20 @@ use crate::root::Root;
 
 pub(super) fn lgs_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
-    lgs_source_rows(root, t, rows);
-    lgs_buffer_rows(root, t, rows);
-    lgs_voice_rows(root, t, rows);
-    lgs_gate_rows(root, t, rows);
-    lgs_gpu_rows(root, t, rows);
+    lgs_source_rows(root, translations, rows);
+    lgs_buffer_rows(root, translations, rows);
+    lgs_voice_rows(root, translations, rows);
+    lgs_gate_rows(root, translations, rows);
+    lgs_gpu_rows(root, translations, rows);
 }
 
 /// 音色库路径与浏览入口。
 fn lgs_source_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
     let settings = &root.settings;
@@ -31,17 +31,17 @@ fn lgs_source_rows(
 
     rows.push(row(
         AudioField::SoundfontPath,
-        t.soundfont.to_owned(),
-        t.lgs_hint.to_owned(),
+        translations.soundfont.to_owned(),
+        translations.lgs_hint.to_owned(),
         AudioControlModel::Text {
             value: synth.soundfont_path.clone(),
-            placeholder: t.soundfont_placeholder.to_owned(),
+            placeholder: translations.soundfont_placeholder.to_owned(),
         },
         300.0,
     ));
     rows.push(row(
         AudioField::BrowseSoundfont,
-        t.browse.to_owned(),
+        translations.browse.to_owned(),
         String::new(),
         AudioControlModel::Button,
         0.0,
@@ -51,7 +51,7 @@ fn lgs_source_rows(
 /// 实时块大小与离线导出块大小。
 fn lgs_buffer_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
     let settings = &root.settings;
@@ -60,8 +60,8 @@ fn lgs_buffer_rows(
     let block_index = ((synth.lgs_block_size as f64).log2().round() as f32).clamp(6.0, 13.0);
     rows.push(row(
         AudioField::LgsBlock,
-        format!("{}: {}", t.lgs_buffer, synth.lgs_block_size),
-        t.lgs_buffer_hint.to_owned(),
+        format!("{}: {}", translations.lgs_buffer, synth.lgs_block_size),
+        translations.lgs_buffer_hint.to_owned(),
         slider(block_index, 6.0, 13.0, 1.0),
         200.0,
     ));
@@ -73,8 +73,11 @@ fn lgs_buffer_rows(
         .unwrap_or(2);
     rows.push(row(
         AudioField::LgsOfflineBlock,
-        format!("{}: {}", t.lgs_offline_buffer, synth.lgs_offline_block_size),
-        t.lgs_offline_buffer_hint.to_owned(),
+        format!(
+            "{}: {}",
+            translations.lgs_offline_buffer, synth.lgs_offline_block_size
+        ),
+        translations.lgs_offline_buffer_hint.to_owned(),
         combo(
             offline_options
                 .iter()
@@ -89,7 +92,7 @@ fn lgs_buffer_rows(
 /// 每键复音与全局复音上限。
 fn lgs_voice_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
     let settings = &root.settings;
@@ -102,8 +105,8 @@ fn lgs_voice_rows(
     };
     rows.push(row(
         AudioField::LgsMaxVoices,
-        format!("{}: {voices}", t.max_voices),
-        t.max_voices_hint.to_owned(),
+        format!("{}: {voices}", translations.max_voices),
+        translations.max_voices_hint.to_owned(),
         slider(synth.lgs_max_voices_per_key as f32, 0.0, 128.0, 1.0),
         160.0,
     ));
@@ -111,15 +114,15 @@ fn lgs_voice_rows(
     let global = match synth.lgs_global_voice_limit {
         None => format!(
             "{} ({})",
-            t.global_voice_limit_auto,
+            translations.global_voice_limit_auto,
             lumino_core::storage::config::LGS_AUTO_MAX_VOICES
         ),
         Some(value) => value.to_string(),
     };
     rows.push(row(
         AudioField::LgsGlobalLimit,
-        format!("{}: {global}", t.global_voice_limit),
-        t.global_voice_limit_hint.to_owned(),
+        format!("{}: {global}", translations.global_voice_limit),
+        translations.global_voice_limit_hint.to_owned(),
         slider(
             synth.lgs_global_voice_limit.unwrap_or(0) as f32,
             0.0,
@@ -133,7 +136,7 @@ fn lgs_voice_rows(
 /// 软 NPS 门限与力度过滤。
 fn lgs_gate_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
     let settings = &root.settings;
@@ -141,8 +144,8 @@ fn lgs_gate_rows(
 
     rows.push(row(
         AudioField::LgsGate,
-        t.lgs_nps_gate.to_owned(),
-        t.lgs_nps_gate_hint.to_owned(),
+        translations.lgs_nps_gate.to_owned(),
+        translations.lgs_nps_gate_hint.to_owned(),
         AudioControlModel::Checkbox {
             checked: synth.lgs_soft_nps_gate,
         },
@@ -152,9 +155,9 @@ fn lgs_gate_rows(
         AudioField::LgsVelocity,
         format!(
             "{}: {}",
-            t.velocity_filter, synth.lgs_velocity_filter_threshold
+            translations.velocity_filter, synth.lgs_velocity_filter_threshold
         ),
-        t.velocity_filter_hint.to_owned(),
+        translations.velocity_filter_hint.to_owned(),
         slider(
             f32::from(synth.lgs_velocity_filter_threshold),
             0.0,
@@ -168,7 +171,7 @@ fn lgs_gate_rows(
 /// GPU 诊断开关与负载显示方式。
 fn lgs_gpu_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
     let settings = &root.settings;
@@ -176,8 +179,8 @@ fn lgs_gpu_rows(
 
     rows.push(row(
         AudioField::LgsGpuBufferStatus,
-        t.gpu_buffer_status.to_owned(),
-        t.gpu_buffer_status_hint.to_owned(),
+        translations.gpu_buffer_status.to_owned(),
+        translations.gpu_buffer_status_hint.to_owned(),
         AudioControlModel::Checkbox {
             checked: synth.gpu_buffer_status_enabled,
         },
@@ -185,8 +188,8 @@ fn lgs_gpu_rows(
     ));
     rows.push(row(
         AudioField::LgsGpuGovernorMetrics,
-        t.gpu_governor_metrics.to_owned(),
-        t.gpu_governor_metrics_hint.to_owned(),
+        translations.gpu_governor_metrics.to_owned(),
+        translations.gpu_governor_metrics_hint.to_owned(),
         AudioControlModel::Checkbox {
             checked: synth.gpu_governor_metrics_enabled,
         },
@@ -199,8 +202,8 @@ fn lgs_gpu_rows(
         .unwrap_or(0);
     rows.push(row(
         AudioField::LgsGpuLoadDisplay,
-        t.gpu_load_display.to_owned(),
-        t.gpu_load_display_hint.to_owned(),
+        translations.gpu_load_display.to_owned(),
+        translations.gpu_load_display_hint.to_owned(),
         combo(
             load_options
                 .iter()
@@ -214,17 +217,17 @@ fn lgs_gpu_rows(
 
 pub(super) fn system_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
     let midi = &root.settings.midi;
     if midi.winmm_outputs.is_empty() {
         rows.push(row(
             AudioField::WinmmOutput,
-            t.winmm_output_device.to_owned(),
-            t.system_hint.to_owned(),
+            translations.winmm_output_device.to_owned(),
+            translations.system_hint.to_owned(),
             AudioControlModel::Static {
-                text: t.winmm_no_device.to_owned(),
+                text: translations.winmm_no_device.to_owned(),
                 dim: true,
             },
             200.0,
@@ -245,15 +248,15 @@ pub(super) fn system_rows(
             .unwrap_or(0);
         rows.push(row(
             AudioField::WinmmOutput,
-            t.winmm_output_device.to_owned(),
-            t.system_hint.to_owned(),
+            translations.winmm_output_device.to_owned(),
+            translations.system_hint.to_owned(),
             combo(options, selected),
             200.0,
         ));
     }
     rows.push(row(
         AudioField::ScanWinmmOutputs,
-        t.refresh.to_owned(),
+        translations.refresh.to_owned(),
         String::new(),
         AudioControlModel::Button,
         0.0,

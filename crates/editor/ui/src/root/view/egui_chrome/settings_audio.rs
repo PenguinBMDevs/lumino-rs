@@ -21,7 +21,7 @@ use crate::root::Root;
 pub(super) fn page(root: &Root) -> AudioPageModel {
     let settings = &root.settings;
     let language = settings.display.language;
-    let t = settings_translations(language);
+    let translations = settings_translations(language);
     let synth = &settings.synth;
     let mut rows: Vec<AudioRowModel> = Vec::new();
 
@@ -41,11 +41,11 @@ pub(super) fn page(root: &Root) -> AudioPageModel {
         }
         .to_owned()
     } else {
-        t.kdmapi_hint.to_owned()
+        translations.kdmapi_hint.to_owned()
     };
     rows.push(row(
         AudioField::OutputType,
-        t.synthesizer.to_owned(),
+        translations.synthesizer.to_owned(),
         output_hint,
         combo(
             vec![
@@ -60,21 +60,21 @@ pub(super) fn page(root: &Root) -> AudioPageModel {
     ));
 
     if builtin {
-        builtin_rows(root, t, &mut rows);
+        builtin_rows(root, translations, &mut rows);
     }
 
-    midi_rows(root, t, &mut rows);
+    midi_rows(root, translations, &mut rows);
 
     match synth.backend {
-        SynthBackend::XSynth => xsynth_rows(root, t, &mut rows),
-        SynthBackend::Lgs => pages::lgs_rows(root, t, &mut rows),
-        SynthBackend::Maestro => pages::maestro_rows(root, t, &mut rows),
-        SynthBackend::System => pages::system_rows(root, t, &mut rows),
+        SynthBackend::XSynth => xsynth_rows(root, translations, &mut rows),
+        SynthBackend::Lgs => pages::lgs_rows(root, translations, &mut rows),
+        SynthBackend::Maestro => pages::maestro_rows(root, translations, &mut rows),
+        SynthBackend::System => pages::system_rows(root, translations, &mut rows),
         _ => {}
     }
 
     AudioPageModel {
-        title: t.audio_title.to_owned(),
+        title: translations.audio_title.to_owned(),
         rows,
     }
 }
@@ -82,7 +82,7 @@ pub(super) fn page(root: &Root) -> AudioPageModel {
 /// 内置后端（XSynth / LGS）的引擎选择与音频输出设备行。
 fn builtin_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
     let settings = &root.settings;
@@ -92,7 +92,7 @@ fn builtin_rows(
     let engine = usize::from(synth.backend == SynthBackend::Lgs);
     rows.push(row(
         AudioField::Engine,
-        t.builtin_engine.to_owned(),
+        translations.builtin_engine.to_owned(),
         String::new(),
         combo(
             vec![
@@ -104,11 +104,11 @@ fn builtin_rows(
         200.0,
     ));
 
-    audio_output_rows(root, t, rows);
+    audio_output_rows(root, translations, rows);
 
     rows.push(row(
         AudioField::ScanAudioOutputs,
-        t.refresh.to_owned(),
+        translations.refresh.to_owned(),
         String::new(),
         AudioControlModel::Button,
         0.0,
@@ -118,7 +118,7 @@ fn builtin_rows(
 /// 音频播放输出设备行。
 fn audio_output_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
     let settings = &root.settings;
@@ -128,16 +128,16 @@ fn audio_output_rows(
     if synth.audio_output_devices.is_empty() {
         rows.push(row(
             AudioField::AudioOutput,
-            t.audio_output_device.to_owned(),
-            t.audio_output_hint.to_owned(),
+            translations.audio_output_device.to_owned(),
+            translations.audio_output_hint.to_owned(),
             AudioControlModel::Static {
-                text: t.audio_output_no_device.to_owned(),
+                text: translations.audio_output_no_device.to_owned(),
                 dim: true,
             },
             200.0,
         ));
     } else {
-        let mut options = vec![t.audio_output_default.to_owned()];
+        let mut options = vec![translations.audio_output_default.to_owned()];
         options.extend(synth.audio_output_devices.iter().cloned());
         let selected = synth
             .selected_audio_output_device
@@ -152,8 +152,8 @@ fn audio_output_rows(
             .unwrap_or(0);
         rows.push(row(
             AudioField::AudioOutput,
-            t.audio_output_device.to_owned(),
-            t.audio_output_hint.to_owned(),
+            translations.audio_output_device.to_owned(),
+            translations.audio_output_hint.to_owned(),
             combo(options, selected),
             200.0,
         ));
@@ -163,7 +163,7 @@ fn audio_output_rows(
 /// MIDI 输入设备行与扫描入口。
 fn midi_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
     let settings = &root.settings;
@@ -173,10 +173,10 @@ fn midi_rows(
     if midi.devices.is_empty() {
         rows.push(row(
             AudioField::MidiDevice,
-            t.midi_input_device.to_owned(),
+            translations.midi_input_device.to_owned(),
             String::new(),
             AudioControlModel::Static {
-                text: t.no_device.to_owned(),
+                text: translations.no_device.to_owned(),
                 dim: true,
             },
             200.0,
@@ -189,7 +189,7 @@ fn midi_rows(
             .unwrap_or(0);
         rows.push(row(
             AudioField::MidiDevice,
-            t.midi_input_device.to_owned(),
+            translations.midi_input_device.to_owned(),
             String::new(),
             combo(options, selected),
             200.0,
@@ -200,7 +200,7 @@ fn midi_rows(
     // 否则首次进入设置页只能看到「无可用设备」且无法自救。
     rows.push(row(
         AudioField::ScanMidiDevices,
-        t.refresh.to_owned(),
+        translations.refresh.to_owned(),
         String::new(),
         AudioControlModel::Button,
         0.0,
@@ -209,7 +209,7 @@ fn midi_rows(
 
 fn xsynth_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
     let settings = &root.settings;
@@ -217,32 +217,32 @@ fn xsynth_rows(
 
     rows.push(row(
         AudioField::SoundfontPath,
-        t.soundfont.to_owned(),
-        t.xsynth_hint.to_owned(),
+        translations.soundfont.to_owned(),
+        translations.xsynth_hint.to_owned(),
         AudioControlModel::Text {
             value: synth.soundfont_path.clone(),
-            placeholder: t.soundfont_placeholder.to_owned(),
+            placeholder: translations.soundfont_placeholder.to_owned(),
         },
         300.0,
     ));
     rows.push(row(
         AudioField::BrowseSoundfont,
-        t.browse.to_owned(),
+        translations.browse.to_owned(),
         String::new(),
         AudioControlModel::Button,
         0.0,
     ));
 
-    xsynth_voice_rows(root, t, rows);
+    xsynth_voice_rows(root, translations, rows);
 
-    xsynth_limit_rows(root, t, rows);
-    xsynth_gate_rows(root, t, rows);
+    xsynth_limit_rows(root, translations, rows);
+    xsynth_gate_rows(root, translations, rows);
 }
 
 /// 缓冲延迟与每键复音上限行。
 fn xsynth_voice_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
     let settings = &root.settings;
@@ -250,7 +250,10 @@ fn xsynth_voice_rows(
 
     rows.push(row(
         AudioField::XSynthBuffer,
-        format!("{}: {:.1} ms", t.buffer_latency, synth.xsynth_buffer_ms),
+        format!(
+            "{}: {:.1} ms",
+            translations.buffer_latency, synth.xsynth_buffer_ms
+        ),
         String::new(),
         slider(synth.xsynth_buffer_ms as f32, 5.0, 100.0, 1.0),
         200.0,
@@ -262,8 +265,8 @@ fn xsynth_voice_rows(
     };
     rows.push(row(
         AudioField::XSynthMaxVoices,
-        format!("{}: {voices}", t.max_voices),
-        t.max_voices_hint.to_owned(),
+        format!("{}: {voices}", translations.max_voices),
+        translations.max_voices_hint.to_owned(),
         slider(
             match synth.xsynth_max_voices_per_key {
                 None => 0.0,
@@ -290,20 +293,20 @@ fn xsynth_voice_rows(
 /// 全局复音上限与目标比例行。
 fn xsynth_limit_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
     let settings = &root.settings;
     let synth = &settings.synth;
 
     let global = match synth.xsynth_global_voice_limit {
-        None => format!("{} (10000)", t.global_voice_limit_auto),
+        None => format!("{} (10000)", translations.global_voice_limit_auto),
         Some(value) => value.to_string(),
     };
     rows.push(row(
         AudioField::XSynthGlobalLimit,
-        format!("{}: {global}", t.global_voice_limit),
-        t.global_voice_limit_hint.to_owned(),
+        format!("{}: {global}", translations.global_voice_limit),
+        translations.global_voice_limit_hint.to_owned(),
         slider(
             synth.xsynth_global_voice_limit.unwrap_or(0) as f32,
             0.0,
@@ -317,9 +320,9 @@ fn xsynth_limit_rows(
         AudioField::XSynthRatio,
         format!(
             "{}: {:.3}",
-            t.voice_target_ratio, synth.xsynth_voice_target_ratio
+            translations.voice_target_ratio, synth.xsynth_voice_target_ratio
         ),
-        t.voice_target_ratio_hint.to_owned(),
+        translations.voice_target_ratio_hint.to_owned(),
         slider(
             ((synth.xsynth_voice_target_ratio * 1000.0).round() / 1000.0) as f32,
             0.50,
@@ -333,7 +336,7 @@ fn xsynth_limit_rows(
 /// 软 NPS 门限与力度过滤行。
 fn xsynth_gate_rows(
     root: &Root,
-    t: &lumino_core::i18n::SettingsTranslations,
+    translations: &lumino_core::i18n::SettingsTranslations,
     rows: &mut Vec<AudioRowModel>,
 ) {
     let settings = &root.settings;
@@ -341,8 +344,8 @@ fn xsynth_gate_rows(
 
     rows.push(row(
         AudioField::XSynthGate,
-        t.soft_nps_gate.to_owned(),
-        t.soft_nps_gate_hint.to_owned(),
+        translations.soft_nps_gate.to_owned(),
+        translations.soft_nps_gate_hint.to_owned(),
         AudioControlModel::Checkbox {
             checked: synth.xsynth_soft_nps_gate,
         },
@@ -352,9 +355,9 @@ fn xsynth_gate_rows(
         AudioField::XSynthVelocity,
         format!(
             "{}: {}",
-            t.velocity_filter, settings.midi.velocity_filter_threshold
+            translations.velocity_filter, settings.midi.velocity_filter_threshold
         ),
-        t.velocity_filter_hint.to_owned(),
+        translations.velocity_filter_hint.to_owned(),
         slider(
             f32::from(settings.midi.velocity_filter_threshold),
             0.0,

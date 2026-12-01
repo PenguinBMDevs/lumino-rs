@@ -438,9 +438,9 @@ mod tests {
     /// 中文取值必须与原文一致（兼容层不得偷偷改写中文）。
     #[test]
     fn test_legacy_chinese_text_is_source() {
-        let t = main_translations(Language::ZhCn);
-        assert_eq!(t.play, "播放");
-        assert_eq!(t.pause, "暂停");
+        let translations = main_translations(Language::ZhCn);
+        assert_eq!(translations.play, "播放");
+        assert_eq!(translations.pause, "暂停");
         let s = settings_translations(Language::ZhCn);
         assert_eq!(s.ok, "确定");
     }
@@ -448,9 +448,9 @@ mod tests {
     /// 英译不得整体退化为中文：抽查长文案与短标签各一条。
     #[test]
     fn test_english_translation_is_not_chinese() {
-        let t = main_translations(Language::EnUs);
-        assert_eq!(t.play, "Play");
-        assert_ne!(t.play, "播放");
+        let translations = main_translations(Language::EnUs);
+        assert_eq!(translations.play, "Play");
+        assert_ne!(translations.play, "播放");
         let s = settings_translations(Language::EnUs);
         assert_eq!(s.ok, "OK");
         assert_ne!(s.app_description, "一个高效的MIDI编辑工具");

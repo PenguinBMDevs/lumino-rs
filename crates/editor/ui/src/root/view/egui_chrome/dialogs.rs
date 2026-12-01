@@ -188,7 +188,7 @@ impl Root {
 
     /// 兼容性页：按钮门控 / 结果行 / 三个开关（文案与 上一代 页同源）。
     fn compatibility_page(&self, language: lumino_core::i18n::Language) -> CompatibilityPageModel {
-        let t = lumino_core::i18n::settings_translations(language);
+        let translations = lumino_core::i18n::settings_translations(language);
         let compat = &self.settings.compat;
         let running = matches!(compat.check_state, GpuCheckUiState::Running);
         let can_check = !running && compat.retry_gate == GpuCheckRetryGate::Ready;
@@ -196,18 +196,18 @@ impl Root {
         let mut result_lines = Vec::new();
         match &compat.check_state {
             GpuCheckUiState::Idle => result_lines.push(CompatLine {
-                text: t.compat_never_checked.to_owned(),
+                text: translations.compat_never_checked.to_owned(),
                 dim: true,
             }),
             GpuCheckUiState::Running => result_lines.push(CompatLine {
-                text: t.compat_checking.to_owned(),
+                text: translations.compat_checking.to_owned(),
                 dim: true,
             }),
             GpuCheckUiState::Done(result) => {
                 let headline = match result.outcome {
-                    GpuCheckOutcome::Passed => t.compat_passed,
-                    GpuCheckOutcome::TimedOut => t.compat_timeout,
-                    _ => t.compat_failed,
+                    GpuCheckOutcome::Passed => translations.compat_passed,
+                    GpuCheckOutcome::TimedOut => translations.compat_timeout,
+                    _ => translations.compat_failed,
                 };
                 result_lines.push(CompatLine {
                     text: headline.to_owned(),
@@ -215,7 +215,7 @@ impl Root {
                 });
                 if result.outcome == GpuCheckOutcome::TimedOut {
                     result_lines.push(CompatLine {
-                        text: t.compat_timeout_hint.to_owned(),
+                        text: translations.compat_timeout_hint.to_owned(),
                         dim: true,
                     });
                 }
@@ -228,45 +228,45 @@ impl Root {
         match compat.retry_gate {
             GpuCheckRetryGate::Ready => {}
             GpuCheckRetryGate::Cooling => result_lines.push(CompatLine {
-                text: t.compat_retry_cooling.to_owned(),
+                text: translations.compat_retry_cooling.to_owned(),
                 dim: true,
             }),
             GpuCheckRetryGate::Locked => result_lines.push(CompatLine {
-                text: t.compat_retry_locked.to_owned(),
+                text: translations.compat_retry_locked.to_owned(),
                 dim: true,
             }),
         }
 
         CompatibilityPageModel {
-            title: t.compatibility_title.to_owned(),
+            title: translations.compatibility_title.to_owned(),
             check_label: if running {
-                t.compat_checking
+                translations.compat_checking
             } else {
-                t.compat_check_button
+                translations.compat_check_button
             }
             .to_owned(),
             check_enabled: can_check,
             copy_label: if compat.copied {
-                t.compat_copied
+                translations.compat_copied
             } else {
-                t.compat_copy_diagnostics
+                translations.compat_copy_diagnostics
             }
             .to_owned(),
             copy_enabled: matches!(compat.check_state, GpuCheckUiState::Done(_)),
             result_lines,
             check_on_startup: compat.check_on_startup,
-            check_on_startup_label: t.compat_check_on_startup.to_owned(),
-            check_on_startup_hint: t.compat_check_on_startup_hint.to_owned(),
+            check_on_startup_label: translations.compat_check_on_startup.to_owned(),
+            check_on_startup_hint: translations.compat_check_on_startup_hint.to_owned(),
             show_warning: !compat.warning_suppressed,
-            warning_label: t.compat_show_warning.to_owned(),
-            warning_hint: t.compat_show_warning_hint.to_owned(),
+            warning_label: translations.compat_show_warning.to_owned(),
+            warning_hint: translations.compat_show_warning_hint.to_owned(),
             domino: compat.domino_clipboard_enabled,
             domino_enabled: cfg!(windows),
-            domino_label: t.compat_domino_clipboard.to_owned(),
+            domino_label: translations.compat_domino_clipboard.to_owned(),
             domino_hint: if cfg!(windows) {
-                t.compat_domino_clipboard_hint
+                translations.compat_domino_clipboard_hint
             } else {
-                t.compat_domino_clipboard_unsupported_hint
+                translations.compat_domino_clipboard_unsupported_hint
             }
             .to_owned(),
         }

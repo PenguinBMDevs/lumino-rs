@@ -45,7 +45,7 @@ impl Toolbar {
         language: Language,
         arrangement_mode: bool,
     ) -> Vec<OverflowMenuItem> {
-        let t = main_translations(language);
+        let translations = main_translations(language);
 
         let mut items = Vec::new();
         for group in ToolbarGroup::ORDER.iter().copied() {
@@ -58,20 +58,24 @@ impl Toolbar {
             match group {
                 // 走带模式的工具区整组折叠（无逐项）
                 ToolbarGroup::Tools if arrangement_mode => {
-                    items.extend(self.arrangement_tools_items(t));
+                    items.extend(self.arrangement_tools_items(translations));
                 }
                 ToolbarGroup::Tools => {
-                    items.extend(self.tool_item_entries(&overflow.hidden_tools, t, has_selection));
+                    items.extend(self.tool_item_entries(
+                        &overflow.hidden_tools,
+                        translations,
+                        has_selection,
+                    ));
                     if overflow.hidden_tools.len() == ToolItem::ALL.len() {
                         items.push(menu_item(
                             icon::Curve,
-                            t.tool_curve,
+                            translations.tool_curve,
                             Event::tool_selected(Tool::Curve),
                             true,
                         ));
                     }
                 }
-                other => items.extend(self.group_overflow_items(other, t)),
+                other => items.extend(self.group_overflow_items(other, translations)),
             }
         }
         items
@@ -81,21 +85,27 @@ impl Toolbar {
     fn tool_item_entries(
         &self,
         items: &[ToolItem],
-        t: &'static MainTranslations,
+        translations: &'static MainTranslations,
         has_selection: bool,
     ) -> Vec<OverflowMenuItem> {
         let ctrl = self.ctrl_pressed;
         let shift = self.shift_pressed;
 
         let transpose_down = if ctrl {
-            (t.tool_transpose_down_octave, Event::transpose_down(12))
+            (
+                translations.tool_transpose_down_octave,
+                Event::transpose_down(12),
+            )
         } else {
-            (t.tool_transpose_down, Event::transpose_down(1))
+            (translations.tool_transpose_down, Event::transpose_down(1))
         };
         let transpose_up = if ctrl {
-            (t.tool_transpose_up_octave, Event::transpose_up(12))
+            (
+                translations.tool_transpose_up_octave,
+                Event::transpose_up(12),
+            )
         } else {
-            (t.tool_transpose_up, Event::transpose_up(1))
+            (translations.tool_transpose_up, Event::transpose_up(1))
         };
         let flip_horizontal = if shift {
             Event::flip_horizontal(FlipHorizontalMode::Right)
@@ -110,54 +120,64 @@ impl Toolbar {
             .map(|item| match item {
                 ToolItem::Pointer => menu_item(
                     icon::MousePointer,
-                    t.tool_pointer,
+                    translations.tool_pointer,
                     Event::tool_selected(Tool::Pointer),
                     true,
                 ),
                 ToolItem::PointerYSelect => menu_item(
                     icon::MousePointerYSelect,
-                    t.tool_pointer_y_select,
+                    translations.tool_pointer_y_select,
                     Event::tool_selected(Tool::PointerYSelect),
                     true,
                 ),
                 ToolItem::Pencil => menu_item(
                     icon::Pencil,
-                    t.tool_pencil,
+                    translations.tool_pencil,
                     Event::tool_selected(Tool::Pencil),
                     true,
                 ),
                 ToolItem::Eraser => menu_item(
                     icon::Eraser,
-                    t.tool_eraser,
+                    translations.tool_eraser,
                     Event::tool_selected(Tool::Eraser),
                     true,
                 ),
                 ToolItem::DrawToolbox => menu_item(
                     icon::DrawToolbox,
-                    t.tool_panel_tooltip,
+                    translations.tool_panel_tooltip,
                     Event::toggle_tool_panel(),
                     true,
                 ),
-                ToolItem::Quantize => {
-                    menu_item(icon::Quantize, t.tool_quantize, Event::quantize(), true)
-                }
-                ToolItem::Speed => {
-                    menu_item(icon::Speed, t.tool_speed, Event::speed_change(), true)
-                }
+                ToolItem::Quantize => menu_item(
+                    icon::Quantize,
+                    translations.tool_quantize,
+                    Event::quantize(),
+                    true,
+                ),
+                ToolItem::Speed => menu_item(
+                    icon::Speed,
+                    translations.tool_speed,
+                    Event::speed_change(),
+                    true,
+                ),
                 ToolItem::FlipVertical => menu_item(
                     icon::FlipVertical,
-                    t.tool_flip_vertical,
+                    translations.tool_flip_vertical,
                     Event::flip_vertical(),
                     has_selection,
                 ),
                 ToolItem::FlipHorizontal => menu_item(
                     icon::FlipHorizontal,
-                    t.tool_flip_horizontal,
+                    translations.tool_flip_horizontal,
                     flip_horizontal.clone(),
                     has_selection,
                 ),
-                ToolItem::Split => menu_item(icon::Split, t.tool_split, Event::split(), true),
-                ToolItem::Glue => menu_item(icon::Glue, t.tool_glue, Event::glue(), true),
+                ToolItem::Split => {
+                    menu_item(icon::Split, translations.tool_split, Event::split(), true)
+                }
+                ToolItem::Glue => {
+                    menu_item(icon::Glue, translations.tool_glue, Event::glue(), true)
+                }
                 ToolItem::TransposeDown => menu_item(
                     icon::TransposeDown,
                     transpose_down.0,
@@ -170,33 +190,41 @@ impl Toolbar {
                     transpose_up.1.clone(),
                     has_selection,
                 ),
-                ToolItem::Tie => menu_item(icon::Tie, t.tool_tie, Event::tie(), true),
+                ToolItem::Tie => menu_item(icon::Tie, translations.tool_tie, Event::tie(), true),
             })
             .collect()
     }
 
     /// 工程走带模式的工具项（指针/曲线/橡皮/变速）
-    fn arrangement_tools_items(&self, t: &'static MainTranslations) -> Vec<OverflowMenuItem> {
+    fn arrangement_tools_items(
+        &self,
+        translations: &'static MainTranslations,
+    ) -> Vec<OverflowMenuItem> {
         vec![
             menu_item(
                 icon::MousePointer,
-                t.tool_pointer,
+                translations.tool_pointer,
                 Event::tool_selected(Tool::Pointer),
                 true,
             ),
             menu_item(
                 icon::Curve,
-                t.tool_curve,
+                translations.tool_curve,
                 Event::tool_selected(Tool::Curve),
                 true,
             ),
             menu_item(
                 icon::Eraser,
-                t.tool_eraser,
+                translations.tool_eraser,
                 Event::tool_selected(Tool::Eraser),
                 true,
             ),
-            menu_item(icon::Speed, t.tool_speed, Event::speed_change(), true),
+            menu_item(
+                icon::Speed,
+                translations.tool_speed,
+                Event::speed_change(),
+                true,
+            ),
         ]
     }
 
@@ -204,15 +232,15 @@ impl Toolbar {
     fn group_overflow_items(
         &self,
         group: ToolbarGroup,
-        t: &'static MainTranslations,
+        translations: &'static MainTranslations,
     ) -> Vec<OverflowMenuItem> {
         match group {
             ToolbarGroup::Record => vec![menu_item(
                 icon::PlayCircle,
                 if self.is_recording {
-                    t.record_stop
+                    translations.record_stop
                 } else {
-                    t.record_start
+                    translations.record_start
                 },
                 if self.is_recording {
                     Event::record_stop()
@@ -224,7 +252,7 @@ impl Toolbar {
             ToolbarGroup::Playback => vec![
                 menu_item(
                     icon::SkipBackward,
-                    t.skip_backward,
+                    translations.skip_backward,
                     Event::skip_backward(),
                     true,
                 ),
@@ -234,7 +262,11 @@ impl Toolbar {
                     } else {
                         icon::Play
                     },
-                    if self.is_playing { t.pause } else { t.play },
+                    if self.is_playing {
+                        translations.pause
+                    } else {
+                        translations.play
+                    },
                     if self.is_playing {
                         Event::pause()
                     } else {
@@ -244,7 +276,7 @@ impl Toolbar {
                 ),
                 menu_item(
                     icon::SkipForward,
-                    t.skip_forward,
+                    translations.skip_forward,
                     Event::skip_forward(),
                     true,
                 ),
@@ -256,16 +288,16 @@ impl Toolbar {
                     icon::Ban
                 },
                 if self.is_looping {
-                    t.loop_on
+                    translations.loop_on
                 } else {
-                    t.loop_off
+                    translations.loop_off
                 },
                 Event::toggle_loop(),
                 true,
             )],
             ToolbarGroup::UndoRedo => vec![
-                menu_item(icon::Undo, t.undo, Event::undo(), true),
-                menu_item(icon::Redo, t.redo, Event::redo(), true),
+                menu_item(icon::Undo, translations.undo, Event::undo(), true),
+                menu_item(icon::Redo, translations.redo, Event::redo(), true),
                 menu_item(
                     icon::Clock,
                     lumino_core::tr!("撤销历史"),
@@ -277,7 +309,7 @@ impl Toolbar {
             ToolbarGroup::Dashboard => Vec::new(),
             ToolbarGroup::OnionSkin => vec![menu_item(
                 icon::OnionSkin,
-                t.onion_skin_tooltip,
+                translations.onion_skin_tooltip,
                 Event::toggle_onion_skin(),
                 true,
             )],
@@ -287,13 +319,13 @@ impl Toolbar {
                     AutoScrollMode::ScrollingIndicator => icon::Scroll,
                     AutoScrollMode::Off => icon::Ban,
                 },
-                t.auto_scroll_tooltip,
+                translations.auto_scroll_tooltip,
                 Event::auto_scroll_mode_changed(),
                 true,
             )],
             ToolbarGroup::Collaboration => vec![menu_item(
                 icon::Users,
-                t.collaboration_tooltip,
+                translations.collaboration_tooltip,
                 Event::open_collaboration_dialog(),
                 true,
             )],

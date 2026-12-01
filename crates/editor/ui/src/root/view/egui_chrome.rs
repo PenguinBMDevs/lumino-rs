@@ -111,7 +111,7 @@ impl Root {
         if project_open {
             return Some(FirstScreenModel::brand_only(opacity));
         }
-        let t = main_translations(self.settings.display.language);
+        let translations = main_translations(self.settings.display.language);
         let button = |action: FirstScreenAction, label: &str| FirstScreenButton {
             action,
             label: label.to_owned(),
@@ -119,16 +119,25 @@ impl Root {
         Some(FirstScreenModel {
             opacity,
             actions: vec![
-                button(FirstScreenAction::NewProject, t.first_screen_new_project),
-                button(FirstScreenAction::OpenProjectFile, t.first_screen_open_file),
+                button(
+                    FirstScreenAction::NewProject,
+                    translations.first_screen_new_project,
+                ),
+                button(
+                    FirstScreenAction::OpenProjectFile,
+                    translations.first_screen_open_file,
+                ),
                 button(
                     FirstScreenAction::OpenProjectFolder,
-                    t.first_screen_open_folder,
+                    translations.first_screen_open_folder,
                 ),
-                button(FirstScreenAction::OpenSettings, t.first_screen_settings),
+                button(
+                    FirstScreenAction::OpenSettings,
+                    translations.first_screen_settings,
+                ),
                 button(
                     FirstScreenAction::OpenCollaboration,
-                    t.first_screen_collaboration,
+                    translations.first_screen_collaboration,
                 ),
             ],
         })

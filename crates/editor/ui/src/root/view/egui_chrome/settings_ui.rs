@@ -20,28 +20,32 @@ pub(super) use actions::action_message;
 pub(super) fn page(root: &Root) -> UiPageModel {
     let settings = &root.settings;
     let language = settings.display.language;
-    let t = settings_translations(language);
+    let translations = settings_translations(language);
     let mut rows = Vec::new();
 
-    push_language_rows(&mut rows, settings, t);
-    push_theme_rows(&mut rows, root, t);
-    push_font_rows(&mut rows, settings, t);
-    push_titlebar_rows(&mut rows, settings, t);
-    push_note_count_row(&mut rows, settings, t);
-    push_auto_scroll_rows(&mut rows, settings, t);
-    push_interaction_rows(&mut rows, settings, t, language);
-    push_slider_rows(&mut rows, settings, t);
+    push_language_rows(&mut rows, settings, translations);
+    push_theme_rows(&mut rows, root, translations);
+    push_font_rows(&mut rows, settings, translations);
+    push_titlebar_rows(&mut rows, settings, translations);
+    push_note_count_row(&mut rows, settings, translations);
+    push_auto_scroll_rows(&mut rows, settings, translations);
+    push_interaction_rows(&mut rows, settings, translations, language);
+    push_slider_rows(&mut rows, settings, translations);
 
     UiPageModel {
-        title: t.ui_title.to_owned(),
+        title: translations.ui_title.to_owned(),
         rows,
     }
 }
 
 /// 语言偏好下拉行。
-fn push_language_rows(rows: &mut Vec<UiRow>, settings: &SettingsPanel, t: &SettingsTranslations) {
+fn push_language_rows(
+    rows: &mut Vec<UiRow>,
+    settings: &SettingsPanel,
+    translations: &SettingsTranslations,
+) {
     // 语言偏好。
-    let mut languages = vec![t.language_follow_system.to_owned()];
+    let mut languages = vec![translations.language_follow_system.to_owned()];
     languages.extend(Language::all().iter().map(ToString::to_string));
     let language_selected = match settings.display.language_preference {
         LanguagePreference::System => 0,
@@ -62,12 +66,12 @@ fn push_language_rows(rows: &mut Vec<UiRow>, settings: &SettingsPanel, t: &Setti
 }
 
 /// 主题卡片行（高对比度 + 注册表全部主题）。
-fn push_theme_rows(rows: &mut Vec<UiRow>, root: &Root, t: &SettingsTranslations) {
+fn push_theme_rows(rows: &mut Vec<UiRow>, root: &Root, translations: &SettingsTranslations) {
     // 主题卡片：高对比度 + 注册表全部主题。
     let current = root.window.theme.to_string();
     let mut cards = Vec::with_capacity(Theme::ALL.len() + 1);
     cards.push(card(
-        t.high_contrast,
+        translations.high_contrast,
         HIGH_CONTRAST_DISPLAY,
         &hc_theme(),
         &current,
@@ -77,13 +81,17 @@ fn push_theme_rows(rows: &mut Vec<UiRow>, root: &Root, t: &SettingsTranslations)
         card(&name, &name, theme, &current)
     }));
     rows.push(UiRow::ThemeCards {
-        label: t.theme.to_owned(),
+        label: translations.theme.to_owned(),
         cards,
     });
 }
 
 /// 字体相关行：字体名 / 路径 / 浏览 / 应用提示。
-fn push_font_rows(rows: &mut Vec<UiRow>, settings: &SettingsPanel, t: &SettingsTranslations) {
+fn push_font_rows(
+    rows: &mut Vec<UiRow>,
+    settings: &SettingsPanel,
+    translations: &SettingsTranslations,
+) {
     // 字体：系统字体名 / 自定义路径 / 浏览。
     let font_list = lumino_note_core::font_scanner::get_cached_fonts();
     let font_names: Vec<String> = font_list.iter().map(|font| font.name.clone()).collect();
@@ -101,8 +109,8 @@ fn push_font_rows(rows: &mut Vec<UiRow>, settings: &SettingsPanel, t: &SettingsT
         .unwrap_or(0);
     rows.push(UiRow::Combo {
         field: UiField::ProgramFontName,
-        label: t.program_font.to_owned(),
-        hint: t.font_hint.to_owned(),
+        label: translations.program_font.to_owned(),
+        hint: translations.font_hint.to_owned(),
         options: font_names,
         selected: font_selected,
         width: 200.0,
@@ -112,51 +120,59 @@ fn push_font_rows(rows: &mut Vec<UiRow>, settings: &SettingsPanel, t: &SettingsT
         label: String::new(),
         hint: String::new(),
         value: settings.editing.program_font_path.clone(),
-        placeholder: t.font_path_placeholder.to_owned(),
+        placeholder: translations.font_path_placeholder.to_owned(),
         width: 250.0,
         suffix: String::new(),
     });
     rows.push(UiRow::Button {
         field: UiField::BrowseProgramFont,
-        label: t.browse.to_owned(),
+        label: translations.browse.to_owned(),
     });
     rows.push(UiRow::Static {
-        text: t.font_apply_hint.to_owned(),
+        text: translations.font_apply_hint.to_owned(),
     });
 }
 
 /// 原生标题栏与图标高清开关行。
-fn push_titlebar_rows(rows: &mut Vec<UiRow>, settings: &SettingsPanel, t: &SettingsTranslations) {
+fn push_titlebar_rows(
+    rows: &mut Vec<UiRow>,
+    settings: &SettingsPanel,
+    translations: &SettingsTranslations,
+) {
     // 原生标题栏（macOS 不需要）。
     if !cfg!(target_os = "macos") {
         rows.push(UiRow::Checkbox {
             field: UiField::NativeTitlebar,
-            label: t.native_titlebar.to_owned(),
-            hint: t.native_titlebar_hint.to_owned(),
+            label: translations.native_titlebar.to_owned(),
+            hint: translations.native_titlebar_hint.to_owned(),
             checked: settings.synth.use_native_titlebar,
         });
     }
     rows.push(UiRow::Checkbox {
         field: UiField::IconHidpi,
-        label: t.hidpi_icon.to_owned(),
-        hint: t.hidpi_icon_hint.to_owned(),
+        label: translations.hidpi_icon.to_owned(),
+        hint: translations.hidpi_icon_hint.to_owned(),
         checked: settings.display.icon_hidpi,
     });
 }
 
 /// 音符总量显示位置下拉行。
-fn push_note_count_row(rows: &mut Vec<UiRow>, settings: &SettingsPanel, t: &SettingsTranslations) {
+fn push_note_count_row(
+    rows: &mut Vec<UiRow>,
+    settings: &SettingsPanel,
+    translations: &SettingsTranslations,
+) {
     // 音符总量显示位置。
     let note_options = vec![
-        t.note_count_display_project_settings.to_owned(),
-        t.note_count_display_statusbar.to_owned(),
+        translations.note_count_display_project_settings.to_owned(),
+        translations.note_count_display_statusbar.to_owned(),
     ];
     let note_selected =
         usize::from(settings.display.note_count_display == NoteCountDisplay::StatusBar);
     rows.push(UiRow::Combo {
         field: UiField::NoteCountDisplay,
-        label: t.note_count_display.to_owned(),
-        hint: t.note_count_display_hint.to_owned(),
+        label: translations.note_count_display.to_owned(),
+        hint: translations.note_count_display_hint.to_owned(),
         options: note_options,
         selected: note_selected,
         width: 200.0,
@@ -167,39 +183,39 @@ fn push_note_count_row(rows: &mut Vec<UiRow>, settings: &SettingsPanel, t: &Sett
 fn push_auto_scroll_rows(
     rows: &mut Vec<UiRow>,
     settings: &SettingsPanel,
-    t: &SettingsTranslations,
+    translations: &SettingsTranslations,
 ) {
     // 自动滚动。
     rows.push(UiRow::Section {
-        title: t.auto_scroll.to_owned(),
-        hint: t.auto_scroll_hint.to_owned(),
+        title: translations.auto_scroll.to_owned(),
+        hint: translations.auto_scroll_hint.to_owned(),
     });
     rows.push(UiRow::Text {
         field: UiField::AutoScrollFixed,
-        label: t.auto_scroll_fixed.to_owned(),
+        label: translations.auto_scroll_fixed.to_owned(),
         hint: String::new(),
         value: settings.auto_scroll.fixed_position.to_string(),
-        placeholder: t.pixel.to_owned(),
+        placeholder: translations.pixel.to_owned(),
         width: 80.0,
-        suffix: t.from_left.to_owned(),
+        suffix: translations.from_left.to_owned(),
     });
     rows.push(UiRow::Text {
         field: UiField::AutoScrollTrigger,
-        label: t.auto_scroll_trigger.to_owned(),
+        label: translations.auto_scroll_trigger.to_owned(),
         hint: String::new(),
         value: settings.auto_scroll.page_trigger_offset.to_string(),
-        placeholder: t.pixel.to_owned(),
+        placeholder: translations.pixel.to_owned(),
         width: 80.0,
-        suffix: t.from_right.to_owned(),
+        suffix: translations.from_right.to_owned(),
     });
     rows.push(UiRow::Text {
         field: UiField::AutoScrollReturn,
-        label: t.auto_scroll_return.to_owned(),
+        label: translations.auto_scroll_return.to_owned(),
         hint: String::new(),
         value: settings.auto_scroll.page_return_position.to_string(),
-        placeholder: t.pixel.to_owned(),
+        placeholder: translations.pixel.to_owned(),
         width: 80.0,
-        suffix: t.from_left.to_owned(),
+        suffix: translations.from_left.to_owned(),
     });
 }
 
@@ -207,12 +223,12 @@ fn push_auto_scroll_rows(
 fn push_interaction_rows(
     rows: &mut Vec<UiRow>,
     settings: &SettingsPanel,
-    t: &SettingsTranslations,
+    translations: &SettingsTranslations,
     language: Language,
 ) {
     // 交互。
     rows.push(UiRow::Section {
-        title: t.interaction.to_owned(),
+        title: translations.interaction.to_owned(),
         hint: String::new(),
     });
     let selection_modes = [SelectionBoxMode::Direct, SelectionBoxMode::Spring];
@@ -222,8 +238,8 @@ fn push_interaction_rows(
         .unwrap_or(0);
     rows.push(UiRow::Combo {
         field: UiField::SelectionBoxMode,
-        label: t.selection_box_mode.to_owned(),
-        hint: t.selection_box_hint.to_owned(),
+        label: translations.selection_box_mode.to_owned(),
+        hint: translations.selection_box_hint.to_owned(),
         options: selection_modes
             .iter()
             .map(|mode| lumino_core::i18n::selection_box_mode_name(*mode, language).to_owned())
@@ -232,13 +248,13 @@ fn push_interaction_rows(
         width: 200.0,
     });
     rows.push(UiRow::Section {
-        title: t.piano_roll.to_owned(),
+        title: translations.piano_roll.to_owned(),
         hint: String::new(),
     });
     rows.push(UiRow::Checkbox {
         field: UiField::Enable256Key,
-        label: t.enable_256key.to_owned(),
-        hint: t.enable_256key_hint.to_owned(),
+        label: translations.enable_256key.to_owned(),
+        hint: translations.enable_256key_hint.to_owned(),
         checked: settings.display.enable_256key,
     });
     rows.push(UiRow::Checkbox {
@@ -270,12 +286,16 @@ fn push_interaction_rows(
 }
 
 /// 自动化曲线粗细与监控刷新间隔滑杆。
-fn push_slider_rows(rows: &mut Vec<UiRow>, settings: &SettingsPanel, t: &SettingsTranslations) {
+fn push_slider_rows(
+    rows: &mut Vec<UiRow>,
+    settings: &SettingsPanel,
+    translations: &SettingsTranslations,
+) {
     // 自动化曲线粗细 / 监控刷新间隔。
     rows.push(UiRow::Slider {
         field: UiField::AutomationLineThickness,
-        label: t.ui_automation_line_thickness.to_owned(),
-        hint: t.ui_automation_line_thickness_hint.to_owned(),
+        label: translations.ui_automation_line_thickness.to_owned(),
+        hint: translations.ui_automation_line_thickness_hint.to_owned(),
         value: settings.editing.automation_line_thickness,
         min: 1.0,
         max: 10.0,
@@ -284,8 +304,8 @@ fn push_slider_rows(rows: &mut Vec<UiRow>, settings: &SettingsPanel, t: &Setting
     });
     rows.push(UiRow::Slider {
         field: UiField::MonitorRefreshInterval,
-        label: t.ui_monitor_refresh_interval.to_owned(),
-        hint: t.ui_monitor_refresh_interval_hint.to_owned(),
+        label: translations.ui_monitor_refresh_interval.to_owned(),
+        hint: translations.ui_monitor_refresh_interval_hint.to_owned(),
         value: settings.logging.monitor_refresh_interval_ms,
         min: 50.0,
         max: 2000.0,

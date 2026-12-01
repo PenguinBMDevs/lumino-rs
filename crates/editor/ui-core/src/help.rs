@@ -52,17 +52,17 @@ impl HelpTopic {
 
 /// 工具按钮显示名（工具栏 tooltip 与帮助 tip 的唯一来源）。
 pub fn tool_display_name(tool: Tool, lang: Language) -> &'static str {
-    let t = main_translations(lang);
+    let translations = main_translations(lang);
     match tool {
-        Tool::Pointer => t.tool_pointer,
-        Tool::PointerYSelect => t.tool_pointer_y_select,
-        Tool::Pencil => t.tool_pencil,
-        Tool::Eraser => t.tool_eraser,
-        Tool::Curve => t.tool_curve,
-        Tool::Brush => t.tool_brush,
-        Tool::Shape => t.tool_shape,
-        Tool::ShapeSelect => t.tool_mouse,
-        Tool::Text => t.tool_text,
+        Tool::Pointer => translations.tool_pointer,
+        Tool::PointerYSelect => translations.tool_pointer_y_select,
+        Tool::Pencil => translations.tool_pencil,
+        Tool::Eraser => translations.tool_eraser,
+        Tool::Curve => translations.tool_curve,
+        Tool::Brush => translations.tool_brush,
+        Tool::Shape => translations.tool_shape,
+        Tool::ShapeSelect => translations.tool_mouse,
+        Tool::Text => translations.tool_text,
         // 以下工具当前没有独立工具栏按钮，仍给出可读名（帮助/诊断用）。
         Tool::Pen => tr_in("钢笔工具", lang),
         Tool::Razor => tr_in("切割工具", lang),

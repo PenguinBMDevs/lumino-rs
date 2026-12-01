@@ -29,35 +29,35 @@ fn gpu_lock() -> MutexGuard<'static, ()> {
 
 /// 生产设置面板文案（与 `Root::egui_dialog_model` 同源，中/英文都走这里）。
 fn settings_labels(language: Language) -> SettingsLabels {
-    let t = settings_translations(language);
+    let translations = settings_translations(language);
     SettingsLabels {
         menu: vec![
-            t.general.to_owned(),
-            t.audio.to_owned(),
-            t.ui.to_owned(),
-            t.shortcuts.to_owned(),
-            t.onion_skin.to_owned(),
-            t.palette.to_owned(),
-            t.editing.to_owned(),
-            t.cloud_manage.to_owned(),
-            t.compatibility.to_owned(),
-            t.about.to_owned(),
+            translations.general.to_owned(),
+            translations.audio.to_owned(),
+            translations.ui.to_owned(),
+            translations.shortcuts.to_owned(),
+            translations.onion_skin.to_owned(),
+            translations.palette.to_owned(),
+            translations.editing.to_owned(),
+            translations.cloud_manage.to_owned(),
+            translations.compatibility.to_owned(),
+            translations.about.to_owned(),
         ],
-        title: t.general_title.to_owned(),
-        eraser_label: t.eraser_behavior.to_owned(),
+        title: translations.general_title.to_owned(),
+        eraser_label: translations.eraser_behavior.to_owned(),
         eraser_options: vec![
             eraser_behavior_name(EraserBehavior::Default, language).to_owned(),
             eraser_behavior_name(EraserBehavior::DirectSelect, language).to_owned(),
         ],
-        track_add_label: t.track_add_behavior.to_owned(),
+        track_add_label: translations.track_add_behavior.to_owned(),
         track_add_options: vec![
             track_add_behavior_name(TrackAddBehavior::AutoSwitch, language).to_owned(),
             track_add_behavior_name(TrackAddBehavior::StayCurrent, language).to_owned(),
         ],
-        log_section: t.log_retention_section.to_owned(),
-        log_label: t.log_retention_count.to_owned(),
+        log_section: translations.log_retention_section.to_owned(),
+        log_label: translations.log_retention_count.to_owned(),
         log_placeholder: "10".to_owned(),
-        confirm: t.confirm.to_owned(),
+        confirm: translations.confirm.to_owned(),
     }
 }
 
