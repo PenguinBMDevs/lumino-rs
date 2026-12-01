@@ -95,6 +95,9 @@ async-trait = "0.1"
 egui = { version = "0.37.0", features = ["default_fonts", "monochrome_emoji_fonts"] }
 egui_extras = "0.37.0"
 egui-wgpu = "0.37.0"
+# 官方 winit 桥：输入翻译、IME、光标、剪贴板、OpenUrl。
+# 与 egui 同版本共存（0.37 对 winit 0.30）。
+egui-winit = "0.37.0"
 egui_kittest = { version = "0.37.0", features = ["wgpu"] }
 wgpu = "30.0"
 # GPU 合成后端（lumino-gpu-synth）所需音频/系统依赖

@@ -16,7 +16,6 @@ default = []
 # 运行时本体（`RuntimeApp` / `NativeWindow`）不依赖应用层；探针所需依赖
 # 只在开启本特性时进入依赖树，避免 75k 行的 `lumino-ui` 被运行时反向拖入。
 probe = [
-    "dep:egui",
     "dep:lumino-ui",
     "dep:lumino-ui-egui",
     "dep:lumino-message",
@@ -31,7 +30,9 @@ path = "src/main.rs"
 required-features = ["probe"]
 
 [dependencies]
-egui = { workspace = true, optional = true }
+egui = { workspace = true }
+# 官方 winit 桥：一个窗口一个 `egui_winit::State`，由窗口宿主持有。
+egui-winit = { workspace = true }
 wgpu = { workspace = true }
 winit = { workspace = true }
 pollster = { workspace = true, optional = true }
