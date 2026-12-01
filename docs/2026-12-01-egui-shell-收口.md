@@ -1,0 +1,123 @@
+# egui 外壳收口：overlay 形状的集成遗留
+
+> 2026-12-01 · 分支 `refactor/egui-native-shell`
+>
+> 关联：#345（REF-006 crate 改名）、#346（REF-007 窗口宿主收口）、#347（DEBT-24 App 层归属）
+>
+> 本文件只处理「egui 集成仍是 overlay 形状」这一批问题。窗口与交换链从哪来，仍在 #346；
+> 应用状态与业务动作归谁，仍在 #347。
+
+## 一、结论
+
+分三层看，结论不一样：
+
+| 层 | 现状 | 判定 |
+|---|---|---|
+| 合成（一帧怎么出图） | `Host::render_ui` 永远传 `Some(clear)`；gfx 离屏纹理交给 egui 采样，不再直接 blit 到 surface | 已是主窗口 |
+| 交互（谁吃事件） | `Host::egui_owns_pointer` = 手工矩形表 `pointer_blocked` ∪ `ctx.layer_id_at != Background`；键盘用上一帧的 `text_edit_focused` 让位 | 仍是 overlay |
+| 运行时 / API | 没有 `egui-winit`（全仓 0 处）；`OverlayInput`（486 行）手写事件翻译；`ime.rs` 手写 IME；每个窗口自建 `egui::Context`；`Overlay*` 命名；`clear=None` 死分支 | 仍是 overlay 遗产 |
+
+也就是说：**画是 egui 画的，输入和运行时还活在上一代的叠加模型里。**
+
+## 二、根因
+
+`docs/2026-11-06-egui-ui-rewrite-execution-plan.md` Task 1.2「真实窗口叠加验证」写明：
+
+> 在 上一代 `present` 之后、`frame.present()` 之前绘制……`chrome::show_bands()` 只画两条
+> 不透明 band，其余区域完全不绘制，因此下层 上一代 画面保持可见，**输入仍全部由 上一代 处理**。
+
+上一代整体移除后，绘制顺序反转了，**「输入仍由 上一代 处理」这条没有反转**：
+于是变成 egui 画全部，输入先给 egui 筛一遍，剩下的交还画布。
+`clear = None` 的叠加语义与 `pointer_blocked` 的 occlude 清单都是这条遗留的直接产物。
+
+## 三、已经落地的缺陷（不是命名洁癖）
+
+### 1. egui 文本框没有剪贴板
+
+- 全仓 `egui::Event::Paste` / `Event::Copy` / `Event::Cut` / `output.copied_text` **0 处**；
+- `platform_output` 只取了 `cursor_icon` 与 `ime` 两个字段，`commands` 从未读取。
+
+后果：设置页、音轨重命名、素材重命名这些 egui `TextEdit` 里 Ctrl+C / Ctrl+V 不工作。
+画布的复制粘贴走的是 `EditorAction::Copy` 另一条路，所以不会暴露问题。
+粘贴所需的文本读取在 `egui_winit::State::on_window_event` 内部完成，
+复制所需的 `PlatformOutput::commands` 需要交给 `handle_platform_output` 才会落盘。
+
+### 2. 手写 IME / 光标与 egui 输出重复
+
+`ime.rs` 的 `apply_ime_to_window` 与 `apply_egui_cursor` 各自维护一份状态缓存；
+`egui_winit` 已实现同样语义（`set_ime_allowed` 去抖、`ime_cursor_rect_px` 去重、光标图标缓存）。
+两份实现只在「谁先写」上不同，不构成第二套能力。
+
+### 3. 命中判定有两份真相
+
+`pointer_blocked` 是绘制侧手工登记的矩形（菜单、音频导出、形状抽屉、视频导出、形状画布），
+`layer_id_at` 是 egui 自己的图层栈。面板布局一改，只要忘了登记，就会出现
+「菜单下面点得到画布」或「面板里点不动」。egui 的 `Response` 已经是唯一真相，却没有被使用。
+
+### 4. `clear: Option<wgpu::Color>` 是死参数
+
+生产路径 `Host::render_ui` 恒传 `Some(clear)`；`None`（`LoadOp::Load` 叠加）只有测试构造。
+保留它等于保留一条已无调用方的语义分支。
+
+### 5. `Overlay*` 命名
+
+`EguiOverlay` / `OverlayInput` / `OverlayFrame` / `OverlayActions` / `OverlayOutput` /
+`render_egui_overlay` / `egui_overlay` 模块。这些名字描述的是「叠加在别人画面上」，
+而现在的语义是「独占整窗的 egui 外壳」。
+
+### 6. `PlatformOutput::commands` 整体未处理
+
+除剪贴板外，`OutputCommand::OpenUrl` 也一并丢弃。当前 UI 没有 `Hyperlink`，
+属于预防性修复：交给 `egui_winit::State::handle_platform_output` 即自然获得。
+
+## 四、目标架构
+
+```text
+窗口宿主（ui-runtime / dialog / overlay_window）
+  ├─ winit::Window + gfx surface          （#346 的范围）
+  ├─ lumino_ui_runtime::EguiInput         ← 新增：egui_winit::State 包装
+  │    ├─ on_window_event -> EventResponse { consumed, repaint }
+  │    ├─ take_input      -> egui::RawInput
+  │    └─ handle_platform_output -> 光标 / IME / 剪贴板 / OpenUrl
+  └─ lumino_ui::Host
+       ├─ egui::Context（由 Host 持有并暴露）
+       ├─ EguiOverlay：绘制 + 纹理 + 画布命中模型
+       └─ 只消费已翻译好的 RawInput / consumed，不再持有输入缓冲
+```
+
+三条约束：
+
+1. `egui-winit` 需要真实 `&winit::Window`（`State::new` 要 display handle，
+   `on_window_event` / `take_egui_input` / `handle_platform_output` 都要 `&Window`），
+   因此 `EguiInput` 只能放在窗口宿主，不能放进只依赖 `dyn HostWindow` 的 `Host`。
+2. `Host` 保留 `egui::Context` 的创建与主题 / 字体安装：`ui-runtime` 不反向依赖 `lumino-ui-egui`。
+3. 画布不是 egui widget（亿级音符不走 widget 布局），但需要一个 `Sense::hover()` 的
+   `Response` 来让 egui 拥有光标：`refresh_canvas_cursor` 算出的图标经 chrome channel 下发给
+   `show_base_texture`，由 `on_hover_cursor` 落到 `platform_output.cursor_icon`。
+   本期不把画布的按下 / 拖拽改成 `Response` 驱动——那是另一张卡（涉及 `CanvasEvent` 重构）。
+
+## 五、阶段划分
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| P1 | `ui-runtime` 引入 `egui-winit`，新增 `EguiInput` 包装（不接线） | `cargo check -p lumino-ui-runtime` |
+| P2 | 主窗接线：事件走 `EguiInput`，`Host` 收 `RawInput`，`commands` 交给剪贴板 | `nextest -p lumino-rs --lib` + 手工冒烟 |
+| P3 | 对话框 / 浮窗接线；删除 `OverlayInput` / `input_scale` / `wants_keyboard` 缓存 | `nextest -p lumino-dialog -p lumino-rs --lib` |
+| P4 | 画布 hover `Response`；`PlatformOutput` 全量交 `egui-winit`；删除 `ime.rs` / `apply_egui_cursor` | `nextest -p lumino-ui` + 光标 / 输入法手工冒烟 |
+| P5 | 命名 `Overlay*` → `Shell*`；`clear` 改必选；文档与注释校正 | `clippy -D warnings` + 全量 scoped nextest |
+
+每个阶段独立提交，提交前跑：
+
+```bash
+cargo fmt
+cargo clippy -p <改动 crate> --all-targets -- -D warnings
+cargo nextest run -p <改动 crate>
+```
+
+## 六、不做
+
+- 不改 #346 的窗口 / surface 创建路径（本批只改 egui 运行时状态）。
+- 不改 #347 的 App 层归属。
+- 不把画布输入改成 `Response` 驱动（只做 hover 光标）。
+- 不动 DSP 只读区、不动落盘格式。
+- 不引入 `accesskit`（`egui-winit` 默认不带；无障碍是独立决策）。
