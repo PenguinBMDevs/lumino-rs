@@ -80,22 +80,22 @@ fn bottom_height(ui: &egui::Ui, width: f32, model: &ShapeDrawerModel) -> f32 {
     } else {
         0.0
     };
-    let file_h = wrap_height(ui, width, &model.file_actions);
-    let edit_h = wrap_height(ui, width, &model.edit_actions);
-    let fill_h = wrap_height(ui, width, &model.fill_actions);
-    let switch_h = wrap_height(ui, width, &model.switch_actions);
+    let file_actions_h = wrap_height(ui, width, &model.file_actions);
+    let edit_actions_h = wrap_height(ui, width, &model.edit_actions);
+    let fill_actions_h = wrap_height(ui, width, &model.fill_actions);
+    let switch_actions_h = wrap_height(ui, width, &model.switch_actions);
     24.0      // 标题
         + GAP
         + INPUT_H + GAP    // 名称输入
-        + file_h + GAP     // 文件动作（可折行）
-        + edit_h + GAP     // 编辑动作（可折行）
+        + file_actions_h + GAP     // 文件动作（可折行）
+        + edit_actions_h + GAP     // 编辑动作（可折行）
         + BTN_H + GAP      // 面积开关行
         + swatch_height(width, model.swatches.len()) + GAP // 色块（按宽度折行）
         + 14.0 + GAP       // 面积提示
         + 14.0 + GAP       // 通道 10 提示
-        + fill_h + GAP     // 填充档位
+        + fill_actions_h + GAP     // 填充档位
         + BTN_H + GAP      // 门长
-        + switch_h + GAP   // 三个开关
+        + switch_actions_h + GAP   // 三个开关
         + status_h
         + warning_h
         + BTN_H + GAP      // Size 行

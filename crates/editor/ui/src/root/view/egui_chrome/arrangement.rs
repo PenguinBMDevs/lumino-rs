@@ -71,8 +71,13 @@ impl Root {
                     .arrange_selection
                     .rects
                     .first()
-                    .map(|&(ts, te, _kl, _kh, tl, th)| {
-                        (ts as f64, te as f64, tl as usize, th as usize)
+                    .map(|rect| {
+                        (
+                            rect.tick_start as f64,
+                            rect.tick_end as f64,
+                            rect.track_low as usize,
+                            rect.track_high as usize,
+                        )
                     }),
                 selected_notes: self
                     .editor

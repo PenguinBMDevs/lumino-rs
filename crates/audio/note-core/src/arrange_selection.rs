@@ -16,9 +16,65 @@ mod tests;
 
 pub use frozen::FrozenNotes;
 
+/// 走带选择矩形：用命名字段替代位置元组。
+///
+/// 区间口径：tick 半开 `[tick_start, tick_end)`；key / track 闭区间。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SelectionRect {
+    /// 起始 tick（含）
+    pub tick_start: u32,
+    /// 结束 tick（不含）
+    pub tick_end: u32,
+    /// 最低音高（含）
+    pub key_low: u8,
+    /// 最高音高（含）
+    pub key_high: u8,
+    /// 最低视觉音轨（含）
+    pub track_low: u16,
+    /// 最高视觉音轨（含）
+    pub track_high: u16,
+}
+
+impl SelectionRect {
+    /// 按字段顺序构造，供测试与生产构造点使用。
+    pub const fn new(
+        tick_start: u32,
+        tick_end: u32,
+        key_low: u8,
+        key_high: u8,
+        track_low: u16,
+        track_high: u16,
+    ) -> Self {
+        Self {
+            tick_start,
+            tick_end,
+            key_low,
+            key_high,
+            track_low,
+            track_high,
+        }
+    }
+}
+
+/// tick/key 二维矩形：框选增量差集用（无音轨维度）。
+///
+/// 与 [`SelectionRect`] 字段类型不同（tick `f32`/key `u16`），
+/// 因此不共用一个泛型结构：合并会让每个字段都带无意义的类型参数。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TickKeyRect {
+    /// 起始 tick（含）
+    pub tick_start: f32,
+    /// 结束 tick（不含）
+    pub tick_end: f32,
+    /// 最低音高（含）
+    pub key_low: u16,
+    /// 最高音高（含）
+    pub key_high: u16,
+}
+
 /// 工程走带音符选择范围。
 ///
-/// 每个矩形覆盖 `(tick_start, tick_end, key_lo, key_hi, track_lo, track_hi)`。
+/// 每个 [`SelectionRect`] 覆盖 tick / key / 视觉音轨三个区间。
 /// tick 区间为半开 `[tick_start, tick_end)`；track/key 区间为闭区间。
 ///
 /// `frozen` 为 `Some` 时（拖动 / 变速后的落点重锚），`contains` 以冻结集
@@ -30,7 +86,7 @@ pub struct ArrangeSelection {
     /// **只读消费方**请走 `contains` / `len` / `hash` / `revision`；
     /// 写入必须走本类型的方法（它们会 bump [`Self::revision`]），
     /// 否则依赖 revision 的派生缓存（选区命中音符）会读到脏数据。
-    pub rects: Vec<(u32, u32, u8, u8, u16, u16)>,
+    pub rects: Vec<SelectionRect>,
     /// 冻结音符集（几何变更后的精确选择集，见模块文档）
     frozen: Option<FrozenNotes>,
     /// 变更版本号：任一变更入口（`clear` / `freeze` / `add_rect_track` /
@@ -95,20 +151,27 @@ impl ArrangeSelection {
         I: IntoIterator<Item = (u16, u32, u32, u8)>,
     {
         let mut entries: Vec<(u16, u32, u8)> = Vec::new();
-        let mut bbox: Option<(u32, u32, u8, u8, u16, u16)> = None;
+        let mut bbox: Option<SelectionRect> = None;
         for (track, start_tick, end_tick, key) in notes {
             entries.push((track, start_tick, key));
             let end = end_tick.max(start_tick);
             bbox = Some(match bbox {
-                Some((ts, te, kl, kh, tl, th)) => (
-                    ts.min(start_tick),
-                    te.max(end),
-                    kl.min(key),
-                    kh.max(key),
-                    tl.min(track),
-                    th.max(track),
-                ),
-                None => (start_tick, end, key, key, track, track),
+                Some(rect) => SelectionRect {
+                    tick_start: rect.tick_start.min(start_tick),
+                    tick_end: rect.tick_end.max(end),
+                    key_low: rect.key_low.min(key),
+                    key_high: rect.key_high.max(key),
+                    track_low: rect.track_low.min(track),
+                    track_high: rect.track_high.max(track),
+                },
+                None => SelectionRect {
+                    tick_start: start_tick,
+                    tick_end: end,
+                    key_low: key,
+                    key_high: key,
+                    track_low: track,
+                    track_high: track,
+                },
             });
         }
         // 去重 + 按音轨升序（构建期一次性排序，查询 O(log K)）
@@ -119,9 +182,12 @@ impl ArrangeSelection {
             Some(frozen)
         };
         self.rects.clear();
-        if let Some((ts, te, kl, kh, tl, th)) = bbox {
-            // 半开区间 `[ts, te)`：至少覆盖一个 tick，保持 contains 语义可用
-            self.rects.push((ts, te.max(ts + 1), kl, kh, tl, th));
+        if let Some(rect) = bbox {
+            // 半开区间 `[tick_start, tick_end)`：至少覆盖一个 tick，保持 contains 语义可用
+            self.rects.push(SelectionRect {
+                tick_end: rect.tick_end.max(rect.tick_start + 1),
+                ..rect
+            });
         }
         self.bump_revision();
     }
@@ -140,17 +206,23 @@ impl ArrangeSelection {
         &mut self,
         tick_start: u32,
         tick_end: u32,
-        key_lo: u8,
-        key_hi: u8,
-        track_lo: u16,
-        track_hi: u16,
+        key_low: u8,
+        key_high: u8,
+        track_low: u16,
+        track_high: u16,
     ) {
         if self.frozen.take().is_some() {
             self.rects.clear();
         }
         if tick_end > tick_start {
-            self.rects
-                .push((tick_start, tick_end, key_lo, key_hi, track_lo, track_hi));
+            self.rects.push(SelectionRect {
+                tick_start,
+                tick_end,
+                key_low,
+                key_high,
+                track_low,
+                track_high,
+            });
         }
         self.bump_revision();
     }
@@ -171,13 +243,13 @@ impl ArrangeSelection {
     /// 矩形判定（`[tick_start, tick_end)` 半开区间语义，纯矩形选择用）
     #[inline]
     fn rects_contain(&self, track: u16, start_tick: u32, key: u8) -> bool {
-        self.rects.iter().any(|&(ts, te, kl, kh, tl, th)| {
-            track >= tl
-                && track <= th
-                && key >= kl
-                && key <= kh
-                && start_tick >= ts
-                && start_tick < te
+        self.rects.iter().any(|rect| {
+            track >= rect.track_low
+                && track <= rect.track_high
+                && key >= rect.key_low
+                && key <= rect.key_high
+                && start_tick >= rect.tick_start
+                && start_tick < rect.tick_end
         })
     }
 
@@ -188,13 +260,13 @@ impl ArrangeSelection {
     /// 该判定只做「超集过滤」，精确成员与否仍由冻结集二分决定。
     #[inline]
     fn within_bounds(&self, track: u16, start_tick: u32, key: u8) -> bool {
-        self.rects.iter().any(|&(ts, te, kl, kh, tl, th)| {
-            track >= tl
-                && track <= th
-                && key >= kl
-                && key <= kh
-                && start_tick >= ts
-                && start_tick <= te
+        self.rects.iter().any(|rect| {
+            track >= rect.track_low
+                && track <= rect.track_high
+                && key >= rect.key_low
+                && key <= rect.key_high
+                && start_tick >= rect.tick_start
+                && start_tick <= rect.tick_end
         })
     }
 
@@ -208,19 +280,27 @@ impl ArrangeSelection {
     /// 冻结集存在时同步偏移（保持精确集合与文档一致）。
     pub fn offset(&mut self, delta_ticks: i64, delta_keys: i32) {
         for rect in &mut self.rects {
-            let (ts, te, kl, kh, tl, th) = *rect;
-            let new_ts = (ts as i64 + delta_ticks).max(0) as u32;
-            let new_te = (te as i64 + delta_ticks).max(0) as u32;
-            let new_kl = (kl as i32 + delta_keys).clamp(0, 127) as u8;
-            let new_kh = (kh as i32 + delta_keys).clamp(0, 127) as u8;
-            if new_te > new_ts {
-                *rect = (new_ts, new_te, new_kl, new_kh, tl, th);
+            let tick_start = (rect.tick_start as i64 + delta_ticks).max(0) as u32;
+            let tick_end = (rect.tick_end as i64 + delta_ticks).max(0) as u32;
+            let key_low = (rect.key_low as i32 + delta_keys).clamp(0, 127) as u8;
+            let key_high = (rect.key_high as i32 + delta_keys).clamp(0, 127) as u8;
+            if tick_end > tick_start {
+                *rect = SelectionRect {
+                    tick_start,
+                    tick_end,
+                    key_low,
+                    key_high,
+                    ..*rect
+                };
             }
         }
         if let Some(frozen) = &mut self.frozen {
             frozen.transform(|track, start_tick, key| {
                 (
-                    (track as i32 + delta_keys).clamp(0, 127) as u16,
+                    // 音轨不属于 `offset` 的平移维度：矩形的 track 区间也不变。
+                    // 若这里跟随 `delta_keys`，冻结集会与矩形分叉，`contains`
+                    // 落到错误音轨（历史上无生产调用方，故未暴露）。
+                    track,
                     (start_tick as i64 + delta_ticks).max(0) as u32,
                     (key as i32 + delta_keys).clamp(0, 127) as u8,
                 )
@@ -232,11 +312,11 @@ impl ArrangeSelection {
     /// 仅偏移 tick 区间（工程走带拖拽用）。冻结集同步偏移（tick 下限 0）。
     pub fn offset_ticks(&mut self, delta_ticks: i64) {
         for rect in &mut self.rects {
-            let (ts, te, kl, kh, tl, th) = *rect;
-            let new_ts = (ts as i64 + delta_ticks).max(0) as u32;
-            let new_te = (te as i64 + delta_ticks).max(0) as u32;
-            if new_te > new_ts {
-                *rect = (new_ts, new_te, kl, kh, tl, th);
+            let tick_start = (rect.tick_start as i64 + delta_ticks).max(0) as u32;
+            let tick_end = (rect.tick_end as i64 + delta_ticks).max(0) as u32;
+            if tick_end > tick_start {
+                rect.tick_start = tick_start;
+                rect.tick_end = tick_end;
             }
         }
         if let Some(frozen) = &mut self.frozen {
@@ -250,10 +330,8 @@ impl ArrangeSelection {
     /// 仅偏移 track 区间（工程走带跨轨拖拽用）。冻结集同步偏移（音轨下限 0）。
     pub fn offset_tracks(&mut self, delta_tracks: i32) {
         for rect in &mut self.rects {
-            let (ts, te, kl, kh, tl, th) = *rect;
-            let new_tl = (tl as i32 + delta_tracks).max(0) as u16;
-            let new_th = (th as i32 + delta_tracks).max(0) as u16;
-            *rect = (ts, te, kl, kh, new_tl, new_th);
+            rect.track_low = (rect.track_low as i32 + delta_tracks).max(0) as u16;
+            rect.track_high = (rect.track_high as i32 + delta_tracks).max(0) as u16;
         }
         if let Some(frozen) = &mut self.frozen {
             frozen.transform(|track, start_tick, key| {
@@ -266,13 +344,13 @@ impl ArrangeSelection {
     /// 计算与选择范围无关的哈希，用于 GPU 缓存键。
     pub fn hash(&self) -> u64 {
         let mut h: u64 = 0;
-        for &(ts, te, kl, kh, tl, th) in &self.rects {
-            h ^= (ts as u64).wrapping_mul(0x9e3779b97f4a7c15);
-            h ^= (te as u64).wrapping_mul(0x9e3779b97f4a7c15);
-            h ^= (kl as u64).wrapping_mul(0x9e3779b97f4a7c15);
-            h ^= (kh as u64).wrapping_mul(0x9e3779b97f4a7c15);
-            h ^= (tl as u64).wrapping_mul(0x9e3779b97f4a7c15);
-            h ^= (th as u64).wrapping_mul(0x9e3779b97f4a7c15);
+        for rect in &self.rects {
+            h ^= (rect.tick_start as u64).wrapping_mul(0x9e3779b97f4a7c15);
+            h ^= (rect.tick_end as u64).wrapping_mul(0x9e3779b97f4a7c15);
+            h ^= (rect.key_low as u64).wrapping_mul(0x9e3779b97f4a7c15);
+            h ^= (rect.key_high as u64).wrapping_mul(0x9e3779b97f4a7c15);
+            h ^= (rect.track_low as u64).wrapping_mul(0x9e3779b97f4a7c15);
+            h ^= (rect.track_high as u64).wrapping_mul(0x9e3779b97f4a7c15);
         }
         h
     }

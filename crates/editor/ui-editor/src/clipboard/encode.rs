@@ -13,13 +13,13 @@ impl Editor {
         let mut min_tick = f32::INFINITY;
         let mut min_key = u16::MAX;
         self.each_selected_note_on_current_track(|n| {
-            let t = n.start_tick as f32;
-            if t < min_tick {
-                min_tick = t;
+            let tick = n.start_tick as f32;
+            if tick < min_tick {
+                min_tick = tick;
             }
-            let k = n.key as u16;
-            if k < min_key {
-                min_key = k;
+            let key = n.key as u16;
+            if key < min_key {
+                min_key = key;
             }
         });
         if min_tick.is_infinite() {
@@ -28,12 +28,12 @@ impl Editor {
         let origin_tick = if min_tick.is_finite() { min_tick } else { 0.0 };
         let origin_key = if min_key != u16::MAX { min_key } else { 0 };
 
-        let mut s = String::with_capacity(2048);
+        let mut json = String::with_capacity(2048);
         use std::fmt::Write as _;
         // `origin_track` 写入锚点视觉轨（= 复制时的当前轨），使载荷自描述——
         // 走带粘贴端按可选字段读取（缺失时按 0 处理），两子格式字段集对齐。
         let _ = write!(
-            s,
+            json,
             "{{\"lumino\":\"{}\",\"version\":{},\"track\":{},\"origin_tick\":{},\"origin_key\":{},\"origin_track\":{},\"division\":{},\"notes\":[",
             CLIPBOARD_FORMAT, CLIPBOARD_VERSION, track, origin_tick, origin_key, track, division
         );
@@ -43,17 +43,17 @@ impl Editor {
             let key = (n.key as i32 - origin_key as i32).max(0) as u16;
             let length = (n.end_tick - n.start_tick) as f32;
             if !first {
-                s.push(',');
+                json.push(',');
             }
             first = false;
             let _ = write!(
-                s,
+                json,
                 "{{\"tick\":{},\"key\":{},\"length\":{},\"velocity\":{},\"channel\":{},\"track\":0}}",
                 tick, key, length, n.velocity, n.channel
             );
         });
-        s.push_str("]}");
-        Some(s)
+        json.push_str("]}");
+        Some(json)
     }
 
     /// 构建紧凑二进制剪贴板载荷（Windows 二进制路径）。

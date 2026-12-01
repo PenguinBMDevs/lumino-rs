@@ -19,26 +19,26 @@ pub fn compute_move_blocks(
     if dst > src {
         // 后移：从尾部向前（目标区在源区之后，先搬最后块不会覆盖未搬的源）
         let mut remaining = count;
-        let mut s_end = src + count;
-        let mut d_end = dst + count;
+        let mut src_end = src + count;
+        let mut dst_end = dst + count;
         while remaining > 0 {
-            let n = remaining.min(max_block);
-            s_end -= n;
-            d_end -= n;
-            blocks.push((s_end, d_end, n));
-            remaining -= n;
+            let block_len = remaining.min(max_block);
+            src_end -= block_len;
+            dst_end -= block_len;
+            blocks.push((src_end, dst_end, block_len));
+            remaining -= block_len;
         }
     } else {
         // 前移：从头部向后（目标区在源区之前，先搬最前块不会覆盖未搬的源）
-        let mut s = src;
-        let mut d = dst;
+        let mut src_cursor = src;
+        let mut dst_cursor = dst;
         let mut remaining = count;
         while remaining > 0 {
-            let n = remaining.min(max_block);
-            blocks.push((s, d, n));
-            s += n;
-            d += n;
-            remaining -= n;
+            let block_len = remaining.min(max_block);
+            blocks.push((src_cursor, dst_cursor, block_len));
+            src_cursor += block_len;
+            dst_cursor += block_len;
+            remaining -= block_len;
         }
     }
     blocks

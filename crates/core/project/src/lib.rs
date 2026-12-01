@@ -13,7 +13,8 @@ pub use project::{
     data_formats::{LmctlData, LmnamesData, LmsigData, LmtempData},
     deleted_track::{
         DeletedNote, DeletedTrackData, DeletedTrackEntry, DeletedTrackMetadata, delete_permanently,
-        list_deleted_tracks, load_deleted_track, save_deleted_track,
+        format_deleted_at_tag, list_deleted_tracks, load_deleted_track, parse_deleted_at_secs,
+        save_deleted_track,
     },
     folder::FolderPaths,
     load::load_project,

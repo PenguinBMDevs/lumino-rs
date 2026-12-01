@@ -45,7 +45,7 @@ pub struct DeletedTrackMetadata {
     pub channel: u8,
     /// 音符总数（用于显示）
     pub note_count: u64,
-    /// 删除时间（ISO 8601 格式字符串）
+    /// 删除时间标签：`ts:<unix秒>`（旧缓存可能是纯数字或其他文本）
     pub deleted_at: String,
     /// 在 sidebar.tracks 中的原始位置索引（恢复时优先放回此位置）
     pub original_index: usize,
@@ -90,6 +90,33 @@ pub struct DeletedTrackEntry {
     pub filename: String,
     /// 元数据
     pub metadata: DeletedTrackMetadata,
+}
+
+/// 解析 `deleted_at` 存储标签为 Unix 秒。
+///
+/// 兼容历史形态，按优先级：
+/// 1. `ts:<秒>`（当前写入格式）；
+/// 2. 纯十进制秒（更早的缓存）；
+/// 3. 其他文本 → `None`（调用方保持原有相对顺序，不猜测时间）。
+pub fn parse_deleted_at_secs(tag: &str) -> Option<u64> {
+    let raw = tag.strip_prefix("ts:").unwrap_or(tag).trim();
+    raw.parse::<u64>().ok()
+}
+
+/// 把 `deleted_at` 存储标签格式化成本地时间 `YYYY-MM-DD HH:MM`。
+///
+/// 解析失败时原样返回，避免把无法识别的旧数据变成空白。
+pub fn format_deleted_at_tag(tag: &str) -> String {
+    let Some(secs) = parse_deleted_at_secs(tag).and_then(|s| i64::try_from(s).ok()) else {
+        return tag.to_string();
+    };
+    let Some(datetime) = chrono::DateTime::from_timestamp(secs, 0) else {
+        return tag.to_string();
+    };
+    datetime
+        .with_timezone(&chrono::Local)
+        .format("%Y-%m-%d %H:%M")
+        .to_string()
 }
 
 /// 编码为 .lmdeltrack 字节（zstd 压缩）
@@ -284,8 +311,19 @@ pub fn list_deleted_tracks(cache_dir: &Path) -> Result<Vec<DeletedTrackEntry>> {
             }
         }
     }
-    // 按删除时间倒序（最新的在前）
-    entries.sort_by(|a, b| b.metadata.deleted_at.cmp(&a.metadata.deleted_at));
+    // 按删除时间倒序（最新的在前）。`deleted_at` 是 `ts:<unix秒>` 标签，
+    // 旧缓存可能是纯数字/其他文本：先解析成秒再比较，避免字符串比较在
+    // 数字位数不同时（`ts:999` vs `ts:1000`）排错；解析失败返回 `Equal`，
+    // 由 `sort_by` 的稳定性保持原有相对顺序。
+    entries.sort_by(|a, b| {
+        match (
+            parse_deleted_at_secs(&b.metadata.deleted_at),
+            parse_deleted_at_secs(&a.metadata.deleted_at),
+        ) {
+            (Some(newer), Some(older)) => newer.cmp(&older),
+            _ => std::cmp::Ordering::Equal,
+        }
+    });
     Ok(entries)
 }
 

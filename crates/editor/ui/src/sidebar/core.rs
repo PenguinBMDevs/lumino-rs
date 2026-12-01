@@ -359,9 +359,9 @@ impl Sidebar {
 
     /// 取出并清空"找回删除音轨"对话框打开请求
     pub fn take_pending_recover_track_dialog(&mut self) -> bool {
-        let v = self.pending_recover_track_dialog;
+        let was_pending = self.pending_recover_track_dialog;
         self.pending_recover_track_dialog = false;
-        v
+        was_pending
     }
 
     /// 取出并清空待 Root 消费的音轨端口编辑

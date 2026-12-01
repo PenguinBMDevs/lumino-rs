@@ -146,48 +146,53 @@ pub(crate) fn copy_deltas_for_index(
     edit_state: &EditState,
 ) -> CopyDeltaPair {
     // 移动 delta（原件移动 → 副本跟随）：pending_drag + Dragging/DraggingSelection
-    let mut m_dt = 0i64;
-    let mut m_dk = 0i16;
+    let mut move_delta_tick = 0i64;
+    let mut move_delta_key = 0i16;
     if let Some(drag) = pending_drag
         && i < drag.selected.len()
         && drag.selected[i]
     {
-        m_dt = drag.delta_tick;
-        m_dk = drag.delta_key;
+        move_delta_tick = drag.delta_tick;
+        move_delta_key = drag.delta_key;
     }
     match edit_state {
         EditState::Dragging { drag_state, .. } | EditState::DraggingSelection { drag_state }
             if i < drag_state.selected.len() && drag_state.selected[i] =>
         {
-            m_dt = m_dt.saturating_add(drag_state.delta_tick);
-            m_dk = m_dk.saturating_add(drag_state.delta_key);
+            move_delta_tick = move_delta_tick.saturating_add(drag_state.delta_tick);
+            move_delta_key = move_delta_key.saturating_add(drag_state.delta_key);
         }
         _ => {}
     }
     // 复制 delta（pending_copy 的旧副本偏移）
-    let mut c_dt = 0i64;
-    let mut c_dk = 0i16;
+    let mut copy_delta_tick = 0i64;
+    let mut copy_delta_key = 0i16;
     let has_old = if let Some(copy) = pending_copy
         && i < copy.selected.len()
         && copy.selected[i]
     {
-        c_dt = copy.delta_tick;
-        c_dk = copy.delta_key;
+        copy_delta_tick = copy.delta_tick;
+        copy_delta_key = copy.delta_key;
         true
     } else {
         false
     };
     // 旧副本：保持原位（移动 + 旧复制偏移，不含当前复制拖动）
-    let old = has_old.then_some((m_dt.saturating_add(c_dt), m_dk.saturating_add(c_dk)));
+    let old = has_old.then_some((
+        move_delta_tick.saturating_add(copy_delta_tick),
+        move_delta_key.saturating_add(copy_delta_key),
+    ));
     // 新副本：从旧副本位置继续偏移（移动 + 旧复制 + 当前复制拖动）
     let new = match edit_state {
         EditState::DraggingSelectionCopy { drag_state }
             if i < drag_state.selected.len() && drag_state.selected[i] =>
         {
             Some((
-                m_dt.saturating_add(c_dt)
+                move_delta_tick
+                    .saturating_add(copy_delta_tick)
                     .saturating_add(drag_state.delta_tick),
-                m_dk.saturating_add(c_dk)
+                move_delta_key
+                    .saturating_add(copy_delta_key)
                     .saturating_add(drag_state.delta_key),
             ))
         }

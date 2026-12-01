@@ -178,8 +178,8 @@ impl Root {
     pub fn update(&mut self, message: Message) {
         // 批量消息先展开，使每个子消息都能走完整的分发逻辑
         if let Message::Batch(messages) = message {
-            for msg in messages {
-                self.update(msg);
+            for message in messages {
+                self.update(message);
             }
             return;
         }

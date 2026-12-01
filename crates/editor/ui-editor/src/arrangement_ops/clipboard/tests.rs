@@ -5,6 +5,7 @@ use crate::clipboard::ARRANGEMENT_BINARY_MARK;
 use crate::note::Note;
 use crate::tests::test_helpers::{doc_with_notes, seed_notes};
 use lumino_midi_loader::NoteEvent;
+use lumino_note_core::arrange_selection::SelectionRect;
 
 fn editor_with_sorted_visual_order() -> Editor {
     let mut editor = Editor::default();
@@ -56,7 +57,7 @@ fn test_paste_lands_on_mapped_document_track() {
         .data
         .arrange_selection
         .rects
-        .push((0, 10, 0, 127, 0, 0));
+        .push(SelectionRect::new(0, 10, 0, 127, 0, 0));
     let pasted = editor.arrange_paste_from_text(&single_track_clipboard_json());
     assert!(pasted, "粘贴应成功");
     assert_eq!(
@@ -76,7 +77,7 @@ fn test_paste_multi_track_preserves_visual_layout() {
         .data
         .arrange_selection
         .rects
-        .push((0, 10, 0, 127, 0, 1));
+        .push(SelectionRect::new(0, 10, 0, 127, 0, 1));
     let json = r#"{"type":"arrangement","origin_tick":0.0,"origin_key":60,"origin_track":0,"division":480,"notes":[{"tick":0.0,"key":0,"length":10.0,"velocity":100,"channel":0,"track":0},{"tick":0.0,"key":0,"length":10.0,"velocity":100,"channel":0,"track":1}]}"#;
     let pasted = editor.arrange_paste_from_text(json);
     assert!(pasted, "多轨粘贴应成功");
@@ -94,7 +95,7 @@ fn test_paste_identity_mapping_unchanged() {
         .data
         .arrange_selection
         .rects
-        .push((0, 10, 0, 127, 1, 1));
+        .push(SelectionRect::new(0, 10, 0, 127, 1, 1));
     let json = r#"{"type":"arrangement","origin_tick":0.0,"origin_key":60,"origin_track":0,"division":480,"notes":[{"tick":0.0,"key":0,"length":10.0,"velocity":100,"channel":0,"track":0}]}"#;
     let pasted = editor.arrange_paste_from_text(json);
     assert!(pasted);
@@ -111,7 +112,7 @@ fn test_track_switch_clears_arrange_selection_so_paste_anchors_switched_track() 
         .data
         .arrange_selection
         .rects
-        .push((0, 100, 0, 127, 0, 0));
+        .push(SelectionRect::new(0, 100, 0, 127, 0, 0));
     editor.switch_to_track(0);
     let json = single_track_clipboard_json();
     let pasted = editor.arrange_paste_from_text(&json);
@@ -193,7 +194,7 @@ fn test_arrangement_binary_roundtrip_matches_json() {
         .data
         .arrange_selection
         .rects
-        .push((0, 10, 0, 127, 1, 1));
+        .push(SelectionRect::new(0, 10, 0, 127, 1, 1));
     assert!(
         editor.arrange_paste_from_binary_bytes(&bytes),
         "二进制粘贴应成功"

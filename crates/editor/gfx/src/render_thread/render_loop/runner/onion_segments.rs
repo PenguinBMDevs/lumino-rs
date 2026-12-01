@@ -69,7 +69,7 @@ pub fn process_main_track_events(
         return false;
     }
     let track_id = current_track_encoded as usize - 1;
-    let Some(idx) = segments.iter().position(|s| s.track_id == track_id) else {
+    let Some(segment_idx) = segments.iter().position(|s| s.track_id == track_id) else {
         // 段表缺该轨（如新增轨尚未收到 TrackLayout）：**丢弃**本批事件。
         // 事件内容以 document 为准，会由 TrackLayout + 新轨 TrackDelta 补齐；
         // 若堆积到下次全量会话后应用，会在已含该编辑的新段上二次应用（脏数据）。
@@ -83,7 +83,7 @@ pub fn process_main_track_events(
     while let Ok(event) = rx.try_recv() {
         updated = true;
         // 每轮重新读取段元数据：段长可能被前序事件（删/插）改变
-        let seg = segments[idx];
+        let seg = segments[segment_idx];
         match event {
             NoteEvent::Reset(instances) => {
                 // 防御性兜底：整段替换（正常路径 UI 不再发送 Reset）
@@ -100,7 +100,7 @@ pub fn process_main_track_events(
                 };
                 // 段长变化 → 段表长度/偏移联动并刷新 cull info
                 if let SegmentLenChange::Resized(len_delta) = change {
-                    shift_segment_len(renderers, segments, idx, len_delta, device, queue);
+                    shift_segment_len(renderers, segments, segment_idx, len_delta, device, queue);
                 }
                 bytes_changed = true;
             }
@@ -204,13 +204,13 @@ fn drain_stale_events(rx: &std::sync::mpsc::Receiver<NoteEvent>, track_id: Optio
 fn shift_segment_len(
     renderers: &mut Renderers,
     segments: &mut [OnionSegment],
-    idx: usize,
+    segment_idx: usize,
     delta: isize,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
 ) {
-    segments[idx].len = (segments[idx].len as isize + delta) as usize;
-    for seg in &mut segments[idx + 1..] {
+    segments[segment_idx].len = (segments[segment_idx].len as isize + delta) as usize;
+    for seg in &mut segments[segment_idx + 1..] {
         seg.offset = (seg.offset as isize + delta) as usize;
     }
     renderers.onion_skin.update_cull_info(device, queue);
@@ -238,7 +238,7 @@ pub fn apply_onion_track_delta(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
 ) -> bool {
-    let Some(idx) = segments.iter().position(|s| s.track_id == track_id) else {
+    let Some(segment_idx) = segments.iter().position(|s| s.track_id == track_id) else {
         tracing::warn!(
             "OnionSkin: TrackDelta 的 track_id={} 不在段表中（状态不一致），跳过；等待下次全量会话修复",
             track_id
@@ -246,7 +246,7 @@ pub fn apply_onion_track_delta(
         return false;
     };
 
-    let old_len = segments[idx].len;
+    let old_len = segments[segment_idx].len;
     let new_len: usize = parts.iter().map(Vec::len).sum();
     // 分片按序写入段内连续区间（大轨并行构建 → 免二次拼接拷贝）
     let write_parts = |renderers: &mut Renderers, base: usize| {
@@ -258,7 +258,7 @@ pub fn apply_onion_track_delta(
     };
     if old_len == new_len {
         // 等长替换：音符级增量，无需动段表 / cull info
-        write_parts(renderers, segments[idx].offset);
+        write_parts(renderers, segments[segment_idx].offset);
         // 常驻字节变更 → 换代（全局桶重建）。
         bump_onion_epoch(renderers);
         return true;
@@ -280,7 +280,7 @@ pub fn apply_onion_track_delta(
     }
 
     // 2. 搬移后续段（GPU 内部，无 CPU 镜像）
-    let tail_start = segments[idx].offset + old_len;
+    let tail_start = segments[segment_idx].offset + old_len;
     let tail_count = old_count.saturating_sub(tail_start);
     if tail_count > 0 {
         renderers.onion_skin.move_gpu_range(
@@ -291,12 +291,12 @@ pub fn apply_onion_track_delta(
     }
 
     // 3. 写新段（目标区间 = [offset, offset + new_len)，与搬移后的后续段相邻不重叠）
-    write_parts(renderers, segments[idx].offset);
+    write_parts(renderers, segments[segment_idx].offset);
 
     // 4. 更新计数与段表
     renderers.onion_skin.set_gpu_instance_count(new_count);
-    segments[idx].len = new_len;
-    for seg in &mut segments[idx + 1..] {
+    segments[segment_idx].len = new_len;
+    for seg in &mut segments[segment_idx + 1..] {
         seg.offset = (seg.offset as isize + delta) as usize;
     }
 
@@ -417,7 +417,7 @@ pub fn apply_onion_track_remove_ranges(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
 ) -> bool {
-    let Some(idx) = segments.iter().position(|s| s.track_id == track_id) else {
+    let Some(segment_idx) = segments.iter().position(|s| s.track_id == track_id) else {
         tracing::warn!(
             "OnionSkin: TrackRemoveRanges 的 track_id={} 不在段表中（状态不一致），跳过",
             track_id
@@ -425,22 +425,22 @@ pub fn apply_onion_track_remove_ranges(
         return false;
     };
 
-    let offset = segments[idx].offset;
+    let offset = segments[segment_idx].offset;
     let mut removed_total = 0usize;
     for &(index, count) in ranges {
         // 当前段长已扣除更高区间 → 直接以 index 相对当前段定位
-        let count = count.min(segments[idx].len.saturating_sub(index));
+        let count = count.min(segments[segment_idx].len.saturating_sub(index));
         if count == 0 {
             continue;
         }
         renderers.onion_skin.remove_at(offset + index, count);
-        segments[idx].len -= count;
+        segments[segment_idx].len -= count;
         removed_total += count;
     }
     if removed_total == 0 {
         return true;
     }
-    for seg in &mut segments[idx + 1..] {
+    for seg in &mut segments[segment_idx + 1..] {
         seg.offset -= removed_total;
     }
     renderers.onion_skin.update_cull_info(device, queue);

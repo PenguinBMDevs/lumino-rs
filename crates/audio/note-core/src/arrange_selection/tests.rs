@@ -42,8 +42,32 @@ fn test_freeze_bbox_covers_notes_only() {
     // 冻结后矩形为紧致边界（显示/命中用），四项并集
     let mut sel = ArrangeSelection::new();
     sel.freeze([(2u16, 100u32, 200u32, 60u8), (2, 400, 500, 72)]);
-    let (ts, te, kl, kh, tl, th) = sel.rects[0];
-    assert_eq!((ts, te, kl, kh, tl, th), (100, 500, 60, 72, 2, 2));
+    let rect = sel.rects[0];
+    assert_eq!(
+        (
+            rect.tick_start,
+            rect.tick_end,
+            rect.key_low,
+            rect.key_high,
+            rect.track_low,
+            rect.track_high,
+        ),
+        (100, 500, 60, 72, 2, 2)
+    );
+}
+
+#[test]
+fn test_offset_does_not_shift_frozen_track() {
+    // `offset` 只平移 tick 与 key；冻结集的音轨必须原地不动，
+    // 否则 `contains` 会落到不存在的视觉轨上（矩形与冻结集分叉）。
+    let mut sel = ArrangeSelection::new();
+    sel.freeze([(1u16, 300u32, 400u32, 60u8)]);
+    sel.offset(10, 5);
+
+    assert_eq!(sel.rects[0].track_low, 1, "矩形音轨不应随 delta_keys 变化");
+    assert_eq!(sel.rects[0].track_high, 1);
+    assert!(sel.contains(1, 310, 65), "tick/key 应已偏移，音轨保持 1");
+    assert!(!sel.contains(6, 310, 65), "冻结集不得被平移到音轨 6");
 }
 
 #[test]

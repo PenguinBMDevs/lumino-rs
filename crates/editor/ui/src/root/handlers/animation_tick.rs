@@ -75,23 +75,25 @@ impl Root {
     /// 此处按「钳制后的实际位置」判定到位/触边，并显式停止动画。
     pub(crate) fn tick_smooth_scroll(&mut self) -> bool {
         let state = &mut self.editor.editor_state;
-        let v = &mut state.view;
-        let (new_x, new_y, still_active) = v.smooth_scroll.update(v.scroll_x, v.scroll_y);
+        let view = &mut state.view;
+        let (new_x, new_y, still_active) = view.smooth_scroll.update(view.scroll_x, view.scroll_y);
         // 钳制到有效滚动范围，防止平滑滚动超出键盘/音轨边界
-        let max_y = (state.max_scroll.1 - (state.canvas.size_y - v.ruler_height).max(0.0)).max(0.0);
+        let max_y =
+            (state.max_scroll.1 - (state.canvas.size_y - view.ruler_height).max(0.0)).max(0.0);
         let max_x =
-            (state.max_scroll.0 - (state.canvas.size_x - v.keyboard_width).max(0.0)).max(0.0);
+            (state.max_scroll.0 - (state.canvas.size_x - view.keyboard_width).max(0.0)).max(0.0);
         let clamped_x = new_x.clamp(0.0, max_x);
         let clamped_y = new_y.clamp(0.0, max_y);
-        let reached = (clamped_x - v.smooth_scroll.target_x).abs() < v.smooth_scroll.threshold
-            && (clamped_y - v.smooth_scroll.target_y).abs() < v.smooth_scroll.threshold;
+        let reached = (clamped_x - view.smooth_scroll.target_x).abs()
+            < view.smooth_scroll.threshold
+            && (clamped_y - view.smooth_scroll.target_y).abs() < view.smooth_scroll.threshold;
         let hit_boundary =
             (clamped_x - new_x).abs() > f32::EPSILON || (clamped_y - new_y).abs() > f32::EPSILON;
-        v.scroll_x = clamped_x;
-        v.scroll_y = clamped_y;
+        view.scroll_x = clamped_x;
+        view.scroll_y = clamped_y;
         let animating = still_active && !reached && !hit_boundary;
         if !animating {
-            v.smooth_scroll.stop();
+            view.smooth_scroll.stop();
         }
         animating
     }

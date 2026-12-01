@@ -51,28 +51,28 @@ pub struct DataCurveRenderConfig {
 }
 
 impl From<&DataCurveConfig> for DataCurveRenderConfig {
-    fn from(cfg: &DataCurveConfig) -> Self {
+    fn from(config: &DataCurveConfig) -> Self {
         Self {
-            metric: cfg.metric,
-            graph_duration: cfg.graph_duration.max(0.5),
-            zoom_smoothness: cfg.zoom_smoothness.max(1.0),
-            graph_smoothness: cfg.graph_smoothness,
-            padding_mul: cfg.padding_mul.max(0.0),
-            bg_color: cfg.bg_color,
-            line_color: cfg.line_color,
-            text_color: cfg.text_color,
-            bar_color: cfg.bar_color,
-            line_thickness: cfg.line_thickness.max(1),
-            bar_thickness: cfg.bar_thickness.max(1),
-            font_size: cfg.font_size.max(1),
-            font: cfg.font.clone(),
-            text_x_offset: cfg.text_x_offset,
-            text_y_offset: cfg.text_y_offset,
-            milestone_scale_mul: cfg.milestone_scale_mul.max(1.0),
-            abbreviate: cfg.abbreviate,
-            abbreviate_digits: cfg.abbreviate_digits,
-            show_text: cfg.show_text,
-            show_bars: cfg.show_bars,
+            metric: config.metric,
+            graph_duration: config.graph_duration.max(0.5),
+            zoom_smoothness: config.zoom_smoothness.max(1.0),
+            graph_smoothness: config.graph_smoothness,
+            padding_mul: config.padding_mul.max(0.0),
+            bg_color: config.bg_color,
+            line_color: config.line_color,
+            text_color: config.text_color,
+            bar_color: config.bar_color,
+            line_thickness: config.line_thickness.max(1),
+            bar_thickness: config.bar_thickness.max(1),
+            font_size: config.font_size.max(1),
+            font: config.font.clone(),
+            text_x_offset: config.text_x_offset,
+            text_y_offset: config.text_y_offset,
+            milestone_scale_mul: config.milestone_scale_mul.max(1.0),
+            abbreviate: config.abbreviate,
+            abbreviate_digits: config.abbreviate_digits,
+            show_text: config.show_text,
+            show_bars: config.show_bars,
         }
     }
 }
@@ -401,18 +401,18 @@ fn draw_polyline(
 mod tests {
     use super::*;
 
-    fn cfg() -> DataCurveRenderConfig {
+    fn config() -> DataCurveRenderConfig {
         DataCurveRenderConfig::from(&DataCurveConfig::default())
     }
 
-    fn renderer(cfg: &DataCurveRenderConfig) -> DataCurveRenderer {
-        DataCurveRenderer::new(cfg, 60).expect("渲染器创建")
+    fn renderer(config: &DataCurveRenderConfig) -> DataCurveRenderer {
+        DataCurveRenderer::new(config, 60).expect("渲染器创建")
     }
 
     /// 窗口环形缓冲：首值填满 + 超限弹出
     #[test]
     fn test_window_ring_fill_and_cap() {
-        let c = cfg();
+        let c = config();
         let mut r = renderer(&c);
         // 窗口容量 = ceil(60 × 2.0) = 120
         assert_eq!(r.window_cap(), 120);
@@ -428,7 +428,7 @@ mod tests {
     /// 整帧渲染：背景填充正确 + 折线像素出现
     #[test]
     fn test_render_frame_no_panic_and_background() {
-        let c = cfg();
+        let c = config();
         let mut r = renderer(&c);
         for v in [0.0, 3.0, 7.0, 12.0, 5.0] {
             r.push_value(v);
@@ -445,7 +445,7 @@ mod tests {
     /// 空窗口：仅清背景，不 panic
     #[test]
     fn test_render_empty_window() {
-        let c = cfg();
+        let c = config();
         let mut r = renderer(&c);
         let mut frame = vec![0u8; 320 * 180 * 4];
         let out = render_data_curve_frame(&mut frame, 320, 180, &mut r, &c);
@@ -456,7 +456,7 @@ mod tests {
     /// 缩放 EMA 收敛：连续渲染相同值后窗口稳定
     #[test]
     fn test_zoom_ema_converges() {
-        let c = cfg();
+        let c = config();
         let mut r = renderer(&c);
         // 推入恒定值（EMA 更新发生在 render 内，需多次渲染收敛）
         for _ in 0..200 {

@@ -159,3 +159,67 @@ fn test_build_filename_via_save() {
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_dir(&temp_dir);
 }
+
+#[test]
+fn test_parse_deleted_at_secs_accepts_legacy_forms() {
+    assert_eq!(parse_deleted_at_secs("ts:1700000000"), Some(1_700_000_000));
+    assert_eq!(
+        parse_deleted_at_secs("1700000000"),
+        Some(1_700_000_000),
+        "纯数字是更早的缓存形态，必须兼容"
+    );
+    assert_eq!(parse_deleted_at_secs("ts:not-a-number"), None);
+    assert_eq!(parse_deleted_at_secs("2026-11-01 12:00"), None);
+}
+
+#[test]
+fn test_format_deleted_at_tag_falls_back_to_raw() {
+    // 无法解析的旧文本原样显示，不能变成空白
+    assert_eq!(
+        format_deleted_at_tag("2026-11-01 12:00"),
+        "2026-11-01 12:00"
+    );
+    // 可解析的时间按 `YYYY-MM-DD HH:MM` 展示（长度与时区无关）
+    let formatted = format_deleted_at_tag("ts:1700000000");
+    assert_eq!(
+        formatted.len(),
+        16,
+        "格式应为 YYYY-MM-DD HH:MM: {formatted}"
+    );
+    assert_eq!(&formatted[4..5], "-");
+    assert_eq!(&formatted[10..11], " ");
+}
+
+#[test]
+fn test_list_deleted_tracks_sorts_mixed_width_tags_numerically() {
+    let temp_dir = std::env::temp_dir().join(format!(
+        "lumino_deleted_track_mixed_width_test_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&temp_dir).expect("创建临时目录失败");
+
+    let mut meta_early = sample_meta(11, "Early");
+    meta_early.deleted_at = "ts:999".to_string();
+    save_deleted_track(&temp_dir, &meta_early, &sample_data()).expect("保存较早缓存失败");
+
+    let mut meta_late = sample_meta(22, "Late");
+    meta_late.deleted_at = "ts:1000".to_string();
+    save_deleted_track(&temp_dir, &meta_late, &sample_data()).expect("保存较晚缓存失败");
+
+    let entries = list_deleted_tracks(&temp_dir).expect("扫描失败");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(
+        entries[0].metadata.track_id, 22,
+        "ts:1000 应排在 ts:999 之前（数值比较，而非字典序）"
+    );
+    assert_eq!(entries[1].metadata.track_id, 11);
+
+    // 清理
+    for entry in &entries {
+        let _ = std::fs::remove_file(&entry.path);
+    }
+    let _ = std::fs::remove_dir(&temp_dir);
+}
