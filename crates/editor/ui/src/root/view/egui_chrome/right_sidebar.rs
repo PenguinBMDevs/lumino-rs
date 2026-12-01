@@ -69,19 +69,19 @@ impl Root {
 
 /// 图标列三项（文案取 i18n，顺序与 上一代 `view.rs` 一致）。
 fn rail_items(language: lumino_core::i18n::Language) -> Vec<RightSidebarRailItem> {
-    let t = main_translations(language);
+    let translations = main_translations(language);
     vec![
         RightSidebarRailItem {
             kind: RightSidebarPanelKind::ImageToMidi,
-            label: t.tool_image_to_midi.to_string(),
+            label: translations.tool_image_to_midi.to_string(),
         },
         RightSidebarRailItem {
             kind: RightSidebarPanelKind::Materials,
-            label: t.material_library.to_string(),
+            label: translations.material_library.to_string(),
         },
         RightSidebarRailItem {
             kind: RightSidebarPanelKind::PianoWaterfall,
-            label: t.piano_waterfall.to_string(),
+            label: translations.piano_waterfall.to_string(),
         },
     ]
 }
@@ -106,10 +106,10 @@ pub(super) fn content(root: &Root) -> Option<RightSidebarPanelModel> {
 /// 钢琴瀑布流面板模型：标题 / 占位文案 / 离屏纹理（已注册时才有 ID）。
 fn waterfall_model(root: &Root) -> WaterfallPanelModel {
     let language = root.settings.display.language;
-    let t = main_translations(language);
+    let translations = main_translations(language);
     let state = &root.right_sidebar.piano_waterfall;
     WaterfallPanelModel {
-        title: trf!("{name}预览", name = t.piano_waterfall),
+        title: trf!("{name}预览", name = translations.piano_waterfall),
         empty_hint: tr!("（键盘渲染中或面板不可见）").to_string(),
         texture: state
             .waterfall_view

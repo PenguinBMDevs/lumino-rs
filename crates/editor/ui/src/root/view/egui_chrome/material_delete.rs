@@ -13,14 +13,14 @@ impl Root {
     /// 素材删除确认对话框模型。
     pub(crate) fn material_delete_model(&self) -> MaterialDeleteModel {
         let state = &self.state.material_delete_dialog;
-        let t = lumino_core::i18n::main_translations(self.settings.display.language);
+        let translations = lumino_core::i18n::main_translations(self.settings.display.language);
         MaterialDeleteModel {
             titlebar: !self.settings.synth.use_native_titlebar,
-            title: t.material_delete_title.to_string(),
+            title: translations.material_delete_title.to_string(),
             name: state.name.clone(),
-            warning: t.material_delete_warning.to_string(),
-            cancel: t.material_delete_cancel.to_string(),
-            delete: t.material_delete.to_string(),
+            warning: translations.material_delete_warning.to_string(),
+            cancel: translations.material_delete_cancel.to_string(),
+            delete: translations.material_delete.to_string(),
             index: state.index,
         }
     }

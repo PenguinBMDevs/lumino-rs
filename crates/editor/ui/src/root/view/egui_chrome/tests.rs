@@ -499,15 +499,15 @@ fn settings_dialog_labels_follow_language() {
     let Some(DialogModel::Settings(values)) = model.dialog else {
         panic!("英文界面下设置对话框也应整窗接管");
     };
-    let t = lumino_core::i18n::settings_translations(lumino_core::i18n::Language::EnUs);
-    assert_eq!(values.labels.title, t.general_title);
-    assert_eq!(values.labels.confirm, t.confirm);
+    let translations = lumino_core::i18n::settings_translations(lumino_core::i18n::Language::EnUs);
+    assert_eq!(values.labels.title, translations.general_title);
+    assert_eq!(values.labels.confirm, translations.confirm);
     assert_eq!(values.labels.menu.len(), 10);
-    assert_eq!(values.labels.menu[0], t.general);
-    assert_eq!(values.labels.menu[8], t.compatibility);
-    assert_eq!(values.labels.menu[9], t.about);
-    assert_eq!(values.labels.eraser_label, t.eraser_behavior);
-    assert_eq!(values.labels.log_label, t.log_retention_count);
+    assert_eq!(values.labels.menu[0], translations.general);
+    assert_eq!(values.labels.menu[8], translations.compatibility);
+    assert_eq!(values.labels.menu[9], translations.about);
+    assert_eq!(values.labels.eraser_label, translations.eraser_behavior);
+    assert_eq!(values.labels.log_label, translations.log_retention_count);
     assert_eq!(values.eraser, "Default (Shift+drag)");
     assert_eq!(values.track_add, "Auto-switch to new track");
 }

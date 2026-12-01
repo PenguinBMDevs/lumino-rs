@@ -10,48 +10,48 @@ use crate::root::Root;
 
 /// 生产设置面板文案 → egui 设置对话框模型（中/英文同一条链路）。
 pub(super) fn settings_labels(language: lumino_core::i18n::Language) -> SettingsLabels {
-    let t = lumino_core::i18n::settings_translations(language);
+    let translations = lumino_core::i18n::settings_translations(language);
     SettingsLabels {
         menu: vec![
-            t.general.to_owned(),
-            t.audio.to_owned(),
-            t.ui.to_owned(),
-            t.shortcuts.to_owned(),
-            t.onion_skin.to_owned(),
-            t.palette.to_owned(),
-            t.editing.to_owned(),
-            t.cloud_manage.to_owned(),
-            t.compatibility.to_owned(),
-            t.about.to_owned(),
+            translations.general.to_owned(),
+            translations.audio.to_owned(),
+            translations.ui.to_owned(),
+            translations.shortcuts.to_owned(),
+            translations.onion_skin.to_owned(),
+            translations.palette.to_owned(),
+            translations.editing.to_owned(),
+            translations.cloud_manage.to_owned(),
+            translations.compatibility.to_owned(),
+            translations.about.to_owned(),
         ],
-        title: t.general_title.to_owned(),
-        eraser_label: t.eraser_behavior.to_owned(),
+        title: translations.general_title.to_owned(),
+        eraser_label: translations.eraser_behavior.to_owned(),
         eraser_options: vec![
             lumino_core::i18n::eraser_behavior_name(EraserBehavior::Default, language).to_owned(),
             lumino_core::i18n::eraser_behavior_name(EraserBehavior::DirectSelect, language)
                 .to_owned(),
         ],
-        track_add_label: t.track_add_behavior.to_owned(),
+        track_add_label: translations.track_add_behavior.to_owned(),
         track_add_options: vec![
             lumino_core::i18n::track_add_behavior_name(TrackAddBehavior::AutoSwitch, language)
                 .to_owned(),
             lumino_core::i18n::track_add_behavior_name(TrackAddBehavior::StayCurrent, language)
                 .to_owned(),
         ],
-        log_section: t.log_retention_section.to_owned(),
-        log_label: t.log_retention_count.to_owned(),
+        log_section: translations.log_retention_section.to_owned(),
+        log_label: translations.log_retention_count.to_owned(),
         // 生产 `text_input("10", ...)`：占位符是字面量，不随语言变化。
         log_placeholder: "10".to_owned(),
-        confirm: t.confirm.to_owned(),
+        confirm: translations.confirm.to_owned(),
     }
 }
 
 /// 快捷键页（标题 + 占位说明）。
 pub(super) fn shortcuts_page(language: lumino_core::i18n::Language) -> ShortcutsPageModel {
-    let t = lumino_core::i18n::settings_translations(language);
+    let translations = lumino_core::i18n::settings_translations(language);
     ShortcutsPageModel {
-        title: t.shortcuts_title.to_owned(),
-        placeholder: t.shortcuts_placeholder.to_owned(),
+        title: translations.shortcuts_title.to_owned(),
+        placeholder: translations.shortcuts_placeholder.to_owned(),
     }
 }
 

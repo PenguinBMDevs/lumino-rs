@@ -19,7 +19,7 @@ use super::settings_labels;
 fn settings_menu_binds_about_index() {
     for language in [Language::ZhCn, Language::EnUs] {
         let labels = settings_labels(language);
-        let t = settings_translations(language);
+        let translations = settings_translations(language);
         let index = crate::settings::MENU_INDEX_ABOUT;
         assert!(
             index < labels.menu.len(),
@@ -27,14 +27,14 @@ fn settings_menu_binds_about_index() {
             labels.menu.len()
         );
         assert_eq!(
-            labels.menu[index], t.about,
+            labels.menu[index], translations.about,
             "MENU_INDEX_ABOUT({index}) 指向的不是「关于」页：彩蛋装填点已漂移"
         );
         assert_eq!(
             labels
                 .menu
                 .iter()
-                .filter(|label| **label == t.about)
+                .filter(|label| **label == translations.about)
                 .count(),
             1,
             "「关于」项必须唯一"
@@ -51,7 +51,7 @@ fn settings_menu_binds_about_index() {
 fn settings_menu_binds_compatibility_index() {
     for language in [Language::ZhCn, Language::EnUs] {
         let labels = settings_labels(language);
-        let t = settings_translations(language);
+        let translations = settings_translations(language);
         let index = crate::settings::MENU_INDEX_COMPATIBILITY;
         assert!(
             index < labels.menu.len(),
@@ -59,14 +59,14 @@ fn settings_menu_binds_compatibility_index() {
             labels.menu.len()
         );
         assert_eq!(
-            labels.menu[index], t.compatibility,
+            labels.menu[index], translations.compatibility,
             "MENU_INDEX_COMPATIBILITY({index}) 指向的不是「兼容性」页：结果生命周期判定已漂移"
         );
         assert_eq!(
             labels
                 .menu
                 .iter()
-                .filter(|label| **label == t.compatibility)
+                .filter(|label| **label == translations.compatibility)
                 .count(),
             1,
             "「兼容性」项必须唯一"

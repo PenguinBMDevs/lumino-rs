@@ -8,12 +8,12 @@ use crate::Message;
 impl crate::root::Root {
     /// 音符画设置模型：标题 / 占位说明 / 关闭（三处文案与生产同源）。
     pub(super) fn draw_settings_model(&self) -> DrawSettingsModel {
-        let t = main_translations(self.settings.display.language);
+        let translations = main_translations(self.settings.display.language);
         DrawSettingsModel {
             titlebar: !self.settings.synth.use_native_titlebar,
-            title: t.tool_panel_settings.to_owned(),
-            placeholder: t.draw_settings_placeholder.to_owned(),
-            close: t.file_close.to_owned(),
+            title: translations.tool_panel_settings.to_owned(),
+            placeholder: translations.draw_settings_placeholder.to_owned(),
+            close: translations.file_close.to_owned(),
         }
     }
 

@@ -11,7 +11,7 @@ impl crate::root::Root {
     /// Help 模型：搜索框 / 分区话题列表 / 当前正文 / 底部按钮。
     pub(super) fn help_model(&self) -> HelpModel {
         let language = self.settings.display.language;
-        let t = main_translations(language);
+        let translations = main_translations(language);
         let state = &self.state.help_dialog;
         let results = help::search(&state.query, language);
         let selected = results
@@ -58,7 +58,7 @@ impl crate::root::Root {
             empty: tr!("没有匹配的话题").to_string(),
             topic,
             reset: tr!("全部重现").to_string(),
-            close: t.file_close.to_owned(),
+            close: translations.file_close.to_owned(),
         }
     }
 
