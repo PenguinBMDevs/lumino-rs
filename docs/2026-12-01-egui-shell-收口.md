@@ -127,7 +127,38 @@ cargo nextest run -p <改动 crate>
 - [ ] 对话框（设置 / 形状抽屉）与浮窗（进度 / 设备警告）：光标与 IME 不串窗
 - [ ] 拖动窗口、连续点击播放按钮：无自旋（`LUMINO_CLICK_DIAG=1` 下不出现连续 flush）
 
-## 六、不做
+## 七、设置页输入框「删除无效」的排查结论（2026-12-02）
+
+真机反馈：输入框输入后全选删除，文字仍然存在，删除无效。
+
+排查顺序与结论：
+
+1. **不是输入桥。** 用临时探针（`winit` + `egui-winit` + 一个 `TextEdit`，未提交、
+   用完即删）在本机实测：拼音组合期内按键被 `egui-winit` 的
+   `NamedKey::Process` 过滤丢弃——这是**正确**行为，文本走 `Event::Ime(Commit)`；
+   组合结束（空格 / 回车提交）之后再按 `Ctrl+A` 与 `Delete`，egui 事件队列里
+   分别收到 `Key { key: A, ctrl }` 与 `Key { key: Delete }`，文本被清空。
+   **键盘入口无罪**，P4 的 `allow_ime` 不是本次根因。
+2. **不是行内重命名。** `sidebar_rename_bands.rs` 新增「全选 + Delete」用例：
+   草稿按空串回传，跨帧成立。
+3. **是「值回到模型」这一层。** 设置页数值输入框每帧把模型里的解析结果重新
+   格式化成文本（`editing.history_total_limit.to_string()`），而生产侧用
+   `parse_setting` 收口（`ui-settings/panel/update_groups.rs`）：空串解析失败
+   → 不写回 → 下一帧仍旧值。于是「删除」在控件里生效了，又被模型顶回去。
+   同形状还有 `HistoryEntryLimit` / `MergeWindowMs`、音频页文本行，以及
+   `if let Ok(..) = parse` 的 `AutoScroll*` 一类处理器。
+
+修复落在控件层而不是状态层：`widgets::draft_text_input` 在**聚焦期间**把文本
+存在 `ctx.data`（键 = 输入框 id + `"draft"`），失焦后仍以模型为唯一真相，
+聚焦瞬间用模型值重建草稿。这样「输入框原文归控件、合法性归落盘」成为一条
+可复用规则（`ui-settings` 对 `AutosaveIntervalMinsChanged` 本来就是这么写的）。
+`numeric_input` 随之要求调用方给**稳定 id**——自动 id 在行重排后会漂移，
+焦点与草稿都会错位。
+
+回归用例：`crates/editor/ui-egui/tests/settings_text_draft.rs`
+（全选删除后输入框不再显示旧值；合法值仍然写回模型）。
+
+## 八、不做
 
 - 不改 #346 的窗口 / surface 创建路径（本批只改 egui 运行时状态）。
 - 不改 #347 的 App 层归属。

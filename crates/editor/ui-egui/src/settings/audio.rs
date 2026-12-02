@@ -296,14 +296,15 @@ fn draw_text(ui: &mut egui::Ui, ctx: &RowCtx<'_>, value: &str, placeholder: &str
             .max_rect(field)
             .layout(Layout::top_down(Align::Min)),
     );
-    let mut text = value.to_owned();
     // 稳定 ID：与滑杆同理，避免页面重排后与旧弹层点击状态碰撞。
-    let changed = child
+    // 聚焦期间文本归控件（草稿存在 egui 内存），空串等中间态不会被模型旧值顶回。
+    let input_id = egui::Id::unique(("lumino.settings.audio-text", ctx.row.field as u8));
+    let (response, text) = child
         .push_id(("audio-text", ctx.row.field as u8), |ui| {
-            widgets::numeric_input(ui, &mut text, ctx.row.width, ctx.palette).changed()
+            widgets::draft_text_input(ui, input_id, value, ctx.row.width, ctx.palette)
         })
         .inner;
-    if changed {
+    if response.changed() {
         action::push_action(
             ui.ctx(),
             SettingsAction::AudioText {

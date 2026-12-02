@@ -138,7 +138,13 @@ fn log_retention_row(
             .max_rect(input_rect)
             .layout(Layout::top_down(egui::Align::Min)),
     );
-    let response = widgets::numeric_input(&mut input_ui, &mut state.log_retention, 80.0, palette);
+    let response = widgets::numeric_input(
+        &mut input_ui,
+        &mut state.log_retention,
+        80.0,
+        palette,
+        egui::Id::unique("lumino.settings.log-retention"),
+    );
     if response.changed() {
         // 原样回传（生产统一 parse + clamp，非法输入不生效）。
         action::push_action(

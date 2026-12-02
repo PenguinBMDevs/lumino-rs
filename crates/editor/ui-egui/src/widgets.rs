@@ -335,11 +335,15 @@ pub fn combo_box(
 
 /// 单行数字输入框：外观对齐生产 `text_input`（高 31、1px `background.strong`
 /// 边框、背景 `background.base`、左内边距 8、字号 16）。
+///
+/// `id` 由调用方给：输入框的焦点与草稿都需要**跨帧稳定**的标识，
+/// 自动 id 会在行重排后漂移（见 [`draft_text_input`]）。
 pub fn numeric_input(
     ui: &mut egui::Ui,
     value: &mut String,
     width: f32,
     palette: &SettingsPalette,
+    id: egui::Id,
 ) -> Response {
     let (rect, _) =
         ui.allocate_exact_size(Vec2::new(width, layout::SETTINGS_INPUT_H), Sense::click());
@@ -357,11 +361,52 @@ pub fn numeric_input(
     );
     child.add(
         egui::TextEdit::singleline(value)
+            .id(id)
             .frame(egui::Frame::NONE)
             .font(FontId::proportional(SETTINGS_INPUT_TEXT))
             .text_color(palette.text)
             .desired_width(f32::INFINITY),
     )
+}
+
+/// 草稿键：`输入框 id + "draft"`。
+fn draft_id(id: egui::Id) -> egui::Id {
+    id.with("draft")
+}
+
+/// 聚焦期间由控件持有草稿的单行输入框。
+///
+/// 生产的字段值住在面板状态里，并按 `parse` 收口非法输入（空串、只输入 `-`
+/// 这类中间态会被丢弃）。若输入框每帧都从状态重建文本，中间态就会被旧值顶
+/// 回去——真机表现正是「全选删除无效、文字还在」。
+///
+/// 这里把草稿存在 `ctx.data`：**聚焦期间文本归控件**，失焦后仍以模型为唯一
+/// 真相；聚焦的瞬间用模型值重建草稿，避免复活上一次被放弃的输入。
+///
+/// 返回 `(响应, 本帧文本)`；调用方按 `response.changed()` 决定是否回传动作。
+pub fn draft_text_input(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    model_value: &str,
+    width: f32,
+    palette: &SettingsPalette,
+) -> (Response, String) {
+    let focused = ui.memory(|m| m.has_focus(id));
+    let draft = draft_id(id);
+    let mut text = if focused {
+        ui.ctx()
+            .data(|d| d.get_temp::<String>(draft))
+            .unwrap_or_else(|| model_value.to_owned())
+    } else {
+        model_value.to_owned()
+    };
+    let response = numeric_input(ui, &mut text, width, palette, id);
+    if response.gained_focus() || response.changed() {
+        ui.ctx().data_mut(|d| d.insert_temp(draft, text.clone()));
+    } else if response.lost_focus() {
+        ui.ctx().data_mut(|d| d.remove_temp::<String>(draft));
+    }
+    (response, text)
 }
 
 /// 固定尺寸的空白占位。
