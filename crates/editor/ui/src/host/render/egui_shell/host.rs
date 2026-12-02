@@ -7,10 +7,7 @@
 use super::*;
 
 impl Host {
-    /// 绘制 egui 外壳。
-    ///
-    /// `clear = Some(color)` 时 egui 独占整窗（生产渲染路径）；`None` 由调用方
-    /// 保证底层已绘制（当前生产路径不使用）。
+    /// 绘制 egui 外壳（独占整窗：先以 `clear` 清屏再绘制）。
     ///
     /// 返回本帧 `PlatformOutput`：窗口宿主用 `EguiInput::handle_platform_output`
     /// 落地光标、IME、剪贴板与 OpenUrl。`Host` 不再自己实现这些管道。
@@ -18,7 +15,7 @@ impl Host {
         &mut self,
         frame: &wgpu::SurfaceTexture,
         view: &wgpu::TextureView,
-        clear: Option<wgpu::Color>,
+        clear: wgpu::Color,
         egui_input: egui::RawInput,
     ) -> egui::PlatformOutput {
         let format = frame.texture.format();

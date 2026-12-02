@@ -106,9 +106,8 @@ pub(super) struct ShellFrame<'a> {
     first_screen: Option<lumino_ui_egui::chrome::first_screen::FirstScreenModel>,
     /// 本帧要提交给 egui 的输入（时间 / 屏幕矩形 / 事件由 `egui-winit` 给出）。
     input: egui::RawInput,
-    /// 清屏色：`Some` 表示 egui 独占整窗（生产渲染路径），
-    /// `None` 表示叠加在 上一代 `present` 之上（回退路径）。
-    clear: Option<wgpu::Color>,
+    /// 清屏色：egui 独占整窗，每帧先清屏再绘制。
+    clear: wgpu::Color,
 }
 
 /// 外壳状态（首次启用时创建，跨帧保留纹理与管线）。

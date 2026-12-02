@@ -1,9 +1,8 @@
 //! `lumino_ui_egui::render::Painter` 的契约测试。
 //!
-//! 适配层只做三件事，每一件都无法靠肉眼在真机上复核，所以逐条钉死：
-//! 1. 独占路径（`clear = Some`）即使没有图元也必须清屏；
-//! 2. 叠加路径（`clear = None`）没有图元时不动画面（不得把上一帧擦掉）；
-//! 3. 固定 `TextureId` 的外部纹理要被改写成官方渲染器分配的 id 才画得出来，
+//! 适配层的每条契约都无法靠肉眼在真机上复核，所以逐条钉死：
+//! 1. 每帧都要清屏——没有图元时也必须清，否则「空 UI 帧」会留下上一帧残影；
+//! 2. 固定 `TextureId` 的外部纹理要被改写成官方渲染器分配的 id 才画得出来，
 //!    注销后同 id 的图元必须被跳过而不是采样已释放的视图。
 
 use std::sync::{Arc, OnceLock};
@@ -16,7 +15,7 @@ use lumino_ui_egui::render::{Painter, Screen};
 const W: u32 = 16;
 const H: u32 = 16;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const BLACK: Option<wgpu::Color> = Some(wgpu::Color::BLACK);
+const BLACK: wgpu::Color = wgpu::Color::BLACK;
 /// 逻辑外部纹理 id：与 `ui-egui` 模型层使用的编译期常量同形（`TextureId::User`）。
 const LOGICAL: TextureId = TextureId::User(0x4C55_4D49_4E46);
 
@@ -77,7 +76,7 @@ impl Target {
         }
     }
 
-    fn screen(&self, clear: Option<wgpu::Color>) -> Screen {
+    fn screen(&self, clear: wgpu::Color) -> Screen {
         Screen {
             size_px: [W, H],
             pixels_per_point: 1.0,
@@ -90,7 +89,7 @@ impl Target {
         &self,
         painter: &mut Painter,
         primitives: &mut [ClippedPrimitive],
-        clear: Option<wgpu::Color>,
+        clear: wgpu::Color,
     ) -> usize {
         let mut delta = egui::TexturesDelta::default();
         painter.paint(
@@ -227,9 +226,9 @@ fn assert_uniform(pixels: &[u8], want: [u8; 4]) {
     }
 }
 
-/// 独占路径：没有图元也必须清屏，否则「空 UI 帧」会留下上一帧残影。
+/// 没有图元也必须清屏，否则「空 UI 帧」会留下上一帧残影。
 #[test]
-fn exclusive_frame_clears_without_primitives() {
+fn empty_frame_clears_the_target() {
     let target = Target::new();
     let mut painter = Painter::new(target.device, FORMAT);
     let mut primitives: Vec<ClippedPrimitive> = Vec::new();
@@ -237,38 +236,16 @@ fn exclusive_frame_clears_without_primitives() {
     let drawn = target.paint(
         &mut painter,
         &mut primitives,
-        Some(wgpu::Color {
+        wgpu::Color {
             r: 0.25,
             g: 0.5,
             b: 0.75,
             a: 1.0,
-        }),
+        },
     );
 
     assert_eq!(drawn, 0, "没有图元时不应报告任何 draw");
     assert_uniform(&target.pixels(), [64, 128, 191, 255]);
-}
-
-/// 叠加路径：没有图元时不得改动画面（编辑器把 egui 叠在 gfx 画布之上）。
-#[test]
-fn overlay_frame_keeps_previous_content() {
-    let target = Target::new();
-    let mut painter = Painter::new(target.device, FORMAT);
-    let mut primitives: Vec<ClippedPrimitive> = Vec::new();
-
-    let gray = Some(wgpu::Color {
-        r: 0.5,
-        g: 0.5,
-        b: 0.5,
-        a: 1.0,
-    });
-    assert_eq!(target.paint(&mut painter, &mut primitives, gray), 0);
-    assert_uniform(&target.pixels(), [128, 128, 128, 255]);
-
-    let drawn = target.paint(&mut painter, &mut primitives, None);
-
-    assert_eq!(drawn, 0, "叠加路径没有图元时不应报告任何 draw");
-    assert_uniform(&target.pixels(), [128, 128, 128, 255]);
 }
 
 /// 真实 egui 图元：整屏矩形必须真的落到目标上（端到端覆盖 P4 的绘制路径）。

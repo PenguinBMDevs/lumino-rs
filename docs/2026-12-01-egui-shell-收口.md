@@ -81,7 +81,7 @@
   │    └─ handle_platform_output -> 光标 / IME / 剪贴板 / OpenUrl
   └─ lumino_ui::Host
        ├─ egui::Context（由 Host 持有并暴露）
-       ├─ EguiOverlay：绘制 + 纹理 + 画布命中模型
+       ├─ EguiShell：绘制 + 纹理 + 画布命中模型
        └─ 只消费已翻译好的 RawInput / consumed，不再持有输入缓冲
 ```
 
@@ -104,7 +104,13 @@
 | P2 | 画布 hover `Response` + 光标通道（行为不变，为 egui 接管光标铺路） | ✅ `b545536b` |
 | P3 | 三个窗口接入 `EguiInput`：事件翻译 + `RawInput` 进 `Host`；删除 `OverlayInput` / `clock.rs` | ✅ 本提交 |
 | P4 | `PlatformOutput` 全量交 `egui-winit`：剪贴板 / OpenUrl / IME / 光标；删除 `ime.rs` / `apply_egui_cursor` / `apply_cursor_interaction` | ✅ 本提交 |
-| P5 | 命名 `Overlay*` → `Shell*`；`clear` 改必选；文档与注释校正 | 待做 |
+| P5a | 命名 `Overlay*` → `Shell*`：`EguiShell` / `ShellFrame` / `ShellActions` / `render_egui_shell` / `present_shell_frame` / `egui_shell` 模块（零行为变化） | ✅ `8ba266c8` |
+| P5b | `Screen::clear` 改必选，删除 `LoadOp::Load` 叠加分支与两条叠加用例；文档与注释校正 | ✅ 本提交 |
+
+P5 之后仍叫 `Overlay` 的都是真语义：`OverlayWindow` / `OverlaySpec`（进度窗、设备警告窗这类
+真实浮窗）、`editor_overlay`（切割线 / 刀框 / 角度柔化预览）、`video_overlay`（导出遮挡层）、
+`shape_overlay_panels` / `export_overlay_panels`（覆盖内容区的面板）。
+`docs/2026-11-*` 的历史文档保留当时的旧名，不回改——它们记录的是当时的事实与度量。
 
 每个阶段独立提交，提交前跑：
 

@@ -51,6 +51,6 @@ impl Host {
             }
             None => clear_color(self.root.egui_palette()),
         };
-        self.render_egui_shell(frame, texture_view, Some(clear), egui_input)
+        self.render_egui_shell(frame, texture_view, clear, egui_input)
     }
 }

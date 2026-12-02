@@ -194,12 +194,12 @@ impl Gpu {
             lumino_ui_egui::render::Screen {
                 size_px: [self.config.width, self.config.height],
                 pixels_per_point: output.pixels_per_point,
-                clear: Some(wgpu::Color {
+                clear: wgpu::Color {
                     r: 0.062,
                     g: 0.066,
                     b: 0.078,
                     a: 1.0,
-                }),
+                },
             },
             &mut primitives,
             &mut output.textures_delta,

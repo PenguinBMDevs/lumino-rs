@@ -3,9 +3,9 @@
 //! 着色、混合、字体图集与纹理过滤全部交给 `egui_wgpu::Renderer`；本模块只补三件
 //! 官方渲染器不提供、而 Lumino 必须固定下来语义的胶水：
 //!
-//! 1. **目标的两种语义**：整窗独占（`clear = Some`，先清屏再画）与叠加
-//!    （`clear = None`，`LoadOp::Load` 画在已有画面之上）。编辑器把 egui 叠在
-//!    `lumino-gfx` 的离屏画布之上，只有窗口级入口才独占。
+//! 1. **整窗独占**：每帧先按 `Screen::clear` 清屏再绘制。egui 独占整窗之后不再有
+//!    「叠在已有画面上」的语义分支：编辑器画布是 egui 采样的一张离屏纹理，
+//!    不是先由 `lumino-gfx` 铺底再叠 UI。
 //! 2. **固定 `TextureId` 的外部纹理**：编辑器画布 / 钢琴瀑布流 / 渲染器预览是
 //!    `lumino-gfx` 的离屏产物，`ui-egui` 的模型层用编译期常量 `TextureId`
 //!    引用它们。官方 `Renderer::render` 只认它自己分配过的 id，因此这里在注册
@@ -33,8 +33,8 @@ pub struct Screen {
     pub size_px: [u32; 2],
     /// 每逻辑点的物理像素数（DPI 缩放）。
     pub pixels_per_point: f32,
-    /// 清屏色：`Some` = 先清屏再画（egui 独占整窗）；`None` = 叠加在已有画面上。
-    pub clear: Option<wgpu::Color>,
+    /// 清屏色：每帧先清屏再画（egui 独占整窗）。
+    pub clear: wgpu::Color,
 }
 
 /// 外部纹理的登记项。
@@ -142,10 +142,9 @@ impl Painter {
 
     /// 绘制一帧并提交，返回实际提交的 mesh 图元数。
     ///
-    /// `screen.clear = None` 时采用 `LoadOp::Load`，叠加在已有画面上（egui 画在
-    /// 3D 场景之后）；`Some(color)` 时先清屏再画（egui 独占整窗）。
-    /// 整个帧内命令（纹理上传 → uniform/顶点/索引 → 绘制 → 提交 → 释放）都在
-    /// 本方法内部完成，调用方不再单独持有 encoder。
+    /// 每帧都以 `screen.clear` 清屏：即使没有图元也必须清，否则「空 UI 帧」会
+    /// 留下上一帧残影。整个帧内命令（纹理上传 → uniform/顶点/索引 → 绘制 →
+    /// 提交 → 释放）都在本方法内部完成，调用方不再单独持有 encoder。
     pub fn paint(
         &mut self,
         device: &wgpu::Device,
@@ -157,13 +156,6 @@ impl Painter {
     ) -> usize {
         self.update_textures(device, queue, textures);
         self.remap_textures(primitives);
-
-        // 叠加路径没有图元就什么都不做：独占路径即使没有图元也必须清屏，
-        // 否则「空 UI 帧」会留下上一帧残影。
-        if primitives.is_empty() && screen.clear.is_none() {
-            self.flush_freed();
-            return 0;
-        }
 
         let width = screen.size_px[0].max(1);
         let height = screen.size_px[1].max(1);
@@ -186,10 +178,7 @@ impl Painter {
                     view: target,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: match screen.clear {
-                            Some(color) => wgpu::LoadOp::Clear(color),
-                            None => wgpu::LoadOp::Load,
-                        },
+                        load: wgpu::LoadOp::Clear(screen.clear),
                         store: wgpu::StoreOp::Store,
                     },
                     depth_slice: None,
