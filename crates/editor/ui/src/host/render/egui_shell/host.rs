@@ -1,7 +1,7 @@
-//! `Host` 侧的叠加层接线：渲染入口与指针归属。
+//! `Host` 侧的外壳接线：渲染入口与指针归属。
 //!
 //! 指针归属 = 「面板占用区 ∪ 非 Background 的 egui 图层」；判定只查询
-//! `EguiOverlay::pointer_blocked` 与 `ctx.layer_id_at`，不维护第二份清单。
+//! `EguiShell::pointer_blocked` 与 `ctx.layer_id_at`，不维护第二份清单。
 //! 光标 / IME / 剪贴板不在这里落地：`platform_output` 原样返回给窗口宿主。
 
 use super::*;
@@ -14,7 +14,7 @@ impl Host {
     ///
     /// 返回本帧 `PlatformOutput`：窗口宿主用 `EguiInput::handle_platform_output`
     /// 落地光标、IME、剪贴板与 OpenUrl。`Host` 不再自己实现这些管道。
-    pub(crate) fn render_egui_overlay(
+    pub(crate) fn render_egui_shell(
         &mut self,
         frame: &wgpu::SurfaceTexture,
         view: &wgpu::TextureView,
@@ -28,19 +28,18 @@ impl Host {
         // 工具栏折叠（溢出菜单）依赖实际可用宽度：与生产 `responsive` 同口径。
         let logical_width = size.width as f32 / pixels_per_point;
         let logical_height = size.height as f32 / pixels_per_point;
-        let (model, content_area, window_area) =
-            self.overlay_geometry(logical_width, logical_height);
+        let (model, content_area, window_area) = self.shell_geometry(logical_width, logical_height);
         let canvas_hit = self.canvas_hit_model();
         let (shape_drawer, shape_canvas) = self.shape_overlay_panels(logical_width, logical_height);
         let (video_export, audio_export) =
             self.export_overlay_panels(&model, logical_width, logical_height);
         let palette = self.root.egui_palette();
         let waterfall = self.waterfall_overlay_texture();
-        // Device/Queue 是 Arc 句柄，克隆避免与 `egui_overlay` 的可变借用冲突。
+        // Device/Queue 是 Arc 句柄，克隆避免与 `egui_shell` 的可变借用冲突。
         let device = self.render_ctx.device.clone();
         let queue = self.render_ctx.queue.clone();
 
-        let overlay_frame = OverlayFrame {
+        let shell_frame = ShellFrame {
             device: &device,
             queue: &queue,
             view,
@@ -87,40 +86,40 @@ impl Host {
             input: egui_input,
             clear,
         };
-        self.present_overlay_frame(overlay_frame, logical_width)
+        self.present_shell_frame(shell_frame, logical_width)
     }
 
-    /// 绘制本帧叠加层，并落地宿主侧动作（重绘请求 / 动作分发）。
+    /// 绘制本帧外壳，并落地宿主侧动作（重绘请求 / 动作分发）。
     ///
-    /// 占用区与绘制顺序归 `EguiOverlay` 所有：这里只取走本帧结果再分发。
+    /// 占用区与绘制顺序归 `EguiShell` 所有：这里只取走本帧结果再分发。
     /// 平台输出（光标 / IME / 剪贴板 / OpenUrl）原样返回给窗口宿主。
-    fn present_overlay_frame(
+    fn present_shell_frame(
         &mut self,
-        frame: OverlayFrame<'_>,
+        frame: ShellFrame<'_>,
         logical_width: f32,
     ) -> egui::PlatformOutput {
         let egui_ctx = self.egui_ctx.clone();
         let overlay = self
             .render_ctx
-            .egui_overlay
-            .get_or_insert_with(|| EguiOverlay::new(frame.device, frame.format, egui_ctx));
+            .egui_shell
+            .get_or_insert_with(|| EguiShell::new(frame.device, frame.format, egui_ctx));
         let platform_output = overlay.draw(frame);
         // 各通道动作统一取走并分发（`actions.rs`）。
-        let actions = actions::OverlayActions::take(&overlay.ctx);
+        let actions = actions::ShellActions::take(&overlay.ctx);
         // egui 的弹层（ComboBox / Tooltip）首帧是「测量 pass」，不产生绘制图元：
         // 它会在本帧请求一次重绘，必须立刻再排一帧，否则下拉菜单要等到下一次
         // 鼠标事件才出现。
         if overlay.ctx.has_requested_repaint() {
             self.window_ctx.window.request_redraw();
         }
-        self.apply_overlay_actions(actions, logical_width);
+        self.apply_shell_actions(actions, logical_width);
         platform_output
     }
 
     /// 计算本帧外壳模型、主内容区与画布窗口区。
     ///
     /// 顺序不可调整：先由外壳模型定位画布窗口区，再按模型推导主内容区。
-    fn overlay_geometry(
+    fn shell_geometry(
         &mut self,
         logical_width: f32,
         logical_height: f32,
@@ -275,7 +274,7 @@ impl Host {
     /// `Window` / ComboBox 弹层，命中点都会返回非 `Background` 图层。
     /// 这消除了「弹层没登记 → 点击同时落到画布」的一整类漏点击。
     pub(crate) fn egui_layer_owns_pos(&self, pos: egui::Pos2) -> bool {
-        let Some(overlay) = self.render_ctx.egui_overlay.as_ref() else {
+        let Some(overlay) = self.render_ctx.egui_shell.as_ref() else {
             return false;
         };
         overlay
@@ -293,7 +292,7 @@ impl Host {
         };
         let (panel_blocked, layer_id) = self
             .render_ctx
-            .egui_overlay
+            .egui_shell
             .as_ref()
             .map_or((false, None), |overlay| {
                 (overlay.pointer_blocked(pos), overlay.ctx.layer_id_at(pos))
@@ -302,7 +301,7 @@ impl Host {
         if pointer_diag() {
             let blocked_rects = self
                 .render_ctx
-                .egui_overlay
+                .egui_shell
                 .as_ref()
                 .map_or(0, |overlay| overlay.blocked.len());
             tracing::info!(

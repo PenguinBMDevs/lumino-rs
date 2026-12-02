@@ -1,7 +1,7 @@
 //! 音频导出面板：生产状态 → egui 模型，以及动作 → `Message` 映射。
 //!
 //! 该面板替换主界面整块右侧内容区（工具栏 / 画布 / 状态栏），不是独立对话框；
-//! 矩形的计算在宿主（`Host::render_egui_overlay`）里完成并随模型下发。
+//! 矩形的计算在宿主（`Host::render_egui_shell`）里完成并随模型下发。
 
 use lumino_core::{tr, trf};
 use lumino_message::{AudioBackend, AudioChannels, AudioFormat, Interpolation, ThreadingOption};

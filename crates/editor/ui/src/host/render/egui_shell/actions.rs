@@ -1,6 +1,6 @@
-//! 叠加层动作分发：把 egui 各通道的动作翻译成生产 `Message` 并交给 `Host`。
+//! 外壳动作分发：把 egui 各通道的动作翻译成生产 `Message` 并交给 `Host`。
 //!
-//! 从 `egui_overlay.rs` 拆出（REF-001：单文件 ≤600 行）。动作在 `run_ui` 之后
+//! 从 `egui_shell.rs` 拆出（REF-001：单文件 ≤600 行）。动作在 `run_ui` 之后
 //! 统一取走，保证一帧内不遗漏、顺序稳定（先控件后弹层）。
 
 use lumino_ui_egui::audio_export::AudioExportAction;
@@ -40,7 +40,7 @@ use crate::host::Host;
 /// 生产 `Host` 与原生运行时（`lumino-ui-runtime`）共用这张表；
 /// 新增通道只需在 [`Self::take`] 里加一行。
 #[derive(Default)]
-pub struct OverlayActions {
+pub struct ShellActions {
     pub menu: Option<usize>,
     pub toolbar: Option<ToolbarAction>,
     /// 仪表盘输入框失焦信号（独立于单槽工具栏动作，见 `DashboardBlur`）。
@@ -98,7 +98,7 @@ pub struct OverlayActions {
     pub overlay_window: Option<lumino_ui_egui::overlay_window::OverlayWindowAction>,
 }
 
-impl OverlayActions {
+impl ShellActions {
     /// 从 egui 内存取走本帧全部动作。
     pub fn take(ctx: &egui::Context) -> Self {
         Self {
@@ -162,13 +162,13 @@ impl OverlayActions {
 impl Host {
     /// 应用本帧动作：翻译由 `Root::plan_egui_actions` 统一完成，
     /// 本方法只决定消息如何落地（`process_message` 负责窗口 / 主题 / 编辑器路由）。
-    pub(super) fn apply_overlay_actions(&mut self, actions: OverlayActions, logical_width: f32) {
+    pub(super) fn apply_shell_actions(&mut self, actions: ShellActions, logical_width: f32) {
         let size = self.render_ctx.viewport.logical_size();
         let logical = egui::vec2(logical_width, size.height);
         let mut plan = self.root.plan_egui_actions(actions, logical);
         let messages = std::mem::take(&mut plan.messages);
         for message in messages {
-            self.dispatch_overlay_message(message);
+            self.dispatch_shell_message(message);
         }
         if self.root.apply_egui_mutations(&mut plan) > 0 {
             self.ui_dirty = true;
@@ -177,7 +177,7 @@ impl Host {
     }
 
     /// 把动作应用后的消息投递到生产处理器（含窗口 / 主题路由）。
-    fn dispatch_overlay_message(&mut self, message: crate::Message) {
+    fn dispatch_shell_message(&mut self, message: crate::Message) {
         tracing::trace!(?message, "egui 动作 → 消息");
         self.ui_dirty = true;
         self.window_ctx.window.request_redraw();

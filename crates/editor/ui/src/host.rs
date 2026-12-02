@@ -51,7 +51,7 @@ pub fn host_window(
     window
 }
 
-pub use render::egui_overlay::OverlayActions;
+pub use render::egui_shell::ShellActions;
 pub use types::{DialogResult, NoteData, ShapeInsertOptions, TrackNotes};
 
 /// UI 宿主 - 管理 上一代 渲染和 wgpu 音符渲染
@@ -84,7 +84,7 @@ pub struct Host {
     /// 本窗口的 egui 上下文（每个窗口一个）。
     ///
     /// 窗口宿主在建好 `Host` 之后用它创建 `lumino_ui_runtime::EguiInput`；
-    /// 绘制侧 [`Self::render_egui_overlay`] 复用同一个实例，禁止另建第二个。
+    /// 绘制侧 [`Self::render_egui_shell`] 复用同一个实例，禁止另建第二个。
     pub(crate) egui_ctx: egui::Context,
     /// 上一帧时间
     pub(crate) last_frame_time: Instant,

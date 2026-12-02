@@ -20,7 +20,7 @@ use crate::host::Host;
 pub(crate) mod arrangement_geometry;
 pub(crate) mod cpu_onion;
 mod data;
-pub(crate) mod egui_overlay;
+pub(crate) mod egui_shell;
 mod frame;
 pub(crate) mod mask_preview;
 pub(crate) mod note_worker;

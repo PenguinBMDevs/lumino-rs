@@ -83,7 +83,7 @@ impl Root {
 
     /// 原生运行时（winit + wgpu + egui）应用一次菜单点击。
     ///
-    /// 与 `Host` 的 `apply_overlay_actions` 走同一份 `menu_action_message`，
+    /// 与 `Host` 的 `apply_shell_actions` 走同一份 `menu_action_message`，
     /// 区别只是没有 上一代 窗口上下文；返回 `false` 表示序号越界（禁用项也占号）。
     pub fn apply_egui_menu_action(&mut self, index: usize) -> bool {
         let Some(message) = self.menu_action_message(index) else {

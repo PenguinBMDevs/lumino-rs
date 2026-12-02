@@ -1,12 +1,12 @@
-//! `EguiOverlay` 的创建、逐帧绘制与面板阻挡区。
+//! `EguiShell` 的创建、逐帧绘制与面板阻挡区。
 //!
 //! 这里是 egui 全窗口绘制的唯一入口；绘制顺序（背景 → 面板 → 浮层）不可调整。
 //! 帧输入（时间 / 屏幕矩形 / 事件）由窗口宿主的 `EguiInput` 提供，本模块不再自建。
 
 use super::*;
 
-impl EguiOverlay {
-    /// 用当前 surface 格式创建叠加层。
+impl EguiShell {
+    /// 用当前 surface 格式创建外壳。
     ///
     /// `ctx` 由 `Host` 创建并与窗口宿主的 `EguiInput` 共享；这里只安装主题与字体。
     pub(super) fn new(
@@ -14,7 +14,7 @@ impl EguiOverlay {
         format: wgpu::TextureFormat,
         ctx: egui::Context,
     ) -> Self {
-        tracing::info!("egui 外壳叠加层已启用：目标格式 {format:?}");
+        tracing::info!("egui 外壳已启用：目标格式 {format:?}");
         lumino_ui_egui::theme::apply(&ctx);
         lumino_ui_egui::fonts::install(&ctx);
         Self {
@@ -28,7 +28,7 @@ impl EguiOverlay {
     }
 
     /// 把三张离屏纹理按原顺序注册到 egui 外部纹理表。
-    fn sync_external_textures(&mut self, frame: &OverlayFrame<'_>) {
+    fn sync_external_textures(&mut self, frame: &ShellFrame<'_>) {
         // 钢琴瀑布流：把 lumino-gfx 的离屏纹理注册成 egui 外部纹理。
         // 面板关闭 / 纹理未就绪时注销，避免 egui 引用已释放的视图。
         match &frame.waterfall {
@@ -87,7 +87,7 @@ impl EguiOverlay {
     }
 
     /// 按原顺序把本帧的生产模型推入 egui 上下文。
-    fn publish_chrome(&self, ctx: &egui::Context, frame: &OverlayFrame<'_>) {
+    fn publish_chrome(&self, ctx: &egui::Context, frame: &ShellFrame<'_>) {
         // 真实窗口逻辑尺寸：路由栏底部按钮据此锚定（`ui.max_rect()` 可能无界）。
         lumino_ui_egui::chrome::set_window_size(
             ctx,
@@ -126,7 +126,7 @@ impl EguiOverlay {
     }
 
     /// 收取菜单与覆盖面板的占用矩形（顺序与绘制顺序一致）。
-    fn take_blocked(&self, ctx: &egui::Context, frame: &OverlayFrame<'_>) -> Vec<egui::Rect> {
+    fn take_blocked(&self, ctx: &egui::Context, frame: &ShellFrame<'_>) -> Vec<egui::Rect> {
         let mut blocked = chrome::menu::take_blocked(ctx);
         // 音频导出面板不透明覆盖右侧内容区：整块进入占用列表，点击不再落到 上一代。
         if let Some(panel) = &frame.audio_export {
@@ -152,7 +152,7 @@ impl EguiOverlay {
     ///
     /// 指针归属与文本焦点由 egui 本帧结果决定，调用方在下一帧据此决定
     /// 按键事件是否只给 egui。
-    pub(super) fn draw(&mut self, mut frame: OverlayFrame<'_>) -> egui::PlatformOutput {
+    pub(super) fn draw(&mut self, mut frame: ShellFrame<'_>) -> egui::PlatformOutput {
         self.frames = self.frames.wrapping_add(1);
 
         // 外壳是不透明 band，颜色必须跟随当前主题（默认配置是 Light）。
@@ -172,7 +172,7 @@ impl EguiOverlay {
         let icons = &mut self.icons;
         let output = ctx.run_ui(input, |ui| draw_overlays(ui, &frame, icons));
 
-        // `run_ui` 不返回闭包值：动作统一由 `OverlayActions::take` 取走，
+        // `run_ui` 不返回闭包值：动作统一由 `ShellActions::take` 取走，
         // 这里只要占用矩形与文本焦点。
         let blocked = self.take_blocked(&ctx, &frame);
 
@@ -219,7 +219,7 @@ impl EguiOverlay {
 }
 
 /// 按原绘制顺序绘制外壳带与覆盖面板。
-fn draw_overlays(ui: &mut egui::Ui, frame: &OverlayFrame<'_>, icons: &mut IconCache) {
+fn draw_overlays(ui: &mut egui::Ui, frame: &ShellFrame<'_>, icons: &mut IconCache) {
     chrome::show_bands(ui, frame.model, icons);
     // 音频导出：整块面板覆盖右侧内容区。
     if let Some(panel) = &frame.audio_export {

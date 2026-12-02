@@ -22,10 +22,10 @@ mod canvas;
 mod draw;
 mod host;
 
-pub use actions::OverlayActions;
+pub use actions::ShellActions;
 
-/// 一帧叠加层绘制输入。
-pub(super) struct OverlayFrame<'a> {
+/// 一帧外壳绘制输入。
+pub(super) struct ShellFrame<'a> {
     device: &'a wgpu::Device,
     queue: &'a wgpu::Queue,
     view: &'a wgpu::TextureView,
@@ -111,8 +111,8 @@ pub(super) struct OverlayFrame<'a> {
     clear: Option<wgpu::Color>,
 }
 
-/// 叠加层状态（首次启用时创建，跨帧保留纹理与管线）。
-pub(crate) struct EguiOverlay {
+/// 外壳状态（首次启用时创建，跨帧保留纹理与管线）。
+pub(crate) struct EguiShell {
     /// egui 上下文（由 `Host` 创建，窗口宿主的 `EguiInput` 共用同一实例）。
     ctx: egui::Context,
     /// 图标纹理缓存（真实 SVG，按物理像素缓存）。
@@ -121,12 +121,12 @@ pub(crate) struct EguiOverlay {
     pixels_per_point: f32,
     /// egui 绘制器（官方 `egui-wgpu` 渲染器 + 目标语义适配）。
     painter: Painter,
-    /// 叠加层已绘制帧数。
+    /// 外壳已绘制帧数。
     frames: u32,
     /// 本帧 egui 占用区（菜单 / 弹层 / 面板 / 模态，逻辑点）。
     ///
     /// 命中判定归 egui 自己所有：`Host` 不再保存第二份矩形清单，只查询
-    /// [`EguiOverlay::pointer_blocked`]。
+    /// [`EguiShell::pointer_blocked`]。
     blocked: Vec<Rect>,
 }
 
