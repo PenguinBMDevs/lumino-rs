@@ -19,12 +19,20 @@ impl DialogWindow {
             return;
         };
         let input = egui_input.take_input(&self.window);
-        // REND-019（PR-A §1.6）：统一帧错误处置——Outdated 已重配 /
-        // Timeout 下帧重试可重绘；Lost/OOM 置停帧标志（禁止盲重绘）
-        if let Err(e) = gfx.with_frame(|frame, view| ui.redraw_requested(frame, view, gfx, input))
-            && gfx.handle_frame_error(&e).should_redraw()
-        {
-            self.window.request_redraw();
+        let result = gfx.with_frame(|frame, view| ui.redraw_requested(frame, view, gfx, input));
+        match result {
+            Ok(Some(output)) => {
+                // 光标 / IME / 剪贴板 / OpenUrl 统一由官方桥落地。
+                egui_input.handle_platform_output(&self.window, output);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                // REND-019（PR-A §1.6）：统一帧错误处置——Outdated 已重配 /
+                // Timeout 下帧重试可重绘；Lost/OOM 置停帧标志（禁止盲重绘）
+                if gfx.handle_frame_error(&e).should_redraw() {
+                    self.window.request_redraw();
+                }
+            }
         }
     }
 

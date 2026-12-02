@@ -152,7 +152,7 @@ impl EguiOverlay {
     ///
     /// 指针归属与文本焦点由 egui 本帧结果决定，调用方在下一帧据此决定
     /// 按键事件是否只给 egui。
-    pub(super) fn draw(&mut self, mut frame: OverlayFrame<'_>) -> OverlayOutput {
+    pub(super) fn draw(&mut self, mut frame: OverlayFrame<'_>) -> egui::PlatformOutput {
         self.frames = self.frames.wrapping_add(1);
 
         // 外壳是不透明 band，颜色必须跟随当前主题（默认配置是 Light）。
@@ -177,8 +177,7 @@ impl EguiOverlay {
         let blocked = self.take_blocked(&ctx, &frame);
 
         let mut textures = output.textures_delta;
-        let egui_cursor = output.platform_output.cursor_icon;
-        let ime = output.platform_output.ime;
+        let platform_output = output.platform_output;
         let mut primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
 
         // 纹理上传、uniform/顶点/索引写入、绘制与提交由绘制器内部完成：
@@ -206,10 +205,7 @@ impl EguiOverlay {
             );
         }
         self.blocked = blocked;
-        OverlayOutput {
-            cursor: egui_cursor,
-            ime,
-        }
+        platform_output
     }
 
     /// 指定点是否落在 egui 本帧占用区内。

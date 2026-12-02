@@ -230,13 +230,14 @@ impl Context {
     /// * `f` — 接收帧纹理与视图的回调，在其中提交绘制命令
     ///
     /// # 返回值
-    /// * `Ok(())` — 回调执行成功
+    /// * `Ok(value)` — 回调执行成功，`value` 是回调自己的返回值（如 egui 的
+    ///   `PlatformOutput`，需要在 present 之后交给窗口落地）
     /// * `Err(ContextError::FrameAcquisition)` — 获取帧失败；REND-019（PR-A）
     ///   起调用方必须经 [`Context::handle_frame_error`] 分类处置，禁止盲重绘
-    pub fn with_frame(
+    pub fn with_frame<T>(
         &self,
-        f: impl FnOnce(&wgpu::SurfaceTexture, &wgpu::TextureView),
-    ) -> Result<()> {
+        f: impl FnOnce(&wgpu::SurfaceTexture, &wgpu::TextureView) -> T,
+    ) -> Result<T> {
         puffin::profile_function!();
 
         // REND-019（R2 实测 2026-10-17 第 2 轮卡死修复）：
@@ -276,7 +277,7 @@ impl Context {
                 .create_view(&wgpu::TextureViewDescriptor::default())
         };
 
-        f(&frame, &view);
+        let callback_output = f(&frame, &view);
 
         // REND-019 PR-C 硬化（R2 冒烟实测崩溃根因）：
         // 对已丢失设备 present 或 discard 均走 wgpu `handle_error_fatal` 内部 panic
@@ -319,7 +320,7 @@ impl Context {
             return Err(ContextError::FrameAcquisition(FrameErrorKind::Lost));
         }
 
-        Ok(())
+        Ok(callback_output)
     }
 
     /// REND-019（PR-A §1.6）：统一帧错误处置入口——5 处 `with_frame`

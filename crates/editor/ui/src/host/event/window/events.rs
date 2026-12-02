@@ -18,10 +18,7 @@ impl Host {
     }
 
     fn handle_focused_event(&mut self, focused: bool) {
-        if focused {
-            // 重新获得焦点后系统可能已重置光标，丢弃缓存以便下一帧重新应用
-            self.window_ctx.applied_cursor = None;
-        } else {
+        if !focused {
             // 失焦时 IME 状态可能收不到 Disabled（系统直接切走焦点），主动复位，
             // 否则回到窗口后裸字母快捷键会一直失效。
             self.ime_active = false;
@@ -30,6 +27,8 @@ impl Host {
             self.root.toolbar.shift_pressed = false;
             self.dispatch_canvas_focus_lost();
         }
+        // 重新获得焦点后的光标由 `egui-winit` 自己处理：指针离开窗口时它会丢弃
+        // 光标缓存，下一帧重新应用，宿主不再维护第二份 `applied_cursor`。
         self.route_message(message::Window::focused(focused));
     }
 
@@ -52,8 +51,8 @@ impl Host {
             Resized(_) => self.handle_resized_event(),
             Focused(r) => self.handle_focused_event(*r),
             CursorEntered { .. } => {
-                // 鼠标重新进入窗口后强制重新应用光标（系统可能已重置）
-                self.window_ctx.applied_cursor = None;
+                // 光标重新进入窗口：`egui-winit` 在指针离开时会重置缓存，
+                // 下一帧自然重应用；宿主不再需要额外的光标缓存。
             }
             KeyboardInput { event, .. } => {
                 // egui 正在编辑文本（输入框 / 文本框）时，按键只给 egui：
@@ -63,8 +62,8 @@ impl Host {
                 }
             }
             Ime(ime) => {
-                // 上一代 text_input 获得焦点时会 set_ime_allowed(true)，winit 随之发
-                // Ime::Enabled；失焦发 Disabled。裸字母快捷键据此让路。
+                // egui 文本框获得焦点时 `egui-winit` 会 set_ime_allowed(true)，
+                // winit 随之发 Ime::Enabled；失焦发 Disabled。裸字母快捷键据此让路。
                 match ime {
                     winit::event::Ime::Enabled => self.ime_active = true,
                     winit::event::Ime::Disabled => self.ime_active = false,

@@ -254,16 +254,22 @@ impl OverlayWindow {
 
     /// 处理重绘
     fn handle_redraw(&mut self, window: &Arc<Window>) {
-        let egui_input = self.egui_input.take_input(window);
-        if let Some(ref mut ui) = self.ui
-            && let Some(ref gfx) = self.gfx
-            && let Err(e) =
-                gfx.with_frame(|frame, view| ui.redraw_requested(frame, view, gfx, egui_input))
-        {
-            // REND-019（PR-A §1.6）：仅可恢复错误安排重绘；
-            // Lost/OOM 已置停帧标志（等重连），禁止盲重绘忙循环
-            if gfx.handle_frame_error(&e).should_redraw() {
-                window.request_redraw();
+        let input = self.egui_input.take_input(window);
+        let (Some(ui), Some(gfx)) = (self.ui.as_mut(), self.gfx.as_ref()) else {
+            return;
+        };
+        match gfx.with_frame(|frame, view| ui.redraw_requested(frame, view, gfx, input)) {
+            Ok(Some(output)) => {
+                // 光标 / IME / 剪贴板 / OpenUrl 统一由官方桥落地。
+                self.egui_input.handle_platform_output(window, output);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                // REND-019（PR-A §1.6）：仅可恢复错误安排重绘；
+                // Lost/OOM 已置停帧标志（等重连），禁止盲重绘忙循环
+                if gfx.handle_frame_error(&e).should_redraw() {
+                    window.request_redraw();
+                }
             }
         }
     }

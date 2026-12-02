@@ -103,7 +103,7 @@
 | P1 | `ui-runtime` 引入 `egui-winit`，新增 `EguiInput` 包装（不接线） | ✅ `9232ae20` |
 | P2 | 画布 hover `Response` + 光标通道（行为不变，为 egui 接管光标铺路） | ✅ `b545536b` |
 | P3 | 三个窗口接入 `EguiInput`：事件翻译 + `RawInput` 进 `Host`；删除 `OverlayInput` / `clock.rs` | ✅ 本提交 |
-| P4 | `PlatformOutput` 全量交 `egui-winit`：剪贴板 / OpenUrl / IME / 光标；删除 `ime.rs` / `apply_egui_cursor` / `apply_cursor_interaction` | 待做 |
+| P4 | `PlatformOutput` 全量交 `egui-winit`：剪贴板 / OpenUrl / IME / 光标；删除 `ime.rs` / `apply_egui_cursor` / `apply_cursor_interaction` | ✅ 本提交 |
 | P5 | 命名 `Overlay*` → `Shell*`；`clear` 改必选；文档与注释校正 | 待做 |
 
 每个阶段独立提交，提交前跑：
@@ -117,6 +117,15 @@ cargo nextest run -p <改动 crate>
 `lumino-ui-runtime` 目前没有默认测试（探针测试在 `probe` 特性下），
 本 crate 的验收用 `cargo nextest run -p lumino-ui-runtime --no-tests pass`，
 真正的行为覆盖落在 P3 / P4 的 `lumino-ui` / `lumino-dialog` / `lumino-rs` 用例。
+
+## 六、手工冒烟（CI 无法覆盖，P4 起必须过一遍）
+
+- [ ] 设置页文本框：Ctrl+C / Ctrl+V / Ctrl+X / 右键菜单复制粘贴
+- [ ] 音轨重命名、素材重命名：同上（走 egui `TextEdit`，不是画布动作）
+- [ ] 输入法：中文预编辑串可见、候选窗跟随光标、失焦后裸字母快捷键恢复
+- [ ] 画布光标：卷帘内抓取 / 缩放 / 十字；`Interaction::Hidden` 后离开画布能恢复显示
+- [ ] 对话框（设置 / 形状抽屉）与浮窗（进度 / 设备警告）：光标与 IME 不串窗
+- [ ] 拖动窗口、连续点击播放按钮：无自旋（`LUMINO_CLICK_DIAG=1` 下不出现连续 flush）
 
 ## 六、不做
 

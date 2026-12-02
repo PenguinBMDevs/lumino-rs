@@ -101,7 +101,7 @@ impl Host {
     /// 画布不可见、尺寸为零或指针被 egui 占用时返回 `None`。
     pub(crate) fn canvas_hit_model(&self) -> Option<lumino_ui_egui::chrome::CanvasHitModel> {
         let cursor = self.canvas_cursor?;
-        if !self.root.editor_canvas_visible() {
+        if !self.root.editor_canvas_visible() || self.egui_owns_pointer() {
             return None;
         }
         let canvas = &self.root.editor.editor_state.canvas;

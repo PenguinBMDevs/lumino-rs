@@ -21,20 +21,8 @@ mod actions;
 mod canvas;
 mod draw;
 mod host;
-mod ime;
 
 pub use actions::OverlayActions;
-use ime::apply_ime_to_window;
-#[cfg(test)]
-use ime::ime_cursor_area;
-
-/// 一帧叠加层绘制结果（渲染之外的宿主副作用）。
-pub(crate) struct OverlayOutput {
-    /// egui 请求的系统光标。
-    pub cursor: egui::CursorIcon,
-    /// 文本编辑中的 IME 锚点（`Some` = 应开启系统输入法）。
-    pub ime: Option<egui::output::IMEOutput>,
-}
 
 /// 一帧叠加层绘制输入。
 pub(super) struct OverlayFrame<'a> {
@@ -193,77 +181,8 @@ mod tests {
         );
     }
 
-    /// IME 候选窗锚点必须按 DPI 换算到物理像素，且尺寸不小于 1px。
-    #[test]
-    fn ime_cursor_area_scales_to_physical_pixels() {
-        let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(2.0, 18.0));
-        let (position, size) = super::ime_cursor_area(rect, 1.25);
-        assert_eq!((position.x, position.y), (13, 25));
-        assert_eq!((size.width, size.height), (3, 23));
-
-        let (position, size) = super::ime_cursor_area(rect, 0.0);
-        assert_eq!((position.x, position.y), (10, 20), "非法 ppp 回退 1.0");
-        assert_eq!((size.width, size.height), (2, 18));
-    }
-
-    /// egui 文本编辑开始 / 结束时，宿主必须开关系统输入法并锚定候选窗。
-    #[test]
-    fn ime_output_toggles_window_state() {
-        use crate::host::HostWindow;
-        use std::sync::{
-            Mutex,
-            atomic::{AtomicBool, Ordering},
-        };
-
-        #[derive(Default)]
-        struct Mock {
-            allowed: AtomicBool,
-            area: Mutex<Option<(i32, i32, u32, u32)>>,
-        }
-
-        impl HostWindow for Mock {
-            fn request_redraw(&self) {}
-            fn set_cursor(&self, _icon: winit::window::CursorIcon) {}
-            fn set_cursor_visible(&self, _visible: bool) {}
-            fn scale_factor(&self) -> f64 {
-                1.0
-            }
-            fn is_maximized(&self) -> bool {
-                false
-            }
-            fn set_ime_allowed(&self, allowed: bool) {
-                self.allowed.store(allowed, Ordering::SeqCst);
-            }
-            fn set_ime_cursor_area(
-                &self,
-                position: winit::dpi::PhysicalPosition<i32>,
-                size: winit::dpi::PhysicalSize<u32>,
-            ) {
-                *self.area.lock().expect("IME 区域锁不得中毒") =
-                    Some((position.x, position.y, size.width, size.height));
-            }
-        }
-
-        let mock = Mock::default();
-        let mut allowed = false;
-        let ime = egui::output::IMEOutput {
-            purpose: egui::IMEPurpose::Normal,
-            rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 20.0)),
-            cursor_rect: Rect::from_min_size(pos2(10.0, 20.0), vec2(2.0, 18.0)),
-            should_interrupt_composition: false,
-        };
-
-        super::apply_ime_to_window(&mock, &mut allowed, Some(ime), 1.25);
-        assert!(allowed, "文本编辑开始必须开启输入法");
-        assert!(mock.allowed.load(Ordering::SeqCst));
-        assert_eq!(
-            *mock.area.lock().expect("IME 区域锁不得中毒"),
-            Some((13, 25, 3, 23)),
-            "候选窗必须按 DPI 锚到光标处"
-        );
-
-        super::apply_ime_to_window(&mock, &mut allowed, None, 1.25);
-        assert!(!allowed, "文本编辑结束必须关闭输入法");
-        assert!(!mock.allowed.load(Ordering::SeqCst));
-    }
+    // IME 锚点（`ime_cursor_area` / `apply_ime_to_window`）与其测试随 P4 删除：
+    // 语义已由 `egui_winit::State::handle_platform_output` 提供（按
+    // `pixels_per_point` 换算 `ime_cursor_rect_px` 并去抖）。
+    // 这里不再保留第二份实现，也不重复测试上游行为。
 }

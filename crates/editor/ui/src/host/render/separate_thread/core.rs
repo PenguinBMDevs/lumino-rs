@@ -59,12 +59,12 @@ impl Host {
         &mut self,
         frame: &wgpu::SurfaceTexture,
         egui_input: egui::RawInput,
-    ) {
+    ) -> Option<egui::PlatformOutput> {
         // REND-019（PR-A §1.6）：设备已丢失（TDR）——本帧不渲染任何内容
         // （含 blit 与 egui 覆盖层），等待重连接管；避免对死设备/死渲染
         // 线程继续投递造成日志刷屏
         if lumino_gfx::device_lost() {
-            return;
+            return None;
         }
 
         // 编辑器画布可见性：唯一权威源（卷帘 / 工程走带）。
@@ -96,9 +96,9 @@ impl Host {
                     .texture
                     .create_view(&wgpu::TextureViewDescriptor::default());
                 let bg = self.root.theme().palette().background;
-                self.render_ui(frame, &view, Some(bg), egui_input);
+                return Some(self.render_ui(frame, &view, Some(bg), egui_input));
             }
-            return;
+            return None;
         }
 
         // 将离屏渲染结果拷贝到 Surface。
@@ -122,7 +122,7 @@ impl Host {
             // 上一代 覆盖层渲染（同一死设备）。
             if lumino_gfx::device_lost() {
                 tracing::warn!("device lost 置位：本帧放弃 blit 与覆盖层渲染（等待重连）");
-                return;
+                return None;
             }
             // egui 整窗绘制：把 gfx 离屏纹理交给 egui 采样，不再直接 blit 到
             // surface——否则同一帧会被写两遍（egui 随后还会整窗画一遍）。
@@ -138,12 +138,14 @@ impl Host {
             self.window_ctx.window.request_redraw();
         }
 
-        // 上一代 UI 覆盖层渲染到同一 surface
+        // egui 整窗绘制到同一 surface
         if !self.skip_ui_rendering {
             let view = frame
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default());
-            self.render_ui(frame, &view, None, egui_input);
+            Some(self.render_ui(frame, &view, None, egui_input))
+        } else {
+            None
         }
     }
 

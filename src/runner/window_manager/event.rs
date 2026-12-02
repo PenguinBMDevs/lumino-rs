@@ -133,15 +133,23 @@ impl WindowManager {
         }
 
         let egui_input = self.egui_input.take_input(&self.window);
-        if let Err(e) = self
+        let result = self
             .gfx
-            .with_frame(|frame, view| self.ui.redraw_requested(frame, view, &self.gfx, egui_input))
-        {
-            log::warn!("帧错误: {e:?}");
-            // REND-019（PR-A §1.6）：统一帧错误处置——仅可恢复错误安排重绘；
-            // Lost/OOM 已置停帧标志（等重连），禁止盲重绘忙循环
-            if self.gfx.handle_frame_error(&e).should_redraw() {
-                self.window.request_redraw();
+            .with_frame(|frame, view| self.ui.redraw_requested(frame, view, &self.gfx, egui_input));
+        match result {
+            Ok(output) => {
+                if let Some(output) = output {
+                    // 光标 / IME / 剪贴板 / OpenUrl 统一由官方桥落地。
+                    self.egui_input.handle_platform_output(&self.window, output);
+                }
+            }
+            Err(e) => {
+                log::warn!("帧错误: {e:?}");
+                // REND-019（PR-A §1.6）：统一帧错误处置——仅可恢复错误安排重绘；
+                // Lost/OOM 已置停帧标志（等重连），禁止盲重绘忙循环
+                if self.gfx.handle_frame_error(&e).should_redraw() {
+                    self.window.request_redraw();
+                }
             }
         }
     }

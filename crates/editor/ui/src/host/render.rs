@@ -36,13 +36,16 @@ impl Host {
     /// 根据是否启用 wgpu_render_thread 选择渲染路径：
     /// - 主窗口（已 `enable_separate_render_thread`）：走分离渲染线程，UI 线程只更新数据
     /// - 轻量窗口（dialog/progress）：直接渲染 上一代 UI（无音符/网格渲染器）
+    ///
+    /// 返回本帧 `PlatformOutput`（光标 / IME / 剪贴板 / OpenUrl），由窗口宿主交给
+    /// `EguiInput::handle_platform_output`；未绘制时返回 `None`。
     pub fn redraw_requested(
         &mut self,
         frame: &wgpu::SurfaceTexture,
         view: &wgpu::TextureView,
         _gfx: &lumino_gfx::Context,
         egui_input: egui::RawInput,
-    ) {
+    ) -> Option<egui::PlatformOutput> {
         // 通知 puffin 新的一帧开始 - 必须在 profile_function 之前调用
         puffin::GlobalProfiler::lock().new_frame();
 
@@ -73,12 +76,12 @@ impl Host {
 
         if self.render_ctx.wgpu_render_thread.is_some() {
             // 主窗口：分离渲染线程模式
-            self.render_with_separate_thread(frame, egui_input);
+            self.render_with_separate_thread(frame, egui_input)
+        } else if !self.skip_ui_rendering {
+            // 轻量窗口（dialog/progress）：直接渲染
+            Some(self.render_ui(frame, view, None, egui_input))
         } else {
-            // 轻量窗口（dialog/progress）：直接渲染 上一代 UI
-            if !self.skip_ui_rendering {
-                self.render_ui(frame, view, None, egui_input);
-            }
+            None
         }
     }
 
