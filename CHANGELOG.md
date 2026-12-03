@@ -9,6 +9,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.1] - Unreleased
 
+### 界面 · 输入与平台输出交给 `egui-winit`，外壳不再手写第二套（2026-12-03）
+
+- **问题**：egui 已经画了整窗，输入却仍活在「叠加在上一代画面上」的模型里——
+  `OverlayInput`（519 行）手写事件翻译、`clock.rs` 自建帧时钟、`ime.rs` 手写 IME、
+  `apply_egui_cursor` 手写光标缓存。更直接的用户可见后果是：`PlatformOutput` 只取了
+  `cursor_icon` 与 `ime` 两个字段，`commands` 从未读取，于是设置页 / 音轨重命名 /
+  素材重命名这些 egui `TextEdit` 里 **Ctrl+C / Ctrl+V / Ctrl+X 不工作**。
+- **修复**：
+  - 新增 `lumino_ui_runtime::EguiInput`（`egui_winit::State` 包装）：`on_window_event`
+    返回 `{ consumed, repaint }`、`take_input` 给出 `RawInput`、`handle_platform_output`
+    落地光标 / IME / 剪贴板 / OpenUrl；主窗、对话框、进度浮窗各持一个实例；
+  - `Host` 常驻 `egui::Context`，只消费翻译好的 `RawInput` 与 `consumed`；删除
+    `OverlayInput`、`clock.rs`、`ime.rs`、`apply_egui_cursor`、`apply_cursor_interaction`，
+    `HostWindow` 从 7 个方法收敛到 3 个；
+  - 画布不是 widget，改用 `Sense::hover()` 的 `Response` 承载光标，`Interaction::Hidden`
+    仍然生效（画布的按下 / 拖拽仍是画布动作，不在本次范围）；
+  - `gfx::Context::with_frame<T>` 改为泛型返回，平台输出由窗口宿主显式处理，不在 `Host`
+    里留隐藏状态。
+- **顺带收口**：`EguiOverlay` → `EguiShell`（`Overlay` 描述的是「叠加在别人画面上」，
+  与独占整窗相反；`OverlayWindow` 等真实浮窗保持原名）；`ui-egui::Screen::clear` 收成
+  必选，删掉无调用方的 `LoadOp::Load` 叠加分支。
+- **验证**：`cargo nextest run -p lumino-ui-egui -p lumino-ui -p lumino-ui-runtime`
+  1347 passed / 3 skipped；`cargo nextest run -p lumino-ui -p lumino-dialog -p lumino-rs`
+  1232 passed；clippy 四个包 `--all-targets -- -D warnings` 通过。真机冒烟（剪贴板 /
+  IME 候选窗跟随 / 画布光标 / 对话框与浮窗不串窗 / 无自旋）由用户执行通过。
+
+### 设置页 · 输入框全选删除后旧值回来（2026-12-02）
+
+- **问题**：设置页数值输入框里全选删除，文字又出现，删除像没生效。
+- **根因**：不是输入桥。用 `winit` + `egui-winit` + 单个 `TextEdit` 的临时探针实测：
+  拼音组合期内按键被 `NamedKey::Process` 过滤（这是正确行为，文本走 `Ime::Commit`），
+  组合提交之后 `Ctrl+A` / `Delete` 都能进 egui 队列并清空文本。真正的问题在「值回到
+  模型」这一层——面板每帧用 `model.to_string()` 重新格式化输入框文本，而生产侧
+  `parse_setting` 收口时空串解析失败、不写回，下一帧旧值又把输入框盖回去。
+- **修复**：`widgets::draft_text_input` 在**聚焦期间**把文本存 `ctx.data`（键 = 输入框
+  id + `"draft"`），失焦后仍以模型为唯一真相，聚焦瞬间用模型值重建草稿；
+  `numeric_input` 改为要求调用方给稳定 id（自动 id 在行重排后会漂移，焦点与草稿一起
+  错位）。覆盖通用设置行的数值字段、音频页文本行与日志保留数。
+- **验证**：`tests/settings_text_draft.rs`（全选删除后不再显示旧值，合法值仍写回模型）、
+  `sidebar_rename_bands.rs::select_all_then_delete_clears_the_draft`；
+  `cargo nextest run -p lumino-ui-egui` 434 passed。
+
 ### 钢琴卷帘 · 演奏指示线回到顶层并纵贯网格（2026-11-18）
 
 - **问题**：演奏指示线只剩标尺行内 24px 一段，网格区域整条线消失——观感即

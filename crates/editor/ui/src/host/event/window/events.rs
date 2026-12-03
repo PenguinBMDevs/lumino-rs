@@ -18,10 +18,7 @@ impl Host {
     }
 
     fn handle_focused_event(&mut self, focused: bool) {
-        if focused {
-            // 重新获得焦点后系统可能已重置光标，丢弃缓存以便下一帧重新应用
-            self.window_ctx.applied_cursor = None;
-        } else {
+        if !focused {
             // 失焦时 IME 状态可能收不到 Disabled（系统直接切走焦点），主动复位，
             // 否则回到窗口后裸字母快捷键会一直失效。
             self.ime_active = false;
@@ -30,6 +27,8 @@ impl Host {
             self.root.toolbar.shift_pressed = false;
             self.dispatch_canvas_focus_lost();
         }
+        // 重新获得焦点后的光标由 `egui-winit` 自己处理：指针离开窗口时它会丢弃
+        // 光标缓存，下一帧重新应用，宿主不再维护第二份 `applied_cursor`。
         self.route_message(message::Window::focused(focused));
     }
 
@@ -37,41 +36,34 @@ impl Host {
 
     /// 处理窗口事件
     ///
-    /// `egui_input` 由窗口（主窗口 / 对话框 / 进度窗）持有；本函数只负责翻译，
-    /// 不再保存输入状态。
+    /// `egui_consumed` 由窗口宿主向 `egui_winit` 查询得出（文本编辑中按 Tab、
+    /// 输入框里的可打印字符都会被 egui 消费）。本函数只负责把**未消费**的部分
+    /// 翻译给画布 / 快捷键 / 触摸手势，不再维护第二份输入状态。
     pub fn handle_events(
         &mut self,
         event: winit::event::WindowEvent,
         modifiers: winit::keyboard::ModifiersState,
-        egui_input: &mut crate::host::OverlayInput,
+        egui_consumed: bool,
     ) {
         use winit::event::WindowEvent::*;
-
-        // 先把指针 / 滚轮 / 修饰键 / 焦点同步给 egui；输入事件驱动一次重绘。
-        let scale =
-            crate::host::render::egui_overlay::input_scale(self.render_ctx.viewport.scale_factor());
-        if egui_input.feed(&event, scale, self.cursor_egui()) {
-            self.window_ctx.window.request_redraw();
-        }
-        let egui_wants_keyboard = egui_input.wants_keyboard();
 
         match &event {
             Resized(_) => self.handle_resized_event(),
             Focused(r) => self.handle_focused_event(*r),
             CursorEntered { .. } => {
-                // 鼠标重新进入窗口后强制重新应用光标（系统可能已重置）
-                self.window_ctx.applied_cursor = None;
+                // 光标重新进入窗口：`egui-winit` 在指针离开时会重置缓存，
+                // 下一帧自然重应用；宿主不再需要额外的光标缓存。
             }
             KeyboardInput { event, .. } => {
                 // egui 正在编辑文本（输入框 / 文本框）时，按键只给 egui：
                 // 否则裸字母会切工具（B/C/E/S…）、Ctrl+C 会复制音符，输入框直接失控。
-                if !egui_wants_keyboard {
+                if !egui_consumed {
                     self.handle_keyboard_input_event(event, modifiers);
                 }
             }
             Ime(ime) => {
-                // 上一代 text_input 获得焦点时会 set_ime_allowed(true)，winit 随之发
-                // Ime::Enabled；失焦发 Disabled。裸字母快捷键据此让路。
+                // egui 文本框获得焦点时 `egui-winit` 会 set_ime_allowed(true)，
+                // winit 随之发 Ime::Enabled；失焦发 Disabled。裸字母快捷键据此让路。
                 match ime {
                     winit::event::Ime::Enabled => self.ime_active = true,
                     winit::event::Ime::Disabled => self.ime_active = false,
@@ -134,9 +126,9 @@ impl Host {
 
     /// 处理待处理的事件队列
     ///
-    /// widget 树**不再构建**（egui 已是唯一的绘制与输入通道）：窗口事件只经
-    /// `OverlayInput::feed`（egui）与 winit 直连（画布 / 快捷键 / 触摸手势）
-    /// 消费，本队列只作为历史缓冲，逐帧清空。触摸长按判定仍需每帧轮询。
+    /// widget 树**不再构建**（egui 已是唯一的绘制与输入通道）：窗口事件由窗口
+    /// 宿主的 `EguiInput`（egui）与 winit 直连（画布 / 快捷键 / 触摸手势）分食，
+    /// 本队列只作为历史缓冲，逐帧清空。触摸长按判定仍需每帧轮询。
     pub(crate) fn process_pending_events(&mut self) {
         puffin::profile_function!();
 

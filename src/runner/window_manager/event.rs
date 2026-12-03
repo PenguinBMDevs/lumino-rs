@@ -9,6 +9,13 @@ use super::{WindowManager, geometry};
 impl WindowManager {
     /// 处理窗口事件
     pub fn handle_event(&mut self, event: WindowEvent, storage: &mut crate::storage::Storage) {
+        // 先把事件交给 egui：翻译、消费判定与重绘请求都由官方桥给出。
+        // `consumed` 只用于决定按键 / 滚轮是否继续下发，命中归属仍由 `egui_owns_pointer` 判定。
+        let egui = self.egui_input.on_window_event(&self.window, &event);
+        // 排除两类：`RedrawRequested` 已经置脏（再置一次也只画一帧，但语义重叠）；
+        // `Moved` 只更新落盘位置、不参与绘制——拖动窗口时不该逐像素补帧。
+        let egui_repaint =
+            egui.repaint && !matches!(event, WindowEvent::RedrawRequested | WindowEvent::Moved(_));
         // 点击 / 触摸优先：输入只置脏，不在事件回调里同步抢帧。
         // 但**一次完整点击（抬起）必须单独补一帧**：egui 的 `clicked()` 是
         // 按帧结算的，若把多次点击合并进同一帧，同一位置的连续点击会被
@@ -69,8 +76,12 @@ impl WindowManager {
             _ => (),
         }
 
-        self.ui
-            .handle_events(event, self.modifiers, &mut self.egui_input);
+        self.ui.handle_events(event, self.modifiers, egui.consumed);
+        // 输入事件（含 egui 自己的悬停 / 弹层测量请求）驱动一帧；仍走
+        // `redraw_pending` 合并，保持「点击优先」的结算顺序。
+        if egui_repaint {
+            self.redraw_pending = true;
+        }
         if pointer_action {
             self.redraw_pending = true;
         }
@@ -121,22 +132,26 @@ impl WindowManager {
             self.resized = false;
         }
 
-        let egui_events = self.egui_input.take();
-        let egui_focused = self.egui_input.focused();
-        if let Err(e) = self.gfx.with_frame(|frame, view| {
-            self.ui
-                .redraw_requested(frame, view, &self.gfx, egui_events, egui_focused)
-        }) {
-            log::warn!("帧错误: {e:?}");
-            // REND-019（PR-A §1.6）：统一帧错误处置——仅可恢复错误安排重绘；
-            // Lost/OOM 已置停帧标志（等重连），禁止盲重绘忙循环
-            if self.gfx.handle_frame_error(&e).should_redraw() {
-                self.window.request_redraw();
+        let egui_input = self.egui_input.take_input(&self.window);
+        let result = self
+            .gfx
+            .with_frame(|frame, view| self.ui.redraw_requested(frame, view, &self.gfx, egui_input));
+        match result {
+            Ok(output) => {
+                if let Some(output) = output {
+                    // 光标 / IME / 剪贴板 / OpenUrl 统一由官方桥落地。
+                    self.egui_input.handle_platform_output(&self.window, output);
+                }
+            }
+            Err(e) => {
+                log::warn!("帧错误: {e:?}");
+                // REND-019（PR-A §1.6）：统一帧错误处置——仅可恢复错误安排重绘；
+                // Lost/OOM 已置停帧标志（等重连），禁止盲重绘忙循环
+                if self.gfx.handle_frame_error(&e).should_redraw() {
+                    self.window.request_redraw();
+                }
             }
         }
-        // 本帧 egui 是否进入文本编辑：下一帧键盘事件据此决定是否消费。
-        self.egui_input
-            .set_wants_keyboard(self.ui.egui_wants_keyboard());
     }
 
     /// 处理窗口大小改变

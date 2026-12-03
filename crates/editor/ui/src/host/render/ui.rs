@@ -33,9 +33,8 @@ impl Host {
         frame: &wgpu::SurfaceTexture,
         texture_view: &wgpu::TextureView,
         background: Option<Color>,
-        egui_events: Vec<egui::Event>,
-        egui_focused: bool,
-    ) {
+        egui_input: egui::RawInput,
+    ) -> egui::PlatformOutput {
         puffin::profile_function!();
 
         let clear = match background {
@@ -52,6 +51,6 @@ impl Host {
             }
             None => clear_color(self.root.egui_palette()),
         };
-        self.render_egui_overlay(frame, texture_view, Some(clear), egui_events, egui_focused);
+        self.render_egui_shell(frame, texture_view, clear, egui_input)
     }
 }

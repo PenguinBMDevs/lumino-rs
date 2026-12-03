@@ -11,8 +11,8 @@ use crate::layout;
 use crate::theme;
 
 use super::channels::{
-    arrangement_model, base_texture, first_screen_model, renderer_panel_model, video_timeline,
-    window_rect,
+    arrangement_model, base_texture, canvas_hit, first_screen_model, renderer_panel_model,
+    video_timeline, window_rect,
 };
 use super::model::ChromeModel;
 use super::{
@@ -69,6 +69,16 @@ fn show_base_texture(root: &mut egui::Ui) {
             egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
             egui::Color32::WHITE,
         );
+        // 画布不是 widget：只登记 hover 响应，让 egui 拥有系统光标。
+        // 按下 / 拖拽仍由宿主翻译成 `CanvasEvent`，这里不对点击做任何消费。
+        if let Some(hit) = canvas_hit(root.ctx()) {
+            root.interact(
+                hit.rect,
+                egui::Id::unique("lumino.canvas.hit"),
+                egui::Sense::hover(),
+            )
+            .on_hover_cursor(hit.cursor);
+        }
     }
 }
 

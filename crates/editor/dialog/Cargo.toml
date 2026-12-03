@@ -14,6 +14,8 @@ workspace = true
 lumino-core = { workspace = true }
 lumino-gfx = { workspace = true }
 lumino-ui = { workspace = true }
+# 窗口宿主持有 egui 输入 / 输出桥（`EguiInput`）
+lumino-ui-runtime = { workspace = true }
 # crates.io
 winit = { workspace = true }
 tracing = { workspace = true }

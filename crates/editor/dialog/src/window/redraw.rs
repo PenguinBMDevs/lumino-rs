@@ -10,20 +10,29 @@ impl DialogWindow {
             return;
         }
 
-        let egui_events = self.egui_input.take();
-        let egui_focused = self.egui_input.focused();
-        // REND-019（PR-A §1.6）：统一帧错误处置——Outdated 已重配 /
-        // Timeout 下帧重试可重绘；Lost/OOM 置停帧标志（禁止盲重绘）
-        if let (Some(gfx), Some(ui)) = (self.gfx.as_mut(), self.ui.as_mut())
-            && let Err(e) = gfx.with_frame(|frame, view| {
-                ui.redraw_requested(frame, view, gfx, egui_events, egui_focused)
-            })
-            && gfx.handle_frame_error(&e).should_redraw()
-        {
-            self.window.request_redraw();
-        }
-        if let Some(ui) = self.ui.as_ref() {
-            self.egui_input.set_wants_keyboard(ui.egui_wants_keyboard());
+        // 输入桥与 Host 同时创建；任一缺失说明初始化尚未完成。
+        let (Some(egui_input), Some(gfx), Some(ui)) = (
+            self.egui_input.as_mut(),
+            self.gfx.as_mut(),
+            self.ui.as_mut(),
+        ) else {
+            return;
+        };
+        let input = egui_input.take_input(&self.window);
+        let result = gfx.with_frame(|frame, view| ui.redraw_requested(frame, view, gfx, input));
+        match result {
+            Ok(Some(output)) => {
+                // 光标 / IME / 剪贴板 / OpenUrl 统一由官方桥落地。
+                egui_input.handle_platform_output(&self.window, output);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                // REND-019（PR-A §1.6）：统一帧错误处置——Outdated 已重配 /
+                // Timeout 下帧重试可重绘；Lost/OOM 置停帧标志（禁止盲重绘）
+                if gfx.handle_frame_error(&e).should_redraw() {
+                    self.window.request_redraw();
+                }
+            }
         }
     }
 

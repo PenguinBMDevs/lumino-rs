@@ -10,6 +10,15 @@ use super::DialogWindow;
 impl DialogWindow {
     /// 处理窗口事件
     pub fn handle_event(&mut self, event: WindowEvent) {
+        // 先把事件交给 egui：对话框的输入框 / 下拉 / 浮层同样由它翻译。
+        // 克隆窗口句柄，避免闭包同时借用 `egui_input` 与 `window` 两个字段。
+        let window = self.window.clone();
+        let egui = self
+            .egui_input
+            .as_mut()
+            .map(|input| input.on_window_event(&window, &event))
+            .unwrap_or_default();
+
         match &event {
             WindowEvent::Resized(size) => {
                 self.apply_window_size(size.width, size.height);
@@ -54,7 +63,7 @@ impl DialogWindow {
             ui.handle_events(
                 event,
                 winit::keyboard::ModifiersState::default(),
-                &mut self.egui_input,
+                egui.consumed,
             );
         }
     }

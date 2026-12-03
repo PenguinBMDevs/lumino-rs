@@ -9,10 +9,12 @@
 
 #[cfg(feature = "probe")]
 mod app;
+mod egui_input;
 mod runtime;
 mod window;
 
 #[cfg(feature = "probe")]
 pub use app::{NativeApp, run};
+pub use egui_input::{EguiInput, InputResponse};
 pub use runtime::{RuntimeApp, run_with_event_loop};
 pub use window::NativeWindow;

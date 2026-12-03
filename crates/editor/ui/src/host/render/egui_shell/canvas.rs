@@ -93,4 +93,27 @@ impl Host {
         let height = (window_area.height() - top - bottom - layout::SCROLLBAR).max(1.0);
         Some(((left, top), (width, height)))
     }
+
+    /// 本帧画布命中模型：画布矩形 + 该处应有的光标。
+    ///
+    /// 矩形取 `editor_state.canvas`（与 `refresh_canvas_cursor` 的判定同源），
+    /// 因此可能与本帧刚同步的几何差一帧——只影响 hover 判定，不影响命中语义。
+    /// 画布不可见、尺寸为零或指针被 egui 占用时返回 `None`。
+    pub(crate) fn canvas_hit_model(&self) -> Option<lumino_ui_egui::chrome::CanvasHitModel> {
+        let cursor = self.canvas_cursor?;
+        if !self.root.editor_canvas_visible() || self.egui_owns_pointer() {
+            return None;
+        }
+        let canvas = &self.root.editor.editor_state.canvas;
+        if canvas.size_x <= 0.0 || canvas.size_y <= 0.0 {
+            return None;
+        }
+        Some(lumino_ui_egui::chrome::CanvasHitModel {
+            rect: egui::Rect::from_min_size(
+                egui::pos2(canvas.offset_x, canvas.offset_y),
+                egui::vec2(canvas.size_x, canvas.size_y),
+            ),
+            cursor,
+        })
+    }
 }

@@ -170,9 +170,11 @@ impl Host {
     fn refresh_canvas_cursor(&mut self) {
         let canvas = &self.root.editor.editor_state.canvas;
         let Some(position) = self.window_ctx.cursor_position else {
+            self.canvas_cursor = None;
             return;
         };
         if self.egui_owns_pointer() {
+            self.canvas_cursor = None;
             return;
         }
         let bounds = lumino_ui_core::geom::Rectangle::new(
@@ -193,43 +195,9 @@ impl Host {
                 cursor,
             )
         };
-        self.apply_cursor_interaction(interaction);
-    }
-
-    /// 应用 egui 请求的光标（仅当指针落在 egui 占用区内，避免覆盖画布光标）。
-    pub(crate) fn apply_egui_cursor(&mut self, icon: egui::CursorIcon) {
-        let Some(position) = self.window_ctx.cursor_position else {
-            return;
-        };
-        let pos = egui::pos2(position.x, position.y);
-        if !(self.egui_pointer_blocked() || self.egui_layer_owns_pos(pos)) {
-            return;
-        }
-        use winit::window::CursorIcon;
-        let icon = match icon {
-            egui::CursorIcon::Default => CursorIcon::Default,
-            egui::CursorIcon::PointingHand => CursorIcon::Pointer,
-            egui::CursorIcon::Grab => CursorIcon::Grab,
-            egui::CursorIcon::Grabbing => CursorIcon::Grabbing,
-            egui::CursorIcon::ResizeHorizontal => CursorIcon::EwResize,
-            egui::CursorIcon::ResizeVertical => CursorIcon::NsResize,
-            egui::CursorIcon::ResizeNwSe => CursorIcon::NwseResize,
-            egui::CursorIcon::ResizeNeSw => CursorIcon::NeswResize,
-            egui::CursorIcon::Text => CursorIcon::Text,
-            egui::CursorIcon::Crosshair => CursorIcon::Crosshair,
-            egui::CursorIcon::NotAllowed | egui::CursorIcon::NoDrop => CursorIcon::NotAllowed,
-            egui::CursorIcon::Wait => CursorIcon::Wait,
-            egui::CursorIcon::Progress => CursorIcon::Progress,
-            egui::CursorIcon::Help => CursorIcon::Help,
-            egui::CursorIcon::Move => CursorIcon::Move,
-            egui::CursorIcon::AllScroll => CursorIcon::AllScroll,
-            _ => CursorIcon::Default,
-        };
-        if self.window_ctx.applied_cursor != Some(Some(icon)) {
-            self.window_ctx.window.set_cursor(icon);
-            self.window_ctx.window.set_cursor_visible(true);
-            self.window_ctx.applied_cursor = Some(Some(icon));
-        }
+        // 同一条 `Interaction` 只留一个落地目标：egui 的画布 hover `Response`。
+        // 窗口光标由 `egui_winit::State::handle_platform_output` 统一写。
+        self.canvas_cursor = Some(crate::host::convert::interaction_to_egui(interaction));
     }
 }
 

@@ -379,13 +379,14 @@ fn text_row(ctx: &mut RowCtx<'_>, row: TextRow<'_>) -> Option<(UiField, Rect)> {
             .max_rect(field_rect)
             .layout(Layout::top_down(Align::Min)),
     );
-    let mut text = row.value.to_owned();
-    let changed = child
+    let input_id = egui::Id::unique(("lumino.settings.text-input", row.field as u8));
+    // 聚焦期间文本归控件（允许 "" 等中间态）；未聚焦时以模型为唯一真相。
+    let (response, text) = child
         .push_id(("ui-text", row.field as u8), |ui| {
-            egui_widgets::numeric_input(ui, &mut text, row.width, ctx.palette).changed()
+            egui_widgets::draft_text_input(ui, input_id, row.value, row.width, ctx.palette)
         })
         .inner;
-    if changed {
+    if response.changed() {
         action::push_action(
             ctx.ui.ctx(),
             SettingsAction::UiText {

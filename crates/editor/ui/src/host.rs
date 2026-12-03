@@ -51,7 +51,7 @@ pub fn host_window(
     window
 }
 
-pub use render::egui_overlay::{OverlayActions, OverlayInput};
+pub use render::egui_shell::ShellActions;
 pub use types::{DialogResult, NoteData, ShapeInsertOptions, TrackNotes};
 
 /// UI 宿主 - 管理 上一代 渲染和 wgpu 音符渲染
@@ -76,6 +76,16 @@ pub struct Host {
     /// 编辑器画布（卷帘 / 走带）离屏纹理视图；`Some` 时 egui 采样它作底层，
     /// 并跳过 gfx → surface 的直接 blit。
     pub(crate) egui_editor_texture: Option<std::sync::Arc<wgpu::TextureView>>,
+    /// 画布当前应有的光标（`None` = 指针不在画布上 / 被 egui 占用）。
+    ///
+    /// 由 [`Self::refresh_canvas_cursor`] 在事件路径上算出，随帧下发给 egui：
+    /// 画布不是 widget，用一个 `Sense::hover()` 的 `Response` 承载光标语义。
+    pub(crate) canvas_cursor: Option<egui::CursorIcon>,
+    /// 本窗口的 egui 上下文（每个窗口一个）。
+    ///
+    /// 窗口宿主在建好 `Host` 之后用它创建 `lumino_ui_runtime::EguiInput`；
+    /// 绘制侧 [`Self::render_egui_shell`] 复用同一个实例，禁止另建第二个。
+    pub(crate) egui_ctx: egui::Context,
     /// 上一帧时间
     pub(crate) last_frame_time: Instant,
     /// 上次 FPS 更新时间
@@ -324,6 +334,14 @@ impl Host {
     /// 收集所有组件的内存占用快照。
     pub fn memory_breakdown(&self) -> root::MemoryBreakdown {
         self.root.memory_breakdown()
+    }
+
+    /// 本窗口的 egui 上下文。
+    ///
+    /// 窗口宿主用它创建 `lumino_ui_runtime::EguiInput`；绘制侧复用同一个实例，
+    /// 因此 `Host` 与窗口宿主看到的是同一份图层栈 / 焦点 / 文本编辑状态。
+    pub fn egui_context(&self) -> &egui::Context {
+        &self.egui_ctx
     }
 
     /// 路由消息：先检查直接处理，未处理则通过路由器分发

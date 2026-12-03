@@ -19,29 +19,13 @@ use crate::host::Host;
 
 mod actions;
 mod canvas;
-mod clock;
 mod draw;
 mod host;
-mod ime;
-pub(crate) mod input;
 
-pub use actions::OverlayActions;
-use ime::apply_ime_to_window;
-#[cfg(test)]
-use ime::ime_cursor_area;
-pub(crate) use ime::input_scale;
-pub use input::OverlayInput;
+pub use actions::ShellActions;
 
-/// 一帧叠加层绘制结果（渲染之外的宿主副作用）。
-pub(crate) struct OverlayOutput {
-    /// egui 请求的系统光标。
-    pub cursor: egui::CursorIcon,
-    /// 文本编辑中的 IME 锚点（`Some` = 应开启系统输入法）。
-    pub ime: Option<egui::output::IMEOutput>,
-}
-
-/// 一帧叠加层绘制输入。
-pub(super) struct OverlayFrame<'a> {
+/// 一帧外壳绘制输入。
+pub(super) struct ShellFrame<'a> {
     device: &'a wgpu::Device,
     queue: &'a wgpu::Queue,
     view: &'a wgpu::TextureView,
@@ -68,6 +52,8 @@ pub(super) struct OverlayFrame<'a> {
     renderer_panel: Option<lumino_ui_egui::renderer_panel::RendererPanelModel>,
     /// 编辑器画布（卷帘 / 走带）离屏纹理；`Some` 时 egui 整窗采样它作底层。
     editor_texture: Option<std::sync::Arc<wgpu::TextureView>>,
+    /// 画布命中模型：矩形 + 光标；`Some` 时 egui 用 hover `Response` 承载光标。
+    canvas_hit: Option<lumino_ui_egui::chrome::CanvasHitModel>,
     /// 走带标尺模型；`Some` 且开关打开时由 egui 绘制。
     arrangement: Option<lumino_ui_egui::chrome::ArrangementModel>,
     /// 遮罩参数面板；`Some` 时由 egui 绘制并接管输入。
@@ -118,18 +104,15 @@ pub(super) struct OverlayFrame<'a> {
     /// 模型携带「是否有工程」两态：无工程时右栏带操作按钮，有工程时只显示
     /// 品牌块（见 `first_screen::FirstScreenModel`）。
     first_screen: Option<lumino_ui_egui::chrome::first_screen::FirstScreenModel>,
-    /// 本帧要提交给 egui 的指针 / 滚轮 / 修饰键 / 焦点事件。
-    events: Vec<egui::Event>,
-    /// 窗口是否持有焦点。
-    focused: bool,
-    /// 清屏色：`Some` 表示 egui 独占整窗（生产渲染路径），
-    /// `None` 表示叠加在 上一代 `present` 之上（回退路径）。
-    clear: Option<wgpu::Color>,
+    /// 本帧要提交给 egui 的输入（时间 / 屏幕矩形 / 事件由 `egui-winit` 给出）。
+    input: egui::RawInput,
+    /// 清屏色：egui 独占整窗，每帧先清屏再绘制。
+    clear: wgpu::Color,
 }
 
-/// 叠加层状态（首次启用时创建，跨帧保留纹理与管线）。
-pub(crate) struct EguiOverlay {
-    /// egui 上下文。
+/// 外壳状态（首次启用时创建，跨帧保留纹理与管线）。
+pub(crate) struct EguiShell {
+    /// egui 上下文（由 `Host` 创建，窗口宿主的 `EguiInput` 共用同一实例）。
     ctx: egui::Context,
     /// 图标纹理缓存（真实 SVG，按物理像素缓存）。
     icons: IconCache,
@@ -137,22 +120,12 @@ pub(crate) struct EguiOverlay {
     pixels_per_point: f32,
     /// egui 绘制器（官方 `egui-wgpu` 渲染器 + 目标语义适配）。
     painter: Painter,
-    /// 帧时钟：egui 的点击 / 长按 / 双击判定都是**时间**语义，
-    /// 每帧必须把真实秒数填进 `RawInput::time`（见 `clock` 模块注释）。
-    clock: clock::FrameClock,
-    /// 诊断开关：`LUMINO_EGUI_LEGACY_CLOCK=1` 时退回「不填 `time`」的旧行为。
-    ///
-    /// 只用于真机 A/B 复现（同一份二进制对比修复前后），正常启动必须为 `false`。
-    /// 构造时读一次，避免每帧查询环境变量。
-    legacy_clock: bool,
-    /// 诊断开关：`LUMINO_CLOCK_DIAG=1` 时每帧比对 egui 内部时钟与真实时间。
-    clock_diag: bool,
-    /// 叠加层已绘制帧数。
+    /// 外壳已绘制帧数。
     frames: u32,
     /// 本帧 egui 占用区（菜单 / 弹层 / 面板 / 模态，逻辑点）。
     ///
     /// 命中判定归 egui 自己所有：`Host` 不再保存第二份矩形清单，只查询
-    /// [`EguiOverlay::pointer_blocked`]。
+    /// [`EguiShell::pointer_blocked`]。
     blocked: Vec<Rect>,
 }
 
@@ -207,77 +180,8 @@ mod tests {
         );
     }
 
-    /// IME 候选窗锚点必须按 DPI 换算到物理像素，且尺寸不小于 1px。
-    #[test]
-    fn ime_cursor_area_scales_to_physical_pixels() {
-        let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(2.0, 18.0));
-        let (position, size) = super::ime_cursor_area(rect, 1.25);
-        assert_eq!((position.x, position.y), (13, 25));
-        assert_eq!((size.width, size.height), (3, 23));
-
-        let (position, size) = super::ime_cursor_area(rect, 0.0);
-        assert_eq!((position.x, position.y), (10, 20), "非法 ppp 回退 1.0");
-        assert_eq!((size.width, size.height), (2, 18));
-    }
-
-    /// egui 文本编辑开始 / 结束时，宿主必须开关系统输入法并锚定候选窗。
-    #[test]
-    fn ime_output_toggles_window_state() {
-        use crate::host::HostWindow;
-        use std::sync::{
-            Mutex,
-            atomic::{AtomicBool, Ordering},
-        };
-
-        #[derive(Default)]
-        struct Mock {
-            allowed: AtomicBool,
-            area: Mutex<Option<(i32, i32, u32, u32)>>,
-        }
-
-        impl HostWindow for Mock {
-            fn request_redraw(&self) {}
-            fn set_cursor(&self, _icon: winit::window::CursorIcon) {}
-            fn set_cursor_visible(&self, _visible: bool) {}
-            fn scale_factor(&self) -> f64 {
-                1.0
-            }
-            fn is_maximized(&self) -> bool {
-                false
-            }
-            fn set_ime_allowed(&self, allowed: bool) {
-                self.allowed.store(allowed, Ordering::SeqCst);
-            }
-            fn set_ime_cursor_area(
-                &self,
-                position: winit::dpi::PhysicalPosition<i32>,
-                size: winit::dpi::PhysicalSize<u32>,
-            ) {
-                *self.area.lock().expect("IME 区域锁不得中毒") =
-                    Some((position.x, position.y, size.width, size.height));
-            }
-        }
-
-        let mock = Mock::default();
-        let mut allowed = false;
-        let ime = egui::output::IMEOutput {
-            purpose: egui::IMEPurpose::Normal,
-            rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 20.0)),
-            cursor_rect: Rect::from_min_size(pos2(10.0, 20.0), vec2(2.0, 18.0)),
-            should_interrupt_composition: false,
-        };
-
-        super::apply_ime_to_window(&mock, &mut allowed, Some(ime), 1.25);
-        assert!(allowed, "文本编辑开始必须开启输入法");
-        assert!(mock.allowed.load(Ordering::SeqCst));
-        assert_eq!(
-            *mock.area.lock().expect("IME 区域锁不得中毒"),
-            Some((13, 25, 3, 23)),
-            "候选窗必须按 DPI 锚到光标处"
-        );
-
-        super::apply_ime_to_window(&mock, &mut allowed, None, 1.25);
-        assert!(!allowed, "文本编辑结束必须关闭输入法");
-        assert!(!mock.allowed.load(Ordering::SeqCst));
-    }
+    // IME 锚点（`ime_cursor_area` / `apply_ime_to_window`）与其测试随 P4 删除：
+    // 语义已由 `egui_winit::State::handle_platform_output` 提供（按
+    // `pixels_per_point` 换算 `ime_cursor_rect_px` 并去抖）。
+    // 这里不再保留第二份实现，也不重复测试上游行为。
 }

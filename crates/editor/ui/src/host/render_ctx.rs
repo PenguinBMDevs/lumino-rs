@@ -73,8 +73,8 @@ pub(crate) struct RenderContext {
     /// 钢琴瀑布流面板键盘离屏渲染器（按需懒创建，跨帧复用管线）
     pub keyboard_renderer:
         Option<crate::right_sidebar::piano_waterfall::keyboard_renderer::KeyboardRenderer>,
-    /// egui 整窗叠加层（首次绘制懒创建）
-    pub egui_overlay: Option<crate::host::render::egui_overlay::EguiOverlay>,
+    /// egui 整窗外壳（首次绘制懒创建）
+    pub egui_shell: Option<crate::host::render::egui_shell::EguiShell>,
 }
 
 impl RenderContext {
@@ -106,7 +106,7 @@ impl RenderContext {
             format: wgpu.format,
             epoch: wgpu.epoch,
             keyboard_renderer: None,
-            egui_overlay: None,
+            egui_shell: None,
         }
     }
 

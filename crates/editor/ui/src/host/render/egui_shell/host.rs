@@ -1,23 +1,23 @@
-//! `Host` 侧的叠加层接线：渲染入口、指针归属与 IME 应用。
+//! `Host` 侧的外壳接线：渲染入口与指针归属。
 //!
 //! 指针归属 = 「面板占用区 ∪ 非 Background 的 egui 图层」；判定只查询
-//! `EguiOverlay::pointer_blocked` 与 `ctx.layer_id_at`，不维护第二份清单。
+//! `EguiShell::pointer_blocked` 与 `ctx.layer_id_at`，不维护第二份清单。
+//! 光标 / IME / 剪贴板不在这里落地：`platform_output` 原样返回给窗口宿主。
 
 use super::*;
 
 impl Host {
-    /// 绘制 egui 外壳。
+    /// 绘制 egui 外壳（独占整窗：先以 `clear` 清屏再绘制）。
     ///
-    /// `clear = Some(color)` 时 egui 独占整窗（生产渲染路径）；`None` 由调用方
-    /// 保证底层已绘制（当前生产路径不使用）。
-    pub(crate) fn render_egui_overlay(
+    /// 返回本帧 `PlatformOutput`：窗口宿主用 `EguiInput::handle_platform_output`
+    /// 落地光标、IME、剪贴板与 OpenUrl。`Host` 不再自己实现这些管道。
+    pub(crate) fn render_egui_shell(
         &mut self,
         frame: &wgpu::SurfaceTexture,
         view: &wgpu::TextureView,
-        clear: Option<wgpu::Color>,
-        egui_events: Vec<egui::Event>,
-        egui_focused: bool,
-    ) {
+        clear: wgpu::Color,
+        egui_input: egui::RawInput,
+    ) -> egui::PlatformOutput {
         let format = frame.texture.format();
         let size = self.render_ctx.viewport.physical_size();
         let pixels_per_point = self.render_ctx.viewport.scale_factor();
@@ -25,21 +25,18 @@ impl Host {
         // 工具栏折叠（溢出菜单）依赖实际可用宽度：与生产 `responsive` 同口径。
         let logical_width = size.width as f32 / pixels_per_point;
         let logical_height = size.height as f32 / pixels_per_point;
-        let (model, content_area, window_area) =
-            self.overlay_geometry(logical_width, logical_height);
+        let (model, content_area, window_area) = self.shell_geometry(logical_width, logical_height);
+        let canvas_hit = self.canvas_hit_model();
         let (shape_drawer, shape_canvas) = self.shape_overlay_panels(logical_width, logical_height);
         let (video_export, audio_export) =
             self.export_overlay_panels(&model, logical_width, logical_height);
         let palette = self.root.egui_palette();
         let waterfall = self.waterfall_overlay_texture();
-        // 取走本帧累积的指针 / 滚轮 / 修饰键 / 焦点事件。
-        let events = egui_events;
-        let focused = egui_focused;
-        // Device/Queue 是 Arc 句柄，克隆避免与 `egui_overlay` 的可变借用冲突。
+        // Device/Queue 是 Arc 句柄，克隆避免与 `egui_shell` 的可变借用冲突。
         let device = self.render_ctx.device.clone();
         let queue = self.render_ctx.queue.clone();
 
-        let overlay_frame = OverlayFrame {
+        let shell_frame = ShellFrame {
             device: &device,
             queue: &queue,
             view,
@@ -82,42 +79,44 @@ impl Host {
             velocity_panel: self.root.velocity_panel_model(),
             render_preview: self.root.waterfall_player.view.clone(),
             editor_texture: self.egui_editor_texture.clone(),
-            events,
-            focused,
+            canvas_hit,
+            input: egui_input,
             clear,
         };
-        self.present_overlay_frame(overlay_frame, logical_width);
+        self.present_shell_frame(shell_frame, logical_width)
     }
 
-    /// 绘制本帧叠加层，并落地宿主侧副作用（重绘请求 / 光标 / IME / 动作）。
+    /// 绘制本帧外壳，并落地宿主侧动作（重绘请求 / 动作分发）。
     ///
-    /// 占用区与绘制顺序归 `EguiOverlay` 所有：这里只取走本帧结果再分发。
-    fn present_overlay_frame(&mut self, frame: OverlayFrame<'_>, logical_width: f32) {
-        // 动作按逻辑点换算命中区域，IME 锚点按物理像素换算，二者共用本帧 DPI。
-        let pixels_per_point = frame.pixels_per_point;
+    /// 占用区与绘制顺序归 `EguiShell` 所有：这里只取走本帧结果再分发。
+    /// 平台输出（光标 / IME / 剪贴板 / OpenUrl）原样返回给窗口宿主。
+    fn present_shell_frame(
+        &mut self,
+        frame: ShellFrame<'_>,
+        logical_width: f32,
+    ) -> egui::PlatformOutput {
+        let egui_ctx = self.egui_ctx.clone();
         let overlay = self
             .render_ctx
-            .egui_overlay
-            .get_or_insert_with(|| EguiOverlay::new(frame.device, frame.format));
-        let overlay_output = overlay.draw(frame);
+            .egui_shell
+            .get_or_insert_with(|| EguiShell::new(frame.device, frame.format, egui_ctx));
+        let platform_output = overlay.draw(frame);
         // 各通道动作统一取走并分发（`actions.rs`）。
-        let actions = actions::OverlayActions::take(&overlay.ctx);
+        let actions = actions::ShellActions::take(&overlay.ctx);
         // egui 的弹层（ComboBox / Tooltip）首帧是「测量 pass」，不产生绘制图元：
         // 它会在本帧请求一次重绘，必须立刻再排一帧，否则下拉菜单要等到下一次
         // 鼠标事件才出现。
         if overlay.ctx.has_requested_repaint() {
             self.window_ctx.window.request_redraw();
         }
-        // 占用区已由 `EguiOverlay` 在本帧绘制时保存，`Host` 不再持有副本。
-        self.apply_egui_cursor(overlay_output.cursor);
-        self.apply_egui_ime(overlay_output.ime, pixels_per_point);
-        self.apply_overlay_actions(actions, logical_width);
+        self.apply_shell_actions(actions, logical_width);
+        platform_output
     }
 
     /// 计算本帧外壳模型、主内容区与画布窗口区。
     ///
     /// 顺序不可调整：先由外壳模型定位画布窗口区，再按模型推导主内容区。
-    fn overlay_geometry(
+    fn shell_geometry(
         &mut self,
         logical_width: f32,
         logical_height: f32,
@@ -255,17 +254,6 @@ impl Host {
         .flatten()
     }
 
-    /// 当前指针是否落在 egui 占用区（菜单 / 弹层 / 面板 / 模态）。
-    pub(crate) fn egui_pointer_blocked(&self) -> bool {
-        let Some(pos) = self.cursor_egui() else {
-            return false;
-        };
-        self.render_ctx
-            .egui_overlay
-            .as_ref()
-            .is_some_and(|overlay| overlay.pointer_blocked(pos))
-    }
-
     /// 宿主记录的逻辑光标 → egui 坐标。
     ///
     /// 输入缓冲已归运行时；`Host` 只读 `window_ctx.cursor_position`，触摸路径也
@@ -283,37 +271,13 @@ impl Host {
     /// `Window` / ComboBox 弹层，命中点都会返回非 `Background` 图层。
     /// 这消除了「弹层没登记 → 点击同时落到画布」的一整类漏点击。
     pub(crate) fn egui_layer_owns_pos(&self, pos: egui::Pos2) -> bool {
-        let Some(overlay) = self.render_ctx.egui_overlay.as_ref() else {
+        let Some(overlay) = self.render_ctx.egui_shell.as_ref() else {
             return false;
         };
         overlay
             .ctx
             .layer_id_at(pos)
             .is_some_and(|layer| layer.order != egui::Order::Background)
-    }
-
-    /// egui 本帧是否正在编辑文本（下一帧键盘事件只给它）。
-    pub fn egui_wants_keyboard(&self) -> bool {
-        self.render_ctx
-            .egui_overlay
-            .as_ref()
-            .is_some_and(|overlay| overlay.ctx.text_edit_focused())
-    }
-
-    /// 把 egui 的 IME 锚点应用到系统窗口。
-    ///
-    /// - `Some`：文本框正在编辑 → 开启输入法，并把候选窗锚到光标矩形；
-    /// - `None`：编辑结束 → 关闭输入法。
-    ///
-    /// `set_ime_allowed` 只在状态变化时调用，避免每帧重复设置。
-    fn apply_egui_ime(&mut self, ime: Option<egui::output::IMEOutput>, pixels_per_point: f32) {
-        let window = std::sync::Arc::clone(&self.window_ctx.window);
-        apply_ime_to_window(
-            &*window,
-            &mut self.window_ctx.ime_allowed,
-            ime,
-            pixels_per_point,
-        );
     }
 
     /// 画布输入是否应让位给 egui（面板占用区 ∪ 浮层图层）。
@@ -325,7 +289,7 @@ impl Host {
         };
         let (panel_blocked, layer_id) = self
             .render_ctx
-            .egui_overlay
+            .egui_shell
             .as_ref()
             .map_or((false, None), |overlay| {
                 (overlay.pointer_blocked(pos), overlay.ctx.layer_id_at(pos))
@@ -334,7 +298,7 @@ impl Host {
         if pointer_diag() {
             let blocked_rects = self
                 .render_ctx
-                .egui_overlay
+                .egui_shell
                 .as_ref()
                 .map_or(0, |overlay| overlay.blocked.len());
             tracing::info!(

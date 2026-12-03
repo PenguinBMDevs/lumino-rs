@@ -35,7 +35,7 @@ impl NativeApp {
         let output = self.run_ui(raw, logical);
 
         // 取走本帧占用区（菜单 / 弹层 / 面板）：下一次鼠标事件据此让位。
-        // 与生产 `EguiOverlay` 同口径；`Area` 首帧 sizing pass 靠它兜底。
+        // 与生产 `EguiShell` 同口径；`Area` 首帧 sizing pass 靠它兜底。
         self.blocked = chrome::menu::take_blocked(&self.ctx);
 
         if let Some(gpu) = self.gpu.as_mut() {
@@ -214,9 +214,9 @@ impl NativeApp {
             // 直接跑生产 egui 外壳（标题栏 / 工具栏 / 左右栏 / 状态栏）。
             chrome::show_bands(ui, &model, &mut icons);
             // 菜单 / 工具栏 / 左栏 / 状态栏 / 标题栏动作 → 生产 `Message`。
-            // 通道表与生产 Host 同源（`OverlayActions::take`），不再维护第二份清单。
+            // 通道表与生产 Host 同源（`ShellActions::take`），不再维护第二份清单。
             if let Some(root) = root.as_mut() {
-                let actions = lumino_ui::host::OverlayActions::take(ui.ctx());
+                let actions = lumino_ui::host::ShellActions::take(ui.ctx());
                 let applied = root.apply_egui_actions(actions, logical);
                 if applied > 0 {
                     tracing::debug!("原生运行时: 已应用 {} 条 egui 动作", applied);

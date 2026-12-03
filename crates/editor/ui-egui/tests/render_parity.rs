@@ -181,7 +181,7 @@ fn render_scene(
             size_px: [width, height],
             pixels_per_point,
             // 透明清屏：基线由 `egui_kittest` 在未初始化纹理上直接绘制得到。
-            clear: Some(wgpu::Color::TRANSPARENT),
+            clear: wgpu::Color::TRANSPARENT,
         },
         &mut primitives,
         &mut textures,

@@ -1,15 +1,15 @@
 //! egui 动作消费：生产 `Host` 与原生运行时共用同一份翻译逻辑。
 //!
-//! 通道表的唯一来源是 [`OverlayActions`]。本文件把动作翻译成「有序消息 + 直接状态变更」
+//! 通道表的唯一来源是 [`ShellActions`]。本文件把动作翻译成「有序消息 + 直接状态变更」
 //! （[`EguiPlan`]），再由调用方决定消息怎么落地：
 //! `Host` 走 `process_message`（窗口 / 主题 / 编辑器路由），原生运行时走 `Root::update`。
-//! 新增一个通道只需改 `OverlayActions` 与本文件的 plan 两处，不再维护第二份 dispatch。
+//! 新增一个通道只需改 `ShellActions` 与本文件的 plan 两处，不再维护第二份 dispatch。
 
 use lumino_ui_egui::chrome::sidebar::SidebarRoute;
 use lumino_ui_egui::scrollbar::ScrollbarAction;
 
 use crate::Message;
-use crate::host::OverlayActions;
+use crate::host::ShellActions;
 use crate::root::Root;
 use crate::state::root_state::DialogType;
 
@@ -63,7 +63,7 @@ pub struct EguiPlan {
 
 impl Root {
     /// 把本帧动作翻译成计划，不改任何状态。
-    pub fn plan_egui_actions(&self, actions: OverlayActions, logical: egui::Vec2) -> EguiPlan {
+    pub fn plan_egui_actions(&self, actions: ShellActions, logical: egui::Vec2) -> EguiPlan {
         let mut actions = actions;
         let mut plan = EguiPlan {
             messages: Vec::new(),
@@ -78,7 +78,7 @@ impl Root {
     }
 
     /// 应用本帧全部 egui 动作，返回生效条数（消息 + 直接变更）。
-    pub fn apply_egui_actions(&mut self, actions: OverlayActions, logical: egui::Vec2) -> usize {
+    pub fn apply_egui_actions(&mut self, actions: ShellActions, logical: egui::Vec2) -> usize {
         let mut plan = self.plan_egui_actions(actions, logical);
         let messages = std::mem::take(&mut plan.messages);
         let applied = messages.len();
@@ -110,7 +110,7 @@ impl Root {
     }
 
     /// 输入框失焦与通知：必须抢在其它动作之前收口。
-    fn plan_egui_blurs(&self, actions: &mut OverlayActions, plan: &mut EguiPlan) {
+    fn plan_egui_blurs(&self, actions: &mut ShellActions, plan: &mut EguiPlan) {
         if let Some(blur) = actions.dashboard_blur.take() {
             plan.messages
                 .push(plan_dashboard_blur(self, blur.field, blur.outcome));
@@ -128,7 +128,7 @@ impl Root {
     /// 画布动作之前的通道（工具栏 / 菜单 / 对话框）。
     fn plan_egui_before_canvas(
         &self,
-        mut actions: OverlayActions,
+        mut actions: ShellActions,
         logical: egui::Vec2,
         plan: &mut EguiPlan,
     ) {
@@ -203,7 +203,7 @@ impl Root {
     /// 画布动作之后的通道（面板 / 列表 / 独立对话框）。
     fn plan_egui_after_canvas(
         &self,
-        actions: &mut OverlayActions,
+        actions: &mut ShellActions,
         logical: egui::Vec2,
         plan: &mut EguiPlan,
     ) {
@@ -215,7 +215,7 @@ impl Root {
     }
 
     /// 常驻控件：帮助提示 / 侧边栏 / 状态栏 / 遮罩面板 / 素材与 BPM 输入。
-    fn plan_egui_after_canvas_chrome(&self, actions: &mut OverlayActions, plan: &mut EguiPlan) {
+    fn plan_egui_after_canvas_chrome(&self, actions: &mut ShellActions, plan: &mut EguiPlan) {
         push_always!(self, actions, plan, help_tip, help_tip_action_message);
         push_option!(
             self,
@@ -250,7 +250,7 @@ impl Root {
     }
 
     /// 混音台 / 视频时间轴 / 走带泳道 / 侧边栏路由。
-    fn plan_egui_after_canvas_timeline(&self, actions: &mut OverlayActions, plan: &mut EguiPlan) {
+    fn plan_egui_after_canvas_timeline(&self, actions: &mut ShellActions, plan: &mut EguiPlan) {
         for action in std::mem::take(&mut actions.mixer) {
             if self.state.dialog_type == DialogType::Mixer {
                 plan.mixer_dialog.push(action);
@@ -279,7 +279,7 @@ impl Root {
     }
 
     /// 导出 / 形状抽屉 / 云浏览 / 协作 / 素材恢复类对话框。
-    fn plan_egui_after_canvas_dialogs(&self, actions: &mut OverlayActions, plan: &mut EguiPlan) {
+    fn plan_egui_after_canvas_dialogs(&self, actions: &mut ShellActions, plan: &mut EguiPlan) {
         push_option_ref!(
             self,
             actions,
@@ -325,7 +325,7 @@ impl Root {
     }
 
     /// 加载确认 / 设置 / 帮助 / 精度类对话框。
-    fn plan_egui_after_canvas_prefs(&self, actions: &mut OverlayActions, plan: &mut EguiPlan) {
+    fn plan_egui_after_canvas_prefs(&self, actions: &mut ShellActions, plan: &mut EguiPlan) {
         push_option_ref!(
             self,
             actions,
@@ -383,7 +383,7 @@ impl Root {
     /// 工具栏溢出与设备检查覆盖窗。
     fn plan_egui_after_canvas_toolbar(
         &self,
-        actions: &mut OverlayActions,
+        actions: &mut ShellActions,
         logical: egui::Vec2,
         plan: &mut EguiPlan,
     ) {
@@ -499,7 +499,7 @@ mod tests {
     #[test]
     fn empty_actions_produce_empty_plan() {
         let root = root();
-        let plan = root.plan_egui_actions(OverlayActions::default(), egui::vec2(800.0, 600.0));
+        let plan = root.plan_egui_actions(ShellActions::default(), egui::vec2(800.0, 600.0));
         assert!(plan.messages.is_empty(), "空动作不应产生消息");
         assert!(plan.toast_dismiss.is_none(), "空动作不应关 Toast");
         assert!(plan.mixer_dialog.is_empty(), "空动作不应有混音台动作");
@@ -510,7 +510,7 @@ mod tests {
     #[test]
     fn toast_dismiss_is_a_mutation() {
         let root = root();
-        let actions = OverlayActions {
+        let actions = ShellActions {
             toast: Some(ToastAction::Dismiss(7)),
             ..Default::default()
         };
@@ -523,7 +523,7 @@ mod tests {
     #[test]
     fn scrollbar_maps_to_directed_message() {
         let root = root();
-        let actions = OverlayActions {
+        let actions = ShellActions {
             scrollbar: Some(DirectedAction {
                 vertical: true,
                 action: ScrollbarAction::Scroll(12.0),
@@ -544,7 +544,7 @@ mod tests {
     /// 生产 Host 不得再维护第二份 `*_action_message` 映射表。
     #[test]
     fn host_has_no_second_dispatch_table() {
-        let src = include_str!("../../../host/render/egui_overlay/actions.rs");
+        let src = include_str!("../../../host/render/egui_shell/actions.rs");
         assert!(
             !src.contains("_action_message("),
             "Host 侧不允许再出现 action_message 映射，统一走 Root::plan_egui_actions"
@@ -555,20 +555,20 @@ mod tests {
         );
     }
 
-    /// 通道覆盖：`OverlayActions` 的每个字段都必须在本文件的 plan 里被消费。
+    /// 通道覆盖：`ShellActions` 的每个字段都必须在本文件的 plan 里被消费。
     ///
-    /// 没有这条守卫时，新增通道只改 `OverlayActions` 也能编译通过——动作被
+    /// 没有这条守卫时，新增通道只改 `ShellActions` 也能编译通过——动作被
     /// 静默丢弃，直到用户点按钮没反应才发现。
     #[test]
-    fn every_overlay_channel_is_consumed() {
-        const ACTIONS_SRC: &str = include_str!("../../../host/render/egui_overlay/actions.rs");
+    fn every_shell_channel_is_consumed() {
+        const ACTIONS_SRC: &str = include_str!("../../../host/render/egui_shell/actions.rs");
         const PLAN_SRC: &str = include_str!("apply_actions.rs");
 
         let body_start = ACTIONS_SRC
-            .find("pub struct OverlayActions {")
-            .expect("OverlayActions 结构体必须存在");
+            .find("pub struct ShellActions {")
+            .expect("ShellActions 结构体必须存在");
         let body = &ACTIONS_SRC[body_start..];
-        let body_end = body.find("\n}").expect("OverlayActions 结构体必须有闭合");
+        let body_end = body.find("\n}").expect("ShellActions 结构体必须有闭合");
         let fields: Vec<&str> = body[..body_end]
             .lines()
             .filter_map(|line| line.trim().strip_prefix("pub "))
@@ -590,7 +590,7 @@ mod tests {
             .collect();
         assert!(
             missing.is_empty(),
-            "OverlayActions 有 {} 个通道没有消费者（动作会被静默丢弃）：{missing:?}",
+            "ShellActions 有 {} 个通道没有消费者（动作会被静默丢弃）：{missing:?}",
             missing.len()
         );
     }

@@ -389,3 +389,50 @@ fn clicking_inside_the_input_keeps_the_session() {
         h.actions.borrow()
     );
 }
+
+/// 全选 + Delete：草稿必须变成空串。
+///
+/// 真机回归点：输入后全选删除，文字又回来了。输入框把草稿原样回传，
+/// 生产侧（`handle_track_rename_changed`）不拒空串，跨帧就必须显示空。
+#[test]
+fn select_all_then_delete_clears_the_draft() {
+    let mut h = harness(renaming_model());
+    type_text(&mut h, "X");
+    assert_eq!(
+        h.actions.borrow().last(),
+        Some(&SidebarPanelAction::RenameChanged {
+            track_id: RENAMING,
+            value: "PianoX".to_owned(),
+        }),
+        "先要有一次输入落草稿，实际 {:?}",
+        h.actions.borrow()
+    );
+    h.actions.borrow_mut().clear();
+
+    *h.harness.input_mut() = RawInput {
+        events: vec![Event::Key {
+            key: Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers {
+                ctrl: true,
+                command: true,
+                ..Default::default()
+            },
+        }],
+        ..Default::default()
+    };
+    h.harness.run();
+    press(&mut h, Key::Delete);
+
+    assert_eq!(
+        h.actions.borrow().last(),
+        Some(&SidebarPanelAction::RenameChanged {
+            track_id: RENAMING,
+            value: String::new(),
+        }),
+        "全选删除后草稿应为空，实际 {:?}",
+        h.actions.borrow()
+    );
+}
