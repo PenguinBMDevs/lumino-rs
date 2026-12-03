@@ -7,17 +7,19 @@
 > 本文件只处理「egui 集成仍是 overlay 形状」这一批问题。窗口与交换链从哪来，仍在 #346；
 > 应用状态与业务动作归谁，仍在 #347。
 
-## 一、结论
+## 一、结论（2026-12-01 诊断时）
 
 分三层看，结论不一样：
 
-| 层 | 现状 | 判定 |
+| 层 | 诊断时的现状 | 判定 |
 |---|---|---|
 | 合成（一帧怎么出图） | `Host::render_ui` 永远传 `Some(clear)`；gfx 离屏纹理交给 egui 采样，不再直接 blit 到 surface | 已是主窗口 |
 | 交互（谁吃事件） | `Host::egui_owns_pointer` = 手工矩形表 `pointer_blocked` ∪ `ctx.layer_id_at != Background`；键盘用上一帧的 `text_edit_focused` 让位 | 仍是 overlay |
 | 运行时 / API | 没有 `egui-winit`（全仓 0 处）；`OverlayInput`（486 行）手写事件翻译；`ime.rs` 手写 IME；每个窗口自建 `egui::Context`；`Overlay*` 命名；`clear=None` 死分支 | 仍是 overlay 遗产 |
 
 也就是说：**画是 egui 画的，输入和运行时还活在上一代的叠加模型里。**
+
+本表是诊断当时的快照，不回填：P1–P5 落地之后的实际状态见第五节的阶段表。
 
 ## 二、根因
 
@@ -75,7 +77,7 @@
 ```text
 窗口宿主（ui-runtime / dialog / overlay_window）
   ├─ winit::Window + gfx surface          （#346 的范围）
-  ├─ lumino_ui_runtime::EguiInput         ← 新增：egui_winit::State 包装
+  ├─ lumino_ui_runtime::EguiInput         ← P1 新增：egui_winit::State 包装
   │    ├─ on_window_event -> EventResponse { consumed, repaint }
   │    ├─ take_input      -> egui::RawInput
   │    └─ handle_platform_output -> 光标 / IME / 剪贴板 / OpenUrl
@@ -101,11 +103,11 @@
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | P1 | `ui-runtime` 引入 `egui-winit`，新增 `EguiInput` 包装（不接线） | ✅ `9232ae20` |
-| P2 | 画布 hover `Response` + 光标通道（行为不变，为 egui 接管光标铺路） | ✅ `b545536b` |
-| P3 | 三个窗口接入 `EguiInput`：事件翻译 + `RawInput` 进 `Host`；删除 `OverlayInput` / `clock.rs` | ✅ 本提交 |
-| P4 | `PlatformOutput` 全量交 `egui-winit`：剪贴板 / OpenUrl / IME / 光标；删除 `ime.rs` / `apply_egui_cursor` / `apply_cursor_interaction` | ✅ 本提交 |
+| P2 | 画布 hover `Response` + 光标通道（行为不变，为 egui 接管光标铺路） | ✅ `0a9c2613` |
+| P3 | 三个窗口接入 `EguiInput`：事件翻译 + `RawInput` 进 `Host`；删除 `OverlayInput` / `clock.rs` | ✅ `3636e93b` |
+| P4 | `PlatformOutput` 全量交 `egui-winit`：剪贴板 / OpenUrl / IME / 光标；删除 `ime.rs` / `apply_egui_cursor` / `apply_cursor_interaction` | ✅ `dc81fc2f` |
 | P5a | 命名 `Overlay*` → `Shell*`：`EguiShell` / `ShellFrame` / `ShellActions` / `render_egui_shell` / `present_shell_frame` / `egui_shell` 模块（零行为变化） | ✅ `8ba266c8` |
-| P5b | `Screen::clear` 改必选，删除 `LoadOp::Load` 叠加分支与两条叠加用例；文档与注释校正 | ✅ 本提交 |
+| P5b | `Screen::clear` 改必选，删除 `LoadOp::Load` 叠加分支与两条叠加用例；文档与注释校正 | ✅ `6be379ce` |
 
 P5 之后仍叫 `Overlay` 的都是真语义：`OverlayWindow` / `OverlaySpec`（进度窗、设备警告窗这类
 真实浮窗）、`editor_overlay`（切割线 / 刀框 / 角度柔化预览）、`video_overlay`（导出遮挡层）、
@@ -124,14 +126,16 @@ cargo nextest run -p <改动 crate>
 本 crate 的验收用 `cargo nextest run -p lumino-ui-runtime --no-tests pass`，
 真正的行为覆盖落在 P3 / P4 的 `lumino-ui` / `lumino-dialog` / `lumino-rs` 用例。
 
-## 六、手工冒烟（CI 无法覆盖，P4 起必须过一遍）
+## 六、手工冒烟（CI 无法覆盖）
 
-- [ ] 设置页文本框：Ctrl+C / Ctrl+V / Ctrl+X / 右键菜单复制粘贴
-- [ ] 音轨重命名、素材重命名：同上（走 egui `TextEdit`，不是画布动作）
-- [ ] 输入法：中文预编辑串可见、候选窗跟随光标、失焦后裸字母快捷键恢复
-- [ ] 画布光标：卷帘内抓取 / 缩放 / 十字；`Interaction::Hidden` 后离开画布能恢复显示
-- [ ] 对话框（设置 / 形状抽屉）与浮窗（进度 / 设备警告）：光标与 IME 不串窗
-- [ ] 拖动窗口、连续点击播放按钮：无自旋（`LUMINO_CLICK_DIAG=1` 下不出现连续 flush）
+2026-12-03 由用户在真机执行，未报告问题：
+
+- [x] 设置页文本框：Ctrl+C / Ctrl+V / Ctrl+X / 右键菜单复制粘贴
+- [x] 音轨重命名、素材重命名：同上（走 egui `TextEdit`，不是画布动作）
+- [x] 输入法：中文预编辑串可见、候选窗跟随光标、失焦后裸字母快捷键恢复
+- [x] 画布光标：卷帘内抓取 / 缩放 / 十字；`Interaction::Hidden` 后离开画布能恢复显示
+- [x] 对话框（设置 / 形状抽屉）与浮窗（进度 / 设备警告）：光标与 IME 不串窗
+- [x] 拖动窗口、连续点击播放按钮：无自旋（`LUMINO_CLICK_DIAG=1` 下不出现连续 flush）
 
 ## 七、设置页输入框「删除无效」的排查结论（2026-12-02）
 
