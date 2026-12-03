@@ -32,6 +32,7 @@ fn labels() -> SettingsLabels {
 fn snapshot(page: SettingsPageModel) -> ChromeModel {
     ChromeModel {
         dialog: Some(DialogModel::Settings(Box::new(SettingsSnapshot {
+            titlebar: true,
             palette: SettingsPalette::DARK,
             labels: labels(),
             selected: 0,

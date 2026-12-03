@@ -95,6 +95,7 @@ fn cloud_page_dispatches_connection_actions() {
     };
     let model = ChromeModel {
         dialog: Some(DialogModel::Settings(Box::new(SettingsSnapshot {
+            titlebar: true,
             palette: SettingsPalette::DARK,
             labels: labels(),
             selected: 7,

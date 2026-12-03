@@ -8,8 +8,10 @@ use std::rc::Rc;
 
 use egui_kittest::Harness;
 use lumino_ui_egui::chrome::{
-    self, ChromeModel, PopupTitlebarModel, TitlebarAction, TitlebarModel,
+    self, ChromeModel, DialogModel, PopupTitlebarModel, SettingsSnapshot, TitlebarAction,
+    TitlebarModel,
 };
+use lumino_ui_egui::settings::{SettingsAction, WindowControl};
 
 fn main_model() -> ChromeModel {
     ChromeModel {
@@ -226,4 +228,79 @@ fn popup_titlebar_absent_when_dialog_draws_its_own() {
         .ctx
         .data(|d| d.get_temp::<Option<TitlebarAction>>(egui::Id::unique("lumino.titlebar.action")));
     assert!(actions.flatten().is_none());
+}
+
+/// 设置对话框整窗模型：`show_titlebar = false` 模拟系统原生标题栏模式。
+fn settings_model(show_titlebar: bool) -> ChromeModel {
+    ChromeModel {
+        dialog: Some(DialogModel::Settings(Box::new(SettingsSnapshot {
+            titlebar: show_titlebar,
+            ..SettingsSnapshot::default()
+        }))),
+        ..ChromeModel::default()
+    }
+}
+
+/// 设置窗口的动作走独立的 `SettingsAction` 通道（不是 `TitlebarAction`）。
+fn settings_harness(show_titlebar: bool) -> (Harness<'static>, Rc<RefCell<Vec<SettingsAction>>>) {
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let actions_w = actions.clone();
+    let model = settings_model(show_titlebar);
+    let mut icons = lumino_ui_egui::icons::IconCache::default();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 800.0))
+        .with_step_dt(0.25)
+        .with_accessibility_check(false)
+        .build_ui(move |ui| {
+            chrome::show_bands(ui, &model, &mut icons);
+            if let Some(action) = lumino_ui_egui::settings::take_action(ui.ctx()) {
+                actions_w.borrow_mut().push(action);
+            }
+        });
+    harness.run();
+    (harness, actions)
+}
+
+#[test]
+fn settings_titlebar_drag_starts_window_drag() {
+    let (mut h, actions) = settings_harness(true);
+    press(&mut h, egui::pos2(400.0, 15.0));
+    h.input_mut()
+        .events
+        .push(egui::Event::PointerMoved(egui::pos2(440.0, 15.0)));
+    h.run();
+    assert!(
+        actions
+            .borrow()
+            .contains(&SettingsAction::WindowTraffic(WindowControl::Drag)),
+        "设置窗口标题栏拖动应回传 Drag：{:?}",
+        actions.borrow()
+    );
+
+    // 拖动区不得吞掉右侧红绿灯。
+    let (mut h, actions) = settings_harness(true);
+    click(&mut h, egui::pos2(1200.0 - 22.0, 15.0));
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&SettingsAction::WindowTraffic(WindowControl::Close)),
+        "红绿灯关闭按钮必须仍然可点击"
+    );
+}
+
+#[test]
+fn settings_titlebar_drag_absent_with_native_titlebar() {
+    let (mut h, actions) = settings_harness(false);
+    press(&mut h, egui::pos2(400.0, 15.0));
+    h.input_mut()
+        .events
+        .push(egui::Event::PointerMoved(egui::pos2(440.0, 15.0)));
+    h.run();
+    assert!(
+        !actions
+            .borrow()
+            .iter()
+            .any(|action| matches!(action, SettingsAction::WindowTraffic(WindowControl::Drag))),
+        "原生标题栏模式不应再绘制自制标题栏拖动区：{:?}",
+        actions.borrow()
+    );
 }

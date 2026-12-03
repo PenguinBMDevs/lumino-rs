@@ -267,6 +267,8 @@ pub struct SettingsLabels {
 /// 设置对话框整窗所需的真实状态（值来自生产 `SettingsPanel`）。
 #[derive(Debug, Clone, Default)]
 pub struct SettingsSnapshot {
+    /// 是否绘制 30px 自制标题栏（跟随主窗口 `use_native_titlebar`）。
+    pub titlebar: bool,
     /// 调色板（深/浅主题）。
     pub palette: SettingsPalette,
     /// 本地化文案。

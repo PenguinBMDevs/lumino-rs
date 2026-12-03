@@ -69,6 +69,7 @@ fn settings_dialog_bands_match_legacy_geometry() {
     const H: u32 = 800;
     let model = ChromeModel {
         dialog: Some(DialogModel::Settings(Box::new(SettingsSnapshot {
+            titlebar: true,
             palette: SettingsPalette::DARK,
             labels: settings_labels(Language::ZhCn),
             selected: 0,
@@ -160,6 +161,7 @@ fn settings_dialog_light_theme_uses_injected_palette() {
 
     let model = ChromeModel {
         dialog: Some(DialogModel::Settings(Box::new(SettingsSnapshot {
+            titlebar: true,
             palette: SettingsPalette {
                 titlebar,
                 background,
@@ -257,6 +259,7 @@ fn settings_dialog_english_labels_match_legacy_geometry() {
 
     let model = ChromeModel {
         dialog: Some(DialogModel::Settings(Box::new(SettingsSnapshot {
+            titlebar: true,
             palette: SettingsPalette::DARK,
             labels,
             selected: 0,
@@ -314,6 +317,7 @@ fn settings_menu_scrolls_to_last_item_on_small_window() {
 
     let model = ChromeModel {
         dialog: Some(DialogModel::Settings(Box::new(SettingsSnapshot {
+            titlebar: true,
             palette: SettingsPalette::DARK,
             labels: settings_labels(Language::ZhCn),
             selected: 0,

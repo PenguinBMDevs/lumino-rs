@@ -3,7 +3,7 @@
 use super::*;
 use lumino_core::storage::config::{EraserBehavior, OnionSkinBackend, TrackAddBehavior};
 use lumino_ui_egui::chrome::{DialogModel, SettingsPageModel, UiField, UiRow};
-use lumino_ui_egui::settings::SettingsAction;
+use lumino_ui_egui::settings::{SettingsAction, WindowControl};
 
 use crate::Message;
 use crate::message::SettingsDialogAction;
@@ -414,4 +414,23 @@ fn settings_actions_map_to_production_messages() {
         root.settings_action_message(&SettingsAction::Confirm),
         Some(Message::SettingsDialog(SettingsDialogAction::CloseDialog))
     ));
+    assert!(matches!(
+        root.settings_action_message(&SettingsAction::WindowTraffic(WindowControl::Drag)),
+        Some(Message::Window(crate::window::Event::Drag))
+    ));
+}
+
+#[test]
+fn settings_titlebar_follows_native_titlebar_mode() {
+    let mut root = settings_root();
+    assert!(
+        settings_model(&mut root).titlebar,
+        "默认自制标题栏模式应绘制 30px 标题栏"
+    );
+
+    root.settings.synth.use_native_titlebar = true;
+    assert!(
+        !settings_model(&mut root).titlebar,
+        "原生标题栏模式不应再绘制客户端假标题栏"
+    );
 }

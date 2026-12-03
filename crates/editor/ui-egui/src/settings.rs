@@ -147,22 +147,32 @@ const MENU_ICONS: [Icon; 10] = [
 
 /// 渲染设置对话框。
 pub fn show(ui: &mut egui::Ui, state: &mut SettingsState) {
-    show_with(ui, state, &SettingsPalette::DARK);
+    show_with(ui, state, &SettingsPalette::DARK, true);
 }
 
 /// 按调色板渲染设置对话框（真实窗口叠加层与场景共用）。
-pub fn show_with(ui: &mut egui::Ui, state: &mut SettingsState, palette: &SettingsPalette) {
+///
+/// `show_titlebar` 跟随主窗口的 `use_native_titlebar`：系统标题栏模式下不能再画
+/// 30px 自制标题栏，否则会出现「系统标题栏 + 客户端假标题栏」双层。
+pub fn show_with(
+    ui: &mut egui::Ui,
+    state: &mut SettingsState,
+    palette: &SettingsPalette,
+    show_titlebar: bool,
+) {
     theme::apply(ui.ctx());
     crate::fonts::install(ui.ctx());
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     set_hits(ui.ctx(), SettingsHits::default());
 
-    egui::Panel::top("settings-titlebar")
-        .exact_size(layout::TITLEBAR_H)
-        .resizable(false)
-        .show_separator_line(false)
-        .frame(crate::chrome::panel_frame(palette.titlebar))
-        .show(ui, |ui| titlebar(ui, palette, &mut state.icons));
+    if show_titlebar {
+        egui::Panel::top("settings-titlebar")
+            .exact_size(layout::TITLEBAR_H)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(crate::chrome::panel_frame(palette.titlebar))
+            .show(ui, |ui| titlebar(ui, palette, &mut state.icons));
+    }
 
     egui::CentralPanel::default()
         .frame(crate::chrome::panel_frame(palette.background))
@@ -173,6 +183,26 @@ fn titlebar(ui: &mut egui::Ui, palette: &SettingsPalette, cache: &mut IconCache)
     let rect = ui.max_rect();
     ui.painter().rect_filled(rect, 0, palette.titlebar);
     ui.spacing_mut().item_spacing.x = 0.0;
+
+    // 标题栏空白区：按下拖动窗口（右侧红绿灯区域除外）。
+    let drag = Rect::from_min_max(
+        rect.min,
+        egui::pos2(
+            (rect.right() - layout::TRAFFIC_BTN_W * 3.0).max(rect.left()),
+            rect.bottom(),
+        ),
+    );
+    if drag.width() > 0.0 {
+        let response = ui.interact(
+            drag,
+            egui::Id::unique("lumino.settings.titlebar.drag"),
+            Sense::click_and_drag(),
+        );
+        if response.drag_started() {
+            action::push_action(ui.ctx(), SettingsAction::WindowTraffic(WindowControl::Drag));
+        }
+    }
+
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         if widgets::traffic_button(ui, cache, Icon::WindowClose, true).clicked() {

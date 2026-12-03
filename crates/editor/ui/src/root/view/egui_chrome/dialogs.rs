@@ -153,6 +153,7 @@ impl Root {
         };
         let editing = &self.settings.editing;
         Some(DialogModel::Settings(Box::new(SettingsSnapshot {
+            titlebar: !self.settings.synth.use_native_titlebar,
             palette: self.settings_palette(),
             labels: settings_labels(language),
             selected,
@@ -325,6 +326,7 @@ impl Root {
             A::CloudManage => Message::Cloud(CloudAction::OpenBrowserPanel),
             A::CloudDelete(id) => Message::Cloud(CloudAction::DeleteConnection(id.clone())),
             A::WindowTraffic(control) => match control {
+                WindowControl::Drag => crate::window::Event::drag(),
                 WindowControl::Close => Message::SettingsDialog(SettingsDialogAction::CloseDialog),
                 WindowControl::Minimize => {
                     crate::window::Event::traffic_action(&crate::window::TrafficAction::Minimize)

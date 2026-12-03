@@ -77,6 +77,6 @@ fn show_settings(root: &mut egui::Ui, values: &SettingsSnapshot, icons: &mut Ico
         labels: values.labels.clone(),
         page: values.page.clone(),
     };
-    crate::settings::show_with(root, &mut state, &values.palette);
+    crate::settings::show_with(root, &mut state, &values.palette, values.titlebar);
     *icons = state.icons;
 }

@@ -10,9 +10,11 @@ use crate::chrome::{AudioField, UiField};
 
 const ACTION_ID: &str = "lumino.settings.action";
 
-/// 设置窗口的自绘标题栏按钮。
+/// 设置窗口的自绘标题栏动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowControl {
+    /// 拖动标题栏空白区移动窗口。
+    Drag,
     /// 最小化。
     Minimize,
     /// 最大化 / 还原。

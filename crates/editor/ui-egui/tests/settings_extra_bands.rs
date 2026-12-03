@@ -65,6 +65,7 @@ fn click(harness: &mut Harness<'static>, pos: egui::Pos2) {
 fn snapshot(page: SettingsPageModel) -> ChromeModel {
     ChromeModel {
         dialog: Some(DialogModel::Settings(Box::new(SettingsSnapshot {
+            titlebar: true,
             palette: SettingsPalette::DARK,
             labels: labels(),
             selected: 0,

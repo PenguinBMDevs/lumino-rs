@@ -69,6 +69,7 @@ fn harness() -> Env {
             };
             let chrome_model = ChromeModel {
                 dialog: Some(DialogModel::Settings(Box::new(SettingsSnapshot {
+                    titlebar: true,
                     palette: SettingsPalette::DARK,
                     labels: labels(),
                     selected: 0,
