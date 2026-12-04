@@ -94,12 +94,12 @@ impl RunnerInner {
             // 单一权威源：无文档 = 没有可保存的音符。
             let document = data.document.clone()?;
             let shapes = ui.root().editor.shapes_snapshot();
-            let author = ui.get_project_author();
-            let copyright = ui.get_project_copyright();
-            let use10 = ui.get_project_use10();
+            let author = ui.root().get_project_author();
+            let copyright = ui.root().get_project_copyright();
+            let use10 = ui.root().get_project_use10();
             let i2m = ui.get_project_i2m_config();
             let onion_skin_mode = ui.onion_skin_mode().as_str().to_string();
-            let port_soundfonts = ui.get_project_port_soundfonts();
+            let port_soundfonts = ui.root().port_soundfonts().clone();
             (
                 document,
                 shapes,

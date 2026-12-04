@@ -384,7 +384,12 @@ impl RunnerInner {
 
     /// 打开工程设置对话框：装配标题 / 时间 / BPM / 拍号 / 版权等快照。
     fn handle_project_settings_menu(&mut self) {
-        let saved_title = self.window_state.window.ui().get_project_settings_title();
+        let saved_title = self
+            .window_state
+            .window
+            .ui()
+            .root()
+            .get_project_settings_title();
         let display_title = if saved_title.is_empty() {
             self.midi_state
                 .current_midi_source
@@ -416,8 +421,8 @@ impl RunnerInner {
             let time_signatures = root.editor.editor_state.data.time_signatures.clone();
             // 版权/作者来自对话框状态：同一工程内多次打开保留已填写的值；
             // 跨工程（关闭/新建/加载新文件）时状态已重置为空，不会残留。
-            let copyright = ui.get_project_copyright();
-            let author = ui.get_project_author();
+            let copyright = root.get_project_copyright();
+            let author = root.get_project_author();
             (tempo, time_signatures, copyright, author)
         };
 
@@ -425,9 +430,15 @@ impl RunnerInner {
         let note_count = self.window_state.window.ui().get_editor_note_count();
         let note_count_display = self.window_state.window.ui().note_count_display();
         // DRAW-032：勾选状态随对话框数据快照带过去（独立窗口只有自己的 Root）
-        let use10 = self.window_state.window.ui().get_project_use10();
+        let use10 = self.window_state.window.ui().root().get_project_use10();
         // REND-005：端口音色库快照（对话框内展示摘要 + 入口）
-        let port_soundfonts = self.window_state.window.ui().get_project_port_soundfonts();
+        let port_soundfonts = self
+            .window_state
+            .window
+            .ui()
+            .root()
+            .port_soundfonts()
+            .clone();
         let data = lumino_ui::root::ProjectSettingsDialogData {
             title: display_title.clone(),
             tempo,

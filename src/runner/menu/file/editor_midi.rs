@@ -78,7 +78,15 @@ pub(super) fn build_midi_export_data_from_editor(
     let (notes, tempo_points) = editor_notes_and_tempos(runner)?;
     // 使用编辑器当前 PPQ（用户可在工具栏修改），不硬编码默认值——
     // 否则新工程保存的 MIDI/工程文件 PPQ 与 UI 显示不一致（同类 BUG 一并修复）。
-    let ppq = runner.window_state.window.ui().ppq();
+    let ppq = runner
+        .window_state
+        .window
+        .ui()
+        .root()
+        .editor
+        .editor_state
+        .view
+        .ppq;
     let time_signatures = editor_time_signatures(runner);
     let pc_cc = extract_current_pc_cc(runner);
     // 透传事件 + 释放力度匹配表：编辑器未建模的内容（弯音/触后/文本/SysEx/端口/

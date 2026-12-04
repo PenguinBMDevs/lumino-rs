@@ -94,7 +94,7 @@ impl RunnerInner {
             return;
         }
 
-        if self.window_state.window.ui().is_project_modified() {
+        if self.window_state.window.ui().root().is_project_modified() {
             tracing::debug!("工程存在未保存更改，弹出保存确认对话框：{:?}", action);
             self.pending_close_action = Some(action);
             self.window_state

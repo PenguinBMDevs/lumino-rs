@@ -64,14 +64,14 @@ impl RunnerInner {
             };
             let mut project = material::build_material_project_from_selection(doc, &selected);
             // 作者/版权：素材文件继承工程设置对话框中填写的作者与版权
-            project.metadata.project.author = ui.get_project_author();
-            project.metadata.project.copyright = ui.get_project_copyright();
+            project.metadata.project.author = ui.root().get_project_author();
+            project.metadata.project.copyright = ui.root().get_project_copyright();
             // 工程级「启用通道 10」（DRAW-032）：素材沿用所属工程的色号上限
             project
                 .metadata
                 .settings
                 .get_or_insert_with(Default::default)
-                .use10 = Some(ui.get_project_use10());
+                .use10 = Some(ui.root().get_project_use10());
             // DRAW-030：图片转 MIDI 参数同样随素材落盘
             project
                 .metadata
@@ -83,7 +83,7 @@ impl RunnerInner {
                 .metadata
                 .settings
                 .get_or_insert_with(Default::default)
-                .port_soundfonts = ui.get_project_port_soundfonts().entries().to_vec();
+                .port_soundfonts = ui.root().port_soundfonts().entries().to_vec();
             project
         };
 

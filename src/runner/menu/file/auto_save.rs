@@ -95,7 +95,7 @@ impl RunnerInner {
         }
         self.autosave_next = Some(next_autosave_at(now, interval_mins));
 
-        let modified = self.window_state.window.ui().is_project_modified();
+        let modified = self.window_state.window.ui().root().is_project_modified();
         let in_flight = self.autosave_in_flight.load(Ordering::SeqCst);
         let saving = self.is_saving();
         let cloud_saving = self.is_cloud_saving();

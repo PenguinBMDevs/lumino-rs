@@ -152,6 +152,20 @@ impl Root {
         self.editor.editor_state.data.modified = true;
     }
 
+    /// 当前工程是否存在未保存的更改。
+    ///
+    /// 关闭工程 / 打开另一个工程 / 退出软件前据此决定是否弹保存确认。
+    pub fn is_project_modified(&self) -> bool {
+        self.editor.editor_state.data.modified
+    }
+
+    /// 把工程标记为「已保存」（清零未保存更改标记）。
+    ///
+    /// 保存完成 / 加载新文件 / 新建 / 关闭工程后调用，避免误弹保存确认。
+    pub fn mark_project_clean(&mut self) {
+        self.editor.editor_state.data.modified = false;
+    }
+
     /// Runner 侧的命令入口：放大视图（锚定中心）。
     pub fn zoom_in(&mut self) {
         const FACTOR: f32 = 1.2;

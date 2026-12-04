@@ -4,7 +4,7 @@ use lumino_core::shape::{ShapeDrawing, ShapeLibrary, ShapeRect};
 use lumino_core::{tr, trf};
 use lumino_note_core::history::OpKind;
 
-use crate::host::{Host, ShapeInsertOptions, types::DialogResult};
+use crate::host::{Host, ShapeInsertOptions};
 use crate::message;
 use crate::shape_drawer::fit::{arc_k_for_rect, fit_contain_rect};
 use crate::state::root_state::{CollaborationViewState, HistoryKind};
@@ -33,14 +33,6 @@ fn format_number(value: f32) -> String {
 }
 
 impl Host {
-    /// 查询当前工程是否存在未保存的更改
-    ///
-    /// 供关闭工程 / 打开另一个工程 / 退出软件前判断是否需要弹出
-    /// 「是否保留未保存的更改」确认对话框。
-    pub fn is_project_modified(&self) -> bool {
-        self.root.editor.editor_state.data.modified
-    }
-
     /// 标记当前工程为「已保存」状态（清零未保存更改标记）
     ///
     /// 保存完成 / 加载新文件 / 新建 / 关闭工程后调用，避免误弹保存确认对话框。
@@ -275,38 +267,6 @@ impl Host {
         true
     }
 
-    /// 获取当前项目设置数据（用于填充工程设置对话框）
-    pub fn get_project_settings_data(&self) -> crate::root::ProjectSettingsSnapshot {
-        self.root.get_project_settings_data()
-    }
-
-    /// 获取已保存的项目标题（不含"无标题"回退，用于对话框窗口标题）
-    pub fn get_project_settings_title(&self) -> String {
-        self.root.state.project_settings_dialog.title.clone()
-    }
-
-    /// 获取当前工程的作者（工程设置对话框填写，保存 LMPJ/素材时写入 metadata）
-    pub fn get_project_author(&self) -> String {
-        self.root.state.project_settings_dialog.author.clone()
-    }
-
-    /// 获取当前工程的版权信息（工程设置对话框填写）
-    pub fn get_project_copyright(&self) -> String {
-        self.root.state.project_settings_dialog.copyright.clone()
-    }
-
-    /// 获取工程级「启用通道 10」（DRAW-032）
-    ///
-    /// 以编辑器状态为唯一权威源（生成侧实时读取同一字段）。
-    pub fn get_project_use10(&self) -> bool {
-        self.root.editor.editor_state.use10
-    }
-
-    /// 当前工程的端口音色库映射（REND-005；保存/导出/实时共用同一字段）。
-    pub fn get_project_port_soundfonts(&self) -> lumino_midi_model::multi_port::PortSoundfontMap {
-        self.root.port_soundfonts().clone()
-    }
-
     /// 当前文档使用到的最大 MIDI 端口（0 = 单端口；无文档时 0）。
     ///
     /// 端口音色库窗口据此决定展示到第几个端口。
@@ -318,11 +278,6 @@ impl Host {
             .document
             .as_ref()
             .map_or(0, lumino_midi_model::MidiDocument::max_port)
-    }
-
-    /// 获取并清空对话框结果
-    pub fn take_dialog_result(&mut self) -> Option<DialogResult> {
-        self.root.take_dialog_result()
     }
 
     /// 设置协作视图状态（用于独立对话框窗口）
@@ -340,11 +295,6 @@ impl Host {
         self.ui_dirty = true;
         self.window_ctx.window.request_redraw();
         changed
-    }
-
-    /// 获取当前 PPQ (Pulses Per Quarter note)
-    pub fn ppq(&self) -> u16 {
-        self.root.editor.editor_state.view.ppq
     }
 
     /// 更新进度

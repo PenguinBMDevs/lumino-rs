@@ -120,7 +120,7 @@ fn seed_document_state(
         }
         DialogType::ProjectSettings => {
             update_root(ui, |root| root.set_project_settings_dialog_open(true));
-            let snapshot = main_ui.get_project_settings_data();
+            let snapshot = main_ui.root().get_project_settings_data();
             let data = lumino_ui::root::ProjectSettingsDialogData {
                 title: snapshot.title,
                 tempo: snapshot.tempo,
@@ -132,14 +132,14 @@ fn seed_document_state(
                 note_count_display: main_ui.note_count_display(),
                 time_signatures: snapshot.time_signatures,
                 use10: snapshot.use10,
-                port_soundfonts: main_ui.get_project_port_soundfonts(),
+                port_soundfonts: main_ui.root().port_soundfonts().clone(),
             };
             update_root(ui, |root| root.set_project_settings_data(data));
         }
         DialogType::PortSoundfonts => {
             // REND-005：映射与文档端口数都来自主窗口；对话框只编辑草稿。
             ui.set_port_soundfonts_dialog(
-                main_ui.get_project_port_soundfonts(),
+                main_ui.root().port_soundfonts().clone(),
                 main_ui.document_max_port(),
             );
         }
@@ -224,7 +224,7 @@ fn seed_pending_state(
                 ui.set_shape_drawer_dir(dir.to_path_buf());
             }
             // DRAW-032：区域色号上限由主窗口注入（抽屉是独立 Root）
-            ui.set_shape_drawer_use10(main_ui.get_project_use10());
+            ui.set_shape_drawer_use10(main_ui.root().get_project_use10());
             update_root(ui, |root| root.set_shape_drawer_dialog_open(true));
         }
         // 其余类型不读 `pending`：由 `seed_document_state` 或 `set_dialog_open_flags` 处理。

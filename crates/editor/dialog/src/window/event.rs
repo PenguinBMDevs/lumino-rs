@@ -129,7 +129,7 @@ impl DialogWindow {
     /// 检查并获取对话框结果（需在 handle_event 之后调用）
     pub fn check_result(&mut self) -> Option<DialogResult> {
         if let Some(ui) = self.ui.as_mut()
-            && let Some(result) = ui.take_dialog_result()
+            && let Some(result) = ui.root_mut().take_dialog_result()
         {
             // 永久删除音轨缓存后对话框保持开启（Runner 会刷新条目列表，支持连续操作）；
             // 其余结果沿用"取到结果即关闭"的默认行为。

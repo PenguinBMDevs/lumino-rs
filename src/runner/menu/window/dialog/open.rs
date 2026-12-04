@@ -67,7 +67,12 @@ impl RunnerInner {
     pub(super) fn on_open_project_settings(&mut self) {
         tracing::info!("请求打开工程设置对话框");
         // 优先使用已保存的项目标题，回退到文件名
-        let saved_title = self.window_state.window.ui().get_project_settings_title();
+        let saved_title = self
+            .window_state
+            .window
+            .ui()
+            .root()
+            .get_project_settings_title();
         let display_title = if saved_title.is_empty() {
             self.midi_state
                 .current_midi_source
