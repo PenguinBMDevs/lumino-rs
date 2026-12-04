@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use lumino_core::{storage::config::UiConfig, tr};
-use lumino_ui::host::update_root;
+use lumino_ui::host::{update_root, update_root_if_changed};
 use lumino_ui::state::root_state::DialogType;
 
 use crate::manager::PendingDialog;
@@ -140,7 +140,7 @@ fn seed_document_state(
             // REND-005：映射与文档端口数都来自主窗口；对话框只编辑草稿。
             ui.set_port_soundfonts_dialog(
                 main_ui.root().port_soundfonts().clone(),
-                main_ui.document_max_port(),
+                main_ui.root().document_max_port(),
             );
         }
         DialogType::Settings => {
@@ -161,8 +161,8 @@ fn seed_document_state(
         }
         DialogType::History => {
             update_root(ui, |root| root.set_history_dialog_open(true));
-            let (steps, current) = main_ui.history_view();
-            ui.set_history_view(steps, current);
+            let (steps, current) = main_ui.root().history_view();
+            update_root_if_changed(ui, |root| root.set_history_view(steps, current));
         }
         // 其余类型不读主窗口文档：由 `seed_pending_state` 或 `set_dialog_open_flags` 处理。
         _ => {}
@@ -205,26 +205,30 @@ fn seed_pending_state(
         }
         DialogType::AutosaveRecover => {
             // DEBT-12：路径与修改时间由 Runner 注入（Dialog 层不碰文件系统）
-            ui.set_autosave_recover_dialog(
-                pending.pending_path.clone().unwrap_or_default(),
-                pending.pending_modified_at.clone().unwrap_or_default(),
-            );
+            update_root(ui, |root| {
+                root.set_autosave_recover_dialog(
+                    pending.pending_path.clone().unwrap_or_default(),
+                    pending.pending_modified_at.clone().unwrap_or_default(),
+                );
+            });
         }
         DialogType::BrushSettings => {
             // 种入当前画刷配置作为对话框本地草稿，便于用户在此基础上编辑。
             if let Some(config) = pending.pending_brush_config.as_ref() {
-                ui.set_brush_settings_draft(config.clone());
+                update_root(ui, |root| root.set_brush_settings_draft(config.clone()));
             }
             // 注入可选音轨列表（排除指挥轨），供「每层音轨」下拉选择。
-            let tracks = main_ui.normal_track_choices();
-            ui.set_brush_settings_tracks(tracks);
+            let tracks = main_ui.root().normal_track_choices();
+            update_root(ui, |root| root.set_brush_settings_tracks(tracks));
         }
         DialogType::ShapeDrawer => {
             if let Some(dir) = pending.shapes_dir.as_deref() {
-                ui.set_shape_drawer_dir(dir.to_path_buf());
+                update_root(ui, |root| root.set_shape_drawer_dir(dir.to_path_buf()));
             }
             // DRAW-032：区域色号上限由主窗口注入（抽屉是独立 Root）
-            ui.set_shape_drawer_use10(main_ui.root().get_project_use10());
+            update_root(ui, |root| {
+                root.set_shape_drawer_use10(main_ui.root().get_project_use10());
+            });
             update_root(ui, |root| root.set_shape_drawer_dialog_open(true));
         }
         // 其余类型不读 `pending`：由 `seed_document_state` 或 `set_dialog_open_flags` 处理。

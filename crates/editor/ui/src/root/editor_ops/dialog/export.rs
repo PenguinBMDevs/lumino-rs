@@ -1,5 +1,7 @@
 //! 导出对话框和加载确认对话框管理
 
+use lumino_core::{tr, trf};
+
 use crate::root::Root;
 
 impl Root {
@@ -25,6 +27,30 @@ impl Root {
         if progress >= 1.0 {
             self.state.audio_export_dialog.is_rendering = false;
             self.state.audio_export_dialog.render_completed = true;
+        }
+    }
+
+    /// 标记导出渲染完成
+    pub fn set_export_render_completed(&mut self) {
+        self.state.audio_export_dialog.is_rendering = false;
+        self.state.audio_export_dialog.is_paused = false;
+        self.state.audio_export_dialog.render_completed = true;
+        self.state.audio_export_dialog.render_progress = 1.0;
+        self.state.audio_export_dialog.render_message = tr!("导出完成").to_string();
+    }
+
+    /// 标记导出渲染失败
+    pub fn set_export_render_failed(&mut self, error: String) {
+        self.state.audio_export_dialog.is_rendering = false;
+        self.state.audio_export_dialog.is_paused = false;
+        // “已中止”为预期操作，不加“导出失败”前缀
+        if error == "已中止" {
+            self.state.audio_export_dialog.render_error = Some(error.clone());
+            self.state.audio_export_dialog.render_message = tr!("已中止").to_string();
+        } else {
+            self.state.audio_export_dialog.render_error = Some(error.clone());
+            self.state.audio_export_dialog.render_message =
+                trf!("导出失败: {error}", error = error);
         }
     }
 }

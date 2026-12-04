@@ -2,6 +2,7 @@
 //!
 //! 自 `manager.rs` 拆分而来（零逻辑变更）。
 
+use lumino_ui::host::{update_root, update_root_if_changed};
 use lumino_ui::state::root_state::DialogType;
 
 use super::DialogManager;
@@ -23,7 +24,13 @@ impl DialogManager {
             if dialog.dialog_type == DialogType::Collaboration
                 && let Some(ui) = dialog.ui_mut()
             {
-                ui.set_collaboration_view_state(state, invite_code.clone(), room_name.clone());
+                update_root(ui, |root| {
+                    root.set_collaboration_view_state(
+                        state,
+                        invite_code.clone(),
+                        room_name.clone(),
+                    );
+                });
                 dialog.request_redraw();
             }
         }
@@ -66,7 +73,7 @@ impl DialogManager {
         for dialog in self.dialogs.values_mut() {
             if dialog.dialog_type == DialogType::ProjectSettings
                 && let Some(ui) = dialog.ui_mut()
-                && ui.set_project_settings_note_count(count)
+                && update_root_if_changed(ui, |root| root.set_project_settings_note_count(count))
             {
                 dialog.request_redraw();
             }

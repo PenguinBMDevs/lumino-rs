@@ -30,8 +30,8 @@ impl RunnerInner {
             let main_ui = self.window_state.window.ui_mut();
             // 历史窗口打开时，拖动松手产生的 pending 移动/复制必须先落盘，
             // 否则面板看不到这一步，用户会误以为移动操作不可撤销。
-            main_ui.flush_history_pending();
-            main_ui.history_view()
+            lumino_ui::host::update_root(main_ui, |root| root.flush_history_pending());
+            main_ui.root().history_view()
         };
         let Some(id) = self
             .window_state
@@ -44,7 +44,9 @@ impl RunnerInner {
             return;
         };
         if let Some(ui) = dialog.ui_mut() {
-            ui.set_history_view(steps, current);
+            lumino_ui::host::update_root_if_changed(ui, |root| {
+                root.set_history_view(steps, current)
+            });
         }
     }
 
@@ -73,7 +75,7 @@ impl RunnerInner {
             && let Some(dialog) = self.window_state.dialog_manager.get_dialog_mut(id)
             && let Some(ui) = dialog.ui_mut()
         {
-            ui.set_shape_drawer_returned(payload);
+            lumino_ui::host::update_root(ui, |root| root.set_shape_drawer_returned(payload));
             return;
         }
 

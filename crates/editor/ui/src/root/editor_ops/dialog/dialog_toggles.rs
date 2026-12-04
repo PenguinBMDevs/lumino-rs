@@ -1,8 +1,9 @@
 //! 对话框打开/关闭状态切换
 
 use crate::root::Root;
-use crate::state::root_state::DialogType;
+use crate::state::root_state::{DialogType, HistoryKind, HistoryStepView};
 use lumino_midi_model::multi_port::PortSoundfontMap;
+use lumino_note_core::history::OpKind;
 
 impl Root {
     /// 设置自定义精度对话框是否打开
@@ -144,6 +145,32 @@ impl Root {
         self.state.history_dialog.replace(steps, current)
     }
 
+    /// 历史窗口打开期间先提交待落盘的批量移动/复制，再读取历史。
+    pub fn flush_history_pending(&mut self) {
+        self.editor.flush_pending_history();
+    }
+
+    /// 读取主编辑器历史视图，投影为 UI 中性类型。
+    ///
+    /// 返回 `(steps, current)`；当前游标 0 表示初始状态。
+    pub fn history_view(&self) -> (Vec<HistoryStepView>, usize) {
+        let view = self.editor.history_view();
+        let steps = view
+            .steps
+            .into_iter()
+            .map(|step| HistoryStepView {
+                index: step.index,
+                kind: history_kind(step.kind),
+            })
+            .collect();
+        (steps, view.current)
+    }
+
+    /// 从历史面板跳到指定游标；形状 group / 协作广播由 Editor 统一处理。
+    pub fn history_jump_to(&mut self, target: usize) -> bool {
+        self.editor.history_jump_to(target)
+    }
+
     /// 设置找回删除音轨对话框的条目列表（由 Runner 扫描缓存目录后填充）
     pub fn set_recover_track_dialog_entries(
         &mut self,
@@ -175,5 +202,22 @@ fn set_dialog_with(root: &mut Root, open: bool, ty: DialogType, on_open: impl Fn
         on_open(root);
     } else if root.state.dialog_type == ty {
         root.state.dialog_type = DialogType::None;
+    }
+}
+
+/// 编辑历史操作类型 → UI 中性类型。
+///
+/// 历史面板只关心「哪一步、什么操作」，不引用编辑器内部枚举。
+pub(super) fn history_kind(kind: OpKind) -> HistoryKind {
+    match kind {
+        OpKind::NoteCreate => HistoryKind::NoteCreate,
+        OpKind::NoteMove => HistoryKind::NoteMove,
+        OpKind::NoteDelete => HistoryKind::NoteDelete,
+        OpKind::NoteTransform => HistoryKind::NoteTransform,
+        OpKind::VelocityEdit => HistoryKind::VelocityEdit,
+        OpKind::AutomationEdit => HistoryKind::AutomationEdit,
+        OpKind::Recording => HistoryKind::Recording,
+        OpKind::ShapeEdit => HistoryKind::ShapeEdit,
+        OpKind::Other | OpKind::ChainMarker => HistoryKind::Other,
     }
 }

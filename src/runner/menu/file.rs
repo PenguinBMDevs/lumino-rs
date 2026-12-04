@@ -338,7 +338,8 @@ impl RunnerInner {
 
         // 加载完成后工程处于干净状态（无相对磁盘文件的未保存更改），
         // 标记清零避免误弹保存确认对话框。
-        self.window_state.window.ui_mut().mark_project_clean();
+        let ui = self.window_state.window.ui_mut();
+        lumino_ui::host::update_root(ui, |root| root.mark_project_clean());
 
         // 自动保存恢复必须覆盖上面的 clean：恢复内容不是用户主动
         // 保存的源文件，必须按未保存工程处理并建立 backup 快照。

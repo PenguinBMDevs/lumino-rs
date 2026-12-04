@@ -37,7 +37,8 @@ impl RunnerInner {
         }
 
         // 保存完成后工程处于干净状态（无未保存更改）
-        self.window_state.window.ui_mut().mark_project_clean();
+        let ui = self.window_state.window.ui_mut();
+        lumino_ui::host::update_root(ui, |root| root.mark_project_clean());
     }
 
     /// 保存失败：底边栏提示错误原因（3 秒后自动恢复）

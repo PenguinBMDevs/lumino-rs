@@ -10,6 +10,17 @@ use crate::message::AutosaveRecoverAction;
 use crate::root::Root;
 
 impl Root {
+    /// 打开自动保存恢复对话框（独立对话框窗口；DEBT-12）。
+    ///
+    /// `path` / `modified_at` 由 Runner 注入——恢复语义与文件系统都在 Runner 侧，
+    /// UI 只负责展示与产出用户选择。
+    pub fn set_autosave_recover_dialog(&mut self, path: String, modified_at: String) {
+        self.set_autosave_recover_dialog_open(true);
+        let state = &mut self.state.autosave_recover_dialog;
+        state.path = path;
+        state.modified_at = modified_at;
+    }
+
     /// 自动保存恢复对话框动作
     pub(crate) fn handle_autosave_recover(&mut self, action: AutosaveRecoverAction) {
         self.state.dialog_result = Some(crate::host::DialogResult::AutosaveRecover(action));

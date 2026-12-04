@@ -111,7 +111,9 @@ impl crate::runner::inner::RunnerInner {
                         lumino_ui::host::update_root(main_ui, |root| {
                             root.update_export_progress(msg.clone(), 0.0);
                         });
-                        main_ui.set_export_render_failed(msg);
+                        lumino_ui::host::update_root(main_ui, |root| {
+                            root.set_export_render_failed(msg);
+                        });
                         // 清理控制句柄，避免暂停状态残留
                         self.window_state.audio_export_control = None;
                     } else {
@@ -119,7 +121,9 @@ impl crate::runner::inner::RunnerInner {
                             root.update_export_progress(msg, progress);
                         });
                         if progress >= 1.0 {
-                            main_ui.set_export_render_completed();
+                            lumino_ui::host::update_root(main_ui, |root| {
+                                root.set_export_render_completed();
+                            });
                             self.window_state.audio_export_control = None;
                         }
                     }

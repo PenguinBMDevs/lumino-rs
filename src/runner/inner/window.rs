@@ -40,7 +40,7 @@ impl RunnerInner {
         if let Some(dialog) = self.window_state.dialog_manager.get_dialog_mut(id)
             && let Some(ui) = dialog.ui_mut()
         {
-            ui.set_shape_drawer_use10(use10);
+            lumino_ui::host::update_root(ui, |root| root.set_shape_drawer_use10(use10));
             dialog.request_redraw();
         }
     }
@@ -101,13 +101,16 @@ impl RunnerInner {
             }
             DialogResult::InsertShapeDrawing { drawing, options } => {
                 tracing::info!("形状抽屉：插入工程 {}", drawing.name);
-                if let Err(error) = ui.insert_shape_drawing(&drawing, options) {
+                if let Err(error) = ui.root_mut().insert_shape_drawing(&drawing, options) {
                     tracing::warn!("形状抽屉插入失败: {error}");
+                } else {
+                    lumino_ui::host::invalidate(ui);
                 }
             }
             DialogResult::HistoryJump(target) => {
                 tracing::info!("撤销历史：跳到游标 {target}");
-                if !ui.history_jump_to(target) {
+                if !lumino_ui::host::update_root_if_changed(ui, |root| root.history_jump_to(target))
+                {
                     tracing::warn!("撤销历史跳转被拒绝（可能正在编辑 / 有待确认笔画）");
                 }
             }

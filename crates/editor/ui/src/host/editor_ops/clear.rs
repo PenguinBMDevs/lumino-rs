@@ -1,6 +1,6 @@
 //! Host 编辑器清空与空白工程初始化
 
-use crate::host::Host;
+use crate::host::{Host, update_root};
 use lumino_midi_loader::MidiDocument;
 
 impl Host {
@@ -62,7 +62,7 @@ impl Host {
         self.waterfall_dirty_tracks.clear();
 
         // 清空后工程处于干净状态（无未保存更改），避免误弹保存确认对话框
-        self.mark_project_clean();
+        update_root(self, |root| root.mark_project_clean());
 
         self.window_ctx.window.request_redraw();
         tracing::info!("UI: 编辑器已完全清空（含历史记录、空间索引、播放状态）");
@@ -137,6 +137,6 @@ impl Host {
         );
 
         // 空白工程为干净状态（无未保存更改），避免误弹保存确认对话框
-        self.mark_project_clean();
+        update_root(self, |root| root.mark_project_clean());
     }
 }

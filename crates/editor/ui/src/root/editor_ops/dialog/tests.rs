@@ -283,3 +283,58 @@ fn create_test_root() -> Root {
     let ui_config = UiConfig::default();
     Root::new(&ui_config)
 }
+
+/// 历史步名投影（DRAW-035B）：形状编辑必须投影为 `ShapeEdit`，音符类不得回归。
+#[test]
+fn test_shape_edit_maps_to_shape_edit() {
+    use crate::state::root_state::HistoryKind;
+    use lumino_note_core::history::OpKind;
+
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::ShapeEdit),
+        HistoryKind::ShapeEdit
+    );
+}
+
+#[test]
+fn test_note_kinds_do_not_regress() {
+    use crate::state::root_state::HistoryKind;
+    use lumino_note_core::history::OpKind;
+
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::NoteCreate),
+        HistoryKind::NoteCreate
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::NoteMove),
+        HistoryKind::NoteMove
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::NoteDelete),
+        HistoryKind::NoteDelete
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::NoteTransform),
+        HistoryKind::NoteTransform
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::VelocityEdit),
+        HistoryKind::VelocityEdit
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::AutomationEdit),
+        HistoryKind::AutomationEdit
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::Recording),
+        HistoryKind::Recording
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::Other),
+        HistoryKind::Other
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::ChainMarker),
+        HistoryKind::Other
+    );
+}

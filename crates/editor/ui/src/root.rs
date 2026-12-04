@@ -440,6 +440,18 @@ impl Root {
         &self.port_soundfonts
     }
 
+    /// 当前文档使用到的最大 MIDI 端口（0 = 单端口；无文档时 0）。
+    ///
+    /// 端口音色库窗口据此决定展示到第几个端口。
+    pub fn document_max_port(&self) -> u8 {
+        self.editor
+            .editor_state
+            .data
+            .document
+            .as_ref()
+            .map_or(0, lumino_midi_model::MidiDocument::max_port)
+    }
+
     /// 替换工程的端口音色库映射（加载工程 / 端口音色库窗口确认）。
     ///
     /// 值变化时标记工程未保存：映射属于工程数据，改完不标脏会让 Ctrl+S
