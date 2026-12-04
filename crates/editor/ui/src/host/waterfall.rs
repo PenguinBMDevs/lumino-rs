@@ -101,16 +101,10 @@ impl Host {
             tracing::debug!("[waterfall] 洋葱皮总开关关闭，丢弃高精度贴图重生成投递");
             return;
         }
-        self.send_waterfall_track_cmd(lumino_gfx::render_thread::ControlCommand::regenerate_track(
-            params,
-        ));
-    }
-
-    /// 内部：发送高精度音轨相关控制命令
-    fn send_waterfall_track_cmd(&mut self, cmd: lumino_gfx::render_thread::ControlCommand) {
-        if let Some(ref thread) = self.render_ctx.wgpu_render_thread {
-            thread.send_control(cmd);
-        }
+        send_waterfall_track_cmd(
+            self,
+            lumino_gfx::render_thread::ControlCommand::regenerate_track(params),
+        );
     }
 
     /// 获取贴图瀑布流生成时的 MIDI 哈希（供 runner 冷静期检查使用）
@@ -174,7 +168,7 @@ impl Host {
         // 音轨总数：取当前侧边栏音轨数与脏音轨索引+1 的较大值，
         // 确保干净启动时也能正确推断音轨组范围。
         let track_count = (self.root.sidebar.tracks.len() as u16).max(track_idx + 1);
-        let group_notes = self.collect_waterfall_group_notes(track_idx, track_count);
+        let group_notes = collect_waterfall_group_notes(self, track_idx, track_count);
 
         self.send_waterfall_regen(lumino_gfx::WaterfallTrackParams {
             track_idx,
@@ -188,22 +182,6 @@ impl Host {
             config: cfg,
             midi_hash: hash,
         });
-    }
-
-    /// 收集指定音轨所在 track_group 的所有音轨音符
-    ///
-    /// 返回的 Vec 索引 0 对应该 track_group 的第一个音轨。
-    fn collect_waterfall_group_notes(
-        &self,
-        track_idx: u16,
-        track_count: u16,
-    ) -> Vec<Vec<lumino_gfx::WaterfallNote>> {
-        let track_group = (track_idx / lumino_gfx::WATERFALL_TRACKS_PER_GROUP) as u32;
-        let track_start = (track_group * lumino_gfx::WATERFALL_TRACKS_PER_GROUP as u32) as u16;
-        let track_end = (track_start + lumino_gfx::WATERFALL_TRACKS_PER_GROUP).min(track_count);
-        (track_start..track_end)
-            .map(|t| self.get_track_notes_for_waterfall(t))
-            .collect()
     }
 
     /// 获取指定音轨的音符列表（用于贴图瀑布流重生成）
@@ -235,4 +213,27 @@ impl Host {
             .map(|t| t.drain_waterfall_progress())
             .unwrap_or_default()
     }
+}
+
+/// 内部：发送高精度音轨相关控制命令
+fn send_waterfall_track_cmd(root: &mut Host, cmd: lumino_gfx::render_thread::ControlCommand) {
+    if let Some(ref thread) = root.render_ctx.wgpu_render_thread {
+        thread.send_control(cmd);
+    }
+}
+
+/// 收集指定音轨所在 track_group 的所有音轨音符
+///
+/// 返回的 Vec 索引 0 对应该 track_group 的第一个音轨。
+fn collect_waterfall_group_notes(
+    root: &Host,
+    track_idx: u16,
+    track_count: u16,
+) -> Vec<Vec<lumino_gfx::WaterfallNote>> {
+    let track_group = (track_idx / lumino_gfx::WATERFALL_TRACKS_PER_GROUP) as u32;
+    let track_start = (track_group * lumino_gfx::WATERFALL_TRACKS_PER_GROUP as u32) as u16;
+    let track_end = (track_start + lumino_gfx::WATERFALL_TRACKS_PER_GROUP).min(track_count);
+    (track_start..track_end)
+        .map(|t| root.get_track_notes_for_waterfall(t))
+        .collect()
 }

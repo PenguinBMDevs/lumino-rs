@@ -26,7 +26,7 @@ impl Root {
     /// 它们只影响叠加层；键盘列 / 滚动条 / 标尺全部由 egui 绘制
     /// （gfx 不补键盘，横向标尺也由 egui 按拍号分段画小节号）。
     pub(crate) fn egui_piano_roll_model(&self) -> Option<PianoRollView> {
-        let (left_inset, right_inset) = self.piano_roll_insets();
+        let (left_inset, right_inset) = piano_roll_insets(self);
         if !self.right_sidebar_visible() {
             return None;
         }
@@ -38,7 +38,7 @@ impl Root {
 
         let vertical = self.sidebar.is_vertical_roll();
         let ppq = view.ppq;
-        let ticks_per_measure = self.ticks_per_measure(ppq);
+        let ticks_per_measure = ticks_per_measure(self, ppq);
         let metrics = scroll_metrics(
             self.editor.editor_state.max_scroll,
             (canvas.size_x, canvas.size_y),
@@ -90,43 +90,6 @@ impl Root {
             // 演奏跟随：键盘列每帧读取播放键色（全零 = 无高亮 / 开关关闭）。
             key_colors: *self.editor.playback_key_colors(),
         })
-    }
-
-    /// 左右内边距：左栏固定 48 + 面板宽；右栏同理，未显示时为 0。
-    fn piano_roll_insets(&self) -> (f32, f32) {
-        let left_inset = 48.0
-            + if self.sidebar.panel_visible {
-                self.sidebar.panel_width
-            } else {
-                0.0
-            };
-        let right_inset = if self.right_sidebar_visible() {
-            48.0 + if self.right_sidebar.panel_visible {
-                self.right_sidebar.panel_width
-            } else {
-                0.0
-            }
-        } else {
-            0.0
-        };
-        (left_inset, right_inset)
-    }
-
-    /// 拍号 → 每小节 tick（默认 4/4）。横向标尺已改为按段计算
-    /// （`PianoRollView::time_signatures` → `ruler::measure_labels`），
-    /// 这里只服务纵向卷帘的单段近似；同 tick 重复取最后一条（与 gfx 一致）。
-    fn ticks_per_measure(&self, ppq: u16) -> f32 {
-        let (numerator, denominator) = self
-            .editor
-            .editor_state
-            .data
-            .time_signatures
-            .iter()
-            .take_while(|&&(tick, _, _)| tick == 0)
-            .last()
-            .map(|&(_, numerator, denominator)| (numerator, denominator))
-            .unwrap_or((4, 4));
-        f32::from(ppq) * 4.0 * f32::from(numerator) / f32::from(denominator.max(1))
     }
 }
 
@@ -185,4 +148,41 @@ fn scroll_ratio(scroll: f32, scrollable: f32) -> f32 {
     } else {
         scroll.clamp(0.0, scrollable) / scrollable
     }
+}
+
+/// 左右内边距：左栏固定 48 + 面板宽；右栏同理，未显示时为 0。
+fn piano_roll_insets(root: &Root) -> (f32, f32) {
+    let left_inset = 48.0
+        + if root.sidebar.panel_visible {
+            root.sidebar.panel_width
+        } else {
+            0.0
+        };
+    let right_inset = if root.right_sidebar_visible() {
+        48.0 + if root.right_sidebar.panel_visible {
+            root.right_sidebar.panel_width
+        } else {
+            0.0
+        }
+    } else {
+        0.0
+    };
+    (left_inset, right_inset)
+}
+
+/// 拍号 → 每小节 tick（默认 4/4）。横向标尺已改为按段计算
+/// （`PianoRollView::time_signatures` → `ruler::measure_labels`），
+/// 这里只服务纵向卷帘的单段近似；同 tick 重复取最后一条（与 gfx 一致）。
+fn ticks_per_measure(root: &Root, ppq: u16) -> f32 {
+    let (numerator, denominator) = root
+        .editor
+        .editor_state
+        .data
+        .time_signatures
+        .iter()
+        .take_while(|&&(tick, _, _)| tick == 0)
+        .last()
+        .map(|&(_, numerator, denominator)| (numerator, denominator))
+        .unwrap_or((4, 4));
+    f32::from(ppq) * 4.0 * f32::from(numerator) / f32::from(denominator.max(1))
 }

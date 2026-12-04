@@ -215,138 +215,6 @@ impl Editor {
         )
     }
 
-    /// 收集待确认图形的三类音符（描边 / 填充定长 / 填充切分），**未去重**。
-    ///
-    /// 返回 `(描边, 定长, 切分)`，每项带来源图形索引 `idx`，供逐图形登记音符归属。
-    fn collect_shape_notes(&self, snap: f32, step: Option<f32>) -> ShapeNoteBuckets {
-        // 屏幕空间约束所需的像素尺度（tick/key 每单位像素数）
-        let px_per_tick = self.editor_state.view.zoom_x;
-        let px_per_key = self.editor_state.view.zoom_y;
-        let key_count = self.editor_state.view.key_count as i32;
-        // 描边音符的最小长度下限（与曲线工具同一接口/默认值：128 分音符）
-        let min_ticks = paths::min_note_length_ticks(
-            self.editor_state.line_tool.min_note_division,
-            self.editor_state.view.ppq,
-        );
-
-        // 描边音符：(起始 tick, key, 长度, 来源图形索引)——起点/长度由几何解析决定
-        let mut outline: Vec<(f32, u16, f32, usize)> = Vec::new();
-        // 定长（snap）音符：填充图形 + 未开切分
-        // （第三项 = 来源图形索引，供逐图形登记音符归属）
-        let mut points: Vec<(f32, u16, usize)> = Vec::new();
-        // 切分音符：(起始 tick, key, 长度, 来源图形索引)
-        let mut chopped: Vec<(f32, u16, f32, usize)> = Vec::new();
-        for (idx, shape) in self.editor_state.shape_tool.shapes.iter().enumerate() {
-            // ① 描边：连续几何 → 逐音高行解析（无网格量化）+ 全局粗细纵向铺层
-            if !shape.filled {
-                outline.extend(
-                    outline_notes(
-                        shape.spec(),
-                        px_per_tick,
-                        px_per_key,
-                        key_count,
-                        min_ticks,
-                        self.draw_thickness(),
-                    )
-                    .into_iter()
-                    .map(|(t, k, l)| (t, k, l, idx)),
-                );
-                continue;
-            }
-            // ② 填充：覆盖格点 → 定长音符 / 按 x 分音符切分
-            let cells = shape_cells(shape.spec(), true, snap, px_per_tick, px_per_key);
-            match step {
-                Some(s) => chopped.extend(
-                    chop_cells(&cells, snap, s)
-                        .into_iter()
-                        .map(|(t, k, l)| (t, k, l, idx)),
-                ),
-                None => points.extend(cells.into_iter().map(|(t, k)| (t, k, idx))),
-            }
-        }
-        (outline, points, chopped)
-    }
-
-    /// 去重后的三类音符 → 逐图形归属表 + 待插入音符列表。
-    ///
-    /// `payload` 按描边 → 定长 → 切分拼接，保持原有插入顺序。
-    fn shape_notes_payload(
-        &self,
-        snap: f32,
-        outline: &[(f32, u16, f32, usize)],
-        points: &[(f32, u16, usize)],
-        chopped: &[(f32, u16, f32, usize)],
-    ) -> (Vec<Vec<ShapeNote>>, Vec<Note>) {
-        let track = self.editor_state.data.current_track;
-        let mut per_shape_notes = vec![Vec::new(); self.editor_state.shape_tool.shapes.len()];
-        let make_note = |tick: f32, key: u16, length: f32| ShapeNote {
-            track,
-            tick,
-            key,
-            length,
-            velocity: DEFAULT_NOTE_VELOCITY,
-            channel: 0,
-        };
-        for &(tick, key, length, idx) in outline {
-            if let Some(bucket) = per_shape_notes.get_mut(idx) {
-                bucket.push(make_note(tick, key, length));
-            }
-        }
-        for &(tick, key, idx) in points {
-            if let Some(bucket) = per_shape_notes.get_mut(idx) {
-                bucket.push(make_note(tick, key, snap));
-            }
-        }
-        for &(tick, key, length, idx) in chopped {
-            if let Some(bucket) = per_shape_notes.get_mut(idx) {
-                bucket.push(make_note(tick, key, length));
-            }
-        }
-        let payload: Vec<Note> = outline
-            .iter()
-            .map(|&(tick, key, length, _)| Note::new(tick, key, length))
-            .chain(
-                points
-                    .iter()
-                    .map(|&(tick, key, _)| Note::new(tick, key, snap)),
-            )
-            .chain(
-                chopped
-                    .iter()
-                    .map(|&(tick, key, length, _)| Note::new(tick, key, length)),
-            )
-            .collect();
-        (per_shape_notes, payload)
-    }
-
-    /// 逐图形生成只读模型（DRAW-041B）：第 `i` 份音符归属第 `i` 个形状。
-    fn shape_models_at_view(
-        &self,
-        track: usize,
-        per_shape_notes: Vec<Vec<ShapeNote>>,
-    ) -> Vec<(ShapeModel, Vec<ShapeNote>)> {
-        self.editor_state
-            .shape_tool
-            .shapes
-            .iter()
-            .zip(per_shape_notes)
-            .map(|(shape, notes)| {
-                let source = DrawnShapeSource::Shape {
-                    kind: shape.kind,
-                    rect: shape.rect,
-                    shift_constrained: shape.shift_constrained,
-                    filled: shape.filled,
-                    apex_high: shape.apex_high,
-                };
-                let mut model = self.model_from_source_at_view(&source, track, 1.0);
-                if let Some(mask) = &shape.mask {
-                    model.ops.push(ShapeOp::Mask(mask.clone()));
-                }
-                (model, notes)
-            })
-            .collect()
-    }
-
     /// 形状工具：确认（√）—— 把所有待确认图形转成音符
     ///
     /// - **描边（`filled = false`）**：走几何解析 → 逐音高行无缝变长音符
@@ -373,7 +241,7 @@ impl Editor {
             .map(|x| division_step(x, self.editor_state.view.ppq));
 
         // 描边 / 定长 / 切分三类音符 + 来源图形索引（未去重）
-        let (mut outline, mut points, mut chopped) = self.collect_shape_notes(snap, step);
+        let (mut outline, mut points, mut chopped) = collect_shape_notes(self, snap, step);
 
         // 整体去重（跨多个图形 + 图形内部/边界可能重合）——先到先得，保留下标最小的图形。
         // 描边音符按**精确整 tick** 去重：起点是解析交点、落在吸附网格之外，
@@ -390,7 +258,7 @@ impl Editor {
 
         let track = self.editor_state.data.current_track;
         let (per_shape_notes, mut payload) =
-            self.shape_notes_payload(snap, &outline, &points, &chopped);
+            shape_notes_payload(self, snap, &outline, &points, &chopped);
         // DRAW-041C：组合结果仍是 pending，✓ 时与普通 pending 一起提交。
         let composed_snapshot = self.editor_state.pending_composed.clone();
         let composed = std::mem::take(&mut self.editor_state.pending_composed);
@@ -416,7 +284,7 @@ impl Editor {
         };
         self.remember_bake(group, pending);
         // DRAW-041B：保留只读模型（不登记 DrawnShape），供 032B/033 列表入口。
-        let mut models = self.shape_models_at_view(track, per_shape_notes);
+        let mut models = shape_models_at_view(self, track, per_shape_notes);
         models.extend(composed.into_iter().flat_map(|group| {
             group
                 .results
@@ -446,6 +314,138 @@ impl Editor {
         self.rebuild_pending_mirrors();
         self.mark_notes_changed();
     }
+}
+
+/// 收集待确认图形的三类音符（描边 / 填充定长 / 填充切分），**未去重**。
+///
+/// 返回 `(描边, 定长, 切分)`，每项带来源图形索引 `idx`，供逐图形登记音符归属。
+fn collect_shape_notes(root: &Editor, snap: f32, step: Option<f32>) -> ShapeNoteBuckets {
+    // 屏幕空间约束所需的像素尺度（tick/key 每单位像素数）
+    let px_per_tick = root.editor_state.view.zoom_x;
+    let px_per_key = root.editor_state.view.zoom_y;
+    let key_count = root.editor_state.view.key_count as i32;
+    // 描边音符的最小长度下限（与曲线工具同一接口/默认值：128 分音符）
+    let min_ticks = paths::min_note_length_ticks(
+        root.editor_state.line_tool.min_note_division,
+        root.editor_state.view.ppq,
+    );
+
+    // 描边音符：(起始 tick, key, 长度, 来源图形索引)——起点/长度由几何解析决定
+    let mut outline: Vec<(f32, u16, f32, usize)> = Vec::new();
+    // 定长（snap）音符：填充图形 + 未开切分
+    // （第三项 = 来源图形索引，供逐图形登记音符归属）
+    let mut points: Vec<(f32, u16, usize)> = Vec::new();
+    // 切分音符：(起始 tick, key, 长度, 来源图形索引)
+    let mut chopped: Vec<(f32, u16, f32, usize)> = Vec::new();
+    for (idx, shape) in root.editor_state.shape_tool.shapes.iter().enumerate() {
+        // ① 描边：连续几何 → 逐音高行解析（无网格量化）+ 全局粗细纵向铺层
+        if !shape.filled {
+            outline.extend(
+                outline_notes(
+                    shape.spec(),
+                    px_per_tick,
+                    px_per_key,
+                    key_count,
+                    min_ticks,
+                    root.draw_thickness(),
+                )
+                .into_iter()
+                .map(|(t, k, l)| (t, k, l, idx)),
+            );
+            continue;
+        }
+        // ② 填充：覆盖格点 → 定长音符 / 按 x 分音符切分
+        let cells = shape_cells(shape.spec(), true, snap, px_per_tick, px_per_key);
+        match step {
+            Some(s) => chopped.extend(
+                chop_cells(&cells, snap, s)
+                    .into_iter()
+                    .map(|(t, k, l)| (t, k, l, idx)),
+            ),
+            None => points.extend(cells.into_iter().map(|(t, k)| (t, k, idx))),
+        }
+    }
+    (outline, points, chopped)
+}
+
+/// 去重后的三类音符 → 逐图形归属表 + 待插入音符列表。
+///
+/// `payload` 按描边 → 定长 → 切分拼接，保持原有插入顺序。
+fn shape_notes_payload(
+    root: &Editor,
+    snap: f32,
+    outline: &[(f32, u16, f32, usize)],
+    points: &[(f32, u16, usize)],
+    chopped: &[(f32, u16, f32, usize)],
+) -> (Vec<Vec<ShapeNote>>, Vec<Note>) {
+    let track = root.editor_state.data.current_track;
+    let mut per_shape_notes = vec![Vec::new(); root.editor_state.shape_tool.shapes.len()];
+    let make_note = |tick: f32, key: u16, length: f32| ShapeNote {
+        track,
+        tick,
+        key,
+        length,
+        velocity: DEFAULT_NOTE_VELOCITY,
+        channel: 0,
+    };
+    for &(tick, key, length, idx) in outline {
+        if let Some(bucket) = per_shape_notes.get_mut(idx) {
+            bucket.push(make_note(tick, key, length));
+        }
+    }
+    for &(tick, key, idx) in points {
+        if let Some(bucket) = per_shape_notes.get_mut(idx) {
+            bucket.push(make_note(tick, key, snap));
+        }
+    }
+    for &(tick, key, length, idx) in chopped {
+        if let Some(bucket) = per_shape_notes.get_mut(idx) {
+            bucket.push(make_note(tick, key, length));
+        }
+    }
+    let payload: Vec<Note> = outline
+        .iter()
+        .map(|&(tick, key, length, _)| Note::new(tick, key, length))
+        .chain(
+            points
+                .iter()
+                .map(|&(tick, key, _)| Note::new(tick, key, snap)),
+        )
+        .chain(
+            chopped
+                .iter()
+                .map(|&(tick, key, length, _)| Note::new(tick, key, length)),
+        )
+        .collect();
+    (per_shape_notes, payload)
+}
+
+/// 逐图形生成只读模型（DRAW-041B）：第 `i` 份音符归属第 `i` 个形状。
+fn shape_models_at_view(
+    root: &Editor,
+    track: usize,
+    per_shape_notes: Vec<Vec<ShapeNote>>,
+) -> Vec<(ShapeModel, Vec<ShapeNote>)> {
+    root.editor_state
+        .shape_tool
+        .shapes
+        .iter()
+        .zip(per_shape_notes)
+        .map(|(shape, notes)| {
+            let source = DrawnShapeSource::Shape {
+                kind: shape.kind,
+                rect: shape.rect,
+                shift_constrained: shape.shift_constrained,
+                filled: shape.filled,
+                apex_high: shape.apex_high,
+            };
+            let mut model = root.model_from_source_at_view(&source, track, 1.0);
+            if let Some(mask) = &shape.mask {
+                model.ops.push(ShapeOp::Mask(mask.clone()));
+            }
+            (model, notes)
+        })
+        .collect()
 }
 
 #[cfg(test)]

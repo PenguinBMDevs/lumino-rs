@@ -24,14 +24,14 @@ const H_SCROLLBAR: f32 = 20.0;
 impl Root {
     /// 本帧力度面板模型；面板不可见时返回 `None`。
     pub fn velocity_panel_model(&self) -> Option<VelocityPanelModel> {
-        let (panel, toolbar, canvas) = self.velocity_panel_rects()?;
+        let (panel, toolbar, canvas) = velocity_panel_rects(self)?;
         let vp = &self.editor.velocity_panel;
         let view = &self.editor.editor_state.view;
         let mode = vp.edit_mode;
         let is_tempo = mode == EditMode::Tempo;
         let is_velocity = mode == EditMode::Velocity;
         let (mode_label, cc_mode, cc_selected, info) =
-            self.velocity_panel_header(mode, vp.selected_cc);
+            velocity_panel_header(self, mode, vp.selected_cc);
         let hlines = velocity_hlines(mode, canvas.height(), vp.tempo_max_bpm);
         let vlines = velocity_vlines(
             view.zoom_x,
@@ -41,11 +41,11 @@ impl Root {
             view.ppq as f32,
         );
 
-        let (velocity_editing, velocity_points) = self.build_velocity_points_model(is_velocity);
-        let (has_selection, selected_notes) = self.build_selection_model();
-        let (tempo_editing, tempo_points) = self.build_tempo_points_model(is_tempo);
+        let (velocity_editing, velocity_points) = build_velocity_points_model(self, is_velocity);
+        let (has_selection, selected_notes) = build_selection_model(self);
+        let (tempo_editing, tempo_points) = build_tempo_points_model(self, is_tempo);
         let (eraser_tool, automation_editing, automation) =
-            self.build_automation_model(mode, vp.selected_cc);
+            build_automation_model(self, mode, vp.selected_cc);
 
         let model = VelocityPanelModel {
             panel,
@@ -83,160 +83,6 @@ impl Root {
         debug_tempo_points(&model);
         debug_automation(&model);
         Some(model)
-    }
-
-    /// 面板/工具栏/数据区几何；不可见或尺寸不足时沿用原有两道提前返回。
-    fn velocity_panel_rects(&self) -> Option<(egui::Rect, egui::Rect, egui::Rect)> {
-        let sidebar = &self.sidebar;
-        if !sidebar.automation_panel_visible
-            || !sidebar.piano_roll_visible
-            || sidebar.is_arrangement_route()
-            || sidebar.audio_export_visible
-            || sidebar.video_export_visible
-            || self.state.current_mode == AppMode::Waterfall
-            || self.is_renderer_entry_active()
-        {
-            return None;
-        }
-        let canvas = &self.editor.editor_state.canvas;
-        let panel = egui::Rect::from_min_size(
-            egui::pos2(
-                canvas.offset_x,
-                canvas.offset_y + canvas.size_y + H_SCROLLBAR,
-            ),
-            egui::vec2(canvas.size_x, self.visual.velocity_panel_height),
-        );
-        if panel.width() <= 0.0 || panel.height() <= TOOLBAR_HEIGHT + 1.0 {
-            return None;
-        }
-        let toolbar = egui::Rect::from_min_size(
-            panel.min,
-            egui::vec2(panel.width(), TOOLBAR_HEIGHT.min(panel.height())),
-        );
-        let canvas_rect =
-            egui::Rect::from_min_max(egui::pos2(panel.left(), toolbar.bottom()), panel.max);
-        Some((panel, toolbar, canvas_rect))
-    }
-
-    /// 工具栏文案：模式标签、CC 下拉项与右侧信息（按原分支序查表）。
-    fn velocity_panel_header(
-        &self,
-        mode: EditMode,
-        selected_cc: u8,
-    ) -> (String, bool, String, String) {
-        let translations = main_translations(self.settings.display.language);
-        let is_tempo = mode == EditMode::Tempo;
-        let is_velocity = mode == EditMode::Velocity;
-        let mode_label = if is_tempo {
-            translations.velocity_panel_tempo.to_owned()
-        } else if is_velocity {
-            translations.velocity_panel_velocity.to_owned()
-        } else if mode == EditMode::Bend {
-            "Bend".to_owned()
-        } else {
-            "CC".to_owned()
-        };
-        let cc_mode = mode.is_cc();
-        let cc_selected = if mode == EditMode::Bend {
-            lumino_note_core::BendDisplay.to_string()
-        } else {
-            lumino_note_core::CcDisplay(selected_cc).to_string()
-        };
-        let info = if is_tempo {
-            translations.velocity_panel_tempo_info.to_owned()
-        } else if is_velocity {
-            translations.velocity_panel_velocity_info.to_owned()
-        } else if mode == EditMode::Bend {
-            "Bend: -8192..8191".to_owned()
-        } else {
-            lumino_note_core::CcDisplay(selected_cc).to_string()
-        };
-        (mode_label, cc_mode, cc_selected, info)
-    }
-
-    /// 力度模式 + 曲线工具 → egui 接管力度编辑，并给出力度点快照。
-    fn build_velocity_points_model(&self, is_velocity: bool) -> (bool, Vec<VelocityPointModel>) {
-        let velocity_editing =
-            is_velocity && self.editor.editor_state.current_tool() == lumino_message::Tool::Curve;
-        let velocity_points = if velocity_editing {
-            VelocityPanel::build_velocity_points(
-                self.editor.editor_state.data.current_track_notes(),
-            )
-            .into_iter()
-            .map(|point| VelocityPointModel {
-                note_index: point.note_index,
-                tick: point.tick,
-                velocity: point.velocity,
-            })
-            .collect()
-        } else {
-            Vec::new()
-        };
-        (velocity_editing, velocity_points)
-    }
-
-    /// 选中集快照：曲线绘制只影响选中音符。
-    fn build_selection_model(&self) -> (bool, Vec<usize>) {
-        let has_selection = self.editor.has_selection();
-        let selected_notes = if has_selection {
-            self.editor
-                .editor_state
-                .interaction
-                .selected_notes
-                .iter()
-                .collect()
-        } else {
-            Vec::new()
-        };
-        (has_selection, selected_notes)
-    }
-
-    /// Tempo 编辑态（曲线 / 橡皮）与 Tempo 控制点快照。
-    fn build_tempo_points_model(&self, is_tempo: bool) -> (bool, Vec<TempoPointModel>) {
-        let tempo_editing = is_tempo
-            && matches!(
-                self.editor.editor_state.current_tool(),
-                lumino_message::Tool::Curve
-                    | lumino_message::Tool::Eraser
-                    | lumino_message::Tool::DrawEraser
-            );
-        let tempo_points = if is_tempo {
-            VelocityPanel::build_tempo_points(&self.editor)
-                .into_iter()
-                .map(|point| TempoPointModel {
-                    tick: point.tick,
-                    bpm: point.bpm,
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        (tempo_editing, tempo_points)
-    }
-
-    /// 橡皮/曲线工具态与自动化 lane 快照（仅 Bend / CC 模式构建）。
-    fn build_automation_model(
-        &self,
-        mode: EditMode,
-        selected_cc: u8,
-    ) -> (bool, bool, Option<AutomationLaneModel>) {
-        let eraser_tool = matches!(
-            self.editor.editor_state.current_tool(),
-            lumino_message::Tool::Eraser | lumino_message::Tool::DrawEraser
-        );
-        let curve_tool = self.editor.editor_state.current_tool() == lumino_message::Tool::Curve;
-        let automation_editing =
-            (mode == EditMode::Bend || mode.is_cc()) && (curve_tool || eraser_tool);
-        let automation = if mode == EditMode::Bend || mode.is_cc() {
-            automation::lane_model(
-                &self.editor.editor_state.data,
-                mode == EditMode::Bend,
-                selected_cc,
-            )
-        } else {
-            None
-        };
-        (eraser_tool, automation_editing, automation)
     }
 
     /// egui 力度面板动作 → 生产消息。
@@ -481,4 +327,156 @@ fn debug_automation(model: &VelocityPanelModel) {
             "DEBUG automation"
         );
     }
+}
+
+/// 面板/工具栏/数据区几何；不可见或尺寸不足时沿用原有两道提前返回。
+fn velocity_panel_rects(root: &Root) -> Option<(egui::Rect, egui::Rect, egui::Rect)> {
+    let sidebar = &root.sidebar;
+    if !sidebar.automation_panel_visible
+        || !sidebar.piano_roll_visible
+        || sidebar.is_arrangement_route()
+        || sidebar.audio_export_visible
+        || sidebar.video_export_visible
+        || root.state.current_mode == AppMode::Waterfall
+        || root.is_renderer_entry_active()
+    {
+        return None;
+    }
+    let canvas = &root.editor.editor_state.canvas;
+    let panel = egui::Rect::from_min_size(
+        egui::pos2(
+            canvas.offset_x,
+            canvas.offset_y + canvas.size_y + H_SCROLLBAR,
+        ),
+        egui::vec2(canvas.size_x, root.visual.velocity_panel_height),
+    );
+    if panel.width() <= 0.0 || panel.height() <= TOOLBAR_HEIGHT + 1.0 {
+        return None;
+    }
+    let toolbar = egui::Rect::from_min_size(
+        panel.min,
+        egui::vec2(panel.width(), TOOLBAR_HEIGHT.min(panel.height())),
+    );
+    let canvas_rect =
+        egui::Rect::from_min_max(egui::pos2(panel.left(), toolbar.bottom()), panel.max);
+    Some((panel, toolbar, canvas_rect))
+}
+
+/// 工具栏文案：模式标签、CC 下拉项与右侧信息（按原分支序查表）。
+fn velocity_panel_header(
+    root: &Root,
+    mode: EditMode,
+    selected_cc: u8,
+) -> (String, bool, String, String) {
+    let translations = main_translations(root.settings.display.language);
+    let is_tempo = mode == EditMode::Tempo;
+    let is_velocity = mode == EditMode::Velocity;
+    let mode_label = if is_tempo {
+        translations.velocity_panel_tempo.to_owned()
+    } else if is_velocity {
+        translations.velocity_panel_velocity.to_owned()
+    } else if mode == EditMode::Bend {
+        "Bend".to_owned()
+    } else {
+        "CC".to_owned()
+    };
+    let cc_mode = mode.is_cc();
+    let cc_selected = if mode == EditMode::Bend {
+        lumino_note_core::BendDisplay.to_string()
+    } else {
+        lumino_note_core::CcDisplay(selected_cc).to_string()
+    };
+    let info = if is_tempo {
+        translations.velocity_panel_tempo_info.to_owned()
+    } else if is_velocity {
+        translations.velocity_panel_velocity_info.to_owned()
+    } else if mode == EditMode::Bend {
+        "Bend: -8192..8191".to_owned()
+    } else {
+        lumino_note_core::CcDisplay(selected_cc).to_string()
+    };
+    (mode_label, cc_mode, cc_selected, info)
+}
+
+/// 力度模式 + 曲线工具 → egui 接管力度编辑，并给出力度点快照。
+fn build_velocity_points_model(root: &Root, is_velocity: bool) -> (bool, Vec<VelocityPointModel>) {
+    let velocity_editing =
+        is_velocity && root.editor.editor_state.current_tool() == lumino_message::Tool::Curve;
+    let velocity_points = if velocity_editing {
+        VelocityPanel::build_velocity_points(root.editor.editor_state.data.current_track_notes())
+            .into_iter()
+            .map(|point| VelocityPointModel {
+                note_index: point.note_index,
+                tick: point.tick,
+                velocity: point.velocity,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    (velocity_editing, velocity_points)
+}
+
+/// 选中集快照：曲线绘制只影响选中音符。
+fn build_selection_model(root: &Root) -> (bool, Vec<usize>) {
+    let has_selection = root.editor.has_selection();
+    let selected_notes = if has_selection {
+        root.editor
+            .editor_state
+            .interaction
+            .selected_notes
+            .iter()
+            .collect()
+    } else {
+        Vec::new()
+    };
+    (has_selection, selected_notes)
+}
+
+/// Tempo 编辑态（曲线 / 橡皮）与 Tempo 控制点快照。
+fn build_tempo_points_model(root: &Root, is_tempo: bool) -> (bool, Vec<TempoPointModel>) {
+    let tempo_editing = is_tempo
+        && matches!(
+            root.editor.editor_state.current_tool(),
+            lumino_message::Tool::Curve
+                | lumino_message::Tool::Eraser
+                | lumino_message::Tool::DrawEraser
+        );
+    let tempo_points = if is_tempo {
+        VelocityPanel::build_tempo_points(&root.editor)
+            .into_iter()
+            .map(|point| TempoPointModel {
+                tick: point.tick,
+                bpm: point.bpm,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    (tempo_editing, tempo_points)
+}
+
+/// 橡皮/曲线工具态与自动化 lane 快照（仅 Bend / CC 模式构建）。
+fn build_automation_model(
+    root: &Root,
+    mode: EditMode,
+    selected_cc: u8,
+) -> (bool, bool, Option<AutomationLaneModel>) {
+    let eraser_tool = matches!(
+        root.editor.editor_state.current_tool(),
+        lumino_message::Tool::Eraser | lumino_message::Tool::DrawEraser
+    );
+    let curve_tool = root.editor.editor_state.current_tool() == lumino_message::Tool::Curve;
+    let automation_editing =
+        (mode == EditMode::Bend || mode.is_cc()) && (curve_tool || eraser_tool);
+    let automation = if mode == EditMode::Bend || mode.is_cc() {
+        automation::lane_model(
+            &root.editor.editor_state.data,
+            mode == EditMode::Bend,
+            selected_cc,
+        )
+    } else {
+        None
+    };
+    (eraser_tool, automation_editing, automation)
 }

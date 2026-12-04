@@ -33,7 +33,7 @@ impl Root {
         };
 
         // 从 EditorData.document 提取音符（单一权威源）
-        let notes = self.collect_track_notes_for_deletion(track_id);
+        let notes = collect_track_notes_for_deletion(self, track_id);
         let note_count = notes.len() as u64;
         let max_tick = notes.iter().map(|n| n.end_tick).max().unwrap_or(0);
 
@@ -70,33 +70,6 @@ impl Root {
                 lumino_message::events::window::Event::open_recover_track_dialog(),
             ));
         }
-    }
-
-    /// 从 EditorData.document 提取指定音轨的所有音符（用于删除缓存）
-    fn collect_track_notes_for_deletion(&self, track_id: usize) -> Vec<TrackDeletionNote> {
-        let data = &self.editor.editor_state.data;
-        let source: Vec<NoteEvent> = data.track_notes(track_id).to_vec();
-
-        let mut notes: Vec<TrackDeletionNote> = source
-            .into_iter()
-            .map(|n| TrackDeletionNote {
-                start_tick: n.start_tick,
-                end_tick: n.end_tick,
-                key: n.key,
-                velocity: n.velocity,
-                channel: n.channel,
-                port: self
-                    .sidebar
-                    .tracks
-                    .iter()
-                    .find(|t| t.id == track_id)
-                    .map(|t| t.port)
-                    .unwrap_or(0),
-            })
-            .collect();
-        // 按 start_tick 排序，便于恢复时直接使用
-        notes.sort_by_key(|n| n.start_tick);
-        notes
     }
 
     /// Runner 在扫描缓存目录后调用：把条目列表填充到对话框状态
@@ -215,4 +188,31 @@ impl Root {
             id
         );
     }
+}
+
+/// 从 EditorData.document 提取指定音轨的所有音符（用于删除缓存）
+fn collect_track_notes_for_deletion(root: &Root, track_id: usize) -> Vec<TrackDeletionNote> {
+    let data = &root.editor.editor_state.data;
+    let source: Vec<NoteEvent> = data.track_notes(track_id).to_vec();
+
+    let mut notes: Vec<TrackDeletionNote> = source
+        .into_iter()
+        .map(|n| TrackDeletionNote {
+            start_tick: n.start_tick,
+            end_tick: n.end_tick,
+            key: n.key,
+            velocity: n.velocity,
+            channel: n.channel,
+            port: root
+                .sidebar
+                .tracks
+                .iter()
+                .find(|t| t.id == track_id)
+                .map(|t| t.port)
+                .unwrap_or(0),
+        })
+        .collect();
+    // 按 start_tick 排序，便于恢复时直接使用
+    notes.sort_by_key(|n| n.start_tick);
+    notes
 }

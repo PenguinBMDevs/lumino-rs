@@ -120,38 +120,6 @@ impl Host {
         }
     }
 
-    /// 跨代次判废渲染器 + 懒创建 + 离屏渲染（GPU 上传在此完成，是最后一次写操作）。
-    fn draw_scene(&mut self, epoch: GpuEpoch, args: SceneArgs) -> Option<Arc<wgpu::TextureView>> {
-        // REND-019 PR-B：跨代次判废键盘渲染器（恒同代时无行为变化；
-        // 失配丢弃后走既有懒创建路径）
-        if self
-            .render_ctx
-            .keyboard_renderer
-            .as_ref()
-            .is_some_and(|r| r.gpu_epoch() != epoch)
-        {
-            self.render_ctx.keyboard_renderer = None;
-        }
-        let renderer = self
-            .render_ctx
-            .keyboard_renderer
-            .get_or_insert_with(|| KeyboardRenderer::new(&self.render_ctx.device, epoch));
-
-        // 同步离屏渲染：返回 Some 即拿到本帧纹理视图（无 CPU 读回、无异步）；
-        // 上一代 `shader` 图元会在自身渲染通道内直接采样该视图合成（GPU→GPU，不闪烁）。
-        renderer.render_scene(
-            &self.render_ctx.device,
-            &self.render_ctx.queue,
-            args.width,
-            args.height,
-            args.key_count,
-            args.note_data,
-            args.zoom_x,
-            args.scroll_x,
-            args.current_track,
-        )
-    }
-
     /// 全屏 Waterfall 模式。返回 `true` 表示后续路径应停止（与原实现的 return 对应）。
     pub(super) fn render_fullscreen_waterfall(&mut self, params: &WaterfallParams) -> bool {
         use crate::titlebar::mode_toggle::AppMode;
@@ -194,7 +162,8 @@ impl Host {
         // REND-019 PR-B：跨代次判废键盘渲染器（恒同代时无行为变化；
         // 失配丢弃后走既有懒创建路径）
         let diag = std::env::var("LUMINO_VRDIAG").is_ok();
-        let scene = self.draw_scene(
+        let scene = draw_scene(
+            self,
             params.epoch,
             SceneArgs {
                 width,
@@ -273,7 +242,8 @@ impl Host {
             match anchor_tick {
                 Some(_) => {
                     // REND-019 PR-B：跨代次判废（同上，恒同代时无行为变化）
-                    let scene = self.draw_scene(
+                    let scene = draw_scene(
+                        self,
                         params.epoch,
                         SceneArgs {
                             width,
@@ -365,7 +335,8 @@ impl Host {
         }
 
         // REND-019 PR-B：跨代次判废（同上，恒同代时无行为变化）
-        let scene = self.draw_scene(
+        let scene = draw_scene(
+            self,
             params.epoch,
             SceneArgs {
                 width,
@@ -384,4 +355,36 @@ impl Host {
             state.cached_epoch = Some(params.epoch);
         }
     }
+}
+
+/// 跨代次判废渲染器 + 懒创建 + 离屏渲染（GPU 上传在此完成，是最后一次写操作）。
+fn draw_scene(root: &mut Host, epoch: GpuEpoch, args: SceneArgs) -> Option<Arc<wgpu::TextureView>> {
+    // REND-019 PR-B：跨代次判废键盘渲染器（恒同代时无行为变化；
+    // 失配丢弃后走既有懒创建路径）
+    if root
+        .render_ctx
+        .keyboard_renderer
+        .as_ref()
+        .is_some_and(|r| r.gpu_epoch() != epoch)
+    {
+        root.render_ctx.keyboard_renderer = None;
+    }
+    let renderer = root
+        .render_ctx
+        .keyboard_renderer
+        .get_or_insert_with(|| KeyboardRenderer::new(&root.render_ctx.device, epoch));
+
+    // 同步离屏渲染：返回 Some 即拿到本帧纹理视图（无 CPU 读回、无异步）；
+    // 上一代 `shader` 图元会在自身渲染通道内直接采样该视图合成（GPU→GPU，不闪烁）。
+    renderer.render_scene(
+        &root.render_ctx.device,
+        &root.render_ctx.queue,
+        args.width,
+        args.height,
+        args.key_count,
+        args.note_data,
+        args.zoom_x,
+        args.scroll_x,
+        args.current_track,
+    )
 }

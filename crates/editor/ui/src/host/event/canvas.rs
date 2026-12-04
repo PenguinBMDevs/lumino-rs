@@ -33,27 +33,6 @@ impl Host {
             && self.render_ctx.note_renderer.is_some()
     }
 
-    /// 窗口逻辑坐标 → 画布局部坐标（无画布时返回 `None`）。
-    fn canvas_local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
-        let canvas = &self.root.editor.editor_state.canvas;
-        if canvas.size_x <= 0.0 || canvas.size_y <= 0.0 {
-            return None;
-        }
-        Some((x - canvas.offset_x, y - canvas.offset_y))
-    }
-
-    /// 画布局部坐标是否落在画布内（按下 / 滚轮的起点门控）。
-    fn canvas_contains(&self, local: (f32, f32)) -> bool {
-        let canvas = &self.root.editor.editor_state.canvas;
-        canvas_contains_local(local, (canvas.size_x, canvas.size_y))
-    }
-
-    /// 当前光标（逻辑坐标）在画布内的局部坐标。
-    fn pointer_local(&self) -> Option<(f32, f32)> {
-        let position = self.window_ctx.cursor_position?;
-        self.canvas_local(position.x, position.y)
-    }
-
     /// 分派一条画布事件；产生消息时立即处理。
     pub(crate) fn dispatch_canvas(&mut self, event: CanvasEvent) {
         if !self.canvas_input_active() {
@@ -76,7 +55,7 @@ impl Host {
             self.process_message(message);
             self.window_ctx.window.request_redraw();
         }
-        self.refresh_canvas_cursor();
+        refresh_canvas_cursor(self);
     }
 
     /// 指针按下 / 释放（按钮级）。
@@ -88,13 +67,13 @@ impl Host {
         if !self.canvas_input_active() {
             return;
         }
-        let Some(local) = self.pointer_local() else {
+        let Some(local) = pointer_local(self) else {
             return;
         };
         // 首次按下必须落在画布内：左栏 / 状态栏 / 工具栏的点击不得在负坐标处
         // 起笔（`grid.handle_left_press` 不校验边界，会抢走 egui 的点击）。
         // 已开始的拖拽不受此限（松手可能落在画布外）。
-        if pressed && !self.canvas_contains(local) && !self.editor_has_incomplete_pointer_edit() {
+        if pressed && !canvas_contains(self, local) && !self.editor_has_incomplete_pointer_edit() {
             return;
         }
         let button = match button {
@@ -117,7 +96,7 @@ impl Host {
         if !self.canvas_input_active() {
             return;
         }
-        let Some(local) = self.pointer_local() else {
+        let Some(local) = pointer_local(self) else {
             return;
         };
         self.dispatch_canvas(CanvasEvent::Move { local });
@@ -128,11 +107,11 @@ impl Host {
         if !self.canvas_input_active() {
             return;
         }
-        let Some(local) = self.pointer_local() else {
+        let Some(local) = pointer_local(self) else {
             return;
         };
         // 滚轮只在画布内缩放：侧栏 / 状态栏 / 力度面板的滚动交给 egui。
-        if !self.canvas_contains(local) {
+        if !canvas_contains(self, local) {
             return;
         }
         self.dispatch_canvas(CanvasEvent::Wheel {
@@ -162,43 +141,64 @@ impl Host {
         }
         self.dispatch_canvas(CanvasEvent::FocusLost);
     }
+}
 
-    /// 用编辑器当前状态刷新窗口光标形态。
-    ///
-    /// 复用 上一代 侧的 `mouse_interaction` 判定（同一份语义），映射到 winit 图标。
-    /// 指针落在 egui 占用区（菜单 / 面板 / 滚动条）时不改：那些区域有自己的光标。
-    fn refresh_canvas_cursor(&mut self) {
-        let canvas = &self.root.editor.editor_state.canvas;
-        let Some(position) = self.window_ctx.cursor_position else {
-            self.canvas_cursor = None;
-            return;
-        };
-        if self.egui_owns_pointer() {
-            self.canvas_cursor = None;
-            return;
-        }
-        let bounds = lumino_ui_core::geom::Rectangle::new(
-            lumino_ui_core::geom::Point::new(canvas.offset_x, canvas.offset_y),
-            lumino_ui_core::geom::Size::new(canvas.size_x, canvas.size_y),
-        );
-        let cursor = lumino_ui_core::geom::mouse::Cursor::Available(position);
-        let interaction = if self.root.sidebar.is_vertical_roll() {
-            lumino_ui_editor::grid::canvas_input::vertical::cursor(
-                &self.root.editor,
-                &self.canvas_input,
-            )
-        } else {
-            lumino_ui_editor::grid::cursor::handle(
-                &self.root.editor,
-                &self.canvas_input,
-                bounds,
-                cursor,
-            )
-        };
-        // 同一条 `Interaction` 只留一个落地目标：egui 的画布 hover `Response`。
-        // 窗口光标由 `egui_winit::State::handle_platform_output` 统一写。
-        self.canvas_cursor = Some(crate::host::convert::interaction_to_egui(interaction));
+/// 窗口逻辑坐标 → 画布局部坐标（无画布时返回 `None`）。
+fn canvas_local(root: &Host, x: f32, y: f32) -> Option<(f32, f32)> {
+    let canvas = &root.root.editor.editor_state.canvas;
+    if canvas.size_x <= 0.0 || canvas.size_y <= 0.0 {
+        return None;
     }
+    Some((x - canvas.offset_x, y - canvas.offset_y))
+}
+
+/// 画布局部坐标是否落在画布内（按下 / 滚轮的起点门控）。
+fn canvas_contains(root: &Host, local: (f32, f32)) -> bool {
+    let canvas = &root.root.editor.editor_state.canvas;
+    canvas_contains_local(local, (canvas.size_x, canvas.size_y))
+}
+
+/// 当前光标（逻辑坐标）在画布内的局部坐标。
+fn pointer_local(root: &Host) -> Option<(f32, f32)> {
+    let position = root.window_ctx.cursor_position?;
+    canvas_local(root, position.x, position.y)
+}
+
+/// 用编辑器当前状态刷新窗口光标形态。
+///
+/// 复用 上一代 侧的 `mouse_interaction` 判定（同一份语义），映射到 winit 图标。
+/// 指针落在 egui 占用区（菜单 / 面板 / 滚动条）时不改：那些区域有自己的光标。
+fn refresh_canvas_cursor(root: &mut Host) {
+    let canvas = &root.root.editor.editor_state.canvas;
+    let Some(position) = root.window_ctx.cursor_position else {
+        root.canvas_cursor = None;
+        return;
+    };
+    if root.egui_owns_pointer() {
+        root.canvas_cursor = None;
+        return;
+    }
+    let bounds = lumino_ui_core::geom::Rectangle::new(
+        lumino_ui_core::geom::Point::new(canvas.offset_x, canvas.offset_y),
+        lumino_ui_core::geom::Size::new(canvas.size_x, canvas.size_y),
+    );
+    let cursor = lumino_ui_core::geom::mouse::Cursor::Available(position);
+    let interaction = if root.root.sidebar.is_vertical_roll() {
+        lumino_ui_editor::grid::canvas_input::vertical::cursor(
+            &root.root.editor,
+            &root.canvas_input,
+        )
+    } else {
+        lumino_ui_editor::grid::cursor::handle(
+            &root.root.editor,
+            &root.canvas_input,
+            bounds,
+            cursor,
+        )
+    };
+    // 同一条 `Interaction` 只留一个落地目标：egui 的画布 hover `Response`。
+    // 窗口光标由 `egui_winit::State::handle_platform_output` 统一写。
+    root.canvas_cursor = Some(crate::host::convert::interaction_to_egui(interaction));
 }
 
 #[cfg(test)]

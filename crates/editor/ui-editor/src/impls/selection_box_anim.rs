@@ -27,7 +27,7 @@ impl Editor {
 
         // 直接跟随模式：不需要弹簧动画，直接返回
         // Y 向框选工具：Y 维度固定全范围，弹簧动画无意义，直接返回
-        if self.selection_box_anim_skipped() {
+        if selection_box_anim_skipped(self) {
             // 清除任何残留的动画状态
             self.selection_ui.clear_anim();
             return;
@@ -45,10 +45,10 @@ impl Editor {
             } => {
                 let is_vertical = self.editor_state.is_vertical_roll;
                 // 计算起点的屏幕坐标（固定锚点，转置）
-                let start_pos = self.tick_key_pos(is_vertical, start_tick, start_key);
+                let start_pos = tick_key_pos(self, is_vertical, start_tick, start_key);
 
                 let (snapped_tick, snapped_key) =
-                    self.selection_box_snapped(mouse_pos, current_tick, current_key);
+                    selection_box_snapped(self, mouse_pos, current_tick, current_key);
 
                 // 获取或初始化动画状态
                 let anim = self.selection_ui.anim();
@@ -63,7 +63,7 @@ impl Editor {
                         )
                     } else {
                         // 初始状态：显示位置等于第一个吸附位置（转置）
-                        let init_pos = self.tick_key_pos(is_vertical, snapped_tick, snapped_key);
+                        let init_pos = tick_key_pos(self, is_vertical, snapped_tick, snapped_key);
                         (init_pos, Point::new(0.0, 0.0), snapped_tick, snapped_key)
                     };
 
@@ -73,9 +73,9 @@ impl Editor {
 
                 // 计算弹簧目标位置：吸附位置变化时更新目标，否则保持上一次的目标（转置）
                 let spring_target = if snapped_changed {
-                    self.tick_key_pos(is_vertical, snapped_tick, snapped_key)
+                    tick_key_pos(self, is_vertical, snapped_tick, snapped_key)
                 } else {
-                    self.tick_key_pos(is_vertical, last_snapped_tick, last_snapped_key)
+                    tick_key_pos(self, is_vertical, last_snapped_tick, last_snapped_key)
                 };
 
                 let (current, velocity, converged) =
@@ -95,57 +95,6 @@ impl Editor {
                 self.selection_ui.clear_anim();
             }
         }
-    }
-
-    /// 直接跟随模式与 Y 向框选工具下弹簧动画无意义，返回 true 跳过。
-    fn selection_box_anim_skipped(&self) -> bool {
-        use lumino_core::storage::config::SelectionBoxMode;
-
-        self.editor_state.view.selection_box_mode == SelectionBoxMode::Direct
-            || self.editor_state.tool == lumino_message::Tool::PointerYSelect
-    }
-
-    /// 逻辑 (tick, key) → 屏幕坐标：纵向卷帘时转置，横向量化口径不变。
-    fn tick_key_pos(&self, is_vertical: bool, tick: f32, key: u16) -> Point {
-        if is_vertical {
-            self.tick_key_to_pos(tick, key)
-        } else {
-            let x = self.tick_to_x(tick);
-            let y = self.key_to_y(key);
-            Point::new(x, y)
-        }
-    }
-
-    /// 计算当前吸附的 (tick, key)：鼠标移动时重算量化目标，否则沿用当前值。
-    fn selection_box_snapped(
-        &self,
-        mouse_pos: Option<Point>,
-        current_tick: f32,
-        current_key: u16,
-    ) -> (f32, u16) {
-        // 计算弹簧目标位置
-        // 弹簧目标 = 选框的**移动端**（与 `Selecting.current_tick` 同源）。
-        //
-        // 历史注释曾要求「目标 = 鼠标精确 tick 位置（不吸附）」；自框选 X 向
-        // 改为**单元覆盖式量化**后，移动端是量化后的单元外沿，动画目标必须
-        // 走同一量化，否则弹簧会收敛到鼠标像素位置 → 动画帧内「看到的框」
-        // 与「命中的框」不一致，且视觉上丢失量化效果。
-        // 取 `marquee_edges(..).1` 即移动端（方向保持语义下与 current_tick 相等）。
-        let snapped_tick = if let Some(pos) = mouse_pos {
-            let mouse_tick = self.pos_to_tick(pos);
-            match self.selection_ui.marquee_anchor() {
-                Some(anchor) => self.marquee_edges(anchor, mouse_tick).1,
-                None => mouse_tick,
-            }
-        } else {
-            current_tick
-        };
-        let snapped_key = if let Some(pos) = mouse_pos {
-            self.pos_to_key(pos)
-        } else {
-            current_key
-        };
-        (snapped_tick, snapped_key)
     }
 }
 
@@ -200,4 +149,55 @@ fn selection_box_spring_step(
     let converged = dist_sq < POS_THRESHOLD_SQ && speed_sq < VEL_THRESHOLD_SQ;
 
     (current, velocity, converged)
+}
+
+/// 直接跟随模式与 Y 向框选工具下弹簧动画无意义，返回 true 跳过。
+fn selection_box_anim_skipped(root: &Editor) -> bool {
+    use lumino_core::storage::config::SelectionBoxMode;
+
+    root.editor_state.view.selection_box_mode == SelectionBoxMode::Direct
+        || root.editor_state.tool == lumino_message::Tool::PointerYSelect
+}
+
+/// 逻辑 (tick, key) → 屏幕坐标：纵向卷帘时转置，横向量化口径不变。
+fn tick_key_pos(root: &Editor, is_vertical: bool, tick: f32, key: u16) -> Point {
+    if is_vertical {
+        root.tick_key_to_pos(tick, key)
+    } else {
+        let x = root.tick_to_x(tick);
+        let y = root.key_to_y(key);
+        Point::new(x, y)
+    }
+}
+
+/// 计算当前吸附的 (tick, key)：鼠标移动时重算量化目标，否则沿用当前值。
+fn selection_box_snapped(
+    root: &Editor,
+    mouse_pos: Option<Point>,
+    current_tick: f32,
+    current_key: u16,
+) -> (f32, u16) {
+    // 计算弹簧目标位置
+    // 弹簧目标 = 选框的**移动端**（与 `Selecting.current_tick` 同源）。
+    //
+    // 历史注释曾要求「目标 = 鼠标精确 tick 位置（不吸附）」；自框选 X 向
+    // 改为**单元覆盖式量化**后，移动端是量化后的单元外沿，动画目标必须
+    // 走同一量化，否则弹簧会收敛到鼠标像素位置 → 动画帧内「看到的框」
+    // 与「命中的框」不一致，且视觉上丢失量化效果。
+    // 取 `marquee_edges(..).1` 即移动端（方向保持语义下与 current_tick 相等）。
+    let snapped_tick = if let Some(pos) = mouse_pos {
+        let mouse_tick = root.pos_to_tick(pos);
+        match root.selection_ui.marquee_anchor() {
+            Some(anchor) => root.marquee_edges(anchor, mouse_tick).1,
+            None => mouse_tick,
+        }
+    } else {
+        current_tick
+    };
+    let snapped_key = if let Some(pos) = mouse_pos {
+        root.pos_to_key(pos)
+    } else {
+        current_key
+    };
+    (snapped_tick, snapped_key)
 }

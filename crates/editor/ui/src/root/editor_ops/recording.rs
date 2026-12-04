@@ -31,7 +31,7 @@ impl Root {
             Some(api) => api,
             None => {
                 tracing::warn!("录制: MIDI API 未初始化，无法录制");
-                self.report_recording_error(tr!("MIDI 输入 API 未初始化，无法录制"));
+                report_recording_error(self, tr!("MIDI 输入 API 未初始化，无法录制"));
                 self.toolbar.is_recording = false;
                 return;
             }
@@ -41,7 +41,7 @@ impl Root {
             Ok(inputs) => inputs,
             Err(e) => {
                 tracing::error!("录制: 获取输入设备失败: {}", e);
-                self.report_recording_error(trf!("获取 MIDI 输入设备失败：{e}", e = e));
+                report_recording_error(self, trf!("获取 MIDI 输入设备失败：{e}", e = e));
                 self.toolbar.is_recording = false;
                 return;
             }
@@ -49,7 +49,7 @@ impl Root {
 
         if inputs.is_empty() {
             tracing::warn!("录制: 没有可用的 MIDI 输入设备");
-            self.report_recording_error(tr!("未找到可用的 MIDI 输入设备"));
+            report_recording_error(self, tr!("未找到可用的 MIDI 输入设备"));
             self.toolbar.is_recording = false;
             return;
         }
@@ -94,17 +94,10 @@ impl Root {
             }
             Err(e) => {
                 tracing::error!("录制: 打开输入设备 #{} 失败: {}", device_id, e);
-                self.report_recording_error(trf!("无法打开 MIDI 输入设备：{e}", e = e));
+                report_recording_error(self, trf!("无法打开 MIDI 输入设备：{e}", e = e));
                 self.toolbar.is_recording = false;
             }
         }
-    }
-
-    /// 录制失败必须用户可见（工具栏按钮已复位，不能只留一行日志）。
-    fn report_recording_error(&mut self, message: impl Into<String>) {
-        let message = message.into();
-        self.statusbar.set_status_message(Some(message.clone()));
-        self.toast.push(ToastLevel::Error, message);
     }
 
     /// 停止录制
@@ -212,10 +205,10 @@ impl Root {
 
             match msg_type {
                 STATUS_NOTE_ON if velocity > 0 => {
-                    notes_changed |= self.handle_midi_note_on(key, velocity, current_tick);
+                    notes_changed |= handle_midi_note_on(self, key, velocity, current_tick);
                 }
                 STATUS_NOTE_OFF | STATUS_NOTE_ON => {
-                    notes_changed |= self.handle_midi_note_off(key, current_tick);
+                    notes_changed |= handle_midi_note_off(self, key, current_tick);
                 }
                 _ => {}
             }
@@ -224,93 +217,6 @@ impl Root {
         if notes_changed {
             self.editor.mark_notes_changed();
         }
-    }
-
-    /// 处理 MIDI NoteOn 事件：在当前位置创建音符
-    fn handle_midi_note_on(&mut self, key: u8, velocity: u8, tick: f32) -> bool {
-        // 避免同一按键重复 NoteOn（连奏时可能发生）
-        if self.recording.pending_notes.contains_key(&key) {
-            return false;
-        }
-
-        let note = Note::from_raw(tick, key as u16, 0.0, velocity, 0);
-
-        // 2026-08 单一权威源：直接写入 document 当前轨（track_notes 缓存已删除）
-        let track_idx = self.editor.editor_state.data.current_track;
-        if !self.editor.editor_state.data.insert_note(track_idx, note) {
-            // 音轨不存在（无 document）→ 录制失败
-            tracing::warn!("录制: document 不存在，无法写入音符");
-            return false;
-        }
-        // insert_note 按 start_tick 稳定插入（不一定是末尾），
-        // 通过 key + tick 定位新音符的实际索引，供 NoteOff 更新长度
-        let note_idx = self
-            .editor
-            .editor_state
-            .data
-            .current_track_notes()
-            .iter()
-            .position(|n| n.key == key && (n.start_tick as f32 - tick).abs() < 1.0)
-            .unwrap_or_else(|| {
-                self.editor
-                    .editor_state
-                    .data
-                    .current_track_note_count()
-                    .saturating_sub(1)
-            });
-        self.recording.pending_notes.insert(key, note_idx);
-
-        tracing::debug!(
-            "录制: NoteOn key={}, velocity={}, tick={:.2}, idx={}",
-            key,
-            velocity,
-            tick,
-            note_idx
-        );
-        true
-    }
-
-    /// 处理 MIDI NoteOff 事件：更新对应音符的长度
-    fn handle_midi_note_off(&mut self, key: u8, tick: f32) -> bool {
-        let note_idx = match self.recording.pending_notes.remove(&key) {
-            Some(idx) => idx,
-            None => return false,
-        };
-
-        // 2026-08 单一权威源：从 document 读取并更新（track_notes 缓存已删除）
-        let track_idx = self.editor.editor_state.data.current_track;
-        let Some(note) = self
-            .editor
-            .editor_state
-            .data
-            .current_track_notes()
-            .get(note_idx)
-        else {
-            return false;
-        };
-        // NoteEvent 为 Copy：先取值再写回，避免借用冲突
-        let note_copy = *note;
-        let length = (tick - note_copy.start_tick as f32).max(1.0);
-        self.editor.editor_state.data.update_note(
-            track_idx,
-            note_idx,
-            Note::from_raw(
-                note_copy.start_tick as f32,
-                note_copy.key as u16,
-                length,
-                note_copy.velocity,
-                note_copy.channel,
-            ),
-        );
-
-        tracing::debug!(
-            "录制: NoteOff key={}, tick={:.2}, length={:.2}, idx={}",
-            key,
-            tick,
-            length,
-            note_idx
-        );
-        true
     }
 
     /// 设置 MIDI API（供外部调用，如 MidiManager 初始化完成后）。
@@ -333,4 +239,98 @@ impl Root {
     pub fn recording_state_mut(&mut self) -> &mut RecordingState {
         &mut self.recording
     }
+}
+
+/// 录制失败必须用户可见（工具栏按钮已复位，不能只留一行日志）。
+fn report_recording_error(root: &mut Root, message: impl Into<String>) {
+    let message = message.into();
+    root.statusbar.set_status_message(Some(message.clone()));
+    root.toast.push(ToastLevel::Error, message);
+}
+
+/// 处理 MIDI NoteOn 事件：在当前位置创建音符
+fn handle_midi_note_on(root: &mut Root, key: u8, velocity: u8, tick: f32) -> bool {
+    // 避免同一按键重复 NoteOn（连奏时可能发生）
+    if root.recording.pending_notes.contains_key(&key) {
+        return false;
+    }
+
+    let note = Note::from_raw(tick, key as u16, 0.0, velocity, 0);
+
+    // 2026-08 单一权威源：直接写入 document 当前轨（track_notes 缓存已删除）
+    let track_idx = root.editor.editor_state.data.current_track;
+    if !root.editor.editor_state.data.insert_note(track_idx, note) {
+        // 音轨不存在（无 document）→ 录制失败
+        tracing::warn!("录制: document 不存在，无法写入音符");
+        return false;
+    }
+    // insert_note 按 start_tick 稳定插入（不一定是末尾），
+    // 通过 key + tick 定位新音符的实际索引，供 NoteOff 更新长度
+    let note_idx = root
+        .editor
+        .editor_state
+        .data
+        .current_track_notes()
+        .iter()
+        .position(|n| n.key == key && (n.start_tick as f32 - tick).abs() < 1.0)
+        .unwrap_or_else(|| {
+            root.editor
+                .editor_state
+                .data
+                .current_track_note_count()
+                .saturating_sub(1)
+        });
+    root.recording.pending_notes.insert(key, note_idx);
+
+    tracing::debug!(
+        "录制: NoteOn key={}, velocity={}, tick={:.2}, idx={}",
+        key,
+        velocity,
+        tick,
+        note_idx
+    );
+    true
+}
+
+/// 处理 MIDI NoteOff 事件：更新对应音符的长度
+fn handle_midi_note_off(root: &mut Root, key: u8, tick: f32) -> bool {
+    let note_idx = match root.recording.pending_notes.remove(&key) {
+        Some(idx) => idx,
+        None => return false,
+    };
+
+    // 2026-08 单一权威源：从 document 读取并更新（track_notes 缓存已删除）
+    let track_idx = root.editor.editor_state.data.current_track;
+    let Some(note) = root
+        .editor
+        .editor_state
+        .data
+        .current_track_notes()
+        .get(note_idx)
+    else {
+        return false;
+    };
+    // NoteEvent 为 Copy：先取值再写回，避免借用冲突
+    let note_copy = *note;
+    let length = (tick - note_copy.start_tick as f32).max(1.0);
+    root.editor.editor_state.data.update_note(
+        track_idx,
+        note_idx,
+        Note::from_raw(
+            note_copy.start_tick as f32,
+            note_copy.key as u16,
+            length,
+            note_copy.velocity,
+            note_copy.channel,
+        ),
+    );
+
+    tracing::debug!(
+        "录制: NoteOff key={}, tick={:.2}, length={:.2}, idx={}",
+        key,
+        tick,
+        length,
+        note_idx
+    );
+    true
 }

@@ -7,31 +7,6 @@ use crate::host::Host;
 use crate::message;
 
 impl Host {
-    // ─── handle_events 子方法 ────────────────────────────────────────
-    fn handle_resized_event(&mut self) {
-        // 最大化/还原时设置保护标志，防止路由被意外切换
-        // 后续在 process_frame_preparation 中清除
-        self.root.window_resize_guard = true;
-        self.route_message(message::Window::maximized(
-            self.window_ctx.window.is_maximized(),
-        ));
-    }
-
-    fn handle_focused_event(&mut self, focused: bool) {
-        if !focused {
-            // 失焦时 IME 状态可能收不到 Disabled（系统直接切走焦点），主动复位，
-            // 否则回到窗口后裸字母快捷键会一直失效。
-            self.ime_active = false;
-            // 失焦时 Ctrl / Shift 的 Released 都可能收不到：主工具与工具栏都不能残留约束态。
-            // 画布侧由 dispatch_canvas_focus_lost 清 state，窗口侧由 Root 清 Editor/Toolbar。
-            self.root.clear_modifiers_on_focus_lost();
-            self.dispatch_canvas_focus_lost();
-        }
-        // 重新获得焦点后的光标由 `egui-winit` 自己处理：指针离开窗口时它会丢弃
-        // 光标缓存，下一帧重新应用，宿主不再维护第二份 `applied_cursor`。
-        self.route_message(message::Window::focused(focused));
-    }
-
     // ─── handle_events 主入口 ────────────────────────────────────────
 
     /// 处理窗口事件
@@ -48,8 +23,8 @@ impl Host {
         use winit::event::WindowEvent::*;
 
         match &event {
-            Resized(_) => self.handle_resized_event(),
-            Focused(r) => self.handle_focused_event(*r),
+            Resized(_) => handle_resized_event(self),
+            Focused(r) => handle_focused_event(self, *r),
             CursorEntered { .. } => {
                 // 光标重新进入窗口：`egui-winit` 在指针离开时会重置缓存，
                 // 下一帧自然重应用；宿主不再需要额外的光标缓存。
@@ -136,4 +111,29 @@ impl Host {
         // 只有定时唤醒这一帧能把它判出来。
         self.poll_touch_long_press();
     }
+}
+
+// ─── handle_events 子方法 ────────────────────────────────────────
+fn handle_resized_event(root: &mut Host) {
+    // 最大化/还原时设置保护标志，防止路由被意外切换
+    // 后续在 process_frame_preparation 中清除
+    root.root.window_resize_guard = true;
+    root.route_message(message::Window::maximized(
+        root.window_ctx.window.is_maximized(),
+    ));
+}
+
+fn handle_focused_event(root: &mut Host, focused: bool) {
+    if !focused {
+        // 失焦时 IME 状态可能收不到 Disabled（系统直接切走焦点），主动复位，
+        // 否则回到窗口后裸字母快捷键会一直失效。
+        root.ime_active = false;
+        // 失焦时 Ctrl / Shift 的 Released 都可能收不到：主工具与工具栏都不能残留约束态。
+        // 画布侧由 dispatch_canvas_focus_lost 清 state，窗口侧由 Root 清 Editor/Toolbar。
+        root.root.clear_modifiers_on_focus_lost();
+        root.dispatch_canvas_focus_lost();
+    }
+    // 重新获得焦点后的光标由 `egui-winit` 自己处理：指针离开窗口时它会丢弃
+    // 光标缓存，下一帧重新应用，宿主不再维护第二份 `applied_cursor`。
+    root.route_message(message::Window::focused(focused));
 }

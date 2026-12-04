@@ -19,7 +19,7 @@ impl Host {
     /// 纵向卷帘（布局不同，尚未迁移）与走带之外的特殊视图保持原样：返回
     /// `None` 时不写回，几何沿用上一帧 / 上一代 旧值。
     pub(crate) fn sync_canvas_bounds(&mut self, _model: &ChromeModel, window_area: egui::Rect) {
-        let Some((offset, size)) = self.canvas_geometry(window_area) else {
+        let Some((offset, size)) = canvas_geometry(self, window_area) else {
             return;
         };
 
@@ -36,62 +36,6 @@ impl Host {
             offset: Point2::new(offset.0, offset.1),
             size: Size2::new(size.0, size.1),
         });
-    }
-
-    /// 本帧画布 `(offset, size)`；无法确定时返回 `None`。
-    ///
-    /// `size` 已扣掉左/右侧栏（含图标列与展开面板）和滚动条，是画布可见
-    /// 宽度的唯一权威：`Root::canvas_overlay_clip` 等覆盖层裁剪必须以此为准，
-    /// 不得再按侧栏宽度二次扣减（否则右侧覆盖层会被裁窄一个侧栏宽度）。
-    fn canvas_geometry(&self, window_area: egui::Rect) -> Option<((f32, f32), (f32, f32))> {
-        if self.root.is_arrangement_mode() {
-            let geometry = crate::host::render::arrangement_geometry::arrangement_canvas_geometry(
-                window_area.width(),
-                window_area.height(),
-                self.root.sidebar.width() as f32,
-                self.root.toolbar.height(),
-                if cfg!(target_os = "macos") { 0.0 } else { 30.0 },
-            );
-            return Some((
-                (geometry.offset.x, geometry.offset.y),
-                (geometry.size.x, geometry.size.y),
-            ));
-        }
-
-        // insets 与 `Root::egui_piano_roll_model` 完全同源（见 `egui_chrome.rs`）。
-        let sidebar = &self.root.sidebar;
-        let left = 48.0
-            + if sidebar.panel_visible {
-                sidebar.panel_width
-            } else {
-                0.0
-            };
-        let right = if self.root.right_sidebar_visible() {
-            48.0 + if self.root.right_sidebar.panel_visible {
-                self.root.right_sidebar.panel_width
-            } else {
-                0.0
-            }
-        } else {
-            0.0
-        };
-        let top = (if cfg!(target_os = "macos") && self.root.settings.synth.use_native_titlebar {
-            0.0
-        } else {
-            layout::TITLEBAR_H
-        }) + self.root.toolbar.height;
-        let bottom = layout::STATUSBAR_H
-            + if sidebar.automation_panel_visible {
-                self.root.visual.velocity_panel_height
-            } else {
-                0.0
-            };
-
-        // 卷帘区（横向 / 纵向同布局）在两条滚动条内侧：与 上一代
-        // `column![row![canvas, vscroll], hscroll]` 一致，两条 20px 都要扣掉。
-        let width = (window_area.width() - left - right - layout::SCROLLBAR).max(1.0);
-        let height = (window_area.height() - top - bottom - layout::SCROLLBAR).max(1.0);
-        Some(((left, top), (width, height)))
     }
 
     /// 本帧画布命中模型：画布矩形 + 该处应有的光标。
@@ -116,4 +60,60 @@ impl Host {
             cursor,
         })
     }
+}
+
+/// 本帧画布 `(offset, size)`；无法确定时返回 `None`。
+///
+/// `size` 已扣掉左/右侧栏（含图标列与展开面板）和滚动条，是画布可见
+/// 宽度的唯一权威：`Root::canvas_overlay_clip` 等覆盖层裁剪必须以此为准，
+/// 不得再按侧栏宽度二次扣减（否则右侧覆盖层会被裁窄一个侧栏宽度）。
+fn canvas_geometry(root: &Host, window_area: egui::Rect) -> Option<((f32, f32), (f32, f32))> {
+    if root.root.is_arrangement_mode() {
+        let geometry = crate::host::render::arrangement_geometry::arrangement_canvas_geometry(
+            window_area.width(),
+            window_area.height(),
+            root.root.sidebar.width() as f32,
+            root.root.toolbar.height(),
+            if cfg!(target_os = "macos") { 0.0 } else { 30.0 },
+        );
+        return Some((
+            (geometry.offset.x, geometry.offset.y),
+            (geometry.size.x, geometry.size.y),
+        ));
+    }
+
+    // insets 与 `Root::egui_piano_roll_model` 完全同源（见 `egui_chrome.rs`）。
+    let sidebar = &root.root.sidebar;
+    let left = 48.0
+        + if sidebar.panel_visible {
+            sidebar.panel_width
+        } else {
+            0.0
+        };
+    let right = if root.root.right_sidebar_visible() {
+        48.0 + if root.root.right_sidebar.panel_visible {
+            root.root.right_sidebar.panel_width
+        } else {
+            0.0
+        }
+    } else {
+        0.0
+    };
+    let top = (if cfg!(target_os = "macos") && root.root.settings.synth.use_native_titlebar {
+        0.0
+    } else {
+        layout::TITLEBAR_H
+    }) + root.root.toolbar.height;
+    let bottom = layout::STATUSBAR_H
+        + if sidebar.automation_panel_visible {
+            root.root.visual.velocity_panel_height
+        } else {
+            0.0
+        };
+
+    // 卷帘区（横向 / 纵向同布局）在两条滚动条内侧：与 上一代
+    // `column![row![canvas, vscroll], hscroll]` 一致，两条 20px 都要扣掉。
+    let width = (window_area.width() - left - right - layout::SCROLLBAR).max(1.0);
+    let height = (window_area.height() - top - bottom - layout::SCROLLBAR).max(1.0);
+    Some(((left, top), (width, height)))
 }

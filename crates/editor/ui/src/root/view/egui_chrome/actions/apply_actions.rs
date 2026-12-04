@@ -72,8 +72,8 @@ impl Root {
             shape_canvas: Vec::new(),
             canvas_rect: shape_canvas_rect(self, logical),
         };
-        self.plan_egui_blurs(&mut actions, &mut plan);
-        self.plan_egui_before_canvas(actions, logical, &mut plan);
+        plan_egui_blurs(self, &mut actions, &mut plan);
+        plan_egui_before_canvas(self, actions, logical, &mut plan);
         plan
     }
 
@@ -107,314 +107,6 @@ impl Root {
             applied += 1;
         }
         applied
-    }
-
-    /// 输入框失焦与通知：必须抢在其它动作之前收口。
-    fn plan_egui_blurs(&self, actions: &mut ShellActions, plan: &mut EguiPlan) {
-        if let Some(blur) = actions.dashboard_blur.take() {
-            plan.messages
-                .push(plan_dashboard_blur(self, blur.field, blur.outcome));
-        }
-        if let Some(blur) = actions.sidebar_rename_blur.take() {
-            plan.messages
-                .extend(self.sidebar_rename_blur_messages(blur));
-        }
-        if let Some(lumino_ui_egui::chrome::toast::ToastAction::Dismiss(id)) = actions.toast.take()
-        {
-            plan.toast_dismiss = Some(id);
-        }
-    }
-
-    /// 画布动作之前的通道（工具栏 / 菜单 / 对话框）。
-    fn plan_egui_before_canvas(
-        &self,
-        mut actions: ShellActions,
-        logical: egui::Vec2,
-        plan: &mut EguiPlan,
-    ) {
-        push_always!(self, actions, plan, titlebar, titlebar_action_message);
-        push_always!(
-            self,
-            actions,
-            plan,
-            first_screen,
-            first_screen_action_message
-        );
-        push_always!(
-            self,
-            actions,
-            plan,
-            piano_roll_menu,
-            piano_roll_context_menu_message
-        );
-        push_always!(self, actions, plan, editor_buttons, editor_button_message);
-        push_always!(self, actions, plan, bend_buttons, bend_button_message);
-        push_always!(self, actions, plan, text_tool, text_tool_message);
-        push_always!(self, actions, plan, velocity_panel, velocity_panel_message);
-        if let Some(directed) = actions.scrollbar.take() {
-            let message = match (directed.vertical, directed.action) {
-                (true, ScrollbarAction::Scroll(y)) => Message::ScrollbarScrolledY(y),
-                (false, ScrollbarAction::Scroll(x)) => Message::ScrollbarScrolled(x),
-                (true, ScrollbarAction::Zoom { zoom, fixed_ratio }) => {
-                    Message::ZoomYChanged { zoom, fixed_ratio }
-                }
-                (false, ScrollbarAction::Zoom { zoom, fixed_ratio }) => {
-                    Message::ZoomXChanged { zoom, fixed_ratio }
-                }
-            };
-            plan.messages.push(message);
-        }
-        push_option!(self, actions, plan, menu, menu_action_message);
-        push_option_ref!(self, actions, plan, dialog, save_confirm_action_message);
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            project,
-            project_settings_action_message
-        );
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            port_soundfonts,
-            port_soundfonts_action_message
-        );
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            port_soundfonts_unsupported,
-            port_soundfonts_unsupported_action_message
-        );
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            autosave,
-            autosave_recover_action_message
-        );
-        push_option_ref!(self, actions, plan, history, history_action_message);
-        push_option_ref!(self, actions, plan, batch_edit, batch_edit_action_message);
-        plan.shape_canvas = std::mem::take(&mut actions.shape_canvas);
-        self.plan_egui_after_canvas(&mut actions, logical, plan);
-    }
-
-    /// 画布动作之后的通道（面板 / 列表 / 独立对话框）。
-    fn plan_egui_after_canvas(
-        &self,
-        actions: &mut ShellActions,
-        logical: egui::Vec2,
-        plan: &mut EguiPlan,
-    ) {
-        self.plan_egui_after_canvas_chrome(actions, plan);
-        self.plan_egui_after_canvas_timeline(actions, plan);
-        self.plan_egui_after_canvas_dialogs(actions, plan);
-        self.plan_egui_after_canvas_prefs(actions, plan);
-        self.plan_egui_after_canvas_toolbar(actions, logical, plan);
-    }
-
-    /// 常驻控件：帮助提示 / 侧边栏 / 状态栏 / 遮罩面板 / 素材与 BPM 输入。
-    fn plan_egui_after_canvas_chrome(&self, actions: &mut ShellActions, plan: &mut EguiPlan) {
-        push_always!(self, actions, plan, help_tip, help_tip_action_message);
-        push_option!(
-            self,
-            actions,
-            plan,
-            sidebar_menu,
-            sidebar_menu_action_message
-        );
-        push_always!(
-            self,
-            actions,
-            plan,
-            sidebar_panel,
-            sidebar_panel_action_message
-        );
-        push_always!(self, actions, plan, statusbar, statusbar_action_message);
-        push_always!(self, actions, plan, mask_panel, mask_panel_action_message);
-        push_always!(
-            self,
-            actions,
-            plan,
-            material_delete,
-            material_delete_action_message
-        );
-        push_always!(
-            self,
-            actions,
-            plan,
-            tempo_max_bpm,
-            tempo_max_bpm_action_message
-        );
-    }
-
-    /// 混音台 / 视频时间轴 / 走带泳道 / 侧边栏路由。
-    fn plan_egui_after_canvas_timeline(&self, actions: &mut ShellActions, plan: &mut EguiPlan) {
-        for action in std::mem::take(&mut actions.mixer) {
-            if self.state.dialog_type == DialogType::Mixer {
-                plan.mixer_dialog.push(action);
-            } else if let Some(message) = self.mixer_action_message(&action) {
-                plan.messages.push(message);
-            }
-        }
-        for action in std::mem::take(&mut actions.video_timeline) {
-            let message =
-                self.video_timeline_action_message(&action, self.state.video_clip.preview_width);
-            plan.messages.push(message);
-        }
-        for action in std::mem::take(&mut actions.lane) {
-            let message = self.lane_action_message(&action);
-            plan.messages.push(message);
-        }
-        push_option_ref!(self, actions, plan, arrangement, arrangement_action_message);
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            video_overlay,
-            video_overlay_action_message
-        );
-        plan_sidebar_route(actions.sidebar_route.take(), &mut plan.messages);
-    }
-
-    /// 导出 / 形状抽屉 / 云浏览 / 协作 / 素材恢复类对话框。
-    fn plan_egui_after_canvas_dialogs(&self, actions: &mut ShellActions, plan: &mut EguiPlan) {
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            video_export,
-            video_export_action_message
-        );
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            shape_drawer,
-            shape_drawer_action_message
-        );
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            cloud_browser,
-            cloud_browser_action_message
-        );
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            collaboration,
-            collaboration_action_message
-        );
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            recover_track,
-            recover_track_action_message
-        );
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            brush_settings,
-            brush_settings_action_message
-        );
-    }
-
-    /// 加载确认 / 设置 / 帮助 / 精度类对话框。
-    fn plan_egui_after_canvas_prefs(&self, actions: &mut ShellActions, plan: &mut EguiPlan) {
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            load_confirm,
-            load_confirm_action_message
-        );
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            audio_export,
-            audio_export_action_message
-        );
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            draw_settings,
-            draw_settings_action_message
-        );
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            memory_monitor,
-            memory_monitor_action_message
-        );
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            cloud_connect,
-            cloud_connect_action_message
-        );
-        push_option_ref!(self, actions, plan, help, help_action_message);
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            custom_precision,
-            custom_precision_action_message
-        );
-        push_option_ref!(
-            self,
-            actions,
-            plan,
-            speed_change,
-            speed_change_action_message
-        );
-        push_option_ref!(self, actions, plan, settings, settings_action_message);
-        push_option_ref!(self, actions, plan, panel, right_sidebar_action_message);
-    }
-
-    /// 工具栏溢出与设备检查覆盖窗。
-    fn plan_egui_after_canvas_toolbar(
-        &self,
-        actions: &mut ShellActions,
-        logical: egui::Vec2,
-        plan: &mut EguiPlan,
-    ) {
-        if let Some(action) = actions.toolbar.take() {
-            let message = match &action {
-                lumino_ui_egui::chrome::ToolbarAction::OverflowItem(index) => {
-                    self.overflow_action_message(*index, logical.x)
-                }
-                other => self.toolbar_action_message(other),
-            };
-            if let Some(message) = message {
-                plan.messages.push(message);
-            }
-        }
-        if let Some(action) = actions.overlay_window.take() {
-            use lumino_ui_egui::overlay_window::OverlayWindowAction;
-            let message = match action {
-                OverlayWindowAction::SuppressToggled => {
-                    crate::window::Event::device_warning_suppress_toggled(true)
-                }
-                OverlayWindowAction::Quit => crate::window::Event::device_warning_actioned(
-                    crate::window::DeviceWarningAction::Quit,
-                ),
-                OverlayWindowAction::Continue { suppress } => {
-                    crate::window::Event::device_warning_actioned(
-                        crate::window::DeviceWarningAction::Continue { suppress },
-                    )
-                }
-            };
-            plan.messages.push(message);
-        }
     }
 }
 
@@ -483,6 +175,313 @@ fn plan_sidebar_route(route: Option<SidebarRoute>, messages: &mut Vec<Message>) 
         }
     };
     messages.push(Message::Sidebar(event));
+}
+
+/// 输入框失焦与通知：必须抢在其它动作之前收口。
+fn plan_egui_blurs(root: &Root, actions: &mut ShellActions, plan: &mut EguiPlan) {
+    if let Some(blur) = actions.dashboard_blur.take() {
+        plan.messages
+            .push(plan_dashboard_blur(root, blur.field, blur.outcome));
+    }
+    if let Some(blur) = actions.sidebar_rename_blur.take() {
+        plan.messages
+            .extend(root.sidebar_rename_blur_messages(blur));
+    }
+    if let Some(lumino_ui_egui::chrome::toast::ToastAction::Dismiss(id)) = actions.toast.take() {
+        plan.toast_dismiss = Some(id);
+    }
+}
+
+/// 画布动作之前的通道（工具栏 / 菜单 / 对话框）。
+fn plan_egui_before_canvas(
+    root: &Root,
+    mut actions: ShellActions,
+    logical: egui::Vec2,
+    plan: &mut EguiPlan,
+) {
+    push_always!(root, actions, plan, titlebar, titlebar_action_message);
+    push_always!(
+        root,
+        actions,
+        plan,
+        first_screen,
+        first_screen_action_message
+    );
+    push_always!(
+        root,
+        actions,
+        plan,
+        piano_roll_menu,
+        piano_roll_context_menu_message
+    );
+    push_always!(root, actions, plan, editor_buttons, editor_button_message);
+    push_always!(root, actions, plan, bend_buttons, bend_button_message);
+    push_always!(root, actions, plan, text_tool, text_tool_message);
+    push_always!(root, actions, plan, velocity_panel, velocity_panel_message);
+    if let Some(directed) = actions.scrollbar.take() {
+        let message = match (directed.vertical, directed.action) {
+            (true, ScrollbarAction::Scroll(y)) => Message::ScrollbarScrolledY(y),
+            (false, ScrollbarAction::Scroll(x)) => Message::ScrollbarScrolled(x),
+            (true, ScrollbarAction::Zoom { zoom, fixed_ratio }) => {
+                Message::ZoomYChanged { zoom, fixed_ratio }
+            }
+            (false, ScrollbarAction::Zoom { zoom, fixed_ratio }) => {
+                Message::ZoomXChanged { zoom, fixed_ratio }
+            }
+        };
+        plan.messages.push(message);
+    }
+    push_option!(root, actions, plan, menu, menu_action_message);
+    push_option_ref!(root, actions, plan, dialog, save_confirm_action_message);
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        project,
+        project_settings_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        port_soundfonts,
+        port_soundfonts_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        port_soundfonts_unsupported,
+        port_soundfonts_unsupported_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        autosave,
+        autosave_recover_action_message
+    );
+    push_option_ref!(root, actions, plan, history, history_action_message);
+    push_option_ref!(root, actions, plan, batch_edit, batch_edit_action_message);
+    plan.shape_canvas = std::mem::take(&mut actions.shape_canvas);
+    plan_egui_after_canvas(root, &mut actions, logical, plan);
+}
+
+/// 画布动作之后的通道（面板 / 列表 / 独立对话框）。
+fn plan_egui_after_canvas(
+    root: &Root,
+    actions: &mut ShellActions,
+    logical: egui::Vec2,
+    plan: &mut EguiPlan,
+) {
+    plan_egui_after_canvas_chrome(root, actions, plan);
+    plan_egui_after_canvas_timeline(root, actions, plan);
+    plan_egui_after_canvas_dialogs(root, actions, plan);
+    plan_egui_after_canvas_prefs(root, actions, plan);
+    plan_egui_after_canvas_toolbar(root, actions, logical, plan);
+}
+
+/// 常驻控件：帮助提示 / 侧边栏 / 状态栏 / 遮罩面板 / 素材与 BPM 输入。
+fn plan_egui_after_canvas_chrome(root: &Root, actions: &mut ShellActions, plan: &mut EguiPlan) {
+    push_always!(root, actions, plan, help_tip, help_tip_action_message);
+    push_option!(
+        root,
+        actions,
+        plan,
+        sidebar_menu,
+        sidebar_menu_action_message
+    );
+    push_always!(
+        root,
+        actions,
+        plan,
+        sidebar_panel,
+        sidebar_panel_action_message
+    );
+    push_always!(root, actions, plan, statusbar, statusbar_action_message);
+    push_always!(root, actions, plan, mask_panel, mask_panel_action_message);
+    push_always!(
+        root,
+        actions,
+        plan,
+        material_delete,
+        material_delete_action_message
+    );
+    push_always!(
+        root,
+        actions,
+        plan,
+        tempo_max_bpm,
+        tempo_max_bpm_action_message
+    );
+}
+
+/// 混音台 / 视频时间轴 / 走带泳道 / 侧边栏路由。
+fn plan_egui_after_canvas_timeline(root: &Root, actions: &mut ShellActions, plan: &mut EguiPlan) {
+    for action in std::mem::take(&mut actions.mixer) {
+        if root.state.dialog_type == DialogType::Mixer {
+            plan.mixer_dialog.push(action);
+        } else if let Some(message) = root.mixer_action_message(&action) {
+            plan.messages.push(message);
+        }
+    }
+    for action in std::mem::take(&mut actions.video_timeline) {
+        let message =
+            root.video_timeline_action_message(&action, root.state.video_clip.preview_width);
+        plan.messages.push(message);
+    }
+    for action in std::mem::take(&mut actions.lane) {
+        let message = root.lane_action_message(&action);
+        plan.messages.push(message);
+    }
+    push_option_ref!(root, actions, plan, arrangement, arrangement_action_message);
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        video_overlay,
+        video_overlay_action_message
+    );
+    plan_sidebar_route(actions.sidebar_route.take(), &mut plan.messages);
+}
+
+/// 导出 / 形状抽屉 / 云浏览 / 协作 / 素材恢复类对话框。
+fn plan_egui_after_canvas_dialogs(root: &Root, actions: &mut ShellActions, plan: &mut EguiPlan) {
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        video_export,
+        video_export_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        shape_drawer,
+        shape_drawer_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        cloud_browser,
+        cloud_browser_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        collaboration,
+        collaboration_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        recover_track,
+        recover_track_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        brush_settings,
+        brush_settings_action_message
+    );
+}
+
+/// 加载确认 / 设置 / 帮助 / 精度类对话框。
+fn plan_egui_after_canvas_prefs(root: &Root, actions: &mut ShellActions, plan: &mut EguiPlan) {
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        load_confirm,
+        load_confirm_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        audio_export,
+        audio_export_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        draw_settings,
+        draw_settings_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        memory_monitor,
+        memory_monitor_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        cloud_connect,
+        cloud_connect_action_message
+    );
+    push_option_ref!(root, actions, plan, help, help_action_message);
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        custom_precision,
+        custom_precision_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
+        speed_change,
+        speed_change_action_message
+    );
+    push_option_ref!(root, actions, plan, settings, settings_action_message);
+    push_option_ref!(root, actions, plan, panel, right_sidebar_action_message);
+}
+
+/// 工具栏溢出与设备检查覆盖窗。
+fn plan_egui_after_canvas_toolbar(
+    root: &Root,
+    actions: &mut ShellActions,
+    logical: egui::Vec2,
+    plan: &mut EguiPlan,
+) {
+    if let Some(action) = actions.toolbar.take() {
+        let message = match &action {
+            lumino_ui_egui::chrome::ToolbarAction::OverflowItem(index) => {
+                root.overflow_action_message(*index, logical.x)
+            }
+            other => root.toolbar_action_message(other),
+        };
+        if let Some(message) = message {
+            plan.messages.push(message);
+        }
+    }
+    if let Some(action) = actions.overlay_window.take() {
+        use lumino_ui_egui::overlay_window::OverlayWindowAction;
+        let message = match action {
+            OverlayWindowAction::SuppressToggled => {
+                crate::window::Event::device_warning_suppress_toggled(true)
+            }
+            OverlayWindowAction::Quit => crate::window::Event::device_warning_actioned(
+                crate::window::DeviceWarningAction::Quit,
+            ),
+            OverlayWindowAction::Continue { suppress } => {
+                crate::window::Event::device_warning_actioned(
+                    crate::window::DeviceWarningAction::Continue { suppress },
+                )
+            }
+        };
+        plan.messages.push(message);
+    }
 }
 
 #[cfg(test)]

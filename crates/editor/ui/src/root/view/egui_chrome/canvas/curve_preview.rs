@@ -68,7 +68,7 @@ impl Root {
             }
         }
 
-        let layers = self.curve_path_layers(line, &to_point, &to_rect);
+        let layers = curve_path_layers(self, line, &to_point, &to_rect);
 
         let model = CurvePreviewModel {
             clip: self.canvas_overlay_clip(),
@@ -87,89 +87,89 @@ impl Root {
         }
         model
     }
+}
 
-    /// 遍历 `line.paths`，产出段 / 产物块 / 控制柄 / 锚点。
-    ///
-    /// `to_point` / `to_rect` 由调用方传入，保证与填充预览共用同一份坐标换算。
-    fn curve_path_layers(
-        &self,
-        line: &lumino_editor_state::LineToolState,
-        to_point: &impl Fn((f32, f32)) -> egui::Pos2,
-        to_rect: &impl Fn(f32, f32, f32) -> egui::Rect,
-    ) -> CurvePathLayers {
-        let editor = &self.editor;
-        let selected = line.selected_anchor();
-        let show_handles = editor.editor_state.current_tool() == Tool::Curve;
-        let mut segments = Vec::new();
-        let mut blocks = Vec::new();
-        let mut connectors = Vec::new();
-        let mut handles = Vec::new();
-        let mut anchors = Vec::new();
+/// 遍历 `line.paths`，产出段 / 产物块 / 控制柄 / 锚点。
+///
+/// `to_point` / `to_rect` 由调用方传入，保证与填充预览共用同一份坐标换算。
+fn curve_path_layers(
+    root: &Root,
+    line: &lumino_editor_state::LineToolState,
+    to_point: &impl Fn((f32, f32)) -> egui::Pos2,
+    to_rect: &impl Fn(f32, f32, f32) -> egui::Rect,
+) -> CurvePathLayers {
+    let editor = &root.editor;
+    let selected = line.selected_anchor();
+    let show_handles = editor.editor_state.current_tool() == Tool::Curve;
+    let mut segments = Vec::new();
+    let mut blocks = Vec::new();
+    let mut connectors = Vec::new();
+    let mut handles = Vec::new();
+    let mut anchors = Vec::new();
 
-        for (pi, path) in line.paths.iter().enumerate() {
-            // 圆弧模式：与 √ 产物同源的采样折线（圆心在锚点外，不能画贝塞尔）。
-            if line.arc_mode {
-                if let Some(points) = editor.line_arc_points(path) {
-                    for pair in points.windows(2) {
-                        segments.push(CurveSegment::Line(to_point(pair[0]), to_point(pair[1])));
-                    }
-                }
-            } else {
-                for pair in path.windows(2) {
-                    let (a, b) = (pair[0], pair[1]);
-                    let pa = to_point(a.pos);
-                    let pb = to_point(b.pos);
-                    if a.bend == lumino_editor_state::AnchorBend::Corner
-                        || b.bend == lumino_editor_state::AnchorBend::Corner
-                    {
-                        segments.push(CurveSegment::Line(pa, pb));
-                    } else {
-                        segments.push(CurveSegment::Cubic(
-                            pa,
-                            to_point(a.out_handle_abs()),
-                            to_point(b.in_handle_abs()),
-                            pb,
-                        ));
-                    }
+    for (pi, path) in line.paths.iter().enumerate() {
+        // 圆弧模式：与 √ 产物同源的采样折线（圆心在锚点外，不能画贝塞尔）。
+        if line.arc_mode {
+            if let Some(points) = editor.line_arc_points(path) {
+                for pair in points.windows(2) {
+                    segments.push(CurveSegment::Line(to_point(pair[0]), to_point(pair[1])));
                 }
             }
-
-            for (t0, t1, key) in editor.path_outline_blocks(path) {
-                blocks.push(to_rect(t0, t1, f32::from(key)));
-            }
-
-            if !show_handles {
-                continue;
-            }
-            for (ai, anchor) in path.iter().enumerate() {
-                let ap = to_point(anchor.pos);
-                // 圆弧模式没有可拖控制柄（与命中分发一致）。
-                if !line.arc_mode {
-                    for side in line.visible_handle_sides(pi, ai) {
-                        let hp = to_point(match side {
-                            HandleSide::In => anchor.in_handle_abs(),
-                            HandleSide::Out => anchor.out_handle_abs(),
-                        });
-                        connectors.push((ap, hp));
-                        handles.push(egui::Rect::from_center_size(
-                            hp,
-                            egui::vec2(HANDLE_SIZE, HANDLE_SIZE),
-                        ));
-                    }
+        } else {
+            for pair in path.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                let pa = to_point(a.pos);
+                let pb = to_point(b.pos);
+                if a.bend == lumino_editor_state::AnchorBend::Corner
+                    || b.bend == lumino_editor_state::AnchorBend::Corner
+                {
+                    segments.push(CurveSegment::Line(pa, pb));
+                } else {
+                    segments.push(CurveSegment::Cubic(
+                        pa,
+                        to_point(a.out_handle_abs()),
+                        to_point(b.in_handle_abs()),
+                        pb,
+                    ));
                 }
-                anchors.push(AnchorMark {
-                    pos: ap,
-                    selected: selected == Some((pi, ai)),
-                });
             }
         }
 
-        CurvePathLayers {
-            segments,
-            blocks,
-            connectors,
-            handles,
-            anchors,
+        for (t0, t1, key) in editor.path_outline_blocks(path) {
+            blocks.push(to_rect(t0, t1, f32::from(key)));
         }
+
+        if !show_handles {
+            continue;
+        }
+        for (ai, anchor) in path.iter().enumerate() {
+            let ap = to_point(anchor.pos);
+            // 圆弧模式没有可拖控制柄（与命中分发一致）。
+            if !line.arc_mode {
+                for side in line.visible_handle_sides(pi, ai) {
+                    let hp = to_point(match side {
+                        HandleSide::In => anchor.in_handle_abs(),
+                        HandleSide::Out => anchor.out_handle_abs(),
+                    });
+                    connectors.push((ap, hp));
+                    handles.push(egui::Rect::from_center_size(
+                        hp,
+                        egui::vec2(HANDLE_SIZE, HANDLE_SIZE),
+                    ));
+                }
+            }
+            anchors.push(AnchorMark {
+                pos: ap,
+                selected: selected == Some((pi, ai)),
+            });
+        }
+    }
+
+    CurvePathLayers {
+        segments,
+        blocks,
+        connectors,
+        handles,
+        anchors,
     }
 }

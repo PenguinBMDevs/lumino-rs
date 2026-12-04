@@ -39,10 +39,10 @@ impl Editor {
     /// 与曲线工具确认同源：展平 → 逐音高行解析 + 法线加粗 → 同 tick 同 key 留最长 →
     /// 长度下限补齐。`anchors.len() < 2` 视为无音符形状（仍可登记与持久化）。
     pub(crate) fn shape_notes_of(&self, model: &ShapeModel, track: usize) -> Vec<ShapeNote> {
-        if let Some(notes) = self.special_shape_notes(model, track) {
+        if let Some(notes) = special_shape_notes(self, model, track) {
             return notes;
         }
-        let anchors = self.shape_anchors(model);
+        let anchors = shape_anchors(self, model);
         if anchors.len() < 2 && model.geometry.rect.is_none() {
             return Vec::new();
         }
@@ -83,7 +83,7 @@ impl Editor {
         let paths = geometry_paths(model, base_paths, &ctx);
         let glue_box = paths.first().and_then(|poly| shape_box_of(poly));
         // Areas 只作用于内部填充；描边/OutlineSpam 仍走原链路。
-        let area = self.shape_area(&paths, model);
+        let area = shape_area(self, &paths, model);
         let mut notes = Vec::new();
         for poly in &paths {
             // ShapeStyle.fill：Empty/OutlineSpam 走描边，Fill/Spam 走逐行内部。
@@ -114,66 +114,6 @@ impl Editor {
         apply_note_ops(&mut notes, &model.ops, &note_ctx);
         fill_notes::unlock_area_channels(&mut notes);
         notes
-    }
-
-    /// 文字 / 绘图形状的再生成路径：几何锚点不参与
-    fn special_shape_notes(&self, model: &ShapeModel, track: usize) -> Option<Vec<ShapeNote>> {
-        // 文字形状是独立再生成路径：几何锚点不参与，参数/文本框/采样模式全在 TextOp。
-        // UI-023：新形状带冻结的 `k`（`TextV2`），旧形状走 4×4 兼容（`Text`）。
-        if let Some(op) = model.ops.iter().find_map(|op| match op {
-            ShapeOp::TextV2(op) => Some(op),
-            _ => None,
-        }) {
-            return Some(self.text_shape_notes_v2(model, op, track));
-        }
-        if let Some(op) = model.ops.iter().find_map(|op| match op {
-            ShapeOp::Text(op) => Some(op),
-            _ => None,
-        }) {
-            return Some(self.text_shape_notes(model, op, track));
-        }
-        if let Some(params) = model.ops.iter().find_map(|op| match op {
-            ShapeOp::Drawing(params) => Some(params),
-            _ => None,
-        }) {
-            return Some(self.drawing_notes(model, params, track));
-        }
-        None
-    }
-
-    /// 锚点级几何：角度柔化 → 扶正 → 对称（DRAW-044 顺序不可换）
-    fn shape_anchors(&self, model: &ShapeModel) -> Vec<BezierAnchor> {
-        let mut anchors: Vec<BezierAnchor> = model.geometry.anchors.clone();
-        // 角度柔化（DRAW-044）：锚点级替换，先于扶正/对称；曲线/弧按下标套用会切错位置
-        if let Some(params) = model.ops.iter().find_map(|op| match op {
-            ShapeOp::Round(params) => Some(params),
-            _ => None,
-        }) {
-            anchors = rounded_anchors(model, params, f64::from(self.editor_state.view.ppq));
-        }
-        if let Some(params) = model.ops.iter().find_map(|op| match op {
-            ShapeOp::Straighten(params) => Some(params),
-            _ => None,
-        }) {
-            anchors = straighten_shape(model, params.level);
-        }
-        if let Some(params) = model.ops.iter().find_map(|op| match op {
-            ShapeOp::Symmetry(params) => Some(params),
-            _ => None,
-        }) && let Some(expanded) = symmetric_shape(model, params)
-        {
-            anchors = expanded;
-        }
-        anchors
-    }
-
-    /// 内部填充的区域上下文（Areas 只作用于 Fill / Spam）
-    fn shape_area(&self, paths: &[Vec<(f64, f64)>], model: &ShapeModel) -> Option<AreaContext> {
-        if matches!(model.style.fill, ShapeFill::Fill | ShapeFill::Spam) {
-            self.area_context(paths, model)
-        } else {
-            None
-        }
     }
 
     /// 新建形状：生成音符 + 登记形状（一次撤销单元）；Conductor 轨（0）拒绝
@@ -339,6 +279,66 @@ fn remove_shape_notes_on_track(editor: &mut Editor, track: usize, notes: &[Shape
     }
     let removed: Vec<ShapeNote> = notes.to_vec();
     broadcast_shape_sync(editor, track, &removed, false);
+}
+
+/// 文字 / 绘图形状的再生成路径：几何锚点不参与
+fn special_shape_notes(root: &Editor, model: &ShapeModel, track: usize) -> Option<Vec<ShapeNote>> {
+    // 文字形状是独立再生成路径：几何锚点不参与，参数/文本框/采样模式全在 TextOp。
+    // UI-023：新形状带冻结的 `k`（`TextV2`），旧形状走 4×4 兼容（`Text`）。
+    if let Some(op) = model.ops.iter().find_map(|op| match op {
+        ShapeOp::TextV2(op) => Some(op),
+        _ => None,
+    }) {
+        return Some(root.text_shape_notes_v2(model, op, track));
+    }
+    if let Some(op) = model.ops.iter().find_map(|op| match op {
+        ShapeOp::Text(op) => Some(op),
+        _ => None,
+    }) {
+        return Some(root.text_shape_notes(model, op, track));
+    }
+    if let Some(params) = model.ops.iter().find_map(|op| match op {
+        ShapeOp::Drawing(params) => Some(params),
+        _ => None,
+    }) {
+        return Some(root.drawing_notes(model, params, track));
+    }
+    None
+}
+
+/// 锚点级几何：角度柔化 → 扶正 → 对称（DRAW-044 顺序不可换）
+fn shape_anchors(root: &Editor, model: &ShapeModel) -> Vec<BezierAnchor> {
+    let mut anchors: Vec<BezierAnchor> = model.geometry.anchors.clone();
+    // 角度柔化（DRAW-044）：锚点级替换，先于扶正/对称；曲线/弧按下标套用会切错位置
+    if let Some(params) = model.ops.iter().find_map(|op| match op {
+        ShapeOp::Round(params) => Some(params),
+        _ => None,
+    }) {
+        anchors = rounded_anchors(model, params, f64::from(root.editor_state.view.ppq));
+    }
+    if let Some(params) = model.ops.iter().find_map(|op| match op {
+        ShapeOp::Straighten(params) => Some(params),
+        _ => None,
+    }) {
+        anchors = straighten_shape(model, params.level);
+    }
+    if let Some(params) = model.ops.iter().find_map(|op| match op {
+        ShapeOp::Symmetry(params) => Some(params),
+        _ => None,
+    }) && let Some(expanded) = symmetric_shape(model, params)
+    {
+        anchors = expanded;
+    }
+    anchors
+}
+
+/// 内部填充的区域上下文（Areas 只作用于 Fill / Spam）
+fn shape_area(root: &Editor, paths: &[Vec<(f64, f64)>], model: &ShapeModel) -> Option<AreaContext> {
+    if matches!(model.style.fill, ShapeFill::Fill | ShapeFill::Spam) {
+        root.area_context(paths, model)
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]

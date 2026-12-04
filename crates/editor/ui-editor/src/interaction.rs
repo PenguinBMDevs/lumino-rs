@@ -115,92 +115,7 @@ impl Editor {
             | EditorAction::TextToolModeToggle
             | EditorAction::TextParamsChanged(_)
             | EditorAction::TextLayoutModeChanged(_)
-            | EditorAction::TextParamsReset) => self.handle_tool_action(action),
-        }
-    }
-
-    /// 工具面板动作：曲线 / 区域着色 / 形状 / 画刷 / 文字工具的 ✓、× 与参数变更。
-    /// 其余变体已在 `handle_action` 分派；末尾空臂只让匹配保持穷尽。
-    fn handle_tool_action(&mut self, action: EditorAction) {
-        match action {
-            EditorAction::LineToolConfirm => {
-                self.confirm_line_tool();
-            }
-            EditorAction::LineToolCancel => {
-                self.cancel_line_tool();
-            }
-            EditorAction::LineToolBend(bend) => {
-                self.set_selected_anchor_bend(bend);
-            }
-            EditorAction::AreaPaintAt { pos, clear } => {
-                let point = lumino_ui_core::geom::Point::new(pos.x, pos.y);
-                let colour = if clear {
-                    0
-                } else {
-                    self.area_paint_colour().unwrap_or(0)
-                };
-                self.paint_area_at_screen(point, colour);
-            }
-            EditorAction::AreaPaintSetColour(colour) => {
-                self.set_area_paint_colour(colour);
-            }
-            EditorAction::AreaPaintEnd => {
-                self.end_area_paint();
-            }
-            EditorAction::ShapeListClose => {
-                self.close_shape_list();
-            }
-            EditorAction::BrushConfirm => {
-                self.confirm_brush();
-            }
-            EditorAction::BrushCancel => {
-                self.cancel_brush();
-            }
-            EditorAction::ShapeToolConfirm => {
-                if self.bake_placement_active() {
-                    self.confirm_bake_placement();
-                } else if self.bake_owned_elsewhere() {
-                    // DRAW-049 A：pending 归属在别的轨——不提交、不自动跳轨，
-                    // 用户需切回归属轨再按 ✓。
-                    //
-                    // 这个分支必须挡住下面的回退链：`enter_bake_placement_from_pending`
-                    // 失败后会落到 `confirm_shape_tool()`，那正是「按当前轨写入」
-                    // 的错轨提交路径。
-                } else if !self.enter_bake_placement_from_pending()
-                    && !self.begin_shape_bake_placement()
-                {
-                    self.confirm_shape_tool();
-                }
-            }
-            EditorAction::ShapeToolCancel => {
-                if self.bake_placement_active() {
-                    self.cancel_bake_placement();
-                } else {
-                    self.cancel_shape_tool();
-                }
-            }
-            EditorAction::TextToolTextChanged(s) => {
-                self.set_text_tool_text(s);
-            }
-            EditorAction::TextToolConfirm => {
-                self.confirm_text_tool();
-            }
-            EditorAction::TextToolCancel => {
-                self.cancel_text_tool();
-            }
-            EditorAction::TextToolModeToggle => {
-                self.toggle_text_tool_mode();
-            }
-            EditorAction::TextParamsChanged(params) => {
-                self.set_text_params(params);
-            }
-            EditorAction::TextLayoutModeChanged(mode) => {
-                self.set_text_layout_mode(mode);
-            }
-            EditorAction::TextParamsReset => {
-                self.reset_text_params();
-            }
-            _ => {}
+            | EditorAction::TextParamsReset) => handle_tool_action(self, action),
         }
     }
 
@@ -317,5 +232,90 @@ impl Editor {
         }
         // DEBT-17：刀音符被删后立即失效，避免旧刀框留在原地
         self.sync_mould_knife();
+    }
+}
+
+/// 工具面板动作：曲线 / 区域着色 / 形状 / 画刷 / 文字工具的 ✓、× 与参数变更。
+/// 其余变体已在 `handle_action` 分派；末尾空臂只让匹配保持穷尽。
+fn handle_tool_action(root: &mut Editor, action: EditorAction) {
+    match action {
+        EditorAction::LineToolConfirm => {
+            root.confirm_line_tool();
+        }
+        EditorAction::LineToolCancel => {
+            root.cancel_line_tool();
+        }
+        EditorAction::LineToolBend(bend) => {
+            root.set_selected_anchor_bend(bend);
+        }
+        EditorAction::AreaPaintAt { pos, clear } => {
+            let point = lumino_ui_core::geom::Point::new(pos.x, pos.y);
+            let colour = if clear {
+                0
+            } else {
+                root.area_paint_colour().unwrap_or(0)
+            };
+            root.paint_area_at_screen(point, colour);
+        }
+        EditorAction::AreaPaintSetColour(colour) => {
+            root.set_area_paint_colour(colour);
+        }
+        EditorAction::AreaPaintEnd => {
+            root.end_area_paint();
+        }
+        EditorAction::ShapeListClose => {
+            root.close_shape_list();
+        }
+        EditorAction::BrushConfirm => {
+            root.confirm_brush();
+        }
+        EditorAction::BrushCancel => {
+            root.cancel_brush();
+        }
+        EditorAction::ShapeToolConfirm => {
+            if root.bake_placement_active() {
+                root.confirm_bake_placement();
+            } else if root.bake_owned_elsewhere() {
+                // DRAW-049 A：pending 归属在别的轨——不提交、不自动跳轨，
+                // 用户需切回归属轨再按 ✓。
+                //
+                // 这个分支必须挡住下面的回退链：`enter_bake_placement_from_pending`
+                // 失败后会落到 `confirm_shape_tool()`，那正是「按当前轨写入」
+                // 的错轨提交路径。
+            } else if !root.enter_bake_placement_from_pending()
+                && !root.begin_shape_bake_placement()
+            {
+                root.confirm_shape_tool();
+            }
+        }
+        EditorAction::ShapeToolCancel => {
+            if root.bake_placement_active() {
+                root.cancel_bake_placement();
+            } else {
+                root.cancel_shape_tool();
+            }
+        }
+        EditorAction::TextToolTextChanged(s) => {
+            root.set_text_tool_text(s);
+        }
+        EditorAction::TextToolConfirm => {
+            root.confirm_text_tool();
+        }
+        EditorAction::TextToolCancel => {
+            root.cancel_text_tool();
+        }
+        EditorAction::TextToolModeToggle => {
+            root.toggle_text_tool_mode();
+        }
+        EditorAction::TextParamsChanged(params) => {
+            root.set_text_params(params);
+        }
+        EditorAction::TextLayoutModeChanged(mode) => {
+            root.set_text_layout_mode(mode);
+        }
+        EditorAction::TextParamsReset => {
+            root.reset_text_params();
+        }
+        _ => {}
     }
 }

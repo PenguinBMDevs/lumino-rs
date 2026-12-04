@@ -168,19 +168,19 @@ impl Host {
         let mut plan = self.root.plan_egui_actions(actions, logical);
         let messages = std::mem::take(&mut plan.messages);
         for message in messages {
-            self.dispatch_shell_message(message);
+            dispatch_shell_message(self, message);
         }
         if self.root.apply_egui_mutations(&mut plan) > 0 {
             self.ui_dirty = true;
             self.window_ctx.window.request_redraw();
         }
     }
+}
 
-    /// 把动作应用后的消息投递到生产处理器（含窗口 / 主题路由）。
-    fn dispatch_shell_message(&mut self, message: crate::Message) {
-        tracing::trace!(?message, "egui 动作 → 消息");
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-        let _ = self.process_message(message);
-    }
+/// 把动作应用后的消息投递到生产处理器（含窗口 / 主题路由）。
+fn dispatch_shell_message(root: &mut Host, message: crate::Message) {
+    tracing::trace!(?message, "egui 动作 → 消息");
+    root.ui_dirty = true;
+    root.window_ctx.window.request_redraw();
+    let _ = root.process_message(message);
 }

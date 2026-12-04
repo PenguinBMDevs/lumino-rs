@@ -85,50 +85,7 @@ impl Root {
         for (i, task, path) in finished.into_iter().rev() {
             self.pending_path_dialogs.remove(i);
             if let Some(path) = path {
-                self.apply_path_dialog(task, path);
-            }
-        }
-    }
-
-    /// 将对话框结果写回对应状态字段
-    fn apply_path_dialog(&mut self, task: PathDialogTask, path: PathBuf) {
-        match task {
-            PathDialogTask::ImageToMidiSource => {
-                tracing::info!("已选择图片转 MIDI 源文件: {}", path.display());
-                self.right_sidebar.set_selected_image_path(path);
-            }
-            PathDialogTask::AudioExportOutput => {
-                self.state.audio_export_dialog.output_path = path.to_string_lossy().to_string();
-            }
-            PathDialogTask::AudioExportMidi => {
-                self.state.audio_export_dialog.midi_path = path.to_string_lossy().to_string();
-            }
-            PathDialogTask::AudioExportSoundfont => {
-                self.state.audio_export_dialog.soundfont_path = path.to_string_lossy().to_string();
-            }
-            PathDialogTask::PortSoundfonts(port) => {
-                self.state
-                    .port_soundfonts_dialog
-                    .set_path(port, path.to_string_lossy().to_string());
-            }
-            PathDialogTask::VideoCounterFont => {
-                self.state.video_export_dialog.counter.font_path =
-                    path.to_string_lossy().to_string();
-            }
-            PathDialogTask::VideoCounterCsv => {
-                self.state.video_export_dialog.counter.csv_output =
-                    path.to_string_lossy().to_string();
-            }
-            PathDialogTask::VideoDataCurveFont => {
-                self.state.video_export_dialog.data_curve.font_path =
-                    path.to_string_lossy().to_string();
-            }
-            PathDialogTask::VideoExportOutput => {
-                self.state.video_export_dialog.basic.output_path =
-                    path.to_string_lossy().to_string();
-            }
-            PathDialogTask::VideoExportMidi => {
-                self.state.video_export_dialog.basic.midi_path = path.to_string_lossy().to_string();
+                apply_path_dialog(self, task, path);
             }
         }
     }
@@ -205,6 +162,46 @@ impl Root {
                     tr!("素材导入失败：复制文件出错"),
                 );
             }
+        }
+    }
+}
+
+/// 将对话框结果写回对应状态字段
+fn apply_path_dialog(root: &mut Root, task: PathDialogTask, path: PathBuf) {
+    match task {
+        PathDialogTask::ImageToMidiSource => {
+            tracing::info!("已选择图片转 MIDI 源文件: {}", path.display());
+            root.right_sidebar.set_selected_image_path(path);
+        }
+        PathDialogTask::AudioExportOutput => {
+            root.state.audio_export_dialog.output_path = path.to_string_lossy().to_string();
+        }
+        PathDialogTask::AudioExportMidi => {
+            root.state.audio_export_dialog.midi_path = path.to_string_lossy().to_string();
+        }
+        PathDialogTask::AudioExportSoundfont => {
+            root.state.audio_export_dialog.soundfont_path = path.to_string_lossy().to_string();
+        }
+        PathDialogTask::PortSoundfonts(port) => {
+            root.state
+                .port_soundfonts_dialog
+                .set_path(port, path.to_string_lossy().to_string());
+        }
+        PathDialogTask::VideoCounterFont => {
+            root.state.video_export_dialog.counter.font_path = path.to_string_lossy().to_string();
+        }
+        PathDialogTask::VideoCounterCsv => {
+            root.state.video_export_dialog.counter.csv_output = path.to_string_lossy().to_string();
+        }
+        PathDialogTask::VideoDataCurveFont => {
+            root.state.video_export_dialog.data_curve.font_path =
+                path.to_string_lossy().to_string();
+        }
+        PathDialogTask::VideoExportOutput => {
+            root.state.video_export_dialog.basic.output_path = path.to_string_lossy().to_string();
+        }
+        PathDialogTask::VideoExportMidi => {
+            root.state.video_export_dialog.basic.midi_path = path.to_string_lossy().to_string();
         }
     }
 }
