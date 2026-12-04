@@ -133,11 +133,7 @@ impl DialogWindow {
         {
             // 永久删除音轨缓存后对话框保持开启（Runner 会刷新条目列表，支持连续操作）；
             // 其余结果沿用"取到结果即关闭"的默认行为。
-            let keep_open = matches!(
-                &result,
-                DialogResult::RecoverTrackPermanentlyDelete { .. }
-                    | DialogResult::InsertShapeDrawing { .. }
-            );
+            let keep_open = keep_open_after_result(&result);
             self.result_data = Some(result);
             if !keep_open {
                 self.should_close = true;
@@ -145,5 +141,68 @@ impl DialogWindow {
             return self.result_data.take();
         }
         None
+    }
+}
+
+/// 取到结果后是否保持窗口开启。
+///
+/// 永久删除音轨与形状抽屉插入都支持连续操作：结果被 runner 消费后窗口继续
+/// 接收输入，由用户显式关闭；其余结果沿用「取到即关闭」。
+fn keep_open_after_result(result: &DialogResult) -> bool {
+    matches!(
+        result,
+        DialogResult::RecoverTrackPermanentlyDelete { .. }
+            | DialogResult::InsertShapeDrawing { .. }
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumino_core::shape::ShapeDrawing;
+    use lumino_ui::host::ShapeInsertOptions;
+
+    fn shape_drawing() -> ShapeDrawing {
+        ShapeDrawing {
+            id: "id".to_owned(),
+            name: "shape".to_owned(),
+            strokes: Vec::new(),
+            areas: Vec::new(),
+            roles: Vec::new(),
+            fill: Default::default(),
+            gate_beats: 1.0 / 16.0,
+            align: Default::default(),
+            ends: Default::default(),
+            union: false,
+            apart: false,
+            borders: false,
+        }
+    }
+
+    #[test]
+    fn permanent_delete_keeps_dialog_open() {
+        assert!(keep_open_after_result(
+            &DialogResult::RecoverTrackPermanentlyDelete {
+                path: std::path::PathBuf::new(),
+                track_id: 0,
+            }
+        ));
+    }
+
+    #[test]
+    fn shape_insert_keeps_dialog_open() {
+        assert!(keep_open_after_result(&DialogResult::InsertShapeDrawing {
+            drawing: Box::new(shape_drawing()),
+            options: ShapeInsertOptions::default(),
+        }));
+    }
+
+    #[test]
+    fn ordinary_results_close_dialog() {
+        assert!(!keep_open_after_result(&DialogResult::Cancel));
+        assert!(!keep_open_after_result(&DialogResult::LoadConfirm));
+        assert!(!keep_open_after_result(
+            &DialogResult::MaterialDeleteConfirm { index: 0 }
+        ));
     }
 }

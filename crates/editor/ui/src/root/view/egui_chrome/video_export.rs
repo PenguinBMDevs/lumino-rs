@@ -341,7 +341,10 @@ fn render_base_rows(state: &VideoExportDialogState, speed: f32) -> Vec<VideoRow>
         pick(
             tr!("质量:"),
             100.0,
-            ["低", "中", "高"].iter().map(|s| s.to_string()).collect(),
+            ["低", "中", "高"]
+                .iter()
+                .map(|s| lumino_core::i18n::tr_dyn(s))
+                .collect(),
             ["低", "中", "高"]
                 .iter()
                 .position(|v| *v == state.basic.quality)

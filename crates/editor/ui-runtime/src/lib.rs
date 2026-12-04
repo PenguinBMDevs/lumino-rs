@@ -10,6 +10,9 @@
 #[cfg(feature = "probe")]
 mod app;
 mod egui_input;
+/// 纯输入映射：探针与单元测试使用；默认构建不进二进制。
+#[cfg(any(feature = "probe", test))]
+mod input_map;
 mod runtime;
 mod window;
 

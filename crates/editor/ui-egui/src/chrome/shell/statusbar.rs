@@ -8,7 +8,9 @@
 
 use egui::{Align, Color32, Layout, Response, Vec2};
 
-use super::{GpuMetricsModel, MetricTone, StatusbarModel, governor_tone, load_tone, underrun_tone};
+use crate::chrome::{
+    GpuMetricsModel, MetricTone, StatusbarModel, governor_tone, load_tone, underrun_tone,
+};
 use crate::theme;
 use crate::widgets;
 

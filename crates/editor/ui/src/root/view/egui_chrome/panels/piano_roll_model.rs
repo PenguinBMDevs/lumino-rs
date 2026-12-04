@@ -25,7 +25,7 @@ impl Root {
     /// 洋葱皮 / 协作光标 / 循环区间 / 拍号分段都**不再**让键盘列与滚动条消失：
     /// 它们只影响叠加层；键盘列 / 滚动条 / 标尺全部由 egui 绘制
     /// （gfx 不补键盘，横向标尺也由 egui 按拍号分段画小节号）。
-    pub(super) fn egui_piano_roll_model(&self) -> Option<PianoRollView> {
+    pub(crate) fn egui_piano_roll_model(&self) -> Option<PianoRollView> {
         let (left_inset, right_inset) = self.piano_roll_insets();
         if !self.right_sidebar_visible() {
             return None;

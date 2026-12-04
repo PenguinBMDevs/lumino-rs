@@ -4,64 +4,19 @@
 //! （`Root::egui_chrome_model`）把状态填进这里的纯数据类型，egui 只负责绘制。
 //! 这样同一份渲染代码既能被离线场景复用，也能被真实窗口叠加层复用。
 
-mod about;
 mod arrangement;
-mod audio_export;
-mod batch_edit;
-mod brush_settings;
-mod cloud_browser;
-mod cloud_connect;
-mod collaboration;
-mod draw_settings;
-mod help;
-mod history;
-mod load_confirm;
-mod material_delete;
-mod memory_monitor;
-mod recover_track;
-mod right_panel;
-mod settings_audio;
-mod settings_cloud;
-mod settings_page;
-mod settings_ui;
-mod shape_drawer;
-mod tempo_max_bpm;
-mod toast;
-mod tool_panel;
+mod chrome;
+mod dialogs;
+mod panels;
+mod sidebar;
 mod toolbar;
-mod video_export;
-mod video_export_overlay;
-mod video_preview;
-mod video_row_id;
-pub use about::*;
+
 pub use arrangement::*;
-pub use audio_export::*;
-pub use batch_edit::*;
-pub use brush_settings::*;
-pub use cloud_browser::*;
-pub use cloud_connect::*;
-pub use collaboration::*;
-pub use draw_settings::*;
-pub use help::*;
-pub use history::*;
-pub use load_confirm::*;
-pub use material_delete::*;
-pub use memory_monitor::*;
-pub use recover_track::*;
-pub use right_panel::*;
-pub use settings_audio::*;
-pub use settings_cloud::*;
-pub use settings_page::*;
-pub use settings_ui::*;
-pub use shape_drawer::*;
-pub use tempo_max_bpm::*;
-pub use toast::*;
-pub use tool_panel::*;
+pub use chrome::*;
+pub use dialogs::*;
+pub use panels::*;
+pub use sidebar::*;
 pub use toolbar::*;
-pub use video_export::*;
-pub use video_export_overlay::*;
-pub use video_preview::*;
-pub use video_row_id::VideoRowId;
 
 use super::piano_roll::PianoRollView;
 
@@ -87,15 +42,3 @@ pub struct ChromeModel {
     /// 状态栏。
     pub statusbar: StatusbarModel,
 }
-
-mod chrome;
-mod dialog;
-mod dialog_model;
-mod port_soundfonts;
-mod sidebar;
-
-pub use chrome::*;
-pub use dialog::*;
-pub use dialog_model::*;
-pub use port_soundfonts::*;
-pub use sidebar::*;

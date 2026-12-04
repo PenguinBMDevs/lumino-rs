@@ -16,7 +16,9 @@ use lumino_ui_egui::widgets::HoverTip;
 use crate::root::Root;
 use crate::toolbar::ToolbarPerfContext;
 
-use super::{menu, right_sidebar, tool_panel, toolbar};
+use super::actions::{menu, toolbar};
+use super::panels::tool_panel;
+use super::right_sidebar;
 
 /// 主窗口外壳的共享判定，避免在多个构造函数里重复推导。
 struct WindowChrome {

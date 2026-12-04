@@ -10,7 +10,7 @@ use crate::Message;
 
 impl crate::root::Root {
     /// 云连接面板模型：协议 / 五个输入 / 错误 / 隐私提示 / 按钮。
-    pub(super) fn cloud_connect_model(&self) -> CloudConnectModel {
+    pub(crate) fn cloud_connect_model(&self) -> CloudConnectModel {
         let state = &self.cloud;
         let protocols = [
             CloudProtocolUi::Ftp,

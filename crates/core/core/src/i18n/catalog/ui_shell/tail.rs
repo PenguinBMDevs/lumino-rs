@@ -6,6 +6,7 @@ pub(super) fn lookup(zh: &str) -> Option<&'static str> {
         .or_else(|| lookup_shell_8(zh))
         .or_else(|| lookup_shell_9(zh))
         .or_else(|| lookup_shell_10(zh))
+        .or_else(|| lookup_shell_11(zh))
 }
 
 fn lookup_shell_6(zh: &str) -> Option<&'static str> {
@@ -371,6 +372,125 @@ fn lookup_shell_10(zh: &str) -> Option<&'static str> {
 
         // ── REND-005：端口音色库选择对话框标题（`root/handlers/dialog/port_soundfonts.rs`）──
         "选择端口音色库" => Some("Choose Port Soundfont"),
+        _ => None,
+    }
+}
+
+/// M4：遮罩面板与形状抽屉状态栏。
+fn lookup_shell_11(zh: &str) -> Option<&'static str> {
+    match zh {
+        // ── M4：遮罩面板（`root/view/egui_chrome/mask_panel.rs`）──
+        "遮罩" => Some("Mask"),
+
+        "启用" => Some("Enabled"),
+
+        "区域" => Some("Region"),
+
+        "内部" => Some("Inside"),
+
+        "沿线" => Some("Along Line"),
+
+        "带宽" => Some("Band Width"),
+
+        "取反" => Some("Invert"),
+
+        "挖洞" => Some("Cut Hole"),
+
+        "自身发声" => Some("Own Sound"),
+
+        "边框" => Some("Border"),
+
+        "应用" => Some("Apply"),
+
+        "应用 *" => Some("Apply *"),
+
+        "已同步" => Some("Synced"),
+
+        "未应用" => Some("Not Applied"),
+
+        "已 Bake 图形：点「应用」才写入文档（一次撤销单元）" => {
+            Some("Baked shape: click “Apply” to write it into the document (single undo step)")
+        }
+
+        // ── M4：形状抽屉状态栏（`root/handlers/shape_drawer.rs`）──
+        "填充：{fill}" => Some("Fill: {fill}"),
+
+        "落位：{align}" => Some("Placement: {align}"),
+
+        "末端：{ends}" => Some("Ends: {ends}"),
+
+        "重叠填充：{state}" => Some("Overlap Fill: {state}"),
+
+        "描边独立通道：{state}" => Some("Separate Stroke Channel: {state}"),
+
+        "交界描边：{state}" => Some("Border Stroke: {state}"),
+
+        "开" => Some("On"),
+
+        "关" => Some("Off"),
+
+        "已复制 {count} 条 stroke" => Some("Copied {count} strokes"),
+
+        "已粘贴" => Some("Pasted"),
+
+        "已水平翻转" => Some("Flipped horizontally"),
+
+        "已垂直翻转" => Some("Flipped vertically"),
+
+        "已旋转 90°" => Some("Rotated 90°"),
+
+        "正在插入当前工程" => Some("Inserting into the current project"),
+
+        "区域着色：点击闭合图形内部" => {
+            Some("Area colouring: click inside a closed shape")
+        }
+        "已退出区域着色" => Some("Exited area colouring"),
+
+        "多笔画/开放图形暂不支持区域着色" => {
+            Some("Area colouring is not supported for multi-stroke or open shapes")
+        }
+        "区域色：{colour}" => Some("Area colour: {colour}"),
+
+        "16 仅用于通道 10：请先在「工程设置 → 启用通道 10」中开启" => Some(
+            "16 is reserved for channel 10: enable it in Project Settings → Enable Channel 10 first",
+        ),
+        "已清空区域色" => Some("Cleared area colours"),
+
+        "门长：{beats} 拍" => Some("Gate: {beats} beats"),
+
+        "门长需在 0.001..=8 拍之间" => Some("Gate length must be between 0.001 and 8 beats"),
+        "已缩放 {percent}%" => Some("Scaled to {percent}%"),
+
+        "没有可缩放的 stroke" => Some("No strokes to scale"),
+
+        "缩放百分比需在 25–200" => Some("Scale percentage must be 25–200"),
+
+        "已切换锚点弯折" => Some("Toggled anchor bend"),
+
+        "请先在 Select 工具下选中曲线锚点" => {
+            Some("Select a curve anchor with the Select tool first")
+        }
+        "找不到图形 {id}" => Some("Shape {id} not found"),
+
+        "形状名称不能为空" => Some("Shape name is required"),
+
+        "插入宽度需为正数（拍）" => {
+            Some("Insert width must be a positive number of beats")
+        }
+        "插入高度需在 1–128 key" => Some("Insert height must be between 1 and 128 keys"),
+        "形状库目录尚未注入" => Some("Shape library directory is not configured"),
+
+        "已保存 {name}" => Some("Saved {name}"),
+
+        "保存失败：{error}" => Some("Save failed: {error}"),
+
+        "请先选择库内图形" => Some("Select a shape from the library first"),
+
+        "已删除 {id}" => Some("Deleted {id}"),
+
+        "图形 {id} 不存在" => Some("Shape {id} does not exist"),
+
+        "删除失败：{error}" => Some("Delete failed: {error}"),
         _ => None,
     }
 }

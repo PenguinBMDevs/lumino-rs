@@ -393,3 +393,75 @@ impl DialogManager {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_project_settings_carries_title_and_type() {
+        let mut manager = DialogManager::new();
+        manager.open_project_settings("工程设置".to_owned());
+        let pending = manager.pending_dialogs.last().expect("应排队一个设置窗口");
+        assert_eq!(pending.dialog_type, DialogType::ProjectSettings);
+        assert_eq!(pending.pending_title.as_deref(), Some("工程设置"));
+    }
+
+    #[test]
+    fn open_load_confirm_carries_path_and_size() {
+        let mut manager = DialogManager::new();
+        manager.open_load_confirm("big.mid".to_owned(), 12.5);
+        let pending = manager.pending_dialogs.last().expect("应排队一个确认窗口");
+        assert_eq!(pending.dialog_type, DialogType::LoadConfirm);
+        assert_eq!(pending.pending_path.as_deref(), Some("big.mid"));
+        assert_eq!(pending.pending_size_mb, Some(12.5));
+    }
+
+    #[test]
+    fn open_material_delete_rebinds_queued_request() {
+        let mut manager = DialogManager::new();
+        manager.open_material_delete(1, "旧素材".to_owned());
+        manager.rebind_material_delete(3, "新素材".to_owned());
+        let pending = manager
+            .pending_dialogs
+            .last()
+            .expect("重绑不应移除排队请求");
+        assert_eq!(pending.dialog_type, DialogType::MaterialDelete);
+        assert_eq!(
+            pending.pending_material_delete,
+            Some((3, "新素材".to_owned())),
+            "确认窗口打开期间再次删除必须指向新目标"
+        );
+    }
+
+    #[test]
+    fn open_autosave_recover_carries_snapshot() {
+        let mut manager = DialogManager::new();
+        manager.open_autosave_recover("autosave.lmpj".to_owned(), "今天 12:00".to_owned());
+        let pending = manager.pending_dialogs.last().expect("应排队一个恢复窗口");
+        assert_eq!(pending.dialog_type, DialogType::AutosaveRecover);
+        assert_eq!(pending.pending_path.as_deref(), Some("autosave.lmpj"));
+        assert_eq!(pending.pending_modified_at.as_deref(), Some("今天 12:00"));
+    }
+
+    #[test]
+    fn open_tempo_and_port_unsupported_carry_payloads() {
+        let mut manager = DialogManager::new();
+        manager.open_tempo_max_bpm(512.0);
+        manager.open_port_soundfonts_unsupported("KDMAPI".to_owned(), 4);
+
+        let port = manager
+            .pending_dialogs
+            .last()
+            .expect("应排队一个端口提示窗口");
+        assert_eq!(port.dialog_type, DialogType::PortSoundfontsUnsupported);
+        assert_eq!(
+            port.pending_port_soundfonts_unsupported,
+            Some(("KDMAPI".to_owned(), 4))
+        );
+
+        let tempo = &manager.pending_dialogs[manager.pending_dialogs.len() - 2];
+        assert_eq!(tempo.dialog_type, DialogType::TempoMaxBpm);
+        assert_eq!(tempo.pending_tempo_max_bpm, Some(512.0));
+    }
+}
