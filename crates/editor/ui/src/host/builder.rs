@@ -17,106 +17,6 @@ use super::render_ctx::WgpuResources;
 use super::{Host, RenderContext, WindowContext};
 
 impl Host {
-    /// 创建渲染上下文和窗口上下文（三个构造函数的公共逻辑）
-    ///
-    /// `needs_renderers` 仅主窗口为 `true`；dialog/progress 等轻量窗口不需要
-    /// 音符/网格渲染器，跳过创建可显著降低初始化开销。
-    fn create_render_and_window_context(
-        window: Arc<dyn super::HostWindow>,
-        width: u32,
-        height: u32,
-        _ui_config: &config::UiConfig,
-        gfx: &lumino_gfx::Context,
-        needs_renderers: bool,
-    ) -> (RenderContext, WindowContext) {
-        let viewport = viewport_for(width, height, window.scale_factor());
-
-        let note_renderer = needs_renderers.then(|| {
-            lumino_gfx::NoteRenderer::new(&gfx.device, &gfx.queue, gfx.format, gfx.epoch())
-        });
-
-        let wgpu_resources = WgpuResources {
-            device: gfx.device.clone(),
-            queue: gfx.queue.clone(),
-            format: gfx.format,
-            epoch: gfx.epoch(),
-        };
-        let render_ctx = RenderContext::new(&wgpu_resources, viewport, note_renderer);
-
-        (render_ctx, WindowContext::new(window))
-    }
-
-    /// 创建 Host 公共字段（三个构造函数的公共 Self 初始化）
-    ///
-    /// 干净启动时即初始化默认贴图瀑布流瀑布流上下文，确保无 MIDI 文件时
-    /// 编辑音符也能触发贴图生成。
-    fn new_common_fields(
-        render_ctx: RenderContext,
-        window_ctx: WindowContext,
-        root: root::Root,
-        ui_config: &config::UiConfig,
-    ) -> Self {
-        let key_count = if ui_config.enable_256key { 256 } else { 128 };
-        // 高精度贴图叠加层的参数不再来自设置页（2026-11-05 删除全部 4 个旋钮）：
-        // 该叠加层当前没有任何生成生产者，取库默认值 = 「允许生成 + 不限制显存」
-        //（库默认 `gpu_mem_limit_mb = u32::MAX`，符合「不得限制 GPU 内存使用」硬约束）。
-        // 显隐的唯一真源仍是工具栏洋葱皮总开关（`RenderParams::onion_visible`）。
-        let waterfall_config = lumino_gfx::TextureWaterfallConfig::default();
-        let midi_hash = lumino_gfx::compute_waterfall_cache_hash(b"empty-project");
-        let ppq = lumino_core::view_state::DEFAULT_PPQ;
-        let total_ticks = lumino_core::view_state::DEFAULT_TOTAL_TICKS;
-
-        let mut host = Self {
-            render_ctx,
-            window_ctx,
-            root,
-            canvas_input: lumino_ui_editor::grid::GridInteractionState::default(),
-            egui_editor_texture: None,
-            canvas_cursor: None,
-            egui_ctx: egui::Context::default(),
-            last_frame_time: Instant::now(),
-            last_fps_update: Instant::now(),
-            last_midi_devices_scan: None,
-            frame_count: 0,
-            skip_ui_rendering: false,
-            ui_dirty: false,
-            repaint_after_capture: false,
-            cpu_monitor: CpuMonitor::new(),
-            last_gpu_frame_time_ms: 0.0,
-            waterfall_dirty_tracks: std::collections::HashSet::new(),
-            waterfall_config: Some(waterfall_config),
-            waterfall_midi_hash: Some(midi_hash),
-            waterfall_gen_info: Some((ppq, key_count, total_ticks)),
-            onion_skin_backend: ui_config.onion_skin_backend,
-            cpu_onion_state: Default::default(),
-            // 启动态是空白工程（`init_blank_project` 随后建空文档）：会话锁默认未锁定，
-            // 用户可以先选后端再决定加载哪个 MIDI（见 `host::session_lock`）。
-            midi_load: Default::default(),
-            message_router: handlers::create_message_router(),
-            active_touches: std::collections::HashMap::new(),
-            pinch_anchor_distance: None,
-            prev_pan_center: None,
-            touch_gesture_active: false,
-            suppress_hover_after_touch: false,
-            touch_press_origin: None,
-            touch_long_press_deadline: None,
-            touch_long_press_fired: false,
-            ime_active: false,
-            redraw_at: std::sync::Arc::new(std::sync::Mutex::new(None)),
-            redraw_timer_active: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        };
-        // CPU 洋葱皮脏区记录开关：只有 CPU 启动路径才开启（默认 GPU 零开销）。
-        //
-        // 必须在这里立刻置位，不能等第一帧：启动后到首帧之间的编辑不会被记录，
-        // 那段时间的脏区就永久丢了（下一帧只能靠整帧兜底，脏区优化直接失效）。
-        host.root
-            .editor
-            .editor_state
-            .data
-            .set_cpu_onion_dirty_enabled(ui_config.onion_skin_backend == OnionSkinBackend::Cpu);
-        host
-    }
-
     /// 创建新的 Host
     pub fn new(
         window: Arc<dyn super::HostWindow>,
@@ -126,14 +26,8 @@ impl Host {
         gfx: &lumino_gfx::Context,
         is_progress: bool,
     ) -> Self {
-        let (render_ctx, window_ctx) = Self::create_render_and_window_context(
-            window,
-            width,
-            height,
-            ui_config,
-            gfx,
-            !is_progress,
-        );
+        let (render_ctx, window_ctx) =
+            create_render_and_window_context(window, width, height, ui_config, gfx, !is_progress);
         let mut root = if is_progress {
             root::Root::new_progress(&ui_config.theme, ui_config)
         } else {
@@ -191,7 +85,7 @@ impl Host {
                 ),
             ));
         }
-        Self::new_common_fields(render_ctx, window_ctx, root, ui_config)
+        new_common_fields(render_ctx, window_ctx, root, ui_config)
     }
 
     /// 创建对话框 Host
@@ -204,14 +98,14 @@ impl Host {
         dialog_type: crate::state::root_state::DialogType,
     ) -> Self {
         let (render_ctx, window_ctx) =
-            Self::create_render_and_window_context(window, width, height, ui_config, gfx, false);
+            create_render_and_window_context(window, width, height, ui_config, gfx, false);
         let root = {
             puffin::profile_scope!("dialog_root_new");
             root::Root::new_dialog_with_config(&ui_config.theme, dialog_type, ui_config)
         };
         {
             puffin::profile_scope!("dialog_common_fields");
-            Self::new_common_fields(render_ctx, window_ctx, root, ui_config)
+            new_common_fields(render_ctx, window_ctx, root, ui_config)
         }
     }
 
@@ -227,9 +121,9 @@ impl Host {
         detail: &str,
     ) -> Self {
         let (render_ctx, window_ctx) =
-            Self::create_render_and_window_context(window, width, height, ui_config, gfx, false);
+            create_render_and_window_context(window, width, height, ui_config, gfx, false);
         let root = root::Root::new_device_warning(&ui_config.theme, ui_config, detail.to_string());
-        Self::new_common_fields(render_ctx, window_ctx, root, ui_config)
+        new_common_fields(render_ctx, window_ctx, root, ui_config)
     }
 
     /// 创建设置对话框 Host（使用主窗口的配置）
@@ -241,14 +135,113 @@ impl Host {
         gfx: &lumino_gfx::Context,
     ) -> Self {
         let (render_ctx, window_ctx) =
-            Self::create_render_and_window_context(window, width, height, ui_config, gfx, false);
+            create_render_and_window_context(window, width, height, ui_config, gfx, false);
         let root = {
             puffin::profile_scope!("settings_root_new");
             root::Root::new_settings_dialog(&ui_config.theme, ui_config)
         };
         {
             puffin::profile_scope!("settings_common_fields");
-            Self::new_common_fields(render_ctx, window_ctx, root, ui_config)
+            new_common_fields(render_ctx, window_ctx, root, ui_config)
         }
     }
+}
+
+/// 创建渲染上下文和窗口上下文（三个构造函数的公共逻辑）
+///
+/// `needs_renderers` 仅主窗口为 `true`；dialog/progress 等轻量窗口不需要
+/// 音符/网格渲染器，跳过创建可显著降低初始化开销。
+fn create_render_and_window_context(
+    window: Arc<dyn super::HostWindow>,
+    width: u32,
+    height: u32,
+    _ui_config: &config::UiConfig,
+    gfx: &lumino_gfx::Context,
+    needs_renderers: bool,
+) -> (RenderContext, WindowContext) {
+    let viewport = viewport_for(width, height, window.scale_factor());
+
+    let note_renderer = needs_renderers
+        .then(|| lumino_gfx::NoteRenderer::new(&gfx.device, &gfx.queue, gfx.format, gfx.epoch()));
+
+    let wgpu_resources = WgpuResources {
+        device: gfx.device.clone(),
+        queue: gfx.queue.clone(),
+        format: gfx.format,
+        epoch: gfx.epoch(),
+    };
+    let render_ctx = RenderContext::new(&wgpu_resources, viewport, note_renderer);
+
+    (render_ctx, WindowContext::new(window))
+}
+
+/// 创建 Host 公共字段（三个构造函数的公共 Host 初始化）
+///
+/// 干净启动时即初始化默认贴图瀑布流瀑布流上下文，确保无 MIDI 文件时
+/// 编辑音符也能触发贴图生成。
+fn new_common_fields(
+    render_ctx: RenderContext,
+    window_ctx: WindowContext,
+    root: root::Root,
+    ui_config: &config::UiConfig,
+) -> Host {
+    let key_count = if ui_config.enable_256key { 256 } else { 128 };
+    // 高精度贴图叠加层的参数不再来自设置页（2026-11-05 删除全部 4 个旋钮）：
+    // 该叠加层当前没有任何生成生产者，取库默认值 = 「允许生成 + 不限制显存」
+    //（库默认 `gpu_mem_limit_mb = u32::MAX`，符合「不得限制 GPU 内存使用」硬约束）。
+    // 显隐的唯一真源仍是工具栏洋葱皮总开关（`RenderParams::onion_visible`）。
+    let waterfall_config = lumino_gfx::TextureWaterfallConfig::default();
+    let midi_hash = lumino_gfx::compute_waterfall_cache_hash(b"empty-project");
+    let ppq = lumino_core::view_state::DEFAULT_PPQ;
+    let total_ticks = lumino_core::view_state::DEFAULT_TOTAL_TICKS;
+
+    let mut host = Host {
+        render_ctx,
+        window_ctx,
+        root,
+        canvas_input: lumino_ui_editor::grid::GridInteractionState::default(),
+        egui_editor_texture: None,
+        canvas_cursor: None,
+        egui_ctx: egui::Context::default(),
+        last_frame_time: Instant::now(),
+        last_fps_update: Instant::now(),
+        last_midi_devices_scan: None,
+        frame_count: 0,
+        skip_ui_rendering: false,
+        ui_dirty: false,
+        repaint_after_capture: false,
+        cpu_monitor: CpuMonitor::new(),
+        last_gpu_frame_time_ms: 0.0,
+        waterfall_dirty_tracks: std::collections::HashSet::new(),
+        waterfall_config: Some(waterfall_config),
+        waterfall_midi_hash: Some(midi_hash),
+        waterfall_gen_info: Some((ppq, key_count, total_ticks)),
+        onion_skin_backend: ui_config.onion_skin_backend,
+        cpu_onion_state: Default::default(),
+        // 启动态是空白工程（`init_blank_project` 随后建空文档）：会话锁默认未锁定，
+        // 用户可以先选后端再决定加载哪个 MIDI（见 `host::session_lock`）。
+        midi_load: Default::default(),
+        message_router: handlers::create_message_router(),
+        active_touches: std::collections::HashMap::new(),
+        pinch_anchor_distance: None,
+        prev_pan_center: None,
+        touch_gesture_active: false,
+        suppress_hover_after_touch: false,
+        touch_press_origin: None,
+        touch_long_press_deadline: None,
+        touch_long_press_fired: false,
+        ime_active: false,
+        redraw_at: std::sync::Arc::new(std::sync::Mutex::new(None)),
+        redraw_timer_active: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    // CPU 洋葱皮脏区记录开关：只有 CPU 启动路径才开启（默认 GPU 零开销）。
+    //
+    // 必须在这里立刻置位，不能等第一帧：启动后到首帧之间的编辑不会被记录，
+    // 那段时间的脏区就永久丢了（下一帧只能靠整帧兜底，脏区优化直接失效）。
+    host.root
+        .editor
+        .editor_state
+        .data
+        .set_cpu_onion_dirty_enabled(ui_config.onion_skin_backend == OnionSkinBackend::Cpu);
+    host
 }
