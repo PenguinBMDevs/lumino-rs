@@ -77,7 +77,7 @@ impl Root {
     }
 
     /// 对话框窗口本帧的整窗模型（标题栏 + 数据 + 本地滚动）。
-    pub(super) fn mixer_dialog_model(&self) -> MixerDialogModel {
+    pub(crate) fn mixer_dialog_model(&self) -> MixerDialogModel {
         let mut mixer = self.mixer_dialog.model.clone();
         mixer.scroll_x = self.mixer_dialog.scroll_x;
         MixerDialogModel {

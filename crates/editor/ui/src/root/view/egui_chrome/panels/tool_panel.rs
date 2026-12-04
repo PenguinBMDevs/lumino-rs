@@ -20,7 +20,7 @@ use crate::root::Root;
 use crate::toolbar::{ShapeType, Tool, ToolPanelItem};
 
 /// 构造悬浮条模型；未打开或当前视图不渲染卷帘时返回 `None`。
-pub(super) fn model(root: &Root, left_inset: f32, top_inset: f32) -> Option<ToolPanelModel> {
+pub(crate) fn model(root: &Root, left_inset: f32, top_inset: f32) -> Option<ToolPanelModel> {
     if !root.toolbar.tool_panel_open || !root.right_sidebar_visible() {
         return None;
     }
@@ -194,7 +194,7 @@ fn panel_model(
 }
 
 /// 悬浮条动作 → 生产 `Message`（非悬浮条动作返回 `None`）。
-pub(super) fn action_message(root: &Root, action: &ToolbarAction) -> Option<Message> {
+pub(crate) fn action_message(root: &Root, action: &ToolbarAction) -> Option<Message> {
     Some(match action {
         ToolbarAction::ToolPanelItem { kind, settings } => {
             let item = tool_panel_item(*kind);

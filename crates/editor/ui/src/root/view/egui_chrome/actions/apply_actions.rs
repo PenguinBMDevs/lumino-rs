@@ -544,7 +544,7 @@ mod tests {
     /// 生产 Host 不得再维护第二份 `*_action_message` 映射表。
     #[test]
     fn host_has_no_second_dispatch_table() {
-        let src = include_str!("../../../host/render/egui_shell/actions.rs");
+        let src = include_str!("../../../../host/render/egui_shell/actions.rs");
         assert!(
             !src.contains("_action_message("),
             "Host 侧不允许再出现 action_message 映射，统一走 Root::plan_egui_actions"
@@ -561,7 +561,7 @@ mod tests {
     /// 静默丢弃，直到用户点按钮没反应才发现。
     #[test]
     fn every_shell_channel_is_consumed() {
-        const ACTIONS_SRC: &str = include_str!("../../../host/render/egui_shell/actions.rs");
+        const ACTIONS_SRC: &str = include_str!("../../../../host/render/egui_shell/actions.rs");
         const PLAN_SRC: &str = include_str!("apply_actions.rs");
 
         let body_start = ACTIONS_SRC

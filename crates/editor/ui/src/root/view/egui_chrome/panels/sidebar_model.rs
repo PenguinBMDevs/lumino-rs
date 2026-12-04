@@ -13,12 +13,14 @@ use lumino_ui_egui::widgets::HoverTip;
 
 use crate::sidebar::{RollBarButton, Route, Sidebar};
 
-use super::{color32, sidebar_group, sidebar_panel};
+use crate::root::view::egui_chrome::{color32, sidebar_group};
+
+use super::sidebar_panel;
 
 impl Sidebar {
     /// 构造左侧栏只读模型；[`Self::has_transient_ui`] 为真时返回 `None`
     ///（叠加层不绘制左栏，避免盖住其他通道的绘制）。
-    pub(super) fn egui_model(
+    pub(crate) fn egui_model(
         &self,
         language: Language,
         mixer_open: bool,

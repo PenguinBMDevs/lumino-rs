@@ -29,7 +29,7 @@ fn tip(id: ButtonId, language: lumino_core::i18n::Language) -> HoverTip {
 }
 
 /// 工具栏各按钮的悬停说明（含按当前状态切换的播放 / 录制 / 循环）。
-pub(super) fn tips(
+pub(crate) fn tips(
     toolbar: &toolbar::Toolbar,
     language: lumino_core::i18n::Language,
 ) -> ToolbarTips {
@@ -82,7 +82,7 @@ pub(super) fn tips(
 }
 
 /// 精度下拉是否打开 → egui 模型（关闭时为 `None`）。
-pub(super) fn snap_menu(toolbar: &toolbar::Toolbar) -> Option<SnapMenuModel> {
+pub(crate) fn snap_menu(toolbar: &toolbar::Toolbar) -> Option<SnapMenuModel> {
     toolbar.snap_picker_open.then(|| SnapMenuModel {
         items: SnapSpec::presets()
             .into_iter()
@@ -99,7 +99,7 @@ pub(super) fn snap_menu(toolbar: &toolbar::Toolbar) -> Option<SnapMenuModel> {
 }
 
 /// 洋葱皮范围菜单是否打开 → egui 模型。
-pub(super) fn onion_menu(toolbar: &toolbar::Toolbar) -> Option<OnionMenuModel> {
+pub(crate) fn onion_menu(toolbar: &toolbar::Toolbar) -> Option<OnionMenuModel> {
     toolbar
         .is_popover_open(Popover::OnionSkinMenu)
         .then(|| OnionMenuModel {
@@ -201,7 +201,7 @@ impl Root {
             ToolbarAction::ResizeDragged(_) => toolbar::Event::resize_dragged(),
             ToolbarAction::ResizeEnded => toolbar::Event::resize_drag_ended(),
             // 悬浮条及其锚定面板的动作在独立模块里翻译（保持单文件行数纪律）。
-            other => return super::tool_panel::action_message(self, other),
+            other => return super::super::panels::tool_panel::action_message(self, other),
         })
     }
 
@@ -239,7 +239,7 @@ impl Root {
 }
 
 /// 右侧内容区宽度（窗口逻辑宽 − 左侧栏），与生产 `responsive` 的 `size.width` 同源。
-pub(super) fn right_content_width(root: &Root, viewport_width: f32) -> f32 {
+pub(crate) fn right_content_width(root: &Root, viewport_width: f32) -> f32 {
     let sidebar = 48.0
         + if root.sidebar.panel_visible {
             root.sidebar.panel_width
@@ -250,7 +250,7 @@ pub(super) fn right_content_width(root: &Root, viewport_width: f32) -> f32 {
 }
 
 /// 折叠结果 → 分组可见性。
-pub(super) fn groups(overflow: &ToolbarOverflow) -> ToolbarGroupsModel {
+pub(crate) fn groups(overflow: &ToolbarOverflow) -> ToolbarGroupsModel {
     let visible = |group: ToolbarGroup| overflow.visible_groups.contains(&group);
     ToolbarGroupsModel {
         record: visible(ToolbarGroup::Record),
@@ -265,7 +265,7 @@ pub(super) fn groups(overflow: &ToolbarOverflow) -> ToolbarGroupsModel {
 }
 
 /// 工具区可见条目数（`ALL` 前缀）；走带模式固定四枚、不参与逐项折叠。
-pub(super) fn visible_tools(overflow: &ToolbarOverflow, arrangement_mode: bool) -> usize {
+pub(crate) fn visible_tools(overflow: &ToolbarOverflow, arrangement_mode: bool) -> usize {
     if arrangement_mode {
         usize::MAX
     } else {
@@ -274,7 +274,7 @@ pub(super) fn visible_tools(overflow: &ToolbarOverflow, arrangement_mode: bool) 
 }
 
 /// 溢出菜单是否打开 → egui 模型。
-pub(super) fn overflow_menu(
+pub(crate) fn overflow_menu(
     toolbar: &toolbar::Toolbar,
     overflow: &ToolbarOverflow,
     has_selection: bool,

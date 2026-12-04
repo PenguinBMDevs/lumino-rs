@@ -12,7 +12,7 @@ use crate::root::Root;
 use crate::titlebar::menu::{self, MenuConfig, MenuItem};
 
 /// 生产菜单配置 → egui 菜单树。
-pub(super) fn menu_bar_model(configs: &[MenuConfig], language: Language) -> MenuBarModel {
+pub(crate) fn menu_bar_model(configs: &[MenuConfig], language: Language) -> MenuBarModel {
     let mut next = 0;
     MenuBarModel {
         menus: configs
@@ -58,7 +58,7 @@ fn entries(items: &[MenuItem], language: Language, next: &mut usize) -> Vec<Menu
 
 impl Root {
     /// 「导出为素材」是否可用（与标题栏 上一代 菜单使用同一判据）。
-    pub(super) fn export_material_enabled(&self) -> bool {
+    pub(crate) fn export_material_enabled(&self) -> bool {
         self.editor.has_active_selection(self.edit_view())
     }
 
