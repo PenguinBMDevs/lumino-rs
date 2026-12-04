@@ -111,7 +111,8 @@ impl RunnerInner {
             // 混音台窗口被 X 关闭 / 被 Runner 请求关闭：主窗口镜像同步落回 false，
             // 否则路由栏灯条会一直亮着，下一帧 `sync_mixer_dialog` 还会把它再开回来。
             if dialog_type == Some(DialogType::Mixer) {
-                self.window_state.window.ui_mut().set_mixer_open(false);
+                let ui = self.window_state.window.ui_mut();
+                lumino_ui::host::update_root_if_changed(ui, |root| root.set_mixer_open(false));
                 // 允许用户关掉后立刻再点开：不复位会让 `sync_mixer_dialog` 误以为
                 // 本轮请求已发出而拒绝重建窗口。
                 self.mixer_open_requested = false;

@@ -116,7 +116,9 @@ fn seed_document_state(
 ) {
     match dialog_type {
         DialogType::Collaboration => {
-            ui.sync_collaboration_state_from(main_ui);
+            update_root(ui, |root| {
+                root.sync_collaboration_state_from(main_ui.root())
+            });
         }
         DialogType::ProjectSettings => {
             update_root(ui, |root| root.set_project_settings_dialog_open(true));
@@ -293,7 +295,7 @@ fn set_dialog_open_flags(ui: &mut lumino_ui::Host, dialog_type: DialogType) {
         DialogType::Mixer => {
             // 通道条快照由 Runner 在 `sync_mixer_dialog` 中逐帧注入；
             // 这里只切换对话框类型，让 overlay 渲染混音台视图。
-            ui.set_mixer_dialog_open(true);
+            update_root(ui, |root| root.set_mixer_dialog_open(true));
         }
         // 以下类型的初始状态由前两个助手注入，空臂只为让本 `match` 保持穷尽。
         DialogType::Collaboration

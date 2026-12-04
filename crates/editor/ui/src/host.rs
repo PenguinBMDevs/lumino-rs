@@ -394,6 +394,16 @@ pub fn update_root_if_changed(
     true
 }
 
+/// 执行一次 `Root` 变更，随后只请求重绘（不置 `ui_dirty`）。
+///
+/// 用于内容变了、但 UI 外壳（egui 树）不必重建的高频路径：远端音符批次、
+/// 远端音轨增删。置脏会强制整棵 egui 树重建，这类路径必须保持「只重绘」。
+pub fn update_root_redraw<R>(host: &mut Host, update: impl FnOnce(&mut root::Root) -> R) -> R {
+    let result = update(&mut host.root);
+    host.window_ctx.window.request_redraw();
+    result
+}
+
 /// 置 UI 脏并请求重绘（不触碰 `Root`）。
 ///
 /// 供「`Root` 已改完、但要按结果决定是否失效」的路径使用，例如形状插入

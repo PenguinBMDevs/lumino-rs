@@ -16,7 +16,7 @@ impl Root {
     ///
     /// 不含几何：对话框自己按客户端尺寸布局。`scroll_x` 恒为 0——横向滚动
     /// 是对话框本地状态（`MixerDialogState::scroll_x`），不跟随主窗口。
-    pub(crate) fn mixer_snapshot(&self) -> Option<MixerModel> {
+    pub fn mixer_snapshot(&self) -> Option<MixerModel> {
         if !self.mixer_panel.open {
             return None;
         }

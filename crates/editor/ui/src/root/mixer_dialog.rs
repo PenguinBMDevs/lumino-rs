@@ -19,21 +19,25 @@ pub(crate) struct MixerDialogState {
 
 impl crate::root::Root {
     /// 主窗口是否请求打开混音台独立窗口。
-    pub(crate) fn mixer_open(&self) -> bool {
+    pub fn mixer_open(&self) -> bool {
         self.mixer_panel.open
     }
 
     /// 设置“是否请求打开混音台独立窗口”的镜像开关。
     ///
     /// 只改主窗口镜像；真正的窗口开关由 Runner 每帧对账。
-    pub(crate) fn set_mixer_open(&mut self, open: bool) {
+    pub fn set_mixer_open(&mut self, open: bool) -> bool {
+        if self.mixer_panel.open == open {
+            return false;
+        }
         self.mixer_panel.open = open;
+        true
     }
 
     /// 注入主窗口推送的混音台快照；返回是否有变化。
     ///
     /// 比较的是快照本身（不含本地滚动），因此滚动不会触发无意义的置脏。
-    pub(crate) fn set_mixer_dialog_model(&mut self, model: MixerModel) -> bool {
+    pub fn set_mixer_dialog_model(&mut self, model: MixerModel) -> bool {
         if self.mixer_dialog.model == model {
             return false;
         }
@@ -42,7 +46,7 @@ impl crate::root::Root {
     }
 
     /// 取走对话框内产生的动作（供 Runner 回放到主窗口）。
-    pub(crate) fn take_mixer_dialog_actions(&mut self) -> Vec<MixerAction> {
+    pub fn take_mixer_dialog_actions(&mut self) -> Vec<MixerAction> {
         std::mem::take(&mut self.mixer_dialog.actions)
     }
 
