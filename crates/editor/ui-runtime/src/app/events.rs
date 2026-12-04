@@ -6,14 +6,14 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use egui::{Event as EguiEvent, PointerButton as EguiButton, Pos2, Vec2};
+use egui::{Event as EguiEvent, Pos2, Vec2};
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
-use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
 
 use super::state::{GfxCanvas, Gpu, NativeApp};
+use crate::input_map::{canvas_size_for, egui_key, modifiers, pointer_button, text_event};
 
 impl crate::RuntimeApp for NativeApp {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -202,12 +202,8 @@ impl NativeApp {
                 modifiers: modifiers(self.modifiers),
             });
         }
-        if let Some(text) = &event.text
-            && !text.is_empty()
-            && !self.modifiers.control_key()
-            && !self.modifiers.super_key()
-        {
-            self.events.push(EguiEvent::Text(text.to_string()));
+        if let Some(text) = text_event(event.text.as_deref(), &self.modifiers) {
+            self.events.push(text);
         }
     }
 
@@ -216,12 +212,14 @@ impl NativeApp {
         let Some(root) = self.root.as_mut() else {
             return;
         };
-        let ppp = window.scale_factor() as f32;
         let size = window.inner_size();
-        let width = (size.width as f32 / ppp - lumino_ui_egui::layout::SIDEBAR_W).max(1.0);
-        let height =
-            (size.height as f32 / ppp - lumino_ui_egui::layout::TITLEBAR_H - root.toolbar.height)
-                .max(1.0);
+        let (width, height) = canvas_size_for(
+            (size.width, size.height),
+            window.scale_factor() as f32,
+            lumino_ui_egui::layout::SIDEBAR_W,
+            lumino_ui_egui::layout::TITLEBAR_H,
+            root.toolbar.height,
+        );
         root.editor.editor_state.canvas.set_size(width, height);
         // 画布在窗口中的真实原点（左栏右缘 / 标题栏 + 工具栏下缘）：
         // 渲染线程的 `canvas_offset` 与 egui 的输入换算必须同源，否则音符
@@ -241,13 +239,7 @@ impl NativeApp {
             .map(|root| root.toolbar.height)
             .unwrap_or(72.0);
         let top = lumino_ui_egui::layout::TITLEBAR_H + toolbar_h;
-        if pos.x < left || pos.y < top {
-            return None;
-        }
-        Some(lumino_message::Point2 {
-            x: pos.x - left,
-            y: pos.y - top,
-        })
+        crate::input_map::editor_local(pos, left, top).map(|(x, y)| lumino_message::Point2 { x, y })
     }
 
     fn send_editor(&mut self, action: lumino_message::EditorAction) {
@@ -276,37 +268,49 @@ impl NativeApp {
     }
 }
 
-fn pointer_button(button: MouseButton) -> EguiButton {
-    match button {
-        MouseButton::Left => EguiButton::Primary,
-        MouseButton::Right => EguiButton::Secondary,
-        MouseButton::Middle => EguiButton::Middle,
-        _ => EguiButton::Extra1,
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::MouseWheelUnit;
 
-fn modifiers(state: ModifiersState) -> egui::Modifiers {
-    egui::Modifiers {
-        alt: state.alt_key(),
-        ctrl: state.control_key(),
-        shift: state.shift_key(),
-        mac_cmd: state.super_key(),
-        command: state.control_key() || state.super_key(),
+    #[test]
+    fn egui_owns_pointer_uses_blocked_rects() {
+        let app = NativeApp {
+            blocked: vec![egui::Rect::from_min_size(
+                Pos2::new(10.0, 10.0),
+                Vec2::new(20.0, 20.0),
+            )],
+            ..NativeApp::default()
+        };
+        assert!(app.egui_owns_pointer(Pos2::new(15.0, 15.0)));
+        assert!(!app.egui_owns_pointer(Pos2::new(5.0, 5.0)));
     }
-}
 
-fn egui_key(key: &Key) -> Option<egui::Key> {
-    Some(match key {
-        Key::Named(NamedKey::Escape) => egui::Key::Escape,
-        Key::Named(NamedKey::Enter) => egui::Key::Enter,
-        Key::Named(NamedKey::Space) => egui::Key::Space,
-        Key::Named(NamedKey::Tab) => egui::Key::Tab,
-        Key::Named(NamedKey::Backspace) => egui::Key::Backspace,
-        Key::Named(NamedKey::Delete) => egui::Key::Delete,
-        Key::Named(NamedKey::ArrowLeft) => egui::Key::ArrowLeft,
-        Key::Named(NamedKey::ArrowRight) => egui::Key::ArrowRight,
-        Key::Named(NamedKey::ArrowUp) => egui::Key::ArrowUp,
-        Key::Named(NamedKey::ArrowDown) => egui::Key::ArrowDown,
-        _ => return None,
-    })
+    #[test]
+    fn mouse_wheel_keeps_unit_and_converts_pixel_delta() {
+        let mut app = NativeApp::default();
+        app.on_mouse_wheel(MouseScrollDelta::LineDelta(1.0, -2.0), 2.0);
+        match app.events.last() {
+            Some(EguiEvent::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta,
+                ..
+            }) => assert_eq!(*delta, Vec2::new(1.0, -2.0)),
+            other => panic!("应记录 Line 滚轮事件，实际 {other:?}"),
+        }
+
+        app.events.clear();
+        app.on_mouse_wheel(
+            MouseScrollDelta::PixelDelta(PhysicalPosition::new(10.0, 20.0)),
+            2.0,
+        );
+        match app.events.last() {
+            Some(EguiEvent::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta,
+                ..
+            }) => assert_eq!(*delta, Vec2::new(5.0, 10.0)),
+            other => panic!("应把像素增量按 DPI 转成逻辑点，实际 {other:?}"),
+        }
+    }
 }
