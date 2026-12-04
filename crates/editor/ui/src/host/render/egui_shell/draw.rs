@@ -20,7 +20,6 @@ impl EguiShell {
         Self {
             ctx,
             icons: IconCache::default(),
-            pixels_per_point: 0.0,
             painter: Painter::new(device, format),
             frames: 0,
             blocked: Vec::new(),
@@ -72,17 +71,6 @@ impl EguiShell {
                     .clear_external_texture(lumino_ui_egui::chrome::EDITOR_TEXTURE_ID);
                 lumino_ui_egui::chrome::set_base_texture(&self.ctx, None);
             }
-        }
-    }
-
-    /// 仅在 DPI 真正变化时重设，避免逐帧重建字体栅格。
-    fn apply_dpi(&mut self, pixels_per_point: f32) {
-        // 让 egui 以真实 DPI 布局与栅格化字体：否则字体图集按 1× 生成、
-        // 再由着色器放大会发虚（几何位置不变，但字形明显更糊）。
-        // 只在 DPI 真正变化时重设：逐帧写入会反复重建字体栅格。
-        if (self.pixels_per_point - pixels_per_point).abs() > f32::EPSILON {
-            self.ctx.set_pixels_per_point(pixels_per_point);
-            self.pixels_per_point = pixels_per_point;
         }
     }
 
@@ -160,7 +148,12 @@ impl EguiShell {
         self.sync_external_textures(&frame);
         // 画布 hover 响应：矩形与光标由宿主算出，egui 负责落到 `platform_output`。
         lumino_ui_egui::chrome::set_canvas_hit(&self.ctx, frame.canvas_hit);
-        self.apply_dpi(frame.pixels_per_point);
+        // DPI 不在这里同步：`egui-winit::State::take_egui_input` 每帧把
+        // `native_pixels_per_point`（= window.scale_factor）放进 RawInput，
+        // egui 自己算 `ppp = zoom * native`。此前额外调
+        // `ctx.set_pixels_per_point(viewport_scale)` 会在首帧 native 仍为 1 时
+        // 把 zoom 写成 scale，导致有效 ppp 被平方（Android 2→4、布局屏幕减半、
+        // 触摸按 window scale 换算而与画面差 2 倍）。用户缩放请走 zoom_factor。
 
         // 帧输入由窗口宿主的 `EguiInput::take_input` 组装：时间、屏幕矩形与
         // 事件列表都来自 `egui-winit`，本模块不再维护第二份时钟。
@@ -196,9 +189,10 @@ impl EguiShell {
         );
         if self.frames == 1 {
             tracing::info!(
-                "egui 外壳首帧：size={:?} ppp={} format={:?} app_frame={} primitives={} drawn={drawn}",
+                "egui 外壳首帧：size={:?} ppp={} screen_rect={:?} format={:?} app_frame={} primitives={} drawn={drawn}",
                 frame.size_px,
                 frame.pixels_per_point,
+                self.ctx.input(|i| i.raw.screen_rect),
                 frame.format,
                 frame.app_frame,
                 primitives.len(),

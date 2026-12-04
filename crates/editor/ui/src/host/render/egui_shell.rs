@@ -116,8 +116,6 @@ pub(crate) struct EguiShell {
     ctx: egui::Context,
     /// 图标纹理缓存（真实 SVG，按物理像素缓存）。
     icons: IconCache,
-    /// 上次写入 egui 的 `pixels_per_point`（避免逐帧重设字体栅格）。
-    pixels_per_point: f32,
     /// egui 绘制器（官方 `egui-wgpu` 渲染器 + 目标语义适配）。
     painter: Painter,
     /// 外壳已绘制帧数。
