@@ -175,7 +175,10 @@ pub fn show(
         shift: ui.input(|i| i.modifiers.shift),
     };
 
-    let mut state = state.lock().expect("lane state lock");
+    // egui ctx-data 要求 Send+Sync；锁中毒时沿用内部状态，避免一次 panic 后每帧复现。
+    let mut state = state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     actions.extend(feed(
         &mut state,
         &mut viewport,
