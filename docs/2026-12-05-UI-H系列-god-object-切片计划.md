@@ -91,6 +91,8 @@
 | H-B1 | `Host` 对话框门面 52 方法 | 22 个纯转发 + 9 个查询先改走 `root()` / `update_root()`；21 个带逻辑的下沉 `Root`；`apply_tempo_max_bpm` / `update_progress` 走消息路由的保留 | Host 314 → 约 210 |
 | H-B2 | `Editor` 配置 / 播放 / 剪贴板域 | 每片 ≤20 个公开方法，状态类型长出行为；调用点同片更新 | Editor 每片 −10~20 |
 | H-B3 | `Root` 对话框开关 23 方法 | 开关与 `dialog_type` 的对应关系移入 `RootState`，Root 只保留派发入口 | Root 每片 −20 左右 |
+| H-B3a | 15 个纯 `(open: bool)` 开关 | 已合并为 `Root::set_dialog_open`，映射进 `RootState` | 350 → 336 ✅ |
+| H-B3b | 4 个数据类注入方法 | 待做：素材删除 / BPM 上限 / 端口音色库 / 自动保存恢复 | Root −4 左右 |
 
 > H-B1 的 `update_root` 不是又一个门面：它只有「执行一次 Root 变更 + 置脏 + 请求重绘」
 > 一个职责，替代 52 个同构转发；带返回值的签名用 `update_root<R>` 保留原有语义。
@@ -102,15 +104,49 @@
 | H-B1a | `9671430c` | 22 个纯转发删除，新增 `host::{update_root, update_root_if_changed, invalidate}` | Host 240 → 218 |
 | H-B1b | `08515859` | 9 个查询改走 `root()`；工程标记/工程设置查询落到 `Root` | Host 218 → 209，Root 322 → 328 |
 | H-B1c | `b81be7dc` | 18 个带逻辑方法下沉 `Root`；新增 `status`/`shape_drawer`/`brush_settings` 子模块 | Host 209 → 191，Root 328 → 342 |
+| H-B1d | `955c031f` | apply 16 个纯转发 + 视频导出 5 个方法下沉；删除 `host/dialog/video.rs` | Host 191 → 170，Root 342 → 350 |
+| H-B1e | `62f7725b` | 混音台 6 + 协作 4；新增 `update_root_redraw`（只重绘不置脏） | Host 170 → 160 |
+| H-B3a | `1d15801a` | 15 个纯开关合并为 `Root::set_dialog_open`，映射移入 `RootState::apply_dialog_toggle` | Root 350 → 336 |
 
 - `Host` 只保留 3 个对话框方法：`set_settings_dialog_open`（`last_midi_devices_scan`
   是 Host 字段）、`apply_tempo_max_bpm` / `update_progress`（必须走消息路由）。
 - `dialog/state.rs` 从 52 个方法降到 3 个；`state/tests.rs` 的历史投影测试随
   `history_kind` 迁到 `root/editor_ops/dialog/tests.rs`。
 - 零调用的 `Host::set_custom_precision` / `Host::set_collaboration_dialog_open`
-  随 H-B1a 删除（原本没有任何调用点）。
-- **Root 在阶段 B 期间允许临时上升**：H-B1 把 18 个行为随状态下沉，Root 328 → 342；
-  H-B3 收口 23 个对话框开关后回到 ≤322。这不是指标倒退，是「先归位、再减法」的顺序。
+  / `Host::open_collaboration_dialog_with_state` 随 H-B1 删除（原本没有任何调用点）。
+- 失效契约收敛为三种：`update_root`（改 Root + 置脏 + 重绘）、
+  `update_root_if_changed`（值变了才失效）、`update_root_redraw`（只重绘，
+  用于远端音符批次等高频路径，禁止顺手置脏）。
+- **Root 在阶段 B 期间允许临时上升**：H-B1 把 18+21 个行为随状态下沉，Root 峰值 350；
+  H-B3a 收口 15 个开关后回到 336。这不是指标倒退，是「先归位、再减法」的顺序。
+
+### H-B2 盘点（2026-12-05）：Editor 不是门面，按域迁移
+
+`impl Editor` 的生产方法共 **382** 个，分布在 94 个文件，单文件最多 18 个——
+没有 H-B1 那种「一个文件 52 个同构转发」的结构，不能靠删门面收口，必须逐域判断
+「状态类型是否应该长出行为」。实测前列：
+
+| 方法数 | 文件 | 形态 | 迁移判断 |
+|---:|---|---|---|
+| 18 | `interaction/shape_compose/ops.rs` | 形状组合会话 | 会话状态已独立，方法可随状态下沉；需先确认调用点 |
+| 13 | `impls/config.rs` | getter/setter/委托 | `set_tool` 是跨字段事务（55 行），不能机械外移；其余小 setter 可随 `EditorState` |
+| 13 | `interaction/text_tool/tool.rs` | 文本工具会话 | 随 `text_tool` 状态类型下沉 |
+| 11 | `interaction/tools/area_paint.rs` | 区域着色会话 | 随 `shape_tools.area_paint` 下沉 |
+| 10 | `interaction/shape_bake_placement.rs` | Bake 放置态 | 随 `shape_tools.bake_placement` 下沉 |
+| 8 | `clipboard/paste.rs` | 剪贴板 | 需要独立 `ClipboardState`，涉及 Domino 互粘 |
+| 8 | `impls/editor_impl/history.rs` | 历史委托 | 已部分在 `HistoryView`，剩余是提交时机 |
+
+建议切片顺序（每片 ≤20 个方法，且必须先写调用点清单）：
+
+1. **H-B2a**：`shape_tools` 会话三件套（area_paint + bake_placement + slice_cut），
+   共约 20 个方法，状态已独立，风险低；
+2. **H-B2b**：`impls/config.rs` 的小 setter（`set_fill_enabled` / `set_fill_division` /
+   `set_min_note_division` / playback key colors / domino flag），`set_tool` 保持不动；
+3. **H-B2c**：`clipboard/paste.rs` + `copy`，先抽 `ClipboardState` 再迁调用点；
+4. **H-B2d**：`text_tool` / `line_tool` 会话，需与绘制预览一起验证。
+
+> 2026-12-05 本轮只完成盘点，不动 Editor 代码：Editor 被 `ui`、`runner` 与大量测试
+> 直接调用，盲目迁移会把「拆骨」和「改行为」混在一个提交里，回滚时无法区分。
 
 ### 阶段 C：宽状态收口
 
@@ -159,7 +195,8 @@ cargo nextest run -p lumino-ui -p lumino-ui-egui -p lumino-ui-editor \
 - 每完成一片，在 `docs/2026-12-04-UI-crate-质量扫描报告.md` §3.2 更新实测计数，
   并在本文件对应行标注提交号。
 - 分支阶段目标：`impl Root/Editor/Host` 私有 `fn` = 0（构造/trait 实现除外）；
-  `Editor` ≤382、`Host` ≤191；`Root` 在 H-B1 下沉后为 342，H-B3 收口后回到 ≤322。
+  `Editor` ≤382、`Host` ≤160（已达成）；`Root` 现为 336，距 ≤322 还差 14 个，
+  由 H-B3b（数据类对话框注入方法）或 H-B2 的域迁移继续收。
   公开 API 的 ≤150/≤200 不在本轮承诺，按 T-30b 继续分片。
 - 若某片无法保持行为等价，停止并在本文件记录原因，不用 allow 或删测试绕过。
 
