@@ -5,12 +5,12 @@
 
 use crate::icons::IconCache;
 
-use super::model::{ChromeModel, DialogModel, SettingsSnapshot};
 use super::overlays::show_egg_layer;
 use super::popup_titlebar;
+use crate::chrome::model::{ChromeModel, DialogModel, SettingsSnapshot};
 
 /// 绘制对话框标题栏与内容；返回 `true` 表示本帧由对话框接管。
-pub(super) fn show(root: &mut egui::Ui, model: &ChromeModel, icons: &mut IconCache) -> bool {
+pub(crate) fn show(root: &mut egui::Ui, model: &ChromeModel, icons: &mut IconCache) -> bool {
     // 对话框自制标题栏（30px）：先画，随后各对话框内容让出该区域。
     if let Some(bar) = &model.dialog_titlebar {
         popup_titlebar::show(root, bar, icons);

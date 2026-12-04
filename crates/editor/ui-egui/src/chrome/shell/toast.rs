@@ -11,7 +11,7 @@
 
 use egui::{Align2, CornerRadius, FontId, Rect, Sense, Stroke, StrokeKind, Vec2};
 
-use super::{HelpTipModel, ToastCardModel, ToastModel};
+use crate::chrome::{HelpTipModel, ToastCardModel, ToastModel};
 
 /// Toast 卡片内边距。
 const TOAST_PAD: f32 = 10.0;

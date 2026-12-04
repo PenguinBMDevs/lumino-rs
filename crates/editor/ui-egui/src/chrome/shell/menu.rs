@@ -8,7 +8,7 @@
 
 use egui::{Align2, Color32, FontId, Id, Layout, Pos2, Rect, Sense, Stroke, Vec2};
 
-use super::{MenuEntry, TitlebarModel};
+use crate::chrome::{MenuEntry, TitlebarModel};
 use crate::layout;
 use crate::theme;
 use crate::widgets;
@@ -177,7 +177,7 @@ pub fn show_overlay(ui: &mut egui::Ui, model: &TitlebarModel) {
         let panel = Rect::from_min_size(origin, Vec2::new(PANEL_W, height));
         // 独立图层：面板（含子菜单）覆盖区域内不再命中下层 band，
         // 否则悬停/点击会穿透到工具栏、左栏与卷帘骨架。
-        super::floating_panel(ui.ctx(), "lumino.menu.panel", panel, |ui| {
+        crate::chrome::floating_panel(ui.ctx(), "lumino.menu.panel", panel, |ui| {
             draw_panel(ui, panel, &menu.entries, &mut state, &mut blocked, true)
         });
     }

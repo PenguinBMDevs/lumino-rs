@@ -5,17 +5,18 @@
 
 use crate::icons::IconCache;
 
-use super::channels::{
+use super::{egg, menu, toast};
+use crate::chrome::channels::{
     area_palette, bend_buttons_model, curve_preview_model, editor_buttons, editor_overlay_model,
     egg_model, help_tip_model, i2m_region_model, marquee_model, mask_panel, piano_roll_menu,
     push_help_tip_action, push_mask_panel_action, remote_cursors_model, shape_edit, shape_list,
     shape_preview_model, take_text_tool_model, toast_model, video_preview, window_rect,
 };
-use super::model::ChromeModel;
-use super::{egg, menu, overflow, toast, tool_panel, toolbar_popup};
+use crate::chrome::model::ChromeModel;
+use crate::chrome::{overflow, tool_panel, toolbar_popup};
 
 /// 绘制全部覆盖层，调用顺序即层级。
-pub(super) fn show(ui: &egui::Ui, root: &mut egui::Ui, model: &ChromeModel, icons: &mut IconCache) {
+pub(crate) fn show(ui: &egui::Ui, root: &mut egui::Ui, model: &ChromeModel, icons: &mut IconCache) {
     // ── 覆盖层判定（DRAW-045）──────────────────────────────────
     // 需要用户**独立决策**的确认 / 输入 / 设置类一律走独立 OS 窗口
     // （`DialogType` + `DialogManager`，见 `dialog_layer`）。

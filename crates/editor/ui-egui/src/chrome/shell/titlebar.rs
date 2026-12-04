@@ -8,7 +8,7 @@ use egui::{Align, Layout};
 
 use egui_extras::{Size, StripBuilder};
 
-use super::{ChromeState, TitlebarModel, menu as menu_panel};
+use crate::chrome::{ChromeState, TitlebarModel, menu as menu_panel};
 use crate::icons::{Icon, IconCache};
 use crate::layout;
 use crate::theme;
