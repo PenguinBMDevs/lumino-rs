@@ -54,7 +54,7 @@ impl Root {
             }
         };
         if !applied {
-            self.rollback_track_port_change(track_id, old_port);
+            rollback_track_port_change(self, track_id, old_port);
             return;
         }
 
@@ -89,18 +89,18 @@ impl Root {
 
         tracing::info!("音轨 {track_id} 端口已更新为 {port}（显示 {}）", port + 1);
     }
+}
 
-    /// 端口改动无法写入文档时回滚 sidebar（标签/排序），避免 UI 与文档静默分叉。
-    fn rollback_track_port_change(&mut self, track_id: usize, old_port: u8) {
-        if let Some(track) = self.sidebar.tracks.iter_mut().find(|t| t.id == track_id) {
-            track.port = old_port;
-            track.display_label = Sidebar::track_label(old_port, track.channel);
-        }
-        self.sidebar
-            .tracks
-            .sort_by_key(|t| (t.port, t.channel, t.id));
-        self.sync_track_visual_order();
-        self.statusbar
-            .set_status_message(Some(tr!("端口修改未应用：文档不可用").to_string()));
+/// 端口改动无法写入文档时回滚 sidebar（标签/排序），避免 UI 与文档静默分叉。
+fn rollback_track_port_change(root: &mut Root, track_id: usize, old_port: u8) {
+    if let Some(track) = root.sidebar.tracks.iter_mut().find(|t| t.id == track_id) {
+        track.port = old_port;
+        track.display_label = Sidebar::track_label(old_port, track.channel);
     }
+    root.sidebar
+        .tracks
+        .sort_by_key(|t| (t.port, t.channel, t.id));
+    root.sync_track_visual_order();
+    root.statusbar
+        .set_status_message(Some(tr!("端口修改未应用：文档不可用").to_string()));
 }

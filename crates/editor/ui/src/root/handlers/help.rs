@@ -21,10 +21,10 @@ impl Root {
             HelpAction::DismissTip => self.state.help_tips.dismiss(),
             HelpAction::ResetTips => {
                 self.state.help_tips.reset();
-                self.emit_dialog_event(crate::event::window::Event::reset_help_tips());
+                emit_dialog_event(self, crate::event::window::Event::reset_help_tips());
             }
             HelpAction::Close => {
-                self.emit_dialog_event(crate::event::window::Event::close_help_dialog());
+                emit_dialog_event(self, crate::event::window::Event::close_help_dialog());
             }
         }
     }
@@ -38,9 +38,10 @@ impl Root {
             return;
         };
         if self.state.help_tips.should_show(topic.id) && self.state.help_tips.show(topic.id) {
-            self.emit_dialog_event(crate::event::window::Event::help_tip_seen(
-                topic.id.to_string(),
-            ));
+            emit_dialog_event(
+                self,
+                crate::event::window::Event::help_tip_seen(topic.id.to_string()),
+            );
         }
     }
 
@@ -48,8 +49,8 @@ impl Root {
     pub fn reset_help_tips(&mut self) {
         self.state.help_tips.reset();
     }
+}
 
-    fn emit_dialog_event(&self, event: crate::event::window::Event) {
-        crate::event::emit(crate::event::Event::Window(event));
-    }
+fn emit_dialog_event(_root: &Root, event: crate::event::window::Event) {
+    crate::event::emit(crate::event::Event::Window(event));
 }
