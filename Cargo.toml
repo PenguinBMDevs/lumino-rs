@@ -396,10 +396,12 @@ incremental = true                 # 启用增量编译（对多次构建友好�
 [workspace.lints.clippy]
 mod_module_files = "deny"  # AGENTS.md：禁止 mod.rs，使用 Rust 2018 模块命名
 unwrap_used = "deny"       # AGENTS.md 红线：NEVER use unwrap()（生产 + 测试）
+too_many_lines = "warn"    # 清理期只告警：函数 ≤100 行；阈值见 clippy.toml
 # 注：expect_used 不设全局 deny——测试代码允许 expect（AGENTS.md 规定），
 # 而 clippy 无法按 test/生产区分；生产代码的 expect 由 AGENTS.md 规范 + code review 守住。
 #
-# too_many_lines 暂不启用：存量 309 个 >100 行函数，而 CI 使用 `-D warnings`，
-# 直接启用会让 lint job 一次报 309 条错误。DEBT-10 Phase 0 用基线棘轮逐 crate 开启；
-# clippy.toml 的 too-many-lines-threshold 只对已启用该 lint 的 crate 生效。
-# 文件行数（生产 600 / 测试 800）由 scripts/check-file-size.py 检查，不是 clippy。
+# too_many_lines 以 warn 保留：本地 `cargo clippy` 能看到全部尺寸告警，
+# 方便后续逐个清理；CI 门禁用 `-D warnings -A clippy::too_many_lines`
+# 保证其余 lint 严格，另一步 `-W clippy::too_many_lines` 只输出告警不阻断。
+# 不做 allow，也不做基线棘轮。文件行数（生产 600 / 测试 800）不归 clippy：
+# 按 AGENTS.md 的尺寸纪律由 review 执行。

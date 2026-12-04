@@ -116,11 +116,14 @@ python scripts/junit_report.py <dir-with-junit-xml> -o site
 # Format code (rustfmt)
 cargo fmt
 
-# Run clippy lints
+# Run clippy lints (too_many_lines is warn-only)
 cargo clippy
 
-# Run clippy with all targets
-cargo clippy --all-targets
+# Run clippy with all targets (gate; size warnings suppressed)
+cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_lines
+
+# Show size warnings (warn-only, does not fail)
+cargo clippy --workspace --all-targets -- -W clippy::too_many_lines
 
 # Fix auto-fixable issues
 cargo clippy --fix

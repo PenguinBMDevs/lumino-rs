@@ -1,6 +1,7 @@
 # clippy::too_many_lines 的函数行数上限（单位是函数，不是文件）。
 # 文件行数不归 clippy：按 AGENTS.md 的尺寸纪律由 review 执行（生产 600 / 测试 800），
 # 写在这里不会约束任何文件；把 400/600 放在这里只会误伤或放过函数。
-# 目标 100；当前 lint 未启用（存量 309 个 >100 行函数），
-# DEBT-10 Phase 0 用基线棘轮逐 crate 开启，避免 CI `-D warnings` 一次爆。
+# 已启用为 warn（Cargo.toml [workspace.lints.clippy] too_many_lines = "warn"）。
+# 清理期保留告警：本地 cargo clippy 可见；CI 门禁用 -A 抑制、另一步 -W 只输出。
+# 测试函数也按同一 100 行阈值告警（测试自己的 ≤40 行规则由 T-41 单独治理）。
 too-many-lines-threshold = 100

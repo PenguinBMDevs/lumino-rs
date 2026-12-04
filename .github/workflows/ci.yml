@@ -93,12 +93,13 @@ jobs:
       - name: Cargo check
         run: cargo check --workspace
 
-      # clippy 门禁（全 workspace，所有 target，-D warnings）
-      # 说明：历史债务清理后 workspace 已可全绿。后续新增代码若触发
-      # too_many_arguments / large_enum_variant，优先参数结构体化或 Box 化，
-      # 禁止无差别 #[allow]。当前临时 allow 的枚举已在源码中标注 TODO(P3)。
-      - name: Cargo clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+      # clippy 门禁：除 too_many_lines 外全部 deny；尺寸 lint 单独输出告警，不阻断。
+      # 后续新增代码若触发 too_many_arguments / large_enum_variant，优先参数
+      # 结构体化或 Box 化，禁止无差别 #[allow]。
+      - name: Cargo clippy (gate)
+        run: cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_lines
+      - name: Cargo clippy (size warnings)
+        run: cargo clippy --workspace --all-targets -- -W clippy::too_many_lines
 
   # ── 测试：cargo nextest（×3 OS 并行）─────────────────────────────
   test:

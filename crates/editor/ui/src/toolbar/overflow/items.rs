@@ -32,6 +32,18 @@ fn menu_item(
     }
 }
 
+/// `tool_item_entry` 需要的快捷键派生状态。
+///
+/// Ctrl/Shift 只影响移调与水平翻转三项；先算一次再逐项取用，避免在每个
+/// match 臂里重复判断。
+struct ToolItemShortcuts {
+    transpose_down_tooltip: &'static str,
+    transpose_down_event: Message,
+    transpose_up_tooltip: &'static str,
+    transpose_up_event: Message,
+    flip_horizontal: Message,
+}
+
 impl Toolbar {
     /// 把折叠结果展开成「更多」菜单条目（按工具栏显示顺序）
     ///
@@ -88,111 +100,131 @@ impl Toolbar {
         translations: &'static MainTranslations,
         has_selection: bool,
     ) -> Vec<OverflowMenuItem> {
+        let shortcuts = self.tool_item_shortcuts(translations);
+        items
+            .iter()
+            .copied()
+            .map(|item| self.tool_item_entry(item, translations, has_selection, &shortcuts))
+            .collect()
+    }
+
+    /// Ctrl/Shift 派生出的移调文案、移调事件与水平翻转模式。
+    fn tool_item_shortcuts(&self, translations: &'static MainTranslations) -> ToolItemShortcuts {
         let ctrl = self.ctrl_pressed;
         let shift = self.shift_pressed;
 
-        let transpose_down = if ctrl {
-            (
-                translations.tool_transpose_down_octave,
-                Event::transpose_down(12),
-            )
-        } else {
-            (translations.tool_transpose_down, Event::transpose_down(1))
-        };
-        let transpose_up = if ctrl {
-            (
-                translations.tool_transpose_up_octave,
-                Event::transpose_up(12),
-            )
-        } else {
-            (translations.tool_transpose_up, Event::transpose_up(1))
-        };
-        let flip_horizontal = if shift {
-            Event::flip_horizontal(FlipHorizontalMode::Right)
-        } else if ctrl {
-            Event::flip_horizontal(FlipHorizontalMode::Left)
-        } else {
-            Event::flip_horizontal(FlipHorizontalMode::Center)
-        };
+        ToolItemShortcuts {
+            transpose_down_tooltip: if ctrl {
+                translations.tool_transpose_down_octave
+            } else {
+                translations.tool_transpose_down
+            },
+            transpose_down_event: if ctrl {
+                Event::transpose_down(12)
+            } else {
+                Event::transpose_down(1)
+            },
+            transpose_up_tooltip: if ctrl {
+                translations.tool_transpose_up_octave
+            } else {
+                translations.tool_transpose_up
+            },
+            transpose_up_event: if ctrl {
+                Event::transpose_up(12)
+            } else {
+                Event::transpose_up(1)
+            },
+            flip_horizontal: if shift {
+                Event::flip_horizontal(FlipHorizontalMode::Right)
+            } else if ctrl {
+                Event::flip_horizontal(FlipHorizontalMode::Left)
+            } else {
+                Event::flip_horizontal(FlipHorizontalMode::Center)
+            },
+        }
+    }
 
-        items
-            .iter()
-            .map(|item| match item {
-                ToolItem::Pointer => menu_item(
-                    icon::MousePointer,
-                    translations.tool_pointer,
-                    Event::tool_selected(Tool::Pointer),
-                    true,
-                ),
-                ToolItem::PointerYSelect => menu_item(
-                    icon::MousePointerYSelect,
-                    translations.tool_pointer_y_select,
-                    Event::tool_selected(Tool::PointerYSelect),
-                    true,
-                ),
-                ToolItem::Pencil => menu_item(
-                    icon::Pencil,
-                    translations.tool_pencil,
-                    Event::tool_selected(Tool::Pencil),
-                    true,
-                ),
-                ToolItem::Eraser => menu_item(
-                    icon::Eraser,
-                    translations.tool_eraser,
-                    Event::tool_selected(Tool::Eraser),
-                    true,
-                ),
-                ToolItem::DrawToolbox => menu_item(
-                    icon::DrawToolbox,
-                    translations.tool_panel_tooltip,
-                    Event::toggle_tool_panel(),
-                    true,
-                ),
-                ToolItem::Quantize => menu_item(
-                    icon::Quantize,
-                    translations.tool_quantize,
-                    Event::quantize(),
-                    true,
-                ),
-                ToolItem::Speed => menu_item(
-                    icon::Speed,
-                    translations.tool_speed,
-                    Event::speed_change(),
-                    true,
-                ),
-                ToolItem::FlipVertical => menu_item(
-                    icon::FlipVertical,
-                    translations.tool_flip_vertical,
-                    Event::flip_vertical(),
-                    has_selection,
-                ),
-                ToolItem::FlipHorizontal => menu_item(
-                    icon::FlipHorizontal,
-                    translations.tool_flip_horizontal,
-                    flip_horizontal.clone(),
-                    has_selection,
-                ),
-                ToolItem::Split => {
-                    menu_item(icon::Split, translations.tool_split, Event::split(), true)
-                }
-                ToolItem::Glue => {
-                    menu_item(icon::Glue, translations.tool_glue, Event::glue(), true)
-                }
-                ToolItem::TransposeDown => menu_item(
-                    icon::TransposeDown,
-                    transpose_down.0,
-                    transpose_down.1.clone(),
-                    has_selection,
-                ),
-                ToolItem::TransposeUp => menu_item(
-                    icon::TransposeUp,
-                    transpose_up.0,
-                    transpose_up.1.clone(),
-                    has_selection,
-                ),
-                ToolItem::Tie => menu_item(icon::Tie, translations.tool_tie, Event::tie(), true),
-            })
-            .collect()
+    /// 单个被折叠条目 → 菜单项。
+    fn tool_item_entry(
+        &self,
+        item: ToolItem,
+        translations: &'static MainTranslations,
+        has_selection: bool,
+        shortcuts: &ToolItemShortcuts,
+    ) -> OverflowMenuItem {
+        match item {
+            ToolItem::Pointer => menu_item(
+                icon::MousePointer,
+                translations.tool_pointer,
+                Event::tool_selected(Tool::Pointer),
+                true,
+            ),
+            ToolItem::PointerYSelect => menu_item(
+                icon::MousePointerYSelect,
+                translations.tool_pointer_y_select,
+                Event::tool_selected(Tool::PointerYSelect),
+                true,
+            ),
+            ToolItem::Pencil => menu_item(
+                icon::Pencil,
+                translations.tool_pencil,
+                Event::tool_selected(Tool::Pencil),
+                true,
+            ),
+            ToolItem::Eraser => menu_item(
+                icon::Eraser,
+                translations.tool_eraser,
+                Event::tool_selected(Tool::Eraser),
+                true,
+            ),
+            ToolItem::DrawToolbox => menu_item(
+                icon::DrawToolbox,
+                translations.tool_panel_tooltip,
+                Event::toggle_tool_panel(),
+                true,
+            ),
+            ToolItem::Quantize => menu_item(
+                icon::Quantize,
+                translations.tool_quantize,
+                Event::quantize(),
+                true,
+            ),
+            ToolItem::Speed => menu_item(
+                icon::Speed,
+                translations.tool_speed,
+                Event::speed_change(),
+                true,
+            ),
+            ToolItem::FlipVertical => menu_item(
+                icon::FlipVertical,
+                translations.tool_flip_vertical,
+                Event::flip_vertical(),
+                has_selection,
+            ),
+            ToolItem::FlipHorizontal => menu_item(
+                icon::FlipHorizontal,
+                translations.tool_flip_horizontal,
+                shortcuts.flip_horizontal.clone(),
+                has_selection,
+            ),
+            ToolItem::Split => {
+                menu_item(icon::Split, translations.tool_split, Event::split(), true)
+            }
+            ToolItem::Glue => menu_item(icon::Glue, translations.tool_glue, Event::glue(), true),
+            ToolItem::TransposeDown => menu_item(
+                icon::TransposeDown,
+                shortcuts.transpose_down_tooltip,
+                shortcuts.transpose_down_event.clone(),
+                has_selection,
+            ),
+            ToolItem::TransposeUp => menu_item(
+                icon::TransposeUp,
+                shortcuts.transpose_up_tooltip,
+                shortcuts.transpose_up_event.clone(),
+                has_selection,
+            ),
+            ToolItem::Tie => menu_item(icon::Tie, translations.tool_tie, Event::tie(), true),
+        }
     }
 
     /// 工程走带模式的工具项（指针/曲线/橡皮/变速）
@@ -228,109 +260,162 @@ impl Toolbar {
         ]
     }
 
-    /// 整组折叠的分组 → 菜单项
+    /// 整组折叠的分组 → 菜单项。
+    ///
+    /// 每个分组的条目由独立 helper 负责，新增分组只改这里与对应 helper，
+    /// 不再把十几种分支堆进一个函数。
     fn group_overflow_items(
         &self,
         group: ToolbarGroup,
         translations: &'static MainTranslations,
     ) -> Vec<OverflowMenuItem> {
         match group {
-            ToolbarGroup::Record => vec![menu_item(
-                icon::PlayCircle,
-                if self.is_recording {
-                    translations.record_stop
-                } else {
-                    translations.record_start
-                },
-                if self.is_recording {
-                    Event::record_stop()
-                } else {
-                    Event::record()
-                },
-                true,
-            )],
-            ToolbarGroup::Playback => vec![
-                menu_item(
-                    icon::SkipBackward,
-                    translations.skip_backward,
-                    Event::skip_backward(),
-                    true,
-                ),
-                menu_item(
-                    if self.is_playing {
-                        icon::Pause
-                    } else {
-                        icon::Play
-                    },
-                    if self.is_playing {
-                        translations.pause
-                    } else {
-                        translations.play
-                    },
-                    if self.is_playing {
-                        Event::pause()
-                    } else {
-                        Event::play()
-                    },
-                    true,
-                ),
-                menu_item(
-                    icon::SkipForward,
-                    translations.skip_forward,
-                    Event::skip_forward(),
-                    true,
-                ),
-            ],
-            ToolbarGroup::Loop => vec![menu_item(
-                if self.is_looping {
-                    icon::ArrowsLeftRight
-                } else {
-                    icon::Ban
-                },
-                if self.is_looping {
-                    translations.loop_on
-                } else {
-                    translations.loop_off
-                },
-                Event::toggle_loop(),
-                true,
-            )],
-            ToolbarGroup::UndoRedo => vec![
-                menu_item(icon::Undo, translations.undo, Event::undo(), true),
-                menu_item(icon::Redo, translations.redo, Event::redo(), true),
-                menu_item(
-                    icon::Clock,
-                    lumino_core::tr!("撤销历史"),
-                    Event::open_history_dialog(),
-                    true,
-                ),
-            ],
+            ToolbarGroup::Record => self.record_overflow_items(translations),
+            ToolbarGroup::Playback => self.playback_overflow_items(translations),
+            ToolbarGroup::Loop => self.loop_overflow_items(translations),
+            ToolbarGroup::UndoRedo => undo_redo_overflow_items(translations),
             // 仪表盘是纯显示信息，没有可点击的操作，折叠后不进菜单
             ToolbarGroup::Dashboard => Vec::new(),
-            ToolbarGroup::OnionSkin => vec![menu_item(
-                icon::OnionSkin,
-                translations.onion_skin_tooltip,
-                Event::toggle_onion_skin(),
-                true,
-            )],
-            ToolbarGroup::AutoScroll => vec![menu_item(
-                match self.auto_scroll_mode {
-                    AutoScrollMode::FixedIndicatorLeft => icon::ArrowsLeftRight,
-                    AutoScrollMode::ScrollingIndicator => icon::Scroll,
-                    AutoScrollMode::Off => icon::Ban,
-                },
-                translations.auto_scroll_tooltip,
-                Event::auto_scroll_mode_changed(),
-                true,
-            )],
-            ToolbarGroup::Collaboration => vec![menu_item(
-                icon::Users,
-                translations.collaboration_tooltip,
-                Event::open_collaboration_dialog(),
-                true,
-            )],
+            ToolbarGroup::OnionSkin => self.onion_skin_overflow_items(translations),
+            ToolbarGroup::AutoScroll => self.auto_scroll_overflow_items(translations),
+            ToolbarGroup::Collaboration => collaboration_overflow_items(translations),
             // 主工具栏与走带工具区由 `overflow_menu_items` 单独处理
             ToolbarGroup::Tools => Vec::new(),
         }
     }
+
+    /// 录制组：开始/停止随当前状态切换。
+    fn record_overflow_items(
+        &self,
+        translations: &'static MainTranslations,
+    ) -> Vec<OverflowMenuItem> {
+        vec![menu_item(
+            icon::PlayCircle,
+            if self.is_recording {
+                translations.record_stop
+            } else {
+                translations.record_start
+            },
+            if self.is_recording {
+                Event::record_stop()
+            } else {
+                Event::record()
+            },
+            true,
+        )]
+    }
+
+    /// 播放组：上一帧 / 播放-暂停 / 下一帧。
+    fn playback_overflow_items(
+        &self,
+        translations: &'static MainTranslations,
+    ) -> Vec<OverflowMenuItem> {
+        vec![
+            menu_item(
+                icon::SkipBackward,
+                translations.skip_backward,
+                Event::skip_backward(),
+                true,
+            ),
+            menu_item(
+                if self.is_playing {
+                    icon::Pause
+                } else {
+                    icon::Play
+                },
+                if self.is_playing {
+                    translations.pause
+                } else {
+                    translations.play
+                },
+                if self.is_playing {
+                    Event::pause()
+                } else {
+                    Event::play()
+                },
+                true,
+            ),
+            menu_item(
+                icon::SkipForward,
+                translations.skip_forward,
+                Event::skip_forward(),
+                true,
+            ),
+        ]
+    }
+
+    /// 循环组：开/关随当前状态切换。
+    fn loop_overflow_items(
+        &self,
+        translations: &'static MainTranslations,
+    ) -> Vec<OverflowMenuItem> {
+        vec![menu_item(
+            if self.is_looping {
+                icon::ArrowsLeftRight
+            } else {
+                icon::Ban
+            },
+            if self.is_looping {
+                translations.loop_on
+            } else {
+                translations.loop_off
+            },
+            Event::toggle_loop(),
+            true,
+        )]
+    }
+
+    /// 洋葱皮组。
+    fn onion_skin_overflow_items(
+        &self,
+        translations: &'static MainTranslations,
+    ) -> Vec<OverflowMenuItem> {
+        vec![menu_item(
+            icon::OnionSkin,
+            translations.onion_skin_tooltip,
+            Event::toggle_onion_skin(),
+            true,
+        )]
+    }
+
+    /// 自动滚动组：图标随当前模式切换。
+    fn auto_scroll_overflow_items(
+        &self,
+        translations: &'static MainTranslations,
+    ) -> Vec<OverflowMenuItem> {
+        vec![menu_item(
+            match self.auto_scroll_mode {
+                AutoScrollMode::FixedIndicatorLeft => icon::ArrowsLeftRight,
+                AutoScrollMode::ScrollingIndicator => icon::Scroll,
+                AutoScrollMode::Off => icon::Ban,
+            },
+            translations.auto_scroll_tooltip,
+            Event::auto_scroll_mode_changed(),
+            true,
+        )]
+    }
+}
+
+/// 撤销/重做组：撤销、重做、撤销历史。
+fn undo_redo_overflow_items(translations: &'static MainTranslations) -> Vec<OverflowMenuItem> {
+    vec![
+        menu_item(icon::Undo, translations.undo, Event::undo(), true),
+        menu_item(icon::Redo, translations.redo, Event::redo(), true),
+        menu_item(
+            icon::Clock,
+            lumino_core::tr!("撤销历史"),
+            Event::open_history_dialog(),
+            true,
+        ),
+    ]
+}
+
+/// 协作组。
+fn collaboration_overflow_items(translations: &'static MainTranslations) -> Vec<OverflowMenuItem> {
+    vec![menu_item(
+        icon::Users,
+        translations.collaboration_tooltip,
+        Event::open_collaboration_dialog(),
+        true,
+    )]
 }
