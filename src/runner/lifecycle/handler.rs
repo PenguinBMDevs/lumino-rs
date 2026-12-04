@@ -370,24 +370,32 @@ fn about_to_wait_progress(
     // 更新进度窗口
     puffin::profile_scope!("runner_about_to_wait_progress_update");
     let ui_config = this.window_state.storage.config.get().ui.clone();
-    this.window_state.progress.update(event_loop, &ui_config);
+    this.window_state
+        .progress
+        .update(event_loop, &ui_config, this.window_state.window.ui_mut());
 
     // 云传输进度悬浮窗：覆盖定位在云浏览对话框（无则主窗口）上
     puffin::profile_scope!("runner_about_to_wait_cloud_progress_update");
-    this.window_state.cloud_progress.process_messages();
+    this.window_state
+        .cloud_progress
+        .process_messages(this.window_state.window.ui_mut());
     // 云浏览对话框存在则以其为锚点，否则回退主窗口——恒有锚点，
     // 故用非 Option 引用，消除「永远走不到 None」的死路径（步骤5）。
+    let main_window = std::sync::Arc::clone(this.window_state.window.window());
     let cloud_anchor: &winit::window::Window = match this
         .window_state
         .dialog_manager
         .dialog_window_of_type(DialogType::CloudBrowser)
     {
         Some(w) => w.as_ref(),
-        None => this.window_state.window.window().as_ref(),
+        None => main_window.as_ref(),
     };
-    this.window_state
-        .cloud_progress
-        .update(event_loop, &ui_config, cloud_anchor);
+    this.window_state.cloud_progress.update(
+        event_loop,
+        &ui_config,
+        cloud_anchor,
+        this.window_state.window.ui_mut(),
+    );
 }
 
 /// 窗口与音频阶段：窗口动作、被挂起的关闭确认、音频动作。
@@ -424,6 +432,9 @@ fn about_to_wait_events_and_dialogs(
     this.process_core_events(event_loop);
 
     // 初始化新创建的对话框（同步主窗口的协作状态）
+    // 调试钩子：LUMINO_TEST_DIALOG=Settings 等，便于自动化验证内嵌弹窗。
+    this.debug_open_env_dialog();
+
     this.about_to_wait_init_dialogs(event_loop);
 
     // 找回删除音轨对话框 UI 就绪后，把 pending 条目列表注入对话框
@@ -453,6 +464,9 @@ fn about_to_wait_events_and_dialogs(
 
 /// 对话框更新与落盘阶段：重绘、混音台回放、工程设置同步、全局主题与存储保存。
 fn about_to_wait_dialog_update_and_persist(this: &mut crate::runner::inner::RunnerInner) {
+    // 内嵌对话框：先消费结果/关闭请求，再走窗口对话框更新。
+    this.drain_embedded_dialogs();
+
     // 更新对话框
     puffin::profile_scope!("runner_about_to_wait_dialog_update");
     this.window_state.dialog_manager.update();

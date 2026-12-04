@@ -9,7 +9,7 @@ impl crate::root::Root {
     /// 关于对话框模型：标题行 + 版本行（均按当前语言取词）。
     pub(super) fn about_dialog_model(&self) -> AboutModel {
         AboutModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("Lumino - 新一代MIDI编辑器").to_string(),
             version: trf!("版本 {version}", version = crate::APP_VERSION),
         }

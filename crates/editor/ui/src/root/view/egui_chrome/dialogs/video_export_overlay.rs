@@ -61,7 +61,7 @@ impl Root {
             }),
         };
         Some(VideoExportOverlayModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             view,
             preview: preview_frame(state),
         })

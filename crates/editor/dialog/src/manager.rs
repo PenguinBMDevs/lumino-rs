@@ -58,6 +58,13 @@ pub struct DialogManager {
     /// 正在分帧初始化的对话框（已创建窗口，但 GFX/UI 尚未就绪）
     /// 元组保存对应的 PendingDialog，阶段 3 需要其中的配置数据。
     initializing: Vec<(DialogWindow, PendingDialog)>,
+    /// 已放在主窗口内嵌层里的对话框类型（Android 无多窗口）。
+    ///
+    /// 真正的 UI 状态在主窗口 `Host` 内；这里只做存在性查询的镜像，
+    /// 让 `has_dialog_type` / `is_open_or_pending` 的调用方无需改签名。
+    embedded_dialogs: Vec<DialogType>,
+    /// 内嵌对话框的关闭请求，由 Runner 在下一帧消费。
+    embedded_close_requests: Vec<DialogType>,
     /// 窗口归属集合：**已创建**的对话框窗口 id（无论 UI 是否就绪）。
     ///
     /// REF-001 P0-1：事件分派必须按「窗口归属」判定，而不是按 `dialogs` 的

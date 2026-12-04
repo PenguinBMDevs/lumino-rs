@@ -36,7 +36,7 @@ impl crate::root::Root {
             .collect();
 
         BrushSettingsModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("画刷绘制行为设置").to_string(),
             levels,
             has_tracks: !tracks.is_empty(),

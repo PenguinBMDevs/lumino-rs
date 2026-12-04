@@ -12,7 +12,7 @@ impl Root {
         let state = &self.state.tempo_max_bpm_dialog;
         let translations = lumino_core::i18n::settings_translations(self.settings.display.language);
         TempoMaxBpmModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: lumino_core::tr!("自定义 BPM 上限").to_string(),
             label: translations.editing_tempo_max_bpm.to_owned(),
             input: state.input.clone(),

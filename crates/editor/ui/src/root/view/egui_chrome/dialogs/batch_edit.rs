@@ -10,7 +10,7 @@ impl crate::root::Root {
     pub(super) fn batch_edit_model(&self) -> BatchEditModel {
         let state = &self.state.batch_edit_dialog;
         BatchEditModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("批量编辑").to_string(),
             settings_title: tr!("设置").to_string(),
             rows: vec![

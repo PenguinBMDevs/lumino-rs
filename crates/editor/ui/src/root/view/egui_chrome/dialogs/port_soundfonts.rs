@@ -45,7 +45,7 @@ impl Root {
             .collect();
 
         PortSoundfontsModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("端口音色库").to_string(),
             hint: tr!(
                 "为每个 MIDI 端口绑定音色库；未配置的端口使用全局音色库，端口 0 可覆盖全局。播放中保存的修改将在停播后生效。"

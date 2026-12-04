@@ -16,7 +16,7 @@ impl Root {
         let dialog = &self.state.project_settings_dialog;
         let configured_ports = self.port_soundfonts().len();
         ProjectSettingsModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: translations.project_title.to_owned(),
             name_label: translations.project_name_label.to_owned(),
             name: dialog.title.clone(),

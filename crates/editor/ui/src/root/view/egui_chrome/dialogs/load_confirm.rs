@@ -10,7 +10,7 @@ impl crate::root::Root {
     pub(super) fn load_confirm_model(&self) -> LoadConfirmModel {
         let state = &self.state.load_confirm_dialog;
         LoadConfirmModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             file_line: trf!("文件: {name}", name = state.file_name),
             size_line: trf!("大小: {size} MB", size = format!("{:.1}", state.size_mb)),
             path_line: trf!("路径: {path}", path = state.file_path),

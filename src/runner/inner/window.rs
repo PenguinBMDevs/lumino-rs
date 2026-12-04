@@ -201,6 +201,17 @@ impl RunnerInner {
 
     /// 重启窗口（标题栏设置变更后）
     pub(crate) fn restart_window(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+        // 内嵌对话框持有旧窗口适配器，重建前必须全部释放。
+        let closed = self
+            .window_state
+            .window
+            .ui_mut()
+            .close_all_embedded_dialogs();
+        if closed > 0 {
+            tracing::info!("窗口重建：已关闭 {closed} 个内嵌对话框");
+        }
+        self.window_state.dialog_manager.clear_embedded();
+
         // 保存当前窗口状态
         let is_maximized = self.window_state.window.window().is_maximized();
 

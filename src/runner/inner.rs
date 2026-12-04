@@ -233,6 +233,8 @@ pub(crate) struct RunnerInner {
     /// 冷却 / 锁定）。关窗后置 `None`；重开时面板落在常规页，上一次结果按
     /// 「只在兼容性页驻留」的规则被作废，冷却 / 锁定与在飞状态照常重放。
     pub(crate) gpu_check_ui_window: Option<WindowId>,
+    /// 内嵌 Settings 是否已经注入过 GPU 检查状态（替代窗口 Id 去重）。
+    pub(crate) gpu_check_ui_embedded: bool,
     /// #127：播放输出创建失败后的自愈重试状态（启动即失败时立即武装）。
     pub(crate) midi_output_retry: MidiOutputRetry,
     /// GPU 缓冲状态上次轮询时刻（250ms 节流，避免每帧取快照）。
@@ -522,6 +524,7 @@ impl Runner {
             run_pending_after_save: false,
             gpu_check: crate::runner::gpu_check::GpuCheckState::default(),
             gpu_check_ui_window: None,
+            gpu_check_ui_embedded: false,
             midi_output_retry: MidiOutputRetry::default(),
             gpu_stats_last_poll: std::time::Instant::now(),
             autosave_next: None,

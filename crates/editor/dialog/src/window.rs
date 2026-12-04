@@ -3,7 +3,7 @@
 //! 每个对话框都是独立的 winit 窗口，拥有自己的渲染上下文和 UI Host。
 
 mod event;
-mod initialize;
+pub(crate) mod initialize;
 mod query;
 mod reconnect;
 mod redraw;
@@ -75,6 +75,12 @@ impl DialogWindow {
         parent_window: Option<&Arc<Window>>,
         ui_config: &UiConfig,
     ) -> Result<Self, String> {
+        // 安全网：Android 的 winit 只有单窗口，`create_window` 返回的是共享
+        // Activity 的假窗口（WindowId 相同），继续创建会让主窗口事件串进
+        // 对话框。内嵌分支已在上层拦截，这里只防止绕过路径。
+        if cfg!(target_os = "android") {
+            return Err("Android 不支持独立对话框窗口，应走内嵌对话框".to_string());
+        }
         puffin::profile_scope!("dialog_init_phase_window");
         let (title, resizable) = dialog_chrome_metadata(dialog_type);
         let attributes = build_dialog_attributes(title, resizable, dialog_type, ui_config);

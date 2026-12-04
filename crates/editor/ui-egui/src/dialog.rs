@@ -105,7 +105,7 @@ pub fn show_model(ui: &mut egui::Ui, model: &SaveConfirmModel, icons: &mut IconC
 
     // `egui_kittest`（以及部分宿主）给到的 Ui 带 8px 外缩进；Panel 需要铺满视口，
     // 否则 band 会整体内缩、与 上一代 原位置错开。
-    let full = ui.ctx().viewport_rect();
+    let full = ui.max_rect();
     let mut root = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(full)

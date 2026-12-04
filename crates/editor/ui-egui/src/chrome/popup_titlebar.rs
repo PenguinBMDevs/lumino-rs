@@ -19,11 +19,19 @@ pub struct PopupTitlebarModel {
     pub focused: bool,
 }
 
-/// 绘制对话框标题栏（铺满窗口顶部 30px）。
+/// 绘制对话框标题栏（铺满当前 Ui 顶部 30px）。
 pub fn show(ui: &mut egui::Ui, model: &PopupTitlebarModel, icons: &mut IconCache) {
     let full = ui.ctx().viewport_rect();
     let rect = Rect::from_min_size(full.min, egui::vec2(full.width(), layout::TITLEBAR_H));
-    if rect.width() <= 0.0 {
+    show_in(ui, model, icons, rect);
+}
+
+/// 在指定矩形内绘制标题栏。
+///
+/// 独立窗口传入整窗矩形；内嵌弹窗传入浮动面板矩形。绘制与命中逻辑完全
+/// 相同，保证两种形态的标题栏样式一致。
+pub fn show_in(ui: &mut egui::Ui, model: &PopupTitlebarModel, icons: &mut IconCache, rect: Rect) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
     ui.painter().rect_filled(
@@ -60,16 +68,19 @@ pub fn show(ui: &mut egui::Ui, model: &PopupTitlebarModel, icons: &mut IconCache
         push_titlebar_action(ui.ctx(), TitlebarAction::Minimize);
     }
 
-    // 其余区域：按下拖动窗口（对话框不做双击最大化，与 上一代 popup 同行为）。
+    // 其余区域：按下拖动窗口；双击在“原尺寸 / 最大化”间切换。
     let drag = Rect::from_min_max(rect.min, egui::pos2(traffic.left(), rect.bottom()));
     if drag.width() > 0.0 {
         let response = ui.interact(
             drag,
-            egui::Id::unique("lumino.popup-titlebar.drag"),
+            egui::Id::unique((ui.scope_id(), "lumino.popup-titlebar.drag")),
             egui::Sense::click_and_drag(),
         );
         if response.drag_started() {
             push_titlebar_action(ui.ctx(), TitlebarAction::Drag);
+        }
+        if response.double_clicked() {
+            push_titlebar_action(ui.ctx(), TitlebarAction::ToggleMaximize);
         }
     }
 }

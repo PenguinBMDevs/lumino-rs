@@ -39,7 +39,37 @@ impl DialogManager {
 impl DialogManager {
     /// 检查指定类型的对话框是否存在
     pub fn has_dialog_type(&self, dialog_type: DialogType) -> bool {
-        self.dialogs.values().any(|d| d.dialog_type == dialog_type)
+        self.embedded_dialogs.contains(&dialog_type)
+            || self.dialogs.values().any(|d| d.dialog_type == dialog_type)
+    }
+
+    /// 已打开的内嵌对话框类型（栈底到栈顶）。
+    pub fn embedded_dialog_types(&self) -> &[DialogType] {
+        &self.embedded_dialogs
+    }
+
+    /// 内嵌对话框被关闭后同步镜像。
+    pub fn notify_embedded_closed(&mut self, dialog_type: DialogType) {
+        if let Some(index) = self
+            .embedded_dialogs
+            .iter()
+            .rposition(|open| *open == dialog_type)
+        {
+            self.embedded_dialogs.remove(index);
+        }
+        self.embedded_close_requests
+            .retain(|request| *request != dialog_type);
+    }
+
+    /// 取走内嵌对话框的关闭请求（由 Runner 执行真正的 Host 移除）。
+    pub fn take_embedded_close_requests(&mut self) -> Vec<DialogType> {
+        std::mem::take(&mut self.embedded_close_requests)
+    }
+
+    /// 清空内嵌对话框镜像（窗口重建 / 进程前后台切换时）。
+    pub fn clear_embedded(&mut self) {
+        self.embedded_dialogs.clear();
+        self.embedded_close_requests.clear();
     }
 
     /// 检查指定类型的对话框是否**已存在或正在排队/分帧初始化**。
@@ -49,7 +79,8 @@ impl DialogManager {
     /// 被移出 `pending_dialogs`，只存在于 `initializing`。若去重只看 `dialogs`，
     /// 用户在几百毫秒内连点两次入口就会排到第二个同类型窗口——去重形同虚设。
     pub fn is_open_or_pending(&self, dialog_type: DialogType) -> bool {
-        self.has_dialog_type(dialog_type)
+        self.embedded_dialogs.contains(&dialog_type)
+            || self.has_dialog_type(dialog_type)
             || self
                 .pending_dialogs
                 .iter()

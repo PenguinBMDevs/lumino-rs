@@ -16,6 +16,14 @@ impl Root {
     /// 色值来源与 上一代 样式完全同源（`Theme::extended_palette()`），因此任何
     /// 内置主题（Light / Dark / Solarized / Catppuccin / Tokyo Night …）下
     /// egui 外壳与 上一代 画面都保持同一套配色。
+    /// 对话框是否使用 egui 自绘标题栏。
+    ///
+    /// 内嵌对话框没有原生窗口标题栏，即使配置了 `use_native_titlebar`
+    /// 也必须自绘；独立窗口仍尊重用户配置。
+    pub(crate) fn in_app_dialog_titlebar(&self) -> bool {
+        self.state.is_embedded_dialog || !self.settings.synth.use_native_titlebar
+    }
+
     pub(crate) fn egui_palette(&self) -> Palette {
         let theme = self.theme();
         let ext = theme.extended_palette();

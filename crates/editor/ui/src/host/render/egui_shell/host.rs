@@ -26,6 +26,49 @@ impl Host {
         let logical_width = size.width as f32 / pixels_per_point;
         let logical_height = size.height as f32 / pixels_per_point;
         let (model, content_area, window_area) = self.shell_geometry(logical_width, logical_height);
+        let mut embedded_dialogs: Vec<EmbeddedDialogFrame> = self
+            .embedded_dialogs
+            .iter()
+            .filter(|dialog| {
+                dialog.ui.root().state.dialog_type
+                    != crate::state::root_state::DialogType::ShapeDrawer
+            })
+            .map(|dialog| EmbeddedDialogFrame {
+                model: dialog
+                    .ui
+                    .root()
+                    .egui_chrome_model_for(dialog.layout.rect().width()),
+                rect: dialog.layout.rect(),
+                background: dialog.ui.root().egui_palette().base_bg,
+            })
+            .collect();
+
+        let shape_dialog = self.embedded_dialogs.iter().find(|dialog| {
+            dialog.ui.root().state.dialog_type == crate::state::root_state::DialogType::ShapeDrawer
+        });
+        let (embedded_shape_drawer, embedded_shape_canvas, embedded_shape_titlebar) =
+            if let Some(dialog) = shape_dialog {
+                let (drawer, canvas) = dialog
+                    .ui
+                    .shape_overlay_panels(logical_width, logical_height);
+                let titlebar = dialog
+                    .ui
+                    .root()
+                    .egui_chrome_model_for(dialog.layout.rect().width())
+                    .dialog_titlebar;
+                (drawer, canvas, titlebar)
+            } else {
+                (None, None, None)
+            };
+        let embedded_shape_rect = shape_dialog.map(|dialog| dialog.layout.rect());
+        if let Some(model) = self.root.embedded_progress_model() {
+            let viewport = self.viewport_logical_rect();
+            embedded_dialogs.push(EmbeddedDialogFrame {
+                model,
+                rect: egui::Rect::from_center_size(viewport.center(), egui::vec2(500.0, 200.0)),
+                background: self.root.egui_palette().base_bg,
+            });
+        }
         let canvas_hit = self.canvas_hit_model();
         let (shape_drawer, shape_canvas) = self.shape_overlay_panels(logical_width, logical_height);
         let (video_export, audio_export) =
@@ -45,6 +88,11 @@ impl Host {
             pixels_per_point,
             app_frame,
             model: &model,
+            embedded_dialogs,
+            embedded_shape_drawer,
+            embedded_shape_canvas,
+            embedded_shape_titlebar,
+            embedded_shape_rect,
             palette,
             waterfall,
             audio_export,
@@ -169,7 +217,9 @@ impl Host {
                 // 对话框窗口：`ChromeModel.titlebar` 为 None，但 egui 仍画 30px
                 // 自制标题栏（`chrome::popup_titlebar`），因此这里按 `use_native_titlebar`
                 // 判断（与画布动作端的 rect 同源）。
-                let top = if self.root.settings.synth.use_native_titlebar {
+                let top = if self.root.settings.synth.use_native_titlebar
+                    && !self.root.state.is_embedded_dialog
+                {
                     0.0
                 } else {
                     lumino_ui_egui::layout::TITLEBAR_H

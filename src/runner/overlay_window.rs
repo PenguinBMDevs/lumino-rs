@@ -83,6 +83,10 @@ impl OverlayWindow {
             PhysicalSize<u32>,
         ) -> lumino_ui::Host,
     ) -> Result<Self, String> {
+        // Android 单窗口：任何浮窗都不允许创建第二个 winit 窗口。
+        if cfg!(target_os = "android") {
+            return Err("Android 不支持独立浮窗，应走主窗口内嵌层".to_string());
+        }
         let size = spec.size;
         let mut attributes = WindowAttributes::default()
             .with_inner_size(size)

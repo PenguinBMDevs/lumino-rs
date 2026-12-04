@@ -16,6 +16,16 @@ use super::render::viewport::viewport_for;
 use super::render_ctx::WgpuResources;
 use super::{Host, RenderContext, WindowContext};
 
+/// 主窗口内嵌对话框共享的 GPU 资源快照。
+fn shared_wgpu_resources(host: &Host) -> WgpuResources {
+    WgpuResources {
+        device: host.render_ctx.device.clone(),
+        queue: host.render_ctx.queue.clone(),
+        format: host.render_ctx.format,
+        epoch: host.render_ctx.epoch,
+    }
+}
+
 impl Host {
     /// 创建渲染上下文和窗口上下文（三个构造函数的公共逻辑）
     ///
@@ -29,20 +39,42 @@ impl Host {
         gfx: &lumino_gfx::Context,
         needs_renderers: bool,
     ) -> (RenderContext, WindowContext) {
-        let viewport = viewport_for(width, height, window.scale_factor());
-
-        let note_renderer = needs_renderers.then(|| {
-            lumino_gfx::NoteRenderer::new(&gfx.device, &gfx.queue, gfx.format, gfx.epoch())
-        });
-
         let wgpu_resources = WgpuResources {
             device: gfx.device.clone(),
             queue: gfx.queue.clone(),
             format: gfx.format,
             epoch: gfx.epoch(),
         };
-        let render_ctx = RenderContext::new(&wgpu_resources, viewport, note_renderer);
+        Self::create_render_and_window_context_with_resources(
+            window,
+            width,
+            height,
+            &wgpu_resources,
+            needs_renderers,
+        )
+    }
 
+    /// 用已有 GPU 资源构造渲染/窗口上下文。
+    ///
+    /// 内嵌对话框不再创建 surface / 独立设备，只共享主窗口的 device/queue；
+    /// `note_renderer` 对对话框始终为 `None`。
+    fn create_render_and_window_context_with_resources(
+        window: Arc<dyn super::HostWindow>,
+        width: u32,
+        height: u32,
+        wgpu_resources: &WgpuResources,
+        needs_renderers: bool,
+    ) -> (RenderContext, WindowContext) {
+        let viewport = viewport_for(width, height, window.scale_factor());
+        let note_renderer = needs_renderers.then(|| {
+            lumino_gfx::NoteRenderer::new(
+                &wgpu_resources.device,
+                &wgpu_resources.queue,
+                wgpu_resources.format,
+                wgpu_resources.epoch,
+            )
+        });
+        let render_ctx = RenderContext::new(wgpu_resources, viewport, note_renderer);
         (render_ctx, WindowContext::new(window))
     }
 
@@ -70,6 +102,8 @@ impl Host {
             render_ctx,
             window_ctx,
             root,
+            embedded_dialogs: Vec::new(),
+            embedded_outcomes: Vec::new(),
             canvas_input: lumino_ui_editor::grid::GridInteractionState::default(),
             egui_editor_texture: None,
             canvas_cursor: None,
@@ -250,5 +284,67 @@ impl Host {
             puffin::profile_scope!("settings_common_fields");
             Self::new_common_fields(render_ctx, window_ctx, root, ui_config)
         }
+    }
+
+    /// 构造主窗口内嵌对话框 Host：无 surface，共享主窗口 GPU 资源。
+    ///
+    /// 这是 Android（以及 `LUMINO_EMBEDDED_DIALOGS=1` 桌面验证）的唯一入口。
+    /// 它仍创建独立 `Root`，所以 Settings / ProjectSettings 的草稿语义与
+    /// 独立窗口完全一致。
+    pub fn new_dialog_ui(
+        &self,
+        window: Arc<dyn super::HostWindow>,
+        width: u32,
+        height: u32,
+        ui_config: &config::UiConfig,
+        dialog_type: crate::state::root_state::DialogType,
+    ) -> Self {
+        use crate::state::root_state::DialogType;
+        let wgpu = shared_wgpu_resources(self);
+        let (render_ctx, window_ctx) = Self::create_render_and_window_context_with_resources(
+            window, width, height, &wgpu, false,
+        );
+        let mut root = match dialog_type {
+            DialogType::Settings => root::Root::new_settings_dialog(&ui_config.theme, ui_config),
+            _ => root::Root::new_dialog_with_config(&ui_config.theme, dialog_type, ui_config),
+        };
+        root.set_embedded_dialog_mode(true);
+        Self::new_common_fields(render_ctx, window_ctx, root, ui_config)
+    }
+
+    /// 构造主窗口内嵌进度 Host（无 surface，共享主窗口 GPU 资源）。
+    pub fn new_progress_ui(
+        &self,
+        window: Arc<dyn super::HostWindow>,
+        width: u32,
+        height: u32,
+        ui_config: &config::UiConfig,
+    ) -> Self {
+        let wgpu = shared_wgpu_resources(self);
+        let (render_ctx, window_ctx) = Self::create_render_and_window_context_with_resources(
+            window, width, height, &wgpu, false,
+        );
+        let mut root = root::Root::new_progress(&ui_config.theme, ui_config);
+        root.set_embedded_dialog_mode(true);
+        Self::new_common_fields(render_ctx, window_ctx, root, ui_config)
+    }
+
+    /// 构造主窗口内嵌设备警告 Host（无 surface，共享主窗口 GPU 资源）。
+    pub fn new_device_warning_ui(
+        &self,
+        window: Arc<dyn super::HostWindow>,
+        width: u32,
+        height: u32,
+        ui_config: &config::UiConfig,
+        detail: &str,
+    ) -> Self {
+        let wgpu = shared_wgpu_resources(self);
+        let (render_ctx, window_ctx) = Self::create_render_and_window_context_with_resources(
+            window, width, height, &wgpu, false,
+        );
+        let mut root =
+            root::Root::new_device_warning(&ui_config.theme, ui_config, detail.to_string());
+        root.set_embedded_dialog_mode(true);
+        Self::new_common_fields(render_ctx, window_ctx, root, ui_config)
     }
 }

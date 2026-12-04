@@ -26,7 +26,7 @@ impl crate::root::Root {
             });
         }
         HistoryModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("撤销历史").to_string(),
             hint: tr!("点击步骤回到该步完成后的状态；初始状态为 0。").to_string(),
             rows,

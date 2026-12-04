@@ -133,6 +133,11 @@ impl EguiShell {
         if let Some(panel) = &frame.video_export {
             blocked.push(panel.rect);
         }
+        // 内嵌对话框由 egui modal 自己阻断，但 `pointer_blocked` 还需要
+        // 面板矩形做首帧/缓存兜底。
+        for dialog in &frame.embedded_dialogs {
+            blocked.push(dialog.rect);
+        }
         blocked
     }
 
@@ -215,6 +220,32 @@ impl EguiShell {
 /// 按原绘制顺序绘制外壳带与覆盖面板。
 fn draw_overlays(ui: &mut egui::Ui, frame: &ShellFrame<'_>, icons: &mut IconCache) {
     chrome::show_bands(ui, frame.model, icons);
+
+    // 内嵌 ShapeDrawer：整窗形态，先铺底色，再画左右面板，最后补标题栏。
+    if let Some(rect) = frame.embedded_shape_rect {
+        ui.painter().rect_filled(rect, 0, frame.palette.base_bg);
+    }
+    if let Some(drawer) = &frame.embedded_shape_drawer {
+        lumino_ui_egui::shape_drawer::show(ui, drawer);
+    }
+    if let Some(canvas) = &frame.embedded_shape_canvas {
+        lumino_ui_egui::shape_canvas::show(ui, canvas);
+    }
+    if let (Some(bar), Some(rect)) = (&frame.embedded_shape_titlebar, frame.embedded_shape_rect) {
+        chrome::popup_titlebar::show_in(ui, bar, icons, rect);
+    }
+
+    // 内嵌对话框：主 UI 之上叠一层 modal 面板；背景透明、输入阻断。
+    for (index, dialog) in frame.embedded_dialogs.iter().enumerate() {
+        chrome::embedded_dialog::show(
+            ui.ctx(),
+            &dialog.model,
+            icons,
+            dialog.rect,
+            index,
+            dialog.background,
+        );
+    }
     // 音频导出：整块面板覆盖右侧内容区。
     if let Some(panel) = &frame.audio_export {
         lumino_ui_egui::audio_export::show_panel(ui, panel);

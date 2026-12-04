@@ -52,7 +52,7 @@ impl Root {
     pub(super) fn egui_dialog_model(&self) -> Option<DialogModel> {
         match self.state.dialog_type {
             DialogType::SaveConfirm => Some(DialogModel::SaveConfirm(SaveConfirmModel {
-                titlebar: !self.settings.synth.use_native_titlebar,
+                titlebar: self.in_app_dialog_titlebar(),
                 palette: self.dialog_palette(),
                 message: tr!("是否保留未保存的更改?").to_string(),
                 save: tr!("保存").to_string(),
@@ -153,7 +153,7 @@ impl Root {
         };
         let editing = &self.settings.editing;
         Some(DialogModel::Settings(Box::new(SettingsSnapshot {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             palette: self.settings_palette(),
             labels: settings_labels(language),
             selected,

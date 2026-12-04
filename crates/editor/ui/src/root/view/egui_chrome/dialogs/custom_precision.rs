@@ -13,7 +13,7 @@ impl crate::root::Root {
         let translations = main_translations(language);
         let state = &self.state.custom_precision_dialog;
         CustomPrecisionModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             tuplet_count: state.tuplet_count.clone(),
             note_value: state.note_value.clone(),
             note_label: translations.precision_note_label.to_owned(),

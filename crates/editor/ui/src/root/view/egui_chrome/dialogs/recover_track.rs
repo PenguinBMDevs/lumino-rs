@@ -11,7 +11,7 @@ impl crate::root::Root {
         let state = &self.state.recover_track_dialog;
         let selected_entry = state.selected_index.and_then(|i| state.entries.get(i));
         RecoverTrackModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("找回删除音轨").to_string(),
             hint: tr!(
                 "选中条目后点击「恢复」可还原至原位置；「永久删除」将销毁缓存文件并释放轨道编号。"

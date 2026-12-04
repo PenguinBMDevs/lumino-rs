@@ -10,7 +10,7 @@ impl crate::root::Root {
     pub(super) fn speed_change_model(&self) -> SpeedChangeModel {
         let state = &self.state.speed_change_dialog;
         SpeedChangeModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("变速").to_string(),
             factor_label: tr!("倍率(S):").to_string(),
             factor_hint: tr!("如: 0.5 或 1/3").to_string(),

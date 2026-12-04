@@ -45,6 +45,13 @@ impl Host {
         modifiers: winit::keyboard::ModifiersState,
         egui_consumed: bool,
     ) {
+        // 内嵌对话框是模态层：窗口生命周期/拖动由内嵌层处理，主画布、
+        // 快捷键、滚轮全部不响应；egui 输入在更早的 EguiInput 已消费。
+        if !self.embedded_dialogs.is_empty() || self.root.state.embedded_progress_visible {
+            self.handle_embedded_dialog_event(&event, modifiers, egui_consumed);
+            return;
+        }
+
         use winit::event::WindowEvent::*;
 
         match &event {

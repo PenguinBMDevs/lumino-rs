@@ -80,7 +80,21 @@ impl ProgressManager {
     }
 
     /// 更新进度窗口状态
-    pub fn update(&mut self, event_loop: &ActiveEventLoop, ui_config: &UiConfig) {
+    pub fn update(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        ui_config: &UiConfig,
+        main_ui: &mut lumino_ui::Host,
+    ) {
+        // Android 无多窗口：不建 OverlayWindow，直接复用主窗口内嵌进度层。
+        if lumino_dialog::embedded_dialogs_enabled() {
+            let visible = self.progress.is_some();
+            if main_ui.embedded_progress_visible() != visible {
+                main_ui.set_embedded_progress_visible(visible);
+            }
+            return;
+        }
+
         if self.progress.is_some() && self.overlay.is_none() {
             // REND-020（#166）：停帧窗口内不建进度窗——`Context::new` 会拒绝在死设备
             // 上建 Context；逐帧「建窗→丢弃」还会放大窗口/交换链开销。

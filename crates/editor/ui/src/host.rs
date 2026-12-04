@@ -26,6 +26,7 @@ mod convert;
 mod dialog;
 mod dialog_size;
 mod editor_ops;
+mod embedded;
 mod event;
 mod reconnect;
 mod render;
@@ -51,6 +52,7 @@ pub fn host_window(
     window
 }
 
+pub use embedded::EmbeddedDialogOutcome;
 pub use render::egui_shell::ShellActions;
 pub use types::{DialogResult, NoteData, ShapeInsertOptions, TrackNotes};
 
@@ -71,6 +73,10 @@ pub struct Host {
     pub(crate) window_ctx: WindowContext,
     /// 应用状态根节点
     pub(crate) root: root::Root,
+    /// 主窗口内嵌的对话框（Android 无多窗口）；栈顶在最后。
+    pub(crate) embedded_dialogs: Vec<embedded::EmbeddedDialog>,
+    /// 内嵌对话框产生的结果队列，由 Runner 轮询消费。
+    pub(crate) embedded_outcomes: Vec<embedded::EmbeddedDialogOutcome>,
     /// 画布输入状态（winit / egui 直接驱动时的双击检测、拖拽标记等）。
     pub(crate) canvas_input: lumino_ui_editor::grid::GridInteractionState,
     /// 编辑器画布（卷帘 / 走带）离屏纹理视图；`Some` 时 egui 采样它作底层，
@@ -254,6 +260,12 @@ impl Host {
         // 置脏：`render_ui` 在 `ui_dirty == false` 时走「仅 present 缓存帧」的
         // 早退路径（`host/render/ui.rs`），不置脏会出现"视口换了但界面还是旧布局"。
         self.ui_dirty = true;
+
+        // 视口变化时内嵌对话框跟随收缩/夹紧，避免旋转后跑到屏幕外。
+        if !self.embedded_dialogs.is_empty() {
+            let viewport = self.viewport_logical_rect();
+            self.fit_embedded_dialogs_to_viewport(viewport);
+        }
     }
 
     /// 获取当前光标位置（逻辑坐标）

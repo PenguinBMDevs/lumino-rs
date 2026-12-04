@@ -58,7 +58,7 @@ impl crate::root::Root {
         };
 
         CollaborationModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("多人协作").to_string(),
             close: tr!("关闭").to_string(),
             view,

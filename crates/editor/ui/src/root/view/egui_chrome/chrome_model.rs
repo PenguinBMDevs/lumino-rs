@@ -46,8 +46,12 @@ impl Root {
     fn dialog_window_model(&self) -> ChromeModel {
         let dialog = self.egui_dialog_model();
         let own_titlebar = dialog.as_ref().is_some_and(DialogModel::draws_own_titlebar);
-        let dialog_titlebar = (!self.settings.synth.use_native_titlebar && !own_titlebar)
-            .then_some(PopupTitlebarModel {
+        // 内嵌弹窗没有原生窗口标题栏，必须强制走 egui 自绘 popup 标题栏；
+        // 独立窗口仍尊重 `use_native_titlebar`，行为不变。
+        let wants_in_app_titlebar =
+            self.state.is_embedded_dialog || !self.settings.synth.use_native_titlebar;
+        let dialog_titlebar =
+            (wants_in_app_titlebar && !own_titlebar).then_some(PopupTitlebarModel {
                 focused: self.window.is_focused,
             });
         ChromeModel {
@@ -59,12 +63,13 @@ impl Root {
 
     /// 进度窗 / 设备警告窗：没有 `DialogType`，内容由 egui 单独绘制。
     fn progress_or_warning_model(&self) -> ChromeModel {
-        let dialog_titlebar =
-            (!self.settings.synth.use_native_titlebar).then_some(PopupTitlebarModel {
-                focused: self.window.is_focused,
-            });
+        let wants_in_app_titlebar =
+            self.state.is_embedded_dialog || !self.settings.synth.use_native_titlebar;
+        let dialog_titlebar = wants_in_app_titlebar.then_some(PopupTitlebarModel {
+            focused: self.window.is_focused,
+        });
         // 这两类窗口没有 `DialogType`，内容由 egui 单独绘制（上一代 不再 present）。
-        let titlebar = !self.settings.synth.use_native_titlebar;
+        let titlebar = wants_in_app_titlebar;
         let dialog = if self.is_progress_window {
             let (message, progress) = self
                 .progress
@@ -96,6 +101,33 @@ impl Root {
     }
 
     /// 主窗口：标题栏 / 工具栏 / 侧栏 / 状态栏 / 卷帘骨架。
+    /// 主窗口内嵌进度浮层（Android 无多窗口）。
+    ///
+    /// 复用主 Root 的 `progress` 状态；ProgressManager 只切换可见性，
+    /// 不再创建独立窗口。
+    pub(crate) fn embedded_progress_model(&self) -> Option<ChromeModel> {
+        if !self.state.embedded_progress_visible {
+            return None;
+        }
+        let (message, progress) = self
+            .progress
+            .as_ref()
+            .map(|(message, progress)| (message.clone(), *progress))
+            .unwrap_or((tr!("正在初始化...").to_string(), 0.0));
+        Some(ChromeModel {
+            dialog: Some(DialogModel::Progress(ProgressModel {
+                titlebar: true,
+                title: tr!("正在处理...").to_string(),
+                message,
+                progress: progress as f32,
+            })),
+            dialog_titlebar: Some(PopupTitlebarModel {
+                focused: self.window.is_focused,
+            }),
+            ..ChromeModel::default()
+        })
+    }
+
     fn main_window_model(&self, viewport_width: f32) -> ChromeModel {
         let language = self.settings.display.language;
         let chrome = self.window_chrome(language);

@@ -85,10 +85,11 @@ impl RunnerInner {
 
     /// 将主窗口云存储快照广播到已打开的设置/云对话框（独立 Root 需同步）
     pub(super) fn sync_cloud_to_dialogs(&mut self) {
-        let main_ui = self.window_state.window.ui();
+        let main_ui = self.window_state.window.ui_mut();
         self.window_state
             .dialog_manager
             .sync_cloud_to_dialogs(main_ui);
+        main_ui.sync_embedded_cloud_from_self();
     }
 
     /// 将云连接快照注入 UI（设备下拉 + 在线状态 + 设置面板云管理页）

@@ -3,6 +3,8 @@
 //! 提供独立的对话框窗口创建、管理和销毁基础设施。
 //! 每个对话框是独立的 winit 窗口，拥有自己的渲染上下文和 UI Host。
 
+mod embedded;
+pub use embedded::enabled as embedded_dialogs_enabled;
 pub mod manager;
 pub mod window;
 

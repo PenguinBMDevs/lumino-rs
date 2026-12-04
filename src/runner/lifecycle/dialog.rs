@@ -13,6 +13,35 @@ use crate::runner::dialog_manager::DialogResult;
 use crate::runner::inner::RunnerInner;
 
 impl RunnerInner {
+    /// 取指定类型对话框的 UI：优先主窗口内嵌层，其次独立窗口。
+    ///
+    /// Android 无多窗口时所有对话框都在内嵌层；桌面仍走独立窗口。
+    pub(crate) fn dialog_ui_mut(
+        &mut self,
+        dialog_type: DialogType,
+    ) -> Option<&mut lumino_ui::Host> {
+        if self
+            .window_state
+            .window
+            .ui()
+            .has_embedded_dialog(dialog_type)
+        {
+            return self
+                .window_state
+                .window
+                .ui_mut()
+                .embedded_dialog_ui_mut(dialog_type);
+        }
+        let id = self
+            .window_state
+            .dialog_manager
+            .first_dialog_id_of_type(dialog_type)?;
+        self.window_state
+            .dialog_manager
+            .get_dialog_mut(id)?
+            .ui_mut()
+    }
+
     /// 把主编辑器的历史快照同步到已打开的历史窗口。
     ///
     /// 历史窗口是独立 Root，必须由 Runner 每帧投影主编辑器状态；`Host` 内部
@@ -33,17 +62,7 @@ impl RunnerInner {
             main_ui.flush_history_pending();
             main_ui.history_view()
         };
-        let Some(id) = self
-            .window_state
-            .dialog_manager
-            .first_dialog_id_of_type(DialogType::History)
-        else {
-            return;
-        };
-        let Some(dialog) = self.window_state.dialog_manager.get_dialog_mut(id) else {
-            return;
-        };
-        if let Some(ui) = dialog.ui_mut() {
+        if let Some(ui) = self.dialog_ui_mut(DialogType::History) {
             ui.set_history_view(steps, current);
         }
     }
@@ -116,29 +135,8 @@ impl RunnerInner {
             }
         }
 
-        // 保存确认对话框被窗口 X 关闭（未点击任何按钮）→ 视为「取消」关闭操作，
-        // 清空挂起的关闭动作，避免后续关闭请求被忽略。
-        if dialog_result.is_none() && should_close && dialog_type == Some(DialogType::SaveConfirm) {
-            tracing::debug!("保存确认对话框被 X 关闭，视为取消");
-            self.handle_save_confirm_result(SaveConfirmAction::Cancel);
-        }
-
-        // DEBT-12：自动保存恢复对话框被 X 关闭 → 不做决定、不改名，文件保留。
-        if dialog_result.is_none()
-            && should_close
-            && dialog_type == Some(DialogType::AutosaveRecover)
-        {
-            self.dismiss_autosave_prompt();
-        }
-
-        // DRAW-045：素材删除确认被 X 关闭 → 与「取消」同义，清除主窗口待确认态
-        // （否则待确认下标会残留，下一次删除会被配对校验拒绝）。
-        if dialog_result.is_none()
-            && should_close
-            && dialog_type == Some(DialogType::MaterialDelete)
-        {
-            tracing::debug!("素材删除确认被窗口 X 关闭，视为取消");
-            self.window_state.window.ui_mut().cancel_material_delete();
+        if dialog_result.is_none() && should_close {
+            self.apply_dialog_close_without_result(dialog_type);
         }
 
         // 处理对话框返回的结果
@@ -148,6 +146,87 @@ impl RunnerInner {
         }
 
         true
+    }
+
+    /// 对话框没有业务结果、只是被标题栏 X 关闭时的统一收尾。
+    fn apply_dialog_close_without_result(&mut self, dialog_type: Option<DialogType>) {
+        // 保存确认对话框被窗口 X 关闭（未点击任何按钮）→ 视为「取消」关闭操作，
+        // 清空挂起的关闭动作，避免后续关闭请求被忽略。
+        if dialog_type == Some(DialogType::SaveConfirm) {
+            tracing::debug!("保存确认对话框被 X 关闭，视为取消");
+            self.handle_save_confirm_result(SaveConfirmAction::Cancel);
+        }
+
+        // DEBT-12：自动保存恢复对话框被 X 关闭 → 不做决定、不改名，文件保留。
+        if dialog_type == Some(DialogType::AutosaveRecover) {
+            self.dismiss_autosave_prompt();
+        }
+
+        // DRAW-045：素材删除确认被 X 关闭 → 与「取消」同义，清除主窗口待确认态
+        // （否则待确认下标会残留，下一次删除会被配对校验拒绝）。
+        if dialog_type == Some(DialogType::MaterialDelete) {
+            tracing::debug!("素材删除确认被窗口 X 关闭，视为取消");
+            self.window_state.window.ui_mut().cancel_material_delete();
+        }
+    }
+
+    /// 轮询内嵌对话框的结果与关闭请求（Android 无多窗口）。
+    ///
+    /// 结果语义与窗口路径共用 `process_dialog_result` / 无结果关闭收尾；
+    /// 唯一差别是关闭动作由这里显式调用 `close_embedded_dialog`。
+    pub(crate) fn drain_embedded_dialogs(&mut self) {
+        // 先执行 manager 侧积累的关闭请求（云通知、视频导出等）。
+        for dialog_type in self
+            .window_state
+            .dialog_manager
+            .take_embedded_close_requests()
+        {
+            self.window_state
+                .window
+                .ui_mut()
+                .close_embedded_dialog(dialog_type);
+            self.window_state
+                .dialog_manager
+                .notify_embedded_closed(dialog_type);
+        }
+
+        loop {
+            let outcome = self
+                .window_state
+                .window
+                .ui_mut()
+                .take_embedded_dialog_outcome();
+            let Some(outcome) = outcome else {
+                break;
+            };
+            tracing::info!(
+                "内嵌对话框结果: type={:?} should_close={} has_result={}",
+                outcome.dialog_type,
+                outcome.should_close,
+                outcome.result.is_some()
+            );
+
+            if let Some(result) = outcome.result {
+                tracing::debug!(
+                    "处理内嵌对话框结果: {:?} / {:?}",
+                    outcome.dialog_type,
+                    std::mem::discriminant(&result)
+                );
+                self.process_dialog_result(Some(outcome.dialog_type), result);
+            } else if outcome.should_close {
+                self.apply_dialog_close_without_result(Some(outcome.dialog_type));
+            }
+
+            if outcome.should_close {
+                self.window_state
+                    .window
+                    .ui_mut()
+                    .close_embedded_dialog(outcome.dialog_type);
+                self.window_state
+                    .dialog_manager
+                    .notify_embedded_closed(outcome.dialog_type);
+            }
+        }
     }
 
     /// 驱动一次对话框窗口：消费窗口事件、检查关闭、必要时重绘并再次检查结果。
@@ -308,13 +387,7 @@ impl RunnerInner {
         tracing::info!("应用自定义 Tempo BPM 上限: {bpm}");
         // 设置窗口是编辑中的权威副本：打开时先写回它，避免关闭设置时
         // 用旧面板覆盖刚确认的值；主窗口同步一份以即时刷新 Tempo 面板。
-        if let Some(id) = self
-            .window_state
-            .dialog_manager
-            .first_dialog_id_of_type(DialogType::Settings)
-            && let Some(dialog) = self.window_state.dialog_manager.get_dialog_mut(id)
-            && let Some(ui) = dialog.ui_mut()
-        {
+        if let Some(ui) = self.dialog_ui_mut(DialogType::Settings) {
             ui.apply_tempo_max_bpm(*bpm);
         }
         self.window_state.window.ui_mut().apply_tempo_max_bpm(*bpm);
@@ -342,16 +415,8 @@ impl RunnerInner {
         &mut self,
         map: lumino_midi_model::multi_port::PortSoundfontMap,
     ) {
-        if let Some(id) = self
-            .window_state
-            .dialog_manager
-            .first_dialog_id_of_type(DialogType::ProjectSettings)
-            && let Some(dialog) = self.window_state.dialog_manager.get_dialog_mut(id)
-        {
-            if let Some(ui) = dialog.ui_mut() {
-                ui.apply_project_port_soundfonts(map);
-            }
-            dialog.request_redraw();
+        if let Some(ui) = self.dialog_ui_mut(DialogType::ProjectSettings) {
+            ui.apply_project_port_soundfonts(map);
         }
     }
 

@@ -81,7 +81,7 @@ impl Root {
         let mut mixer = self.mixer_dialog.model.clone();
         mixer.scroll_x = self.mixer_dialog.scroll_x;
         MixerDialogModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             mixer,
         }
     }

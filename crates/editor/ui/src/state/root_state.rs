@@ -102,6 +102,13 @@ pub struct RootState {
     pub dialog_result: Option<crate::host::DialogResult>,
     /// 是否是对话框窗口（用于自定义精度对话框等）
     pub is_dialog_window: bool,
+    /// 是否是主窗口内的内嵌对话框 Root（Android 无多窗口）
+    ///
+    /// 与 `is_dialog_window` 的区别：内嵌 Root 仍是独立 Root，
+    /// 但它不拥有 winit 窗口，标题栏必须由 egui 自己画（即使配置了原生标题栏）。
+    pub is_embedded_dialog: bool,
+    /// 主窗口内嵌进度浮层是否可见（Android 无多窗口）。
+    pub embedded_progress_visible: bool,
     /// 对话框类型
     pub dialog_type: DialogType,
     /// 自定义精度对话框状态
@@ -204,6 +211,8 @@ impl RootState {
             is_menu_open: false,
             dialog_result: None,
             is_dialog_window: false,
+            is_embedded_dialog: false,
+            embedded_progress_visible: false,
             dialog_type: DialogType::None,
             custom_precision_dialog: CustomPrecisionDialogState::new(),
             fill_division_dialog: FillDivisionDialogState::new(),

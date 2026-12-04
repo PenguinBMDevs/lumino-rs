@@ -31,12 +31,67 @@ impl crate::runner::inner::RunnerInner {
     ///
     /// 每帧只推进一个对话框的一个初始化阶段（窗口 → GFX → UI），
     /// 避免在 `about_to_wait` 中单帧阻塞 900ms+。
+    /// 调试钩子：`LUMINO_TEST_DIALOG=Settings` 启动后自动打开一个弹窗。
+    ///
+    /// 与现有 `LUMINO_MIXER_OPEN` 同一类用途，方便桌面/Android 自动化验证
+    /// 各 DialogType 的内嵌渲染与关闭路径；只执行一次。
+    pub(super) fn debug_open_env_dialog(&mut self) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static OPENED: AtomicBool = AtomicBool::new(false);
+        if OPENED.load(Ordering::Relaxed) {
+            return;
+        }
+        let Ok(name) = std::env::var("LUMINO_TEST_DIALOG") else {
+            return;
+        };
+        OPENED.store(true, Ordering::Relaxed);
+        let dialog_type = match name.as_str() {
+            "Settings" => DialogType::Settings,
+            "About" => DialogType::About,
+            "Help" => DialogType::Help,
+            "ProjectSettings" => DialogType::ProjectSettings,
+            "SaveConfirm" => DialogType::SaveConfirm,
+            "History" => DialogType::History,
+            "Mixer" => DialogType::Mixer,
+            "CustomPrecision" => DialogType::CustomPrecision,
+            "SpeedChange" => DialogType::SpeedChange,
+            "BatchEdit" => DialogType::BatchEdit,
+            "MemoryMonitor" => DialogType::MemoryMonitor,
+            "DrawSettings" => DialogType::DrawSettings,
+            "PortSoundfonts" => DialogType::PortSoundfonts,
+            "RecoverTrack" => DialogType::RecoverTrack,
+            "ShapeDrawer" => DialogType::ShapeDrawer,
+            other => {
+                tracing::warn!("LUMINO_TEST_DIALOG 未知类型: {other}");
+                return;
+            }
+        };
+        tracing::info!("LUMINO_TEST_DIALOG 打开: {:?}", dialog_type);
+        match dialog_type {
+            DialogType::ProjectSettings => {
+                let title = self.window_state.window.ui().get_project_settings_data().0;
+                self.window_state
+                    .dialog_manager
+                    .open_project_settings(title);
+            }
+            DialogType::RecoverTrack => self.window_state.dialog_manager.open_recover_track(),
+            DialogType::ShapeDrawer => self
+                .window_state
+                .dialog_manager
+                .open_shape_drawer(crate::storage::config_dir().join("shapes")),
+            _ => self.window_state.dialog_manager.open_dialog(dialog_type),
+        }
+    }
+
     pub(super) fn about_to_wait_init_dialogs(
         &mut self,
         event_loop: &winit::event_loop::ActiveEventLoop,
     ) {
         puffin::profile_scope!("runner_about_to_wait_dialog_init");
-        let main_ui = self.window_state.window.ui();
+        // 内嵌对话框需要可变 Host；先克隆主窗口 Arc，避免同时借用
+        // `WindowManager.ui` 与 `WindowManager.window`。
+        let main_window = std::sync::Arc::clone(self.window_state.window.window());
+        let main_ui = self.window_state.window.ui_mut();
         // 从运行时取当前主题与语言，覆盖 storage 中的缓存：设置改完到
         // `save_storage` 落盘之间可能有几帧延迟，对话框若读 storage 会拿到
         // 旧值——表现为「切了语言，新开的对话框仍是旧语言」（标题走进程级
@@ -47,19 +102,27 @@ impl crate::runner::inner::RunnerInner {
         dialog_config.language = lumino_core::i18n::current_language();
         self.window_state
             .dialog_manager
-            .process_initialization_step(
-                event_loop,
-                self.window_state.window.window(),
-                &dialog_config,
-                main_ui,
-            );
+            .process_initialization_step(event_loop, &main_window, &dialog_config, main_ui);
     }
 
     /// 将视频导出线程产生的预览帧转发到 VideoExport 对话框窗口。
     pub(super) fn about_to_wait_forward_video_preview(&mut self) {
         puffin::profile_scope!("runner_about_to_wait_video_preview");
-        if let Some(rx) = &mut self.window_state.video_preview_rx {
-            while let Ok((data, w, h)) = rx.try_recv() {
+        // 先收完，避免持有 rx 借用时再借 `self` 取内嵌对话框。
+        let frames: Vec<(Vec<u8>, u32, u32)> = match &mut self.window_state.video_preview_rx {
+            Some(rx) => {
+                let mut frames = Vec::new();
+                while let Ok(frame) = rx.try_recv() {
+                    frames.push(frame);
+                }
+                frames
+            }
+            None => Vec::new(),
+        };
+        for (data, w, h) in frames {
+            if let Some(ui) = self.dialog_ui_mut(DialogType::VideoExport) {
+                ui.update_video_export_preview_frame(data, w, h);
+            } else {
                 self.window_state
                     .dialog_manager
                     .forward_video_export_preview_frame(data, w, h);
@@ -70,9 +133,19 @@ impl crate::runner::inner::RunnerInner {
     /// 消费导出进度通道，按视频/音频分别转发到对话框或主窗口 UI。
     pub(super) fn about_to_wait_forward_export_progress(&mut self) {
         puffin::profile_scope!("runner_about_to_wait_export_progress");
-        if let Some(rx) = &mut self.window_state.export_progress_rx {
-            let main_ui = self.window_state.window.ui_mut();
-            while let Ok((msg, progress, total_frames, render_fps, elapsed_secs)) = rx.try_recv() {
+        let messages: Vec<(String, f64, u64, f64, f64)> =
+            match &mut self.window_state.export_progress_rx {
+                Some(rx) => {
+                    let mut messages = Vec::new();
+                    while let Ok(message) = rx.try_recv() {
+                        messages.push(message);
+                    }
+                    messages
+                }
+                None => Vec::new(),
+            };
+        for (msg, progress, total_frames, render_fps, elapsed_secs) in messages {
+            {
                 // 判断是视频导出还是音频导出：
                 // 检查是否存在 VideoExport 对话框窗口（导出在对话框中启动，
                 // 主窗口的 overlay 不会变化）
@@ -81,11 +154,22 @@ impl crate::runner::inner::RunnerInner {
                     .dialog_manager
                     .has_dialog_type(DialogType::VideoExport);
                 if is_video {
-                    if progress < 0.0 {
-                        // R5-b 实测（2026-10-17）：此前失败后立即 mark_dialog_for_close，
-                        // 错误态（Error overlay）来不及上屏、对话框即被关闭，用户完全
-                        // 看不到任何提示（TDR 中断导出场景实测）。错误提示必须留在
-                        // 对话框内可见（与完成态一致不自动关闭），用户读毕自行关闭。
+                    if let Some(ui) = self.dialog_ui_mut(DialogType::VideoExport) {
+                        if progress < 0.0 {
+                            tracing::warn!("视频导出失败已转回内嵌对话框（保持开启）：{msg}");
+                            ui.set_video_export_failed(msg);
+                        } else if progress >= 1.0 {
+                            ui.set_video_export_completed(elapsed_secs);
+                        } else {
+                            ui.update_video_export_progress(
+                                msg,
+                                progress,
+                                total_frames,
+                                render_fps,
+                                elapsed_secs,
+                            );
+                        }
+                    } else if progress < 0.0 {
                         tracing::warn!("视频导出失败已转发对话框（保持开启）：{msg}");
                         self.window_state
                             .dialog_manager
@@ -107,10 +191,10 @@ impl crate::runner::inner::RunnerInner {
                     }
                 } else {
                     // 音频导出
+                    let main_ui = self.window_state.window.ui_mut();
                     if progress < 0.0 {
                         main_ui.update_export_progress(msg.clone(), 0.0);
                         main_ui.set_export_render_failed(msg);
-                        // 清理控制句柄，避免暂停状态残留
                         self.window_state.audio_export_control = None;
                     } else {
                         main_ui.update_export_progress(msg, progress);

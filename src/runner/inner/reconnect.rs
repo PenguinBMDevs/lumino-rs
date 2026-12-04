@@ -137,6 +137,10 @@ impl ReconnectOps<SharedGpu> for Runner {
         tracing::info!("重连[1/3]：主窗重绑完成");
         tracing::info!("重连[2/3]：对话框重绑开始");
         let dialog_count = this.window_state.dialog_manager.rebind_gpu_all(epoch, &gpu);
+        this.window_state
+            .window
+            .ui_mut()
+            .rebind_embedded_dialogs(epoch, &gpu);
         tracing::info!("重连[2/3]：对话框重绑完成（{dialog_count} 个）");
         tracing::info!("重连[3/3]：进度/云进度窗重绑开始");
         this.window_state.progress.rebind_gpu(epoch, &gpu);

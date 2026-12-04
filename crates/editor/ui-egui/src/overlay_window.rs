@@ -39,8 +39,8 @@ pub fn take_action(ctx: &egui::Context) -> Option<OverlayWindowAction> {
 }
 
 /// 内容区（扣掉自制标题栏 30px）。
-fn content_rect(ctx: &egui::Context, titlebar: bool) -> Rect {
-    let full = ctx.viewport_rect();
+fn content_rect(ui: &egui::Ui, titlebar: bool) -> Rect {
+    let full = ui.max_rect();
     let top = if titlebar { layout::TITLEBAR_H } else { 0.0 };
     Rect::from_min_max(egui::pos2(full.left(), full.top() + top), full.max)
 }
@@ -49,7 +49,7 @@ fn content_rect(ctx: &egui::Context, titlebar: bool) -> Rect {
 pub fn show_progress(ui: &mut egui::Ui, model: &ProgressModel) {
     theme::apply(ui.ctx());
     crate::fonts::install(ui.ctx());
-    let area = content_rect(ui.ctx(), model.titlebar);
+    let area = content_rect(ui, model.titlebar);
     let mut root = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(area)
@@ -77,7 +77,7 @@ pub fn show_progress(ui: &mut egui::Ui, model: &ProgressModel) {
 pub fn show_device_warning(ui: &mut egui::Ui, model: &DeviceWarningModel) {
     theme::apply(ui.ctx());
     crate::fonts::install(ui.ctx());
-    let area = content_rect(ui.ctx(), model.titlebar);
+    let area = content_rect(ui, model.titlebar);
     let mut root = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(area)

@@ -40,7 +40,7 @@ impl crate::root::Root {
             .collect();
 
         MemoryMonitorModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("内存占用详情").to_string(),
             metrics,
             grid_title: tr!("按子系统分类").to_string(),

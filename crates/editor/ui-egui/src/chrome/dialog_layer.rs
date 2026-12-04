@@ -11,7 +11,7 @@ use super::popup_titlebar;
 
 /// 绘制对话框标题栏与内容；返回 `true` 表示本帧由对话框接管。
 pub(super) fn show(root: &mut egui::Ui, model: &ChromeModel, icons: &mut IconCache) -> bool {
-    // 对话框自制标题栏（30px）：先画，随后各对话框内容让出该区域。
+    // 独立窗口路径保持原样：标题栏铺满 ctx 视口。
     if let Some(bar) = &model.dialog_titlebar {
         popup_titlebar::show(root, bar, icons);
     }
@@ -21,9 +21,38 @@ pub(super) fn show(root: &mut egui::Ui, model: &ChromeModel, icons: &mut IconCac
     };
 
     show_content(root, dialog, icons);
+    if root.ctx().viewport_rect() == root.ctx().content_rect() {
+        show_egg_layer(root, icons);
+    }
+    true
+}
+
+/// 在指定矩形内绘制对话框标题栏与内容。
+///
+/// 独立窗口传入整窗矩形，内嵌弹窗传入浮动面板矩形；两种路径共用同一份
+/// 标题栏和内容渲染，保证样式不分叉。
+pub(super) fn show_in(
+    root: &mut egui::Ui,
+    model: &ChromeModel,
+    icons: &mut IconCache,
+    rect: egui::Rect,
+) -> bool {
+    // 对话框自制标题栏（30px）：先画，随后各对话框内容让出该区域。
+    if let Some(bar) = &model.dialog_titlebar {
+        popup_titlebar::show_in(root, bar, icons, rect);
+    }
+
+    let Some(dialog) = &model.dialog else {
+        return false;
+    };
+
+    show_content(root, dialog, icons);
     // 「关于」页 logo 彩蛋飞行层（UI-007）：设置窗口本身是独立对话框，
     // 必须在 `return` 之前、对话框内容之后绘制（同层后画 = 盖在内容之上）。
-    show_egg_layer(root, icons);
+    // 内嵌面板不是整窗，彩蛋层不能画到面板外，因此只在整窗路径绘制。
+    if rect == root.ctx().content_rect() {
+        show_egg_layer(root, icons);
+    }
     true
 }
 

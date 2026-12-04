@@ -9,6 +9,7 @@ mod bands;
 mod channels;
 mod dialog_layer;
 pub mod egg;
+pub mod embedded_dialog;
 pub mod first_screen;
 mod floating;
 pub mod menu;

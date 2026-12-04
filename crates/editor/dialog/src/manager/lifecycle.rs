@@ -23,6 +23,8 @@ impl DialogManager {
             dialogs: HashMap::new(),
             pending_dialogs: Vec::new(),
             initializing: Vec::new(),
+            embedded_dialogs: Vec::new(),
+            embedded_close_requests: Vec::new(),
             claimed_windows: HashSet::new(),
         }
     }
@@ -265,8 +267,21 @@ impl DialogManager {
         event_loop: &ActiveEventLoop,
         parent_window: &Arc<Window>,
         ui_config: &UiConfig,
-        main_ui: &lumino_ui::Host,
+        main_ui: &mut lumino_ui::Host,
     ) {
+        // Android 无多窗口：不创建窗口/GFX，直接把对话框挂到主窗口内嵌层。
+        if crate::embedded::enabled() {
+            if let Some(pending) = self.pending_dialogs.pop() {
+                match crate::embedded::open(main_ui, parent_window, ui_config, &pending) {
+                    Ok(()) => self.embedded_dialogs.push(pending.dialog_type),
+                    Err(error) => {
+                        tracing::error!("打开内嵌对话框失败: {error}");
+                    }
+                }
+            }
+            return;
+        }
+
         // REND-020（#166）：停帧窗口内冻结对话框初始化——`Context::new` 会拒绝在
         // 死设备上建 Context（返回 DeviceLost）；此处先停，既避免逐帧建/毁窗口，
         // 也保证 `pending_dialogs` 原样保留，重连完成（标志撤销）后下一帧继续。
@@ -362,6 +377,11 @@ impl DialogManager {
             if dialog.dialog_type == dialog_type {
                 dialog.request_close();
             }
+        }
+        if self.embedded_dialogs.contains(&dialog_type)
+            && !self.embedded_close_requests.contains(&dialog_type)
+        {
+            self.embedded_close_requests.push(dialog_type);
         }
     }
 

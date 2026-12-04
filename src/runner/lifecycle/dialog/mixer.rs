@@ -22,6 +22,20 @@ impl RunnerInner {
 
         if !desired {
             self.mixer_open_requested = false;
+            if self
+                .window_state
+                .window
+                .ui()
+                .has_embedded_dialog(DialogType::Mixer)
+            {
+                self.window_state
+                    .window
+                    .ui_mut()
+                    .close_embedded_dialog(DialogType::Mixer);
+                self.window_state
+                    .dialog_manager
+                    .notify_embedded_closed(DialogType::Mixer);
+            }
             if pending {
                 // 用户在窗口初始化完成前再次点路由栏：排队/分帧中的窗口也必须撤掉，
                 // 否则会在下一帧「凭空」弹出来。
@@ -50,20 +64,8 @@ impl RunnerInner {
         let Some(snapshot) = self.window_state.window.ui().mixer_dialog_snapshot() else {
             return;
         };
-        let Some(id) = self
-            .window_state
-            .dialog_manager
-            .first_dialog_id_of_type(DialogType::Mixer)
-        else {
-            return;
-        };
-        let Some(dialog) = self.window_state.dialog_manager.get_dialog_mut(id) else {
-            return;
-        };
-        if let Some(ui) = dialog.ui_mut()
-            && ui.set_mixer_dialog_model(snapshot)
-        {
-            dialog.request_redraw();
+        if let Some(ui) = self.dialog_ui_mut(DialogType::Mixer) {
+            ui.set_mixer_dialog_model(snapshot);
         }
     }
 
@@ -71,22 +73,10 @@ impl RunnerInner {
     ///
     /// 必须在 `DialogManager::update` 之后调用：动作是在对话框重绘时产生的。
     pub(crate) fn drain_mixer_dialog_actions(&mut self) {
-        let Some(id) = self
-            .window_state
-            .dialog_manager
-            .first_dialog_id_of_type(DialogType::Mixer)
-        else {
+        let Some(ui) = self.dialog_ui_mut(DialogType::Mixer) else {
             return;
         };
-        let actions = match self
-            .window_state
-            .dialog_manager
-            .get_dialog_mut(id)
-            .and_then(|dialog| dialog.ui_mut())
-        {
-            Some(ui) => ui.take_mixer_dialog_actions(),
-            None => return,
-        };
+        let actions = ui.take_mixer_dialog_actions();
         if actions.is_empty() {
             return;
         }

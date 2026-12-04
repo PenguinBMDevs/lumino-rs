@@ -87,7 +87,22 @@ impl CloudProgressManager {
     /// `anchor` 为覆盖定位的锚点窗口：云浏览对话框（有则用）或主窗口。
     /// 调用方恒能取到窗口（无对话框时回退主窗），故用非 `Option` 引用在类型
     /// 层面消除「永远走不到 `None`」的死路径。
-    pub fn update(&mut self, event_loop: &ActiveEventLoop, ui_config: &UiConfig, anchor: &Window) {
+    pub fn update(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        ui_config: &UiConfig,
+        anchor: &Window,
+        main_ui: &mut lumino_ui::Host,
+    ) {
+        // Android 无多窗口：复用主窗口内嵌进度层，不创建 OverlayWindow。
+        if lumino_dialog::embedded_dialogs_enabled() {
+            let visible = self.progress.is_some();
+            if main_ui.embedded_progress_visible() != visible {
+                main_ui.set_embedded_progress_visible(visible);
+            }
+            return;
+        }
+
         if self.progress.is_some() && self.overlay.is_none() {
             // REND-020（#166）：停帧窗口内不建云进度浮窗
             if lumino_gfx::device_lost() {
@@ -118,14 +133,17 @@ impl CloudProgressManager {
     }
 
     /// 处理进度消息（about_to_wait 中调用）
-    pub fn process_messages(&mut self) {
+    pub fn process_messages(&mut self, main_ui: &mut lumino_ui::Host) {
         while let Ok((msg, progress)) = self.rx.try_recv() {
-            self.handle_message(msg, progress);
+            self.handle_message(msg, progress, main_ui);
         }
     }
 
     /// 处理单条进度消息：进度 >= 1.0 时关闭悬浮窗
-    fn handle_message(&mut self, msg: String, progress: f64) {
+    fn handle_message(&mut self, msg: String, progress: f64, main_ui: &mut lumino_ui::Host) {
+        if lumino_dialog::embedded_dialogs_enabled() {
+            main_ui.update_progress(Some((msg.clone(), progress)));
+        }
         if progress >= 1.0 {
             // 先刷新一次最终状态，再关闭窗口（下帧 update 关闭）
             if let Some(ref mut overlay) = self.overlay {

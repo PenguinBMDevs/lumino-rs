@@ -10,7 +10,7 @@ impl crate::root::Root {
     pub(super) fn autosave_recover_model(&self) -> AutosaveRecoverModel {
         let state = &self.state.autosave_recover_dialog;
         AutosaveRecoverModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("检测到未保存的自动保存").to_string(),
             path: state.path.clone(),
             time: if state.modified_at.is_empty() {

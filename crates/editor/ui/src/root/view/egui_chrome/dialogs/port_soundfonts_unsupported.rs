@@ -11,7 +11,7 @@ impl Root {
     pub(super) fn port_soundfonts_unsupported_model(&self) -> PortSoundfontsUnsupportedModel {
         let state = &self.state.port_soundfonts_unsupported_dialog;
         PortSoundfontsUnsupportedModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("端口音色库未生效").to_string(),
             message: trf!(
                 "当前后端「{backend}」不支持按端口音色库。",

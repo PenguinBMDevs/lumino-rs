@@ -50,7 +50,7 @@ impl crate::root::Root {
         });
 
         HelpModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("帮助").to_string(),
             search_hint: tr!("搜索帮助...").to_string(),
             query: state.query.clone(),

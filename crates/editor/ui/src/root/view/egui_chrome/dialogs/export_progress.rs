@@ -15,7 +15,7 @@ impl crate::root::Root {
             (state.message.clone(), ExportMessageKind::Normal)
         };
         ExportProgressModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("音频导出").to_string(),
             message,
             kind,

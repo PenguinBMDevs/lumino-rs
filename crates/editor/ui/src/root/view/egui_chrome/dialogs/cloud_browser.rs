@@ -58,7 +58,7 @@ impl crate::root::Root {
             .collect();
 
         CloudBrowserModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             devices,
             device_placeholder: tr!("选择云存储").to_string(),
             refresh: tr!("刷新").to_string(),
@@ -99,7 +99,7 @@ impl crate::root::Root {
     /// 断连提醒模型。
     pub(super) fn cloud_notice_model(&self) -> CloudNoticeModel {
         CloudNoticeModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("云存储提示").to_string(),
             message: self
                 .cloud

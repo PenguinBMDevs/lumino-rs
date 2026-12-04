@@ -151,6 +151,33 @@ impl RunnerInner {
     /// 窗口 id 去重**之前**——面板可能因为「已经灌注过」而早退，但结果仍必须消失，
     /// 否则切回兼容性页会再次看到旧结果。
     fn sync_gpu_check_ui(&mut self, force: bool) {
+        // Android 无多窗口：Settings 在内嵌层，没有 WindowId 可去重。
+        if self
+            .window_state
+            .window
+            .ui()
+            .has_embedded_dialog(DialogType::Settings)
+        {
+            if !force && self.gpu_check_ui_embedded {
+                return;
+            }
+            let now = Instant::now();
+            let state = self.gpu_check.ui_state();
+            let gate = self.gpu_check.retry_gate(now);
+            let applied = self
+                .window_state
+                .window
+                .ui_mut()
+                .embedded_dialog_ui_mut(DialogType::Settings)
+                .is_some_and(|ui| {
+                    ui.set_gpu_check_state(state.clone(), gate);
+                    true
+                });
+            self.gpu_check_ui_embedded = applied;
+            return;
+        }
+        self.gpu_check_ui_embedded = false;
+
         let current = self
             .window_state
             .dialog_manager

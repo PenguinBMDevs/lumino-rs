@@ -34,6 +34,16 @@ pub(super) struct ShellFrame<'a> {
     pixels_per_point: f32,
     app_frame: u32,
     model: &'a ChromeModel,
+    /// 主窗口内嵌对话框（从栈底到栈顶）；空 = 普通主窗口。
+    embedded_dialogs: Vec<EmbeddedDialogFrame>,
+    /// 内嵌 ShapeDrawer 面板（整窗形态，单独绘制）。
+    embedded_shape_drawer: Option<lumino_ui_egui::chrome::ShapeDrawerModel>,
+    /// 内嵌 ShapeDrawer 右侧画布。
+    embedded_shape_canvas: Option<lumino_ui_egui::shape_canvas::ShapeCanvasModel>,
+    /// 内嵌 ShapeDrawer 的 30px 标题栏。
+    embedded_shape_titlebar: Option<lumino_ui_egui::chrome::PopupTitlebarModel>,
+    /// 内嵌 ShapeDrawer 的整窗矩形。
+    embedded_shape_rect: Option<Rect>,
     /// 本帧色板（跟随窗口主题）。
     palette: lumino_ui_egui::theme::Palette,
     /// 渲染器预览 / 全屏瀑布流的离屏纹理（二者互斥；就绪时才注册）。
@@ -111,6 +121,14 @@ pub(super) struct ShellFrame<'a> {
 }
 
 /// 外壳状态（首次启用时创建，跨帧保留纹理与管线）。
+/// 一帧内嵌对话框：模型 + 面板矩形。
+pub(super) struct EmbeddedDialogFrame {
+    pub(super) model: ChromeModel,
+    pub(super) rect: Rect,
+    /// 面板底色：与独立窗口 `render_ui` 的 clear color 同源。
+    pub(super) background: egui::Color32,
+}
+
 pub(crate) struct EguiShell {
     /// egui 上下文（由 `Host` 创建，窗口宿主的 `EguiInput` 共用同一实例）。
     ctx: egui::Context,

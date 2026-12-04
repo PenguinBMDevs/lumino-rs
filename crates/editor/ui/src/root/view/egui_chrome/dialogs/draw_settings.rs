@@ -10,7 +10,7 @@ impl crate::root::Root {
     pub(super) fn draw_settings_model(&self) -> DrawSettingsModel {
         let translations = main_translations(self.settings.display.language);
         DrawSettingsModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: translations.tool_panel_settings.to_owned(),
             placeholder: translations.draw_settings_placeholder.to_owned(),
             close: translations.file_close.to_owned(),

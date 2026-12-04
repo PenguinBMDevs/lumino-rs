@@ -99,6 +99,44 @@ pub struct ShellActions {
 }
 
 impl ShellActions {
+    /// 取出属于对话框 / 浮层的动作，留给内嵌对话框 Host 消费。
+    ///
+    /// 主窗口被 modal 遮挡时，这些槽位只可能由内嵌层产生；主窗口自己的
+    /// 标题栏、侧栏、画布动作仍留在原 `actions` 里。
+    pub fn take_dialog_actions(&mut self) -> Self {
+        Self {
+            dialog: self.dialog.take(),
+            settings: self.settings.take(),
+            project: self.project.take(),
+            port_soundfonts: self.port_soundfonts.take(),
+            port_soundfonts_unsupported: self.port_soundfonts_unsupported.take(),
+            autosave: self.autosave.take(),
+            history: self.history.take(),
+            batch_edit: self.batch_edit.take(),
+            speed_change: self.speed_change.take(),
+            custom_precision: self.custom_precision.take(),
+            help: self.help.take(),
+            cloud_connect: self.cloud_connect.take(),
+            memory_monitor: self.memory_monitor.take(),
+            draw_settings: self.draw_settings.take(),
+            load_confirm: self.load_confirm.take(),
+            brush_settings: self.brush_settings.take(),
+            recover_track: self.recover_track.take(),
+            collaboration: self.collaboration.take(),
+            cloud_browser: self.cloud_browser.take(),
+            shape_drawer: self.shape_drawer.take(),
+            shape_canvas: std::mem::take(&mut self.shape_canvas),
+            video_export: self.video_export.take(),
+            video_overlay: self.video_overlay.take(),
+            mixer: std::mem::take(&mut self.mixer),
+            material_delete: self.material_delete.take(),
+            tempo_max_bpm: self.tempo_max_bpm.take(),
+            titlebar: self.titlebar.take(),
+            overlay_window: self.overlay_window.take(),
+            ..Self::default()
+        }
+    }
+
     /// 从 egui 内存取走本帧全部动作。
     pub fn take(ctx: &egui::Context) -> Self {
         Self {
@@ -162,7 +200,19 @@ impl ShellActions {
 impl Host {
     /// 应用本帧动作：翻译由 `Root::plan_egui_actions` 统一完成，
     /// 本方法只决定消息如何落地（`process_message` 负责窗口 / 主题 / 编辑器路由）。
-    pub(super) fn apply_shell_actions(&mut self, actions: ShellActions, logical_width: f32) {
+    pub(crate) fn apply_shell_actions(&mut self, mut actions: ShellActions, logical_width: f32) {
+        // 内嵌对话框存在时，dialog 相关槽位只可能来自栈顶内嵌层；
+        // 主窗口仍消费剩余动作，保持后台状态（FPS、Toast 等）继续更新。
+        if !self.embedded_dialogs.is_empty() || self.root.state.embedded_progress_visible {
+            let dialog_actions = actions.take_dialog_actions();
+            if let Some(top) = self.embedded_dialogs.last_mut() {
+                top.ui
+                    .apply_shell_actions(dialog_actions, top.layout.rect().width());
+            }
+            // 进度浮层没有业务结果，dialog 动作直接丢弃，不能落到主窗口。
+            self.sync_embedded_dialog_actions();
+        }
+
         let size = self.render_ctx.viewport.logical_size();
         let logical = egui::vec2(logical_width, size.height);
         let mut plan = self.root.plan_egui_actions(actions, logical);

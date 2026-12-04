@@ -41,5 +41,11 @@ impl DialogManager {
         for id in ids {
             self.close_dialog(id);
         }
+
+        if self.embedded_dialogs.contains(&dialog_type)
+            && !self.embedded_close_requests.contains(&dialog_type)
+        {
+            self.embedded_close_requests.push(dialog_type);
+        }
     }
 }

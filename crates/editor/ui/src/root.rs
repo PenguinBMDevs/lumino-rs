@@ -364,6 +364,14 @@ impl Root {
         })
     }
 
+    /// 标记该 Root 是否为主窗口内的内嵌对话框。
+    ///
+    /// 内嵌 Root 仍走独立对话框状态，但没有原生窗口标题栏，因此渲染层
+    /// 必须强制使用 egui 自绘的 popup 标题栏。
+    pub(crate) fn set_embedded_dialog_mode(&mut self, embedded: bool) {
+        self.state.is_embedded_dialog = embedded;
+    }
+
     /// 获取当前主题
     pub fn theme(&self) -> Theme {
         self.window.theme.clone()

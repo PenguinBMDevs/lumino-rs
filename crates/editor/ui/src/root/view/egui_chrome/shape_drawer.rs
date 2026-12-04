@@ -21,7 +21,7 @@ impl crate::root::Root {
         let bend = self.shape_drawer_bend();
 
         ShapeDrawerModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             rect,
             title: "Shape Library".to_string(),
             rows,

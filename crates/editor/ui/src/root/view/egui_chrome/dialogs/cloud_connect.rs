@@ -68,7 +68,7 @@ impl crate::root::Root {
         ];
 
         CloudConnectModel {
-            titlebar: !self.settings.synth.use_native_titlebar,
+            titlebar: self.in_app_dialog_titlebar(),
             title: tr!("连接云存储").to_string(),
             protocol_label: tr!("协议").to_string(),
             protocols,

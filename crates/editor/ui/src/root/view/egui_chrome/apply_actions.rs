@@ -439,7 +439,7 @@ fn plan_dashboard_blur(
 /// 形状画布矩形：左侧让出形状抽屉与分隔条，顶部让出标题栏。
 fn shape_canvas_rect(root: &Root, logical: egui::Vec2) -> egui::Rect {
     let panel = root.state.shape_drawer.panel_width + 6.0;
-    let top = if root.settings.synth.use_native_titlebar {
+    let top = if root.settings.synth.use_native_titlebar && !root.state.is_embedded_dialog {
         0.0
     } else {
         lumino_ui_egui::layout::TITLEBAR_H

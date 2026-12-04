@@ -209,29 +209,17 @@ impl RunnerInner {
             None => return,
         };
 
-        // 查找就绪的 RecoverTrack 对话框
-        let dialog_id = self
-            .window_state
-            .dialog_manager
-            .first_dialog_id_of_type(lumino_ui::state::root_state::DialogType::RecoverTrack);
-
-        match dialog_id {
-            Some(id) => {
-                if let Some(dialog) = self.window_state.dialog_manager.get_dialog_mut(id)
-                    && let Some(ui) = dialog.ui_mut()
-                {
-                    ui.apply_recover_track_entries(entries.clone());
-                    dialog.request_redraw();
-                    tracing::debug!(
-                        "Runner: 已填充找回删除音轨对话框条目 count={}",
-                        entries.len()
-                    );
-                }
-            }
-            None => {
-                // 对话框尚未就绪，保留 pending 下一帧重试
-                self.pending_recover_track_entries = Some(entries);
-            }
+        // 优先内嵌层，其次独立窗口。
+        if let Some(ui) = self.dialog_ui_mut(lumino_ui::state::root_state::DialogType::RecoverTrack)
+        {
+            ui.apply_recover_track_entries(entries.clone());
+            tracing::debug!(
+                "Runner: 已填充找回删除音轨对话框条目 count={}",
+                entries.len()
+            );
+        } else {
+            // 对话框尚未就绪，保留 pending 下一帧重试
+            self.pending_recover_track_entries = Some(entries);
         }
     }
 }

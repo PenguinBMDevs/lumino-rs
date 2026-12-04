@@ -108,7 +108,7 @@ impl DialogWindow {
 /// 用主窗口快照注入对话框初始状态
 ///
 /// 对话框 Root 是独立的，拿不到主窗口数据，因此文档类状态必须显式拉取。
-fn seed_document_state(
+pub(crate) fn seed_document_state(
     ui: &mut lumino_ui::Host,
     dialog_type: DialogType,
     main_ui: &lumino_ui::Host,
@@ -179,7 +179,7 @@ fn seed_document_state(
 /// 用 Runner 注入的 `pending` 快照初始化对话框
 ///
 /// 其中「画刷绘制行为」与「形状抽屉」还要主窗口的音轨候选与色号上限。
-fn seed_pending_state(
+pub(crate) fn seed_pending_state(
     ui: &mut lumino_ui::Host,
     dialog_type: DialogType,
     pending: &PendingDialog,
@@ -239,7 +239,7 @@ fn seed_pending_state(
 ///
 /// 本 `match` 显式列出全部 `DialogType`：新增变体时此处会编译报错，
 /// 而不是被 `_` 静默吞掉。
-fn set_dialog_open_flags(ui: &mut lumino_ui::Host, dialog_type: DialogType) {
+pub(crate) fn set_dialog_open_flags(ui: &mut lumino_ui::Host, dialog_type: DialogType) {
     match dialog_type {
         DialogType::None => {}
         DialogType::CustomPrecision => {
