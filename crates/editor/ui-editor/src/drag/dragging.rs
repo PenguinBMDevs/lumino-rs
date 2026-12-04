@@ -94,7 +94,7 @@ impl Editor {
             tracing::debug!("Editor: 单音符拖动未产生实际变更（snap 后 delta 为零）");
             return false;
         }
-        self.reselect_moved_note(original_event, current_track, &drag_state, max_key);
+        reselect_moved_note(self, original_event, current_track, &drag_state, max_key);
 
         if !ops.is_empty() {
             self.editor_state.data.push_move_op(ops);
@@ -123,43 +123,6 @@ impl Editor {
         true
     }
 
-    /// ghost 提交后让选中跟随新值（删加语义，按新值窗口定位）。
-    fn reselect_moved_note(
-        &mut self,
-        original_event: Option<lumino_midi_loader::NoteEvent>,
-        current_track: usize,
-        drag_state: &DragState,
-        max_key: u16,
-    ) {
-        // 移动后选中跟随新值（删加语义下旧值已不存在，通用旧值重映射必空；
-        // 此处按新值窗口定位，无全扫）。
-        self.selection_clear();
-        if let Some(orig) = original_event {
-            let new_tick = (orig.start_tick as i64 + drag_state.delta_tick).max(0) as u32;
-            let new_key =
-                (orig.key as i32 + drag_state.delta_key as i32).clamp(0, max_key as i32) as u8;
-            let len = orig.end_tick.saturating_sub(orig.start_tick).max(1);
-            let news = lumino_midi_loader::NoteEvent::new(
-                new_tick,
-                new_tick.saturating_add(len),
-                new_key,
-                orig.velocity,
-                orig.channel,
-            );
-            // release_velocity 需保留（new() 归零，补回）。
-            let mut news_full = news;
-            news_full.release_velocity = orig.release_velocity;
-            if let Some(idx) = self
-                .editor_state
-                .data
-                .track_notes(current_track)
-                .position_of(&news_full)
-            {
-                self.selection_insert(idx);
-            }
-        }
-    }
-
     // 注：原 `finalize_selection_dragging` 已移除——延迟提交方案下，松手保存到
     // `pending_drag_state`，真正提交在 `commit_pending_drag`（点击空白处或
     // `commit_current_edit` 时触发）。详见 `interaction/released.rs`。
@@ -185,4 +148,41 @@ fn should_start_dragging(
         );
     }
     started
+}
+
+/// ghost 提交后让选中跟随新值（删加语义，按新值窗口定位）。
+fn reselect_moved_note(
+    root: &mut Editor,
+    original_event: Option<lumino_midi_loader::NoteEvent>,
+    current_track: usize,
+    drag_state: &DragState,
+    max_key: u16,
+) {
+    // 移动后选中跟随新值（删加语义下旧值已不存在，通用旧值重映射必空；
+    // 此处按新值窗口定位，无全扫）。
+    root.selection_clear();
+    if let Some(orig) = original_event {
+        let new_tick = (orig.start_tick as i64 + drag_state.delta_tick).max(0) as u32;
+        let new_key =
+            (orig.key as i32 + drag_state.delta_key as i32).clamp(0, max_key as i32) as u8;
+        let len = orig.end_tick.saturating_sub(orig.start_tick).max(1);
+        let news = lumino_midi_loader::NoteEvent::new(
+            new_tick,
+            new_tick.saturating_add(len),
+            new_key,
+            orig.velocity,
+            orig.channel,
+        );
+        // release_velocity 需保留（new() 归零，补回）。
+        let mut news_full = news;
+        news_full.release_velocity = orig.release_velocity;
+        if let Some(idx) = root
+            .editor_state
+            .data
+            .track_notes(current_track)
+            .position_of(&news_full)
+        {
+            root.selection_insert(idx);
+        }
+    }
 }
