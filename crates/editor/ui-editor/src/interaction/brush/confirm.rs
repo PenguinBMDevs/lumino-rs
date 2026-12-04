@@ -38,7 +38,7 @@ impl Editor {
         }
         let snap = self.editor_state.view.snap_precision.max(1.0);
         let pending: Vec<_> = pending_with_stroke.iter().map(|(_, item)| *item).collect();
-        let (create_ops, affected) = self.write_brush_pending_notes(&pending, snap);
+        let (create_ops, affected) = write_brush_pending_notes(self, &pending, snap);
 
         if create_ops.is_empty() {
             return false;
@@ -59,7 +59,7 @@ impl Editor {
             config: self.brush.clone(),
         };
         self.remember_bake(group, pending);
-        let models = self.brush_shape_models(pending_with_stroke, snap);
+        let models = brush_shape_models(self, pending_with_stroke, snap);
         self.record_baked_shape_models(models);
         // 清空笔画与笔画历史（含撤销栈），驱动渲染刷新
         self.editor_state.brush_tool.reset();
@@ -68,134 +68,134 @@ impl Editor {
         true
     }
 
-    /// 按规模分流写入待生成音符项，返回创建操作与受影响音轨集合
-    ///
-    /// 小规模逐笔插入（自动记录 GPU 段内增量事件），大规模按轨批量归并并由调用方
-    /// 补标受影响轨——批量 API 只标当前轨。
-    fn write_brush_pending_notes(
-        &mut self,
-        pending: &[BrushNoteItem],
-        snap: f32,
-    ) -> (Vec<CreateOp>, HashSet<usize>) {
-        let total = pending.len();
-
-        let track_count = self
-            .editor_state
-            .data
-            .document
-            .as_ref()
-            .map(|d| d.track_count())
-            .unwrap_or(0);
-        let mut create_ops: Vec<CreateOp> = Vec::with_capacity(total);
-        let mut affected: HashSet<usize> = HashSet::new();
-
-        if total <= BATCH_INSERT_THRESHOLD {
-            // 小规模：逐笔插入（当前轨自动记录 GPU 段内增量事件，各轨自行标脏）
-            for item in pending {
-                let track = item.track;
-                if track >= track_count {
-                    continue;
-                }
-                let note = Note::new(item.tick_cell as f32 * snap, item.key, snap);
-                if self
-                    .editor_state
-                    .data
-                    .insert_note_with_id(track, note.clone())
-                    .is_some()
-                {
-                    create_ops.push(CreateOp {
-                        track_id: track as u32,
-                        note: lumino_editor_state::note_to_event(note),
-                    });
-                    affected.insert(track);
-                }
-            }
-        } else {
-            // 大规模：按轨分组批量归并（须按 tick 升序；批量 API 只标当前轨，
-            // 其余受影响轨由下面显式补标，否则洋葱皮增量漏刷新）
-            let mut index = 0usize;
-            while index < pending.len() {
-                let track = pending[index].track;
-                let mut end = index;
-                while end < pending.len() && pending[end].track == track {
-                    end += 1;
-                }
-                let group = &pending[index..end];
-                index = end;
-                if track >= track_count {
-                    continue;
-                }
-                let mut events: Vec<lumino_midi_model::NoteEvent> = group
-                    .iter()
-                    .map(|item| {
-                        lumino_editor_state::note_to_event(Note::new(
-                            item.tick_cell as f32 * snap,
-                            item.key,
-                            snap,
-                        ))
-                    })
-                    .collect();
-                events.sort_by_key(|e| e.start_tick);
-                self.editor_state
-                    .data
-                    .batch_insert_events_to_track_with_ids(track, events.clone());
-                for note in events {
-                    create_ops.push(CreateOp {
-                        track_id: track as u32,
-                        note,
-                    });
-                }
-                affected.insert(track);
-            }
-        }
-
-        (create_ops, affected)
-    }
-
-    /// 按笔画归并已生成音符 → 只读图形模型（每条笔画一个；跨轨笔画跳过）
-    fn brush_shape_models(
-        &self,
-        pending_with_stroke: Vec<(usize, BrushNoteItem)>,
-        snap: f32,
-    ) -> Vec<(ShapeModel, Vec<ShapeNote>)> {
-        // DRAW-041B / 242C：按笔画保留只读模型（每条笔画一个；跨轨笔画跳过）。
-        let mut by_stroke: BTreeMap<usize, Vec<ShapeNote>> = BTreeMap::new();
-        for (stroke, item) in pending_with_stroke {
-            by_stroke.entry(stroke).or_default().push(ShapeNote {
-                track: item.track,
-                tick: item.tick_cell as f32 * snap,
-                key: item.key,
-                length: snap,
-                velocity: DEFAULT_NOTE_VELOCITY,
-                channel: 0,
-            });
-        }
-        by_stroke
-            .into_iter()
-            .filter_map(|(stroke, notes)| {
-                let points = self
-                    .editor_state
-                    .brush_tool
-                    .strokes
-                    .get(stroke)?
-                    .points
-                    .clone();
-                if points.is_empty() {
-                    return None;
-                }
-                let track = notes.first()?.track;
-                if notes.iter().any(|note| note.track != track) {
-                    return None;
-                }
-                let mut model = ShapeModel::new(0, track as u16, ShapeKind::Polyline, 1.0);
-                model.geometry = ShapeGeometry::from_points(points);
-                Some((model, notes))
-            })
-            .collect()
-    }
-
     /// 取消全部待确认笔画（× 按钮）：笔画与**笔画历史栈**一并清空
     pub(crate) fn cancel_brush(&mut self) {
         self.editor_state.brush_tool.clear_pending();
     }
+}
+
+/// 按规模分流写入待生成音符项，返回创建操作与受影响音轨集合
+///
+/// 小规模逐笔插入（自动记录 GPU 段内增量事件），大规模按轨批量归并并由调用方
+/// 补标受影响轨——批量 API 只标当前轨。
+fn write_brush_pending_notes(
+    root: &mut Editor,
+    pending: &[BrushNoteItem],
+    snap: f32,
+) -> (Vec<CreateOp>, HashSet<usize>) {
+    let total = pending.len();
+
+    let track_count = root
+        .editor_state
+        .data
+        .document
+        .as_ref()
+        .map(|d| d.track_count())
+        .unwrap_or(0);
+    let mut create_ops: Vec<CreateOp> = Vec::with_capacity(total);
+    let mut affected: HashSet<usize> = HashSet::new();
+
+    if total <= BATCH_INSERT_THRESHOLD {
+        // 小规模：逐笔插入（当前轨自动记录 GPU 段内增量事件，各轨自行标脏）
+        for item in pending {
+            let track = item.track;
+            if track >= track_count {
+                continue;
+            }
+            let note = Note::new(item.tick_cell as f32 * snap, item.key, snap);
+            if root
+                .editor_state
+                .data
+                .insert_note_with_id(track, note.clone())
+                .is_some()
+            {
+                create_ops.push(CreateOp {
+                    track_id: track as u32,
+                    note: lumino_editor_state::note_to_event(note),
+                });
+                affected.insert(track);
+            }
+        }
+    } else {
+        // 大规模：按轨分组批量归并（须按 tick 升序；批量 API 只标当前轨，
+        // 其余受影响轨由下面显式补标，否则洋葱皮增量漏刷新）
+        let mut index = 0usize;
+        while index < pending.len() {
+            let track = pending[index].track;
+            let mut end = index;
+            while end < pending.len() && pending[end].track == track {
+                end += 1;
+            }
+            let group = &pending[index..end];
+            index = end;
+            if track >= track_count {
+                continue;
+            }
+            let mut events: Vec<lumino_midi_model::NoteEvent> = group
+                .iter()
+                .map(|item| {
+                    lumino_editor_state::note_to_event(Note::new(
+                        item.tick_cell as f32 * snap,
+                        item.key,
+                        snap,
+                    ))
+                })
+                .collect();
+            events.sort_by_key(|e| e.start_tick);
+            root.editor_state
+                .data
+                .batch_insert_events_to_track_with_ids(track, events.clone());
+            for note in events {
+                create_ops.push(CreateOp {
+                    track_id: track as u32,
+                    note,
+                });
+            }
+            affected.insert(track);
+        }
+    }
+
+    (create_ops, affected)
+}
+
+/// 按笔画归并已生成音符 → 只读图形模型（每条笔画一个；跨轨笔画跳过）
+fn brush_shape_models(
+    root: &Editor,
+    pending_with_stroke: Vec<(usize, BrushNoteItem)>,
+    snap: f32,
+) -> Vec<(ShapeModel, Vec<ShapeNote>)> {
+    // DRAW-041B / 242C：按笔画保留只读模型（每条笔画一个；跨轨笔画跳过）。
+    let mut by_stroke: BTreeMap<usize, Vec<ShapeNote>> = BTreeMap::new();
+    for (stroke, item) in pending_with_stroke {
+        by_stroke.entry(stroke).or_default().push(ShapeNote {
+            track: item.track,
+            tick: item.tick_cell as f32 * snap,
+            key: item.key,
+            length: snap,
+            velocity: DEFAULT_NOTE_VELOCITY,
+            channel: 0,
+        });
+    }
+    by_stroke
+        .into_iter()
+        .filter_map(|(stroke, notes)| {
+            let points = root
+                .editor_state
+                .brush_tool
+                .strokes
+                .get(stroke)?
+                .points
+                .clone();
+            if points.is_empty() {
+                return None;
+            }
+            let track = notes.first()?.track;
+            if notes.iter().any(|note| note.track != track) {
+                return None;
+            }
+            let mut model = ShapeModel::new(0, track as u16, ShapeKind::Polyline, 1.0);
+            model.geometry = ShapeGeometry::from_points(points);
+            Some((model, notes))
+        })
+        .collect()
 }
