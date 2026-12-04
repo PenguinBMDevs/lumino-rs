@@ -120,188 +120,188 @@ impl Host {
         }
 
         match touch.phase {
-            winit::event::TouchPhase::Started => self.touch_started(touch, logical),
-            winit::event::TouchPhase::Moved => self.touch_moved(touch, logical),
+            winit::event::TouchPhase::Started => touch_started(self, touch, logical),
+            winit::event::TouchPhase::Moved => touch_moved(self, touch, logical),
             winit::event::TouchPhase::Ended | winit::event::TouchPhase::Cancelled => {
-                self.touch_finished(touch)
+                touch_finished(self, touch)
             }
         }
     }
+}
 
-    /// 单指落下：首指合成左键按下并排队长按，第二指起把本次会话升级为手势。
-    fn touch_started(&mut self, touch: &winit::event::Touch, logical: Point) -> TouchRouting {
-        self.active_touches.insert(touch.id, logical);
+/// 单指落下：首指合成左键按下并排队长按，第二指起把本次会话升级为手势。
+fn touch_started(root: &mut Host, touch: &winit::event::Touch, logical: Point) -> TouchRouting {
+    root.active_touches.insert(touch.id, logical);
 
-        if self.active_touches.len() >= 2 {
-            // 第二指落下：本次触摸会话升级为手势。
-            // 第一指已经合成过一次左键按下（无法预知后续会有第二指），
-            // 该按下会在最后一指抬起时统一释放（见 Ended 分支）。
-            self.touch_gesture_active = true;
-            self.pinch_anchor_distance = None;
-            self.prev_pan_center = None;
-            // 双指不是长按（否则两指停 500ms 会弹右键菜单）
-            self.cancel_long_press();
-            // 立刻把光标锚到两指中点（`window_manager` 已按本指位置推过一次
-            // 光标，直接用会让锚点贴到某一根手指上）
-            self.apply_multi_touch_gesture();
-            log::debug!(
-                "[TOUCH] started 升手势 fingers={}",
-                self.active_touches.len()
-            );
-            return TouchRouting::Consumed;
-        }
-
-        // 首指：同步全局鼠标按下（分割条/侧栏拖拽收尾、is_mouse_pressed）
-        self.sync_global_pointer(true);
-        self.begin_long_press(logical);
+    if root.active_touches.len() >= 2 {
+        // 第二指落下：本次触摸会话升级为手势。
+        // 第一指已经合成过一次左键按下（无法预知后续会有第二指），
+        // 该按下会在最后一指抬起时统一释放（见 Ended 分支）。
+        root.touch_gesture_active = true;
+        root.pinch_anchor_distance = None;
+        root.prev_pan_center = None;
+        // 双指不是长按（否则两指停 500ms 会弹右键菜单）
+        root.cancel_long_press();
+        // 立刻把光标锚到两指中点（`window_manager` 已按本指位置推过一次
+        // 光标，直接用会让锚点贴到某一根手指上）
+        apply_multi_touch_gesture(root);
         log::debug!(
-            "[TOUCH] started 单指 pos=({:.0},{:.0}) -> Pointer",
-            logical.x,
-            logical.y
+            "[TOUCH] started 升手势 fingers={}",
+            root.active_touches.len()
         );
+        return TouchRouting::Consumed;
+    }
+
+    // 首指：同步全局鼠标按下（分割条/侧栏拖拽收尾、is_mouse_pressed）
+    sync_global_pointer(root, true);
+    root.begin_long_press(logical);
+    log::debug!(
+        "[TOUCH] started 单指 pos=({:.0},{:.0}) -> Pointer",
+        logical.x,
+        logical.y
+    );
+    TouchRouting::Pointer
+}
+
+/// 手指移动：双指及以上交给手势层，双指降单指仍按手势消费。
+fn touch_moved(root: &mut Host, touch: &winit::event::Touch, logical: Point) -> TouchRouting {
+    match root.active_touches.get_mut(&touch.id) {
+        Some(p) => *p = logical,
+        None => {
+            // 兜底：漏了 Started（例如应用从后台恢复）也要能接上
+            root.active_touches.insert(touch.id, logical);
+        }
+    }
+
+    if root.active_touches.len() >= 2 {
+        root.touch_gesture_active = true;
+        root.cancel_long_press();
+        apply_multi_touch_gesture(root);
+        return TouchRouting::Consumed;
+    }
+
+    if root.touch_gesture_active {
+        // 双指降为单指：继续按手势消费，否则剩余手指的移动会变成拖拽
+        root.pinch_anchor_distance = None;
+        root.prev_pan_center = None;
+        return TouchRouting::Consumed;
+    }
+
+    // 单指移动超过抖动半径 = 拖动，取消长按
+    if let Some(origin) = root.touch_press_origin
+        && squared_distance(origin, logical) > LONG_PRESS_SLOP * LONG_PRESS_SLOP
+    {
+        root.cancel_long_press();
+    }
+
+    TouchRouting::Pointer
+}
+
+/// 最后一指抬起：手势收尾、释放左键、抑制 hover。
+fn touch_finished(root: &mut Host, touch: &winit::event::Touch) -> TouchRouting {
+    root.active_touches.remove(&touch.id);
+
+    // 手势态下的中间状态一律清零，避免用旧锚点算出跳变增量
+    root.pinch_anchor_distance = None;
+    root.prev_pan_center = None;
+
+    if !root.active_touches.is_empty() {
+        // 还有手指按着：**不能**发左键释放，否则编辑/拖拽被中途收尾
+        root.cancel_long_press();
+        return TouchRouting::Consumed;
+    }
+
+    // 全部抬起：手势结束、释放左键、抑制 hover
+    root.touch_gesture_active = false;
+    let long_pressed = root.touch_long_press_fired;
+    root.touch_long_press_deadline = None;
+    root.touch_long_press_fired = false;
+    root.touch_press_origin = None;
+    sync_global_pointer(root, false);
+    // 纯触屏没有 CursorLeft，抬手后指针仍停在落点，
+    // 悬停高亮 / tooltip / 音符 hover 预览会一直挂着 —— 置位由
+    // `process_pending_events` 在下一帧以 Unavailable 重建一次。
+    root.suppress_hover_after_touch = true;
+
+    if long_pressed {
+        // 长按触发时左键已经结束，这里只需要释放模拟的右键
+        TouchRouting::RightRelease
+    } else {
         TouchRouting::Pointer
     }
+}
 
-    /// 手指移动：双指及以上交给手势层，双指降单指仍按手势消费。
-    fn touch_moved(&mut self, touch: &winit::event::Touch, logical: Point) -> TouchRouting {
-        match self.active_touches.get_mut(&touch.id) {
-            Some(p) => *p = logical,
-            None => {
-                // 兜底：漏了 Started（例如应用从后台恢复）也要能接上
-                self.active_touches.insert(touch.id, logical);
-            }
-        }
+/// 把合成指针的按下/抬起同步给窗口级鼠标处理
+///
+/// 触屏上 `WindowEvent::MouseInput` 永不出现，若不在此同步：
+/// - `is_mouse_pressed` 恒为 false → 素材拖出跟随每次消息都被判为"已松手"而取消；
+/// - 分割条/左栏/右栏拖拽的全局收尾不执行 → 拖到别处松手后卡在拖拽态；
+/// - 画布内按下、画布外松手的兜底不执行 → 批量拖动/复制卡死。
+fn sync_global_pointer(root: &mut Host, pressed: bool) {
+    let state = if pressed {
+        winit::event::ElementState::Pressed
+    } else {
+        winit::event::ElementState::Released
+    };
+    root.handle_mouse_input_event(state, winit::event::MouseButton::Left);
+}
 
-        if self.active_touches.len() >= 2 {
-            self.touch_gesture_active = true;
-            self.cancel_long_press();
-            self.apply_multi_touch_gesture();
-            return TouchRouting::Consumed;
-        }
-
-        if self.touch_gesture_active {
-            // 双指降为单指：继续按手势消费，否则剩余手指的移动会变成拖拽
-            self.pinch_anchor_distance = None;
-            self.prev_pan_center = None;
-            return TouchRouting::Consumed;
-        }
-
-        // 单指移动超过抖动半径 = 拖动，取消长按
-        if let Some(origin) = self.touch_press_origin
-            && squared_distance(origin, logical) > LONG_PRESS_SLOP * LONG_PRESS_SLOP
-        {
-            self.cancel_long_press();
-        }
-
-        TouchRouting::Pointer
+/// 双指手势：缩放（距离比）+ 平移（中点位移）
+///
+/// 两指以下或三指以上都不做手势计算：
+/// - 三指及以上时 `active_touches` 是 HashMap，取「前两个」每帧的配对会跳变，
+///   算出来的距离比是噪声 → 直接清零锚点、只保留消费。
+fn apply_multi_touch_gesture(root: &mut Host) {
+    if root.active_touches.len() != 2 {
+        root.pinch_anchor_distance = None;
+        root.prev_pan_center = None;
+        return;
     }
 
-    /// 最后一指抬起：手势收尾、释放左键、抑制 hover。
-    fn touch_finished(&mut self, touch: &winit::event::Touch) -> TouchRouting {
-        self.active_touches.remove(&touch.id);
+    // 用切片模式解构而非下标访问：长度已判等 2，但下标写法在后续改动
+    // 里很容易变成 panic 点，模式匹配由编译器兜底。
+    let points: Vec<Point> = root.active_touches.values().copied().collect();
+    let [a, b] = points.as_slice() else {
+        return;
+    };
+    let (a, b) = (*a, *b);
+    let center = Point::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
+    let distance = {
+        let dx = a.x - b.x;
+        let dy = a.y - b.y;
+        (dx * dx + dy * dy).sqrt().max(1.0)
+    };
 
-        // 手势态下的中间状态一律清零，避免用旧锚点算出跳变增量
-        self.pinch_anchor_distance = None;
-        self.prev_pan_center = None;
+    // 光标锚到双指中点：缩放的锚点区域判定与滚动的目标控件判定都靠它
+    root.window_ctx.cursor_position = Some(center);
+    root.window_ctx.cursor = mouse::Cursor::Available(center);
 
-        if !self.active_touches.is_empty() {
-            // 还有手指按着：**不能**发左键释放，否则编辑/拖拽被中途收尾
-            self.cancel_long_press();
-            return TouchRouting::Consumed;
+    // ① 缩放：距离相对锚点的变化超过阈值才发一次，并发完即重置锚点
+    match root.pinch_anchor_distance {
+        Some(anchor) => {
+            if let Some(ratio) = pinch_ratio(anchor, distance) {
+                root.handle_pinch_gesture(f64::from(ratio), winit::event::TouchPhase::Moved);
+                root.pinch_anchor_distance = Some(distance);
+            }
         }
-
-        // 全部抬起：手势结束、释放左键、抑制 hover
-        self.touch_gesture_active = false;
-        let long_pressed = self.touch_long_press_fired;
-        self.touch_long_press_deadline = None;
-        self.touch_long_press_fired = false;
-        self.touch_press_origin = None;
-        self.sync_global_pointer(false);
-        // 纯触屏没有 CursorLeft，抬手后指针仍停在落点，
-        // 悬停高亮 / tooltip / 音符 hover 预览会一直挂着 —— 置位由
-        // `process_pending_events` 在下一帧以 Unavailable 重建一次。
-        self.suppress_hover_after_touch = true;
-
-        if long_pressed {
-            // 长按触发时左键已经结束，这里只需要释放模拟的右键
-            TouchRouting::RightRelease
-        } else {
-            TouchRouting::Pointer
-        }
+        None => root.pinch_anchor_distance = Some(distance),
     }
 
-    /// 把合成指针的按下/抬起同步给窗口级鼠标处理
-    ///
-    /// 触屏上 `WindowEvent::MouseInput` 永不出现，若不在此同步：
-    /// - `is_mouse_pressed` 恒为 false → 素材拖出跟随每次消息都被判为"已松手"而取消；
-    /// - 分割条/左栏/右栏拖拽的全局收尾不执行 → 拖到别处松手后卡在拖拽态；
-    /// - 画布内按下、画布外松手的兜底不执行 → 批量拖动/复制卡死。
-    fn sync_global_pointer(&mut self, pressed: bool) {
-        let state = if pressed {
-            winit::event::ElementState::Pressed
-        } else {
-            winit::event::ElementState::Released
-        };
-        self.handle_mouse_input_event(state, winit::event::MouseButton::Left);
-    }
-
-    /// 双指手势：缩放（距离比）+ 平移（中点位移）
-    ///
-    /// 两指以下或三指以上都不做手势计算：
-    /// - 三指及以上时 `active_touches` 是 HashMap，取「前两个」每帧的配对会跳变，
-    ///   算出来的距离比是噪声 → 直接清零锚点、只保留消费。
-    fn apply_multi_touch_gesture(&mut self) {
-        if self.active_touches.len() != 2 {
-            self.pinch_anchor_distance = None;
-            self.prev_pan_center = None;
-            return;
+    // ② 平移：中点位移越过死区才产生一次滚轮像素增量
+    //    （`prev_pan_center` 只在真正发出增量时前移，慢速拖动可累积）
+    let pan = root
+        .prev_pan_center
+        .and_then(|previous| pan_increment(previous, center));
+    if let Some((dx, dy)) = pan {
+        // 画布输入直连：双指平移直接驱动编辑器（egui 无滚轮事件来源）。
+        // 但指针落在浮层上时让位——否则在菜单 / 弹层上双指平移会缩放画布。
+        if !root.egui_owns_pointer() {
+            root.dispatch_canvas_wheel(dx, dy, true);
         }
-
-        // 用切片模式解构而非下标访问：长度已判等 2，但下标写法在后续改动
-        // 里很容易变成 panic 点，模式匹配由编译器兜底。
-        let points: Vec<Point> = self.active_touches.values().copied().collect();
-        let [a, b] = points.as_slice() else {
-            return;
-        };
-        let (a, b) = (*a, *b);
-        let center = Point::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
-        let distance = {
-            let dx = a.x - b.x;
-            let dy = a.y - b.y;
-            (dx * dx + dy * dy).sqrt().max(1.0)
-        };
-
-        // 光标锚到双指中点：缩放的锚点区域判定与滚动的目标控件判定都靠它
-        self.window_ctx.cursor_position = Some(center);
-        self.window_ctx.cursor = mouse::Cursor::Available(center);
-
-        // ① 缩放：距离相对锚点的变化超过阈值才发一次，并发完即重置锚点
-        match self.pinch_anchor_distance {
-            Some(anchor) => {
-                if let Some(ratio) = pinch_ratio(anchor, distance) {
-                    self.handle_pinch_gesture(f64::from(ratio), winit::event::TouchPhase::Moved);
-                    self.pinch_anchor_distance = Some(distance);
-                }
-            }
-            None => self.pinch_anchor_distance = Some(distance),
-        }
-
-        // ② 平移：中点位移越过死区才产生一次滚轮像素增量
-        //    （`prev_pan_center` 只在真正发出增量时前移，慢速拖动可累积）
-        let pan = self
-            .prev_pan_center
-            .and_then(|previous| pan_increment(previous, center));
-        if let Some((dx, dy)) = pan {
-            // 画布输入直连：双指平移直接驱动编辑器（egui 无滚轮事件来源）。
-            // 但指针落在浮层上时让位——否则在菜单 / 弹层上双指平移会缩放画布。
-            if !self.egui_owns_pointer() {
-                self.dispatch_canvas_wheel(dx, dy, true);
-            }
-            self.prev_pan_center = Some(center);
-            self.ui_dirty = true;
-            self.window_ctx.window.request_redraw();
-        } else if self.prev_pan_center.is_none() {
-            self.prev_pan_center = Some(center);
-        }
+        root.prev_pan_center = Some(center);
+        root.ui_dirty = true;
+        root.window_ctx.window.request_redraw();
+    } else if root.prev_pan_center.is_none() {
+        root.prev_pan_center = Some(center);
     }
 }

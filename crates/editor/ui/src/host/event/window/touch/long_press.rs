@@ -57,41 +57,10 @@ impl Host {
 
         let now = Instant::now();
         if now >= deadline {
-            self.fire_long_press();
+            fire_long_press(self);
         } else {
             self.schedule_redraw_at(deadline);
         }
-    }
-
-    /// 长按到点：结束左键按下并模拟一次右键按下
-    ///
-    /// 右键按下直连画布（上一代 控件层已删除，不再合成事件队列）。
-    fn fire_long_press(&mut self) {
-        let Some(origin) = self.touch_press_origin else {
-            self.touch_long_press_deadline = None;
-            return;
-        };
-
-        // 结束左键状态（全局兜底 + is_mouse_pressed）
-        self.handle_mouse_input_event(
-            winit::event::ElementState::Released,
-            winit::event::MouseButton::Left,
-        );
-
-        // 光标钉回按下点：右键菜单的落点由画布按 `cursor` 命中算出，
-        // 长按期间手指可能抖了几像素，直接用当前光标会让菜单偏离目标。
-        self.window_ctx.cursor_position = Some(origin);
-        self.window_ctx.cursor = mouse::Cursor::Available(origin);
-
-        self.handle_mouse_input_event(
-            winit::event::ElementState::Pressed,
-            winit::event::MouseButton::Right,
-        );
-
-        self.touch_long_press_fired = true;
-        self.touch_long_press_deadline = None;
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
     }
 
     /// 长按已模拟右键后的抬手：只补右键释放
@@ -109,4 +78,35 @@ impl Host {
         );
         self.window_ctx.window.request_redraw();
     }
+}
+
+/// 长按到点：结束左键按下并模拟一次右键按下
+///
+/// 右键按下直连画布（上一代 控件层已删除，不再合成事件队列）。
+fn fire_long_press(root: &mut Host) {
+    let Some(origin) = root.touch_press_origin else {
+        root.touch_long_press_deadline = None;
+        return;
+    };
+
+    // 结束左键状态（全局兜底 + is_mouse_pressed）
+    root.handle_mouse_input_event(
+        winit::event::ElementState::Released,
+        winit::event::MouseButton::Left,
+    );
+
+    // 光标钉回按下点：右键菜单的落点由画布按 `cursor` 命中算出，
+    // 长按期间手指可能抖了几像素，直接用当前光标会让菜单偏离目标。
+    root.window_ctx.cursor_position = Some(origin);
+    root.window_ctx.cursor = mouse::Cursor::Available(origin);
+
+    root.handle_mouse_input_event(
+        winit::event::ElementState::Pressed,
+        winit::event::MouseButton::Right,
+    );
+
+    root.touch_long_press_fired = true;
+    root.touch_long_press_deadline = None;
+    root.ui_dirty = true;
+    root.window_ctx.window.request_redraw();
 }
