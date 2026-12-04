@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use lumino_core::BrushConfig;
 use lumino_core::storage::config::UiConfig;
+use lumino_ui::host::update_root;
 use lumino_ui::state::root_state::DialogType;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
@@ -222,7 +223,9 @@ impl DialogManager {
                 continue;
             }
             if let Some(ui) = dialog.ui_mut() {
-                ui.set_material_delete_dialog(index, name.clone());
+                update_root(ui, |root| {
+                    root.set_material_delete_dialog(index, name.clone())
+                });
             }
             dialog.request_redraw();
         }

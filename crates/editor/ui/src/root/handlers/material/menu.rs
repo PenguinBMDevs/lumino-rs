@@ -157,7 +157,8 @@ impl Root {
     /// 处理取消素材删除确认
     ///
     /// 独立删除确认窗口的「取消」/ 窗口 X 关闭都会走到这里，清除主窗口的待确认态。
-    pub(crate) fn cancel_material_delete(&mut self) {
+    /// 跨 crate 入口：Runner 经 `host::update_root` 调用（H-B1）。
+    pub fn cancel_material_delete(&mut self) {
         self.right_sidebar.materials.pending_delete = None;
         self.right_sidebar.materials.pending_delete_name = None;
     }
@@ -166,7 +167,8 @@ impl Root {
     ///
     /// `index` 必须与当前待确认索引一致（防御：只允许确认与请求配对的素材项）。
     /// 独立删除确认窗口的「删除」按钮经 Runner 分派后调用。
-    pub(crate) fn confirm_material_delete(&mut self, index: usize) {
+    /// 跨 crate 入口：Runner 经 `host::update_root` 调用（H-B1）。
+    pub fn confirm_material_delete(&mut self, index: usize) {
         if self.right_sidebar.materials.pending_delete != Some(index) {
             return;
         }

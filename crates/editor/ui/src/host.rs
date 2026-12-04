@@ -368,6 +368,41 @@ impl Host {
     }
 }
 
+/// 执行一次 `Root` 变更，随后置脏并请求重绘。
+///
+/// 对话框窗口与 Runner 过去通过 `Host` 上 52 个同构门面方法改 `Root` 状态，
+/// 每个门面都重复「改 Root + `ui_dirty = true` + `request_redraw`」。门面删除后
+/// 统一走这里：变更归 `Root`，失效归窗口宿主，调用点不再各写一遍两件套。
+pub fn update_root<R>(host: &mut Host, update: impl FnOnce(&mut root::Root) -> R) -> R {
+    let result = update(&mut host.root);
+    invalidate(host);
+    result
+}
+
+/// 同 [`update_root`]，但只有 `update` 返回 `true`（确有变化）时才置脏重绘。
+///
+/// 用于「值没变就不重绘」的注入路径（历史面板、工程设置音符数等），
+/// 与原门面的早退语义一致。
+pub fn update_root_if_changed(
+    host: &mut Host,
+    update: impl FnOnce(&mut root::Root) -> bool,
+) -> bool {
+    if !update(&mut host.root) {
+        return false;
+    }
+    invalidate(host);
+    true
+}
+
+/// 置 UI 脏并请求重绘（不触碰 `Root`）。
+///
+/// 供「`Root` 已改完、但要按结果决定是否失效」的路径使用，例如形状插入
+/// 失败时不刷新界面。
+pub fn invalidate(host: &mut Host) {
+    host.ui_dirty = true;
+    host.window_ctx.window.request_redraw();
+}
+
 /// 洋葱皮音轨调色板（按音轨索引循环取色）
 ///
 /// 从当前调色板的第一个颜色开始取色。

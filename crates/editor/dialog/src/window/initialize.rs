@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use lumino_core::{storage::config::UiConfig, tr};
+use lumino_ui::host::update_root;
 use lumino_ui::state::root_state::DialogType;
 
 use crate::manager::PendingDialog;
@@ -118,9 +119,9 @@ fn seed_document_state(
             ui.sync_collaboration_state_from(main_ui);
         }
         DialogType::ProjectSettings => {
-            ui.set_project_settings_dialog_open(true);
+            update_root(ui, |root| root.set_project_settings_dialog_open(true));
             let snapshot = main_ui.get_project_settings_data();
-            ui.set_project_settings_data(lumino_ui::root::ProjectSettingsDialogData {
+            let data = lumino_ui::root::ProjectSettingsDialogData {
                 title: snapshot.title,
                 tempo: snapshot.tempo,
                 copyright: snapshot.copyright,
@@ -132,7 +133,8 @@ fn seed_document_state(
                 time_signatures: snapshot.time_signatures,
                 use10: snapshot.use10,
                 port_soundfonts: main_ui.get_project_port_soundfonts(),
-            });
+            };
+            update_root(ui, |root| root.set_project_settings_data(data));
         }
         DialogType::PortSoundfonts => {
             // REND-005：映射与文档端口数都来自主窗口；对话框只编辑草稿。
@@ -158,7 +160,7 @@ fn seed_document_state(
             ui.sync_cloud_state_from(main_ui);
         }
         DialogType::History => {
-            ui.set_history_dialog_open(true);
+            update_root(ui, |root| root.set_history_dialog_open(true));
             let (steps, current) = main_ui.history_view();
             ui.set_history_view(steps, current);
         }
@@ -179,7 +181,9 @@ fn seed_pending_state(
     match dialog_type {
         DialogType::LoadConfirm => {
             let path = pending.pending_path.as_deref().unwrap_or_default();
-            ui.set_load_confirm_dialog(path, pending.pending_size_mb.unwrap_or(0.0));
+            update_root(ui, |root| {
+                root.set_load_confirm_dialog(path, pending.pending_size_mb.unwrap_or(0.0));
+            });
         }
         DialogType::PortSoundfontsUnsupported => {
             let (backend, ports) = pending
@@ -191,11 +195,13 @@ fn seed_pending_state(
         DialogType::MaterialDelete => {
             // DRAW-045：下标与素材名快照由 Runner 注入（Dialog 层不读右侧栏）。
             let (index, name) = pending.pending_material_delete.clone().unwrap_or_default();
-            ui.set_material_delete_dialog(index, name);
+            update_root(ui, |root| root.set_material_delete_dialog(index, name));
         }
         DialogType::TempoMaxBpm => {
             // 当前上限只用于预填；生效值由对话框结果回传。
-            ui.set_tempo_max_bpm_dialog(pending.pending_tempo_max_bpm.unwrap_or(512.0));
+            update_root(ui, |root| {
+                root.set_tempo_max_bpm_dialog(pending.pending_tempo_max_bpm.unwrap_or(512.0));
+            });
         }
         DialogType::AutosaveRecover => {
             // DEBT-12：路径与修改时间由 Runner 注入（Dialog 层不碰文件系统）
@@ -219,7 +225,7 @@ fn seed_pending_state(
             }
             // DRAW-032：区域色号上限由主窗口注入（抽屉是独立 Root）
             ui.set_shape_drawer_use10(main_ui.get_project_use10());
-            ui.set_shape_drawer_dialog_open(true);
+            update_root(ui, |root| root.set_shape_drawer_dialog_open(true));
         }
         // 其余类型不读 `pending`：由 `seed_document_state` 或 `set_dialog_open_flags` 处理。
         _ => {}
@@ -234,38 +240,38 @@ fn set_dialog_open_flags(ui: &mut lumino_ui::Host, dialog_type: DialogType) {
     match dialog_type {
         DialogType::None => {}
         DialogType::CustomPrecision => {
-            ui.set_custom_precision_dialog_open(true);
+            update_root(ui, |root| root.set_custom_precision_dialog_open(true));
         }
         DialogType::SpeedChange => {
-            ui.set_speed_change_dialog_open(true);
+            update_root(ui, |root| root.set_speed_change_dialog_open(true));
         }
         DialogType::BatchEdit => {
-            ui.set_batch_edit_dialog_open(true);
+            update_root(ui, |root| root.set_batch_edit_dialog_open(true));
         }
         DialogType::ExportProgress => {
-            ui.set_export_progress_dialog_open(true);
+            update_root(ui, |root| root.set_export_progress_dialog_open(true));
         }
         DialogType::VideoExport => {
             ui.update_video_export_progress(tr!("正在初始化...").to_string(), 0.0, 0, 0.0, 0.0);
         }
         DialogType::MemoryMonitor => {
-            ui.set_memory_monitor_dialog_open(true);
+            update_root(ui, |root| root.set_memory_monitor_dialog_open(true));
         }
         DialogType::RecoverTrack => {
-            ui.set_recover_track_dialog_open(true);
+            update_root(ui, |root| root.set_recover_track_dialog_open(true));
         }
         DialogType::SaveConfirm => {
-            ui.set_save_confirm_dialog();
+            update_root(ui, |root| root.set_save_confirm_dialog_open(true));
         }
         DialogType::DrawSettings => {
             // 「音符画设置」当前为占位面板（设置项待接入），无草稿需要种入；
             // 但仍需切到本对话框类型，否则 overlay 会落到 `DialogType::None`
             // 的空容器分支（窗口一片空白）。
-            ui.set_draw_settings_dialog_open(true);
+            update_root(ui, |root| root.set_draw_settings_dialog_open(true));
         }
         DialogType::Help => {
             // 帮助窗口是独立 Root；切类型后 overlay 才会渲染帮助视图。
-            ui.set_help_dialog_open(true);
+            update_root(ui, |root| root.set_help_dialog_open(true));
         }
         DialogType::About => {
             // 关于窗口是独立 Root：`new_dialog` 已按 dialog_type 切到 About，

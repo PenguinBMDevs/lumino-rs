@@ -33,13 +33,6 @@ fn format_number(value: f32) -> String {
 }
 
 impl Host {
-    /// 设置加载确认对话框（用于独立对话框窗口）
-    pub fn set_load_confirm_dialog(&mut self, file_path: &str, size_mb: f64) {
-        self.root.set_load_confirm_dialog(file_path, size_mb);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
     /// 查询当前工程是否存在未保存的更改
     ///
     /// 供关闭工程 / 打开另一个工程 / 退出软件前判断是否需要弹出
@@ -57,15 +50,6 @@ impl Host {
         self.window_ctx.window.request_redraw();
     }
 
-    /// 打开保存确认对话框（用于独立对话框窗口）
-    ///
-    /// 关闭工程 / 打开另一个工程 / 退出软件前，若工程存在未保存更改时弹出。
-    pub fn set_save_confirm_dialog(&mut self) {
-        self.root.set_save_confirm_dialog_open(true);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
     /// 打开自动保存恢复对话框（独立对话框窗口；DEBT-12）。
     ///
     /// `path` / `modified_at` 由 Runner 注入——恢复语义与文件系统都在 Runner 侧，
@@ -75,20 +59,6 @@ impl Host {
         let state = &mut self.root.state.autosave_recover_dialog;
         state.path = path;
         state.modified_at = modified_at;
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 设置自定义精度对话框是否打开（用于独立对话框窗口）
-    pub fn set_custom_precision_dialog_open(&mut self, open: bool) {
-        self.root.set_custom_precision_dialog_open(open);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 设置工程设置对话框是否打开（用于独立对话框窗口）
-    pub fn set_project_settings_dialog_open(&mut self, open: bool) {
-        self.root.set_project_settings_dialog_open(open);
         self.ui_dirty = true;
         self.window_ctx.window.request_redraw();
     }
@@ -104,105 +74,11 @@ impl Host {
         self.window_ctx.window.request_redraw();
     }
 
-    /// 设置音符变速对话框是否打开（用于独立对话框窗口）
-    pub fn set_speed_change_dialog_open(&mut self, open: bool) {
-        self.root.set_speed_change_dialog_open(open);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 注入素材删除确认对话框数据并打开（独立窗口；DRAW-045）
-    pub fn set_material_delete_dialog(&mut self, index: usize, name: String) {
-        self.root.set_material_delete_dialog(index, name);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 注入自定义 BPM 上限对话框的当前值并打开（独立窗口；DRAW-045）
-    pub fn set_tempo_max_bpm_dialog(&mut self, current_bpm: f64) {
-        self.root.set_tempo_max_bpm_dialog(current_bpm);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 应用素材删除确认结果（主窗口调用；删除文件并重新扫描）
-    ///
-    /// 对话框只回传下标；`pending_delete` 的配对校验仍在
-    /// `Root::confirm_material_delete` 内完成（防止列表在此期间变化后误删）。
-    pub fn apply_material_delete(&mut self, index: usize) {
-        self.root.confirm_material_delete(index);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 应用「取消素材删除」（清除主窗口的待确认态）
-    pub fn cancel_material_delete(&mut self) {
-        self.root.cancel_material_delete();
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
     /// 应用自定义 BPM 上限（路由到设置处理器：更新面板生效值与 Tempo 面板上限）
     pub fn apply_tempo_max_bpm(&mut self, bpm: f64) {
         self.route_message(message::Message::Settings(
             crate::settings::Event::TempoMaxBpmChanged(bpm),
         ));
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 设置批量编辑对话框是否打开（用于独立对话框窗口）
-    pub fn set_batch_edit_dialog_open(&mut self, open: bool) {
-        self.root.set_batch_edit_dialog_open(open);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 设置导出进度对话框是否打开（用于独立对话框窗口）
-    pub fn set_export_progress_dialog_open(&mut self, open: bool) {
-        self.root.set_export_progress_dialog_open(open);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 设置内存监控对话框是否打开（用于独立对话框窗口）
-    pub fn set_memory_monitor_dialog_open(&mut self, open: bool) {
-        self.root.set_memory_monitor_dialog_open(open);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 设置找回删除音轨对话框是否打开（用于独立对话框窗口）
-    pub fn set_recover_track_dialog_open(&mut self, open: bool) {
-        self.root.set_recover_track_dialog_open(open);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 设置「音符画设置」对话框是否打开（用于独立对话框窗口）
-    pub fn set_draw_settings_dialog_open(&mut self, open: bool) {
-        self.root.set_draw_settings_dialog_open(open);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 设置 Help 对话框是否打开（用于独立对话框窗口）
-    pub fn set_help_dialog_open(&mut self, open: bool) {
-        self.root.set_help_dialog_open(open);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 设置形状抽屉是否打开（用于独立窗口；DRAW-033）
-    pub fn set_shape_drawer_dialog_open(&mut self, open: bool) {
-        self.root.set_shape_drawer_dialog_open(open);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 设置撤销历史窗口是否打开（独立 OS 窗口；DRAW-035）
-    pub fn set_history_dialog_open(&mut self, open: bool) {
-        self.root.set_history_dialog_open(open);
         self.ui_dirty = true;
         self.window_ctx.window.request_redraw();
     }
@@ -387,23 +263,6 @@ impl Host {
         self.window_ctx.window.request_redraw();
     }
 
-    /// 设置找回删除音轨对话框的条目列表（Runner 扫描缓存目录后调用）
-    pub fn set_recover_track_dialog_entries(
-        &mut self,
-        entries: Vec<crate::state::root_state::RecoverTrackEntry>,
-    ) {
-        self.root.set_recover_track_dialog_entries(entries);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 设置工程设置对话框数据（用于独立对话框窗口）
-    pub fn set_project_settings_data(&mut self, data: crate::root::ProjectSettingsDialogData) {
-        self.root.set_project_settings_data(data);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
     /// 轻量更新工程设置对话框的音符总量（UI-015；返回是否有变化）。
     ///
     /// 值变化才置脏并请求重绘，供 Runner 在对话框打开期间每帧同步使用。
@@ -466,20 +325,6 @@ impl Host {
         self.root.take_dialog_result()
     }
 
-    /// 设置自定义精度值（用于独立对话框窗口）
-    pub fn set_custom_precision(&mut self, ticks: f32) {
-        self.root.set_custom_precision(ticks);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 设置协作对话框是否打开（用于独立对话框窗口）
-    pub fn set_collaboration_dialog_open(&mut self, open: bool) {
-        self.root.set_collaboration_dialog_open(open);
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
     /// 设置协作视图状态（用于独立对话框窗口）
     ///
     /// 返回视图状态是否发生变更（用于 runner 判断是否需要广播）。
@@ -505,13 +350,6 @@ impl Host {
     /// 更新进度
     pub fn update_progress(&mut self, progress: Option<(String, f64)>) {
         self.route_message(message::Message::Progress(progress));
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-    }
-
-    /// 更新导出进度对话框
-    pub fn update_export_progress(&mut self, message: String, progress: f64) {
-        self.root.update_export_progress(message, progress);
         self.ui_dirty = true;
         self.window_ctx.window.request_redraw();
     }

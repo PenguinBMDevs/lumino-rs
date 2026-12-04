@@ -428,21 +428,21 @@ impl RunnerInner {
         let use10 = self.window_state.window.ui().get_project_use10();
         // REND-005：端口音色库快照（对话框内展示摘要 + 入口）
         let port_soundfonts = self.window_state.window.ui().get_project_port_soundfonts();
-        self.window_state.window.ui_mut().set_project_settings_data(
-            lumino_ui::root::ProjectSettingsDialogData {
-                title: display_title.clone(),
-                tempo,
-                copyright,
-                author,
-                created_display,
-                total_editing_time_seconds,
-                note_count,
-                note_count_display,
-                time_signatures,
-                use10,
-                port_soundfonts,
-            },
-        );
+        let data = lumino_ui::root::ProjectSettingsDialogData {
+            title: display_title.clone(),
+            tempo,
+            copyright,
+            author,
+            created_display,
+            total_editing_time_seconds,
+            note_count,
+            note_count_display,
+            time_signatures,
+            use10,
+            port_soundfonts,
+        };
+        let ui = self.window_state.window.ui_mut();
+        lumino_ui::host::update_root(ui, |root| root.set_project_settings_data(data));
 
         self.window_state
             .dialog_manager

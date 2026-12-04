@@ -138,7 +138,8 @@ impl RunnerInner {
             && dialog_type == Some(DialogType::MaterialDelete)
         {
             tracing::debug!("素材删除确认被窗口 X 关闭，视为取消");
-            self.window_state.window.ui_mut().cancel_material_delete();
+            let ui = self.window_state.window.ui_mut();
+            lumino_ui::host::update_root(ui, |root| root.cancel_material_delete());
         }
 
         // 处理对话框返回的结果
@@ -230,10 +231,8 @@ impl RunnerInner {
             DialogResult::MaterialDeleteConfirm { index } => {
                 // DRAW-045：对话框只回传下标；删除文件与列表刷新在主窗口完成。
                 tracing::info!("素材删除确认：删除下标 {index}");
-                self.window_state
-                    .window
-                    .ui_mut()
-                    .apply_material_delete(*index);
+                let ui = self.window_state.window.ui_mut();
+                lumino_ui::host::update_root(ui, |root| root.confirm_material_delete(*index));
             }
             DialogResult::TempoMaxBpm { bpm } => self.apply_tempo_max_bpm_result(bpm),
             DialogResult::Cancel => self.apply_dialog_cancel(dialog_type),
@@ -324,7 +323,8 @@ impl RunnerInner {
     fn apply_dialog_cancel(&mut self, dialog_type: Option<DialogType>) {
         tracing::info!("对话框: 取消");
         if dialog_type == Some(DialogType::MaterialDelete) {
-            self.window_state.window.ui_mut().cancel_material_delete();
+            let ui = self.window_state.window.ui_mut();
+            lumino_ui::host::update_root(ui, |root| root.cancel_material_delete());
         }
     }
 
