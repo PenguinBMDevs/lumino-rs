@@ -21,7 +21,7 @@ impl Editor {
     ///
     /// - Selecting：开始框选（Y 全键、X snap）
     /// - Placing：命中区域框 → 移动/拉伸；命中空白 → 取消放置并还原显示区域
-    pub(super) fn handle_i2m_pressed(&mut self, pos: Point, snapped_tick: f32, key: f32) {
+    pub(crate) fn handle_i2m_pressed(&mut self, pos: Point, snapped_tick: f32, key: f32) {
         let max_key = self.editor_state.view.visible_key_count.saturating_sub(1);
         match self.editor_state.image_to_midi.mode {
             ImageToMidiMode::Selecting => {
@@ -91,7 +91,7 @@ impl Editor {
     /// 以按下时的 snap tick 为锚点累加增量，避免直接对区域边界赋全局 snap
     /// 值导致窄素材（宽度 < snap 精度）拉伸时被吸附到同一网格点而不变化，
     /// 或向左拉伸时瞬间塌缩到最小宽度。
-    pub(super) fn handle_i2m_moved(&mut self, snapped_tick: f32, cursor_key: f32) {
+    pub(crate) fn handle_i2m_moved(&mut self, snapped_tick: f32, cursor_key: f32) {
         let i2m = &mut self.editor_state.image_to_midi;
         // 素材拖出跟随：更新跟随区域（X/Y 同步）
         if i2m.mode == ImageToMidiMode::Selecting && i2m.drag_follow.is_some() {
@@ -162,7 +162,7 @@ impl Editor {
     /// - Selecting 结束 → 用框选范围确认生成区域（进入 Placing，显示预览）
     /// - 素材拖出跟随（Selecting + drag_follow）→ 确认放置（进入 Placing）
     /// - Dragging/Stretch 结束 → 复位交互阶段
-    pub(super) fn handle_i2m_released(&mut self, edit_state: EditState) {
+    pub(crate) fn handle_i2m_released(&mut self, edit_state: EditState) {
         let i2m = &mut self.editor_state.image_to_midi;
         // 素材拖出跟随：松手确认放置（幂等：Root 侧 MaterialDragEnded 也可能确认）
         if i2m.mode == ImageToMidiMode::Selecting && i2m.drag_follow.is_some() {

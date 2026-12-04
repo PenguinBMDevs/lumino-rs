@@ -6,32 +6,23 @@
 //! - released:  鼠标释放事件处理
 //! - edit_ops:  编辑操作入口（占位，实现分散在 clipboard / note_ops / editor 中）
 
-pub(crate) mod area_paint;
-pub(crate) mod bake;
-mod batch_insert;
 mod brush;
 pub(crate) mod drawn_shape;
-mod edit_ops;
-mod i2m;
+mod events;
 pub(crate) mod line_tool;
 pub(crate) mod masks;
-mod moved;
 pub(crate) mod pending_compose;
-mod pressed;
-mod preview;
-mod released;
-pub(crate) mod round_corner;
 pub(crate) mod shape_bake_placement;
-pub(crate) mod shape_bridge;
 pub(crate) mod shape_compose;
 pub(crate) mod shape_edit_ui;
-pub(crate) mod shape_insert;
 pub(crate) mod shape_ops;
 pub(crate) mod shape_tool;
-pub(crate) mod slice_cut;
 pub(crate) mod text_tool;
+pub(crate) mod tools;
 
-pub(crate) use batch_insert::BATCH_INSERT_THRESHOLD;
+pub(crate) use tools::{area_paint, bake, round_corner, shape_bridge, slice_cut};
+
+pub(crate) use events::batch_insert::BATCH_INSERT_THRESHOLD;
 pub use masks::MaskEditTarget;
 
 #[cfg(test)]
