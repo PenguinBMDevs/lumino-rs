@@ -42,108 +42,8 @@ impl Host {
             .map(|t| t.stats().last_frame_time_ms as f32)
             .unwrap_or(0.0);
 
-        self.update_frame_stats();
-        self.drive_frame_animation();
-    }
-
-    /// 计算 FPS，并按监控刷新间隔上报 CPU / 内存 / GPU 性能数据。
-    fn update_frame_stats(&mut self) {
-        // 计算 FPS 并收集性能数据
-        self.frame_count += 1;
-        let now = std::time::Instant::now();
-        let elapsed = now.duration_since(self.last_fps_update);
-
-        let interval_ms = self.root.settings().logging.monitor_refresh_interval_ms as u128;
-        if elapsed.as_millis() >= interval_ms {
-            let fps = self.frame_count as f32 / elapsed.as_secs_f32();
-
-            // 收集 CPU、内存、GPU 数据
-            let cpu_usage = self.cpu_monitor.usage();
-            // 内存取分配器追踪总量（含 GPU 资源）与 RSS 的较大值，避免遗漏未追踪的堆外占用。
-            let rss_mb = lumino_diagnostics::memory_monitor::platform::get_current_rss() as f64
-                / (1024.0 * 1024.0);
-            let tracked_mb = crate::statusbar::performance::aggregate_memory_mb();
-            let memory_mb = tracked_mb.max(rss_mb) as f32;
-            let gpu_frame_time = self.last_gpu_frame_time_ms;
-
-            let perf_data = PerfData::new(fps, cpu_usage, memory_mb, gpu_frame_time);
-            self.route_message(window::Event::perf_update(perf_data));
-
-            // 保持向后兼容：仍然发送 FPS 更新给 Window 状态
-            self.route_message(window::Event::fps_update(fps));
-
-            self.frame_count = 0;
-            self.last_fps_update = now;
-        }
-
-        self.last_frame_time = now;
-    }
-
-    /// 逐帧动画与重绘驱动：彩蛋 / 平滑滚动 / 框选 / 传输 / 异步提交 / 拖拽排序。
-    fn drive_frame_animation(&mut self) {
-        // 关于页 logo 彩蛋（UI-007）：把视口尺寸注入彩蛋状态。
-        // `window::Window` 没有尺寸字段、视图层拿不到 viewport，而彩蛋的飞行/落地
-        // 坐标全部以窗口逻辑像素表达，故由 Host 每帧（在构建视图之前）注入。
-        let viewport = self.render_ctx.viewport.logical_size();
-        self.root
-            .state
-            .about_egg
-            .set_viewport(viewport.width, viewport.height);
-        let about_egg_animating = self.root.state.about_egg.is_animating();
-
-        // 关于页回声洞彩蛋（UI-006）：打字机 + 闪烁需逐帧驱动。
-        // 起始相位为 Idle（不要求驱动），只有「进入关于页」或「点击切换」后才为真。
-        let echo_cave_animating = self.root.state.echo_cave.is_animating();
-
-        // 更新模式切换按钮的弹簧物理动画、平滑滚动动画和框选框动画
-        let has_selection_anim = self
-            .root
-            .editor
-            .selection_box_anim()
-            .is_some_and(|s| !s.converged);
-        // 剪辑面板独立传输播放中：逐帧驱动重绘，否则秒域时钟只在其它重绘
-        // 机会下推进，画面定格不动（看似「播不动」）
-        let clip_transport_playing =
-            self.root.state.video_clip.clip_playing && self.root.is_renderer_entry_active();
-        let needs_animation = self.root.state.toggle_animation.active
-            || self.root.editor.editor_state.view.smooth_scroll.active
-            || has_selection_anim
-            || clip_transport_playing
-            || about_egg_animating
-            || echo_cave_animating
-            // Toast 存活期间持续出帧：`cleanup_expired` 在 AnimationTick 里执行，
-            // 且右下角卡片的悬停/点击需要重绘。Toast 清空后自动停。
-            || !self.root.toast.is_empty();
-        if needs_animation {
-            self.route_message(Message::AnimationTick);
-            self.window_ctx.window.request_redraw();
-        }
-
-        // 彩蛋动画期间显式置脏：对话框窗口的 `ui_dirty` 只在「消息产生状态变更」或
-        // 上一代 返回 `State::Updated` 时被置位（见 `host/event/window/events.rs` 的
-        // `update_ui_state`），事件队列清空后 `render_ui` 会走「仅 present 缓存帧」
-        // 的早退路径，动画会冻结在上一帧。先例：下方播放分支的同类置脏。
-        if about_egg_animating || echo_cave_animating {
-            self.ui_dirty = true;
-        }
-
-        // 关键：存在**在飞的异步提交**时，即使没有动画也要触发 AnimationTick，
-        // 否则 `poll_async_commit` 不会被调用，提交结果无法落盘、快捷键被阻塞。
-        //
-        // 注意（幽灵直到取消）：`pending_drag_state` 单独存在时**不需要**逐帧驱动——
-        // 幽灵预览只在鼠标事件时重绘，pending 静置期间无任何变化。若用
-        // `has_pending_drag()` 会在 pending 存续的整个期间每帧空转重绘（浪费 GPU）。
-        if self.root.editor.editor_state.data.has_pending_commit() {
-            self.route_message(Message::AnimationTick);
-            self.window_ctx.window.request_redraw();
-        }
-
-        // 音轨拖拽排序候选进行中：每帧触发 AnimationTick 驱动长按计时，
-        // 并持续重绘以刷新插入位置指示线（长按激活后同样需要逐帧重绘）。
-        if self.root.sidebar.track_reorder_pending() {
-            self.route_message(Message::AnimationTick);
-            self.window_ctx.window.request_redraw();
-        }
+        update_frame_stats(self);
+        drive_frame_animation(self);
     }
 
     /// 更新播放状态
@@ -192,5 +92,105 @@ impl Host {
             self.root
                 .update_editor_cursor(self.window_ctx.cursor_position);
         }
+    }
+}
+
+/// 计算 FPS，并按监控刷新间隔上报 CPU / 内存 / GPU 性能数据。
+fn update_frame_stats(root: &mut Host) {
+    // 计算 FPS 并收集性能数据
+    root.frame_count += 1;
+    let now = std::time::Instant::now();
+    let elapsed = now.duration_since(root.last_fps_update);
+
+    let interval_ms = root.root.settings().logging.monitor_refresh_interval_ms as u128;
+    if elapsed.as_millis() >= interval_ms {
+        let fps = root.frame_count as f32 / elapsed.as_secs_f32();
+
+        // 收集 CPU、内存、GPU 数据
+        let cpu_usage = root.cpu_monitor.usage();
+        // 内存取分配器追踪总量（含 GPU 资源）与 RSS 的较大值，避免遗漏未追踪的堆外占用。
+        let rss_mb = lumino_diagnostics::memory_monitor::platform::get_current_rss() as f64
+            / (1024.0 * 1024.0);
+        let tracked_mb = crate::statusbar::performance::aggregate_memory_mb();
+        let memory_mb = tracked_mb.max(rss_mb) as f32;
+        let gpu_frame_time = root.last_gpu_frame_time_ms;
+
+        let perf_data = PerfData::new(fps, cpu_usage, memory_mb, gpu_frame_time);
+        root.route_message(window::Event::perf_update(perf_data));
+
+        // 保持向后兼容：仍然发送 FPS 更新给 Window 状态
+        root.route_message(window::Event::fps_update(fps));
+
+        root.frame_count = 0;
+        root.last_fps_update = now;
+    }
+
+    root.last_frame_time = now;
+}
+
+/// 逐帧动画与重绘驱动：彩蛋 / 平滑滚动 / 框选 / 传输 / 异步提交 / 拖拽排序。
+fn drive_frame_animation(root: &mut Host) {
+    // 关于页 logo 彩蛋（UI-007）：把视口尺寸注入彩蛋状态。
+    // `window::Window` 没有尺寸字段、视图层拿不到 viewport，而彩蛋的飞行/落地
+    // 坐标全部以窗口逻辑像素表达，故由 Host 每帧（在构建视图之前）注入。
+    let viewport = root.render_ctx.viewport.logical_size();
+    root.root
+        .state
+        .about_egg
+        .set_viewport(viewport.width, viewport.height);
+    let about_egg_animating = root.root.state.about_egg.is_animating();
+
+    // 关于页回声洞彩蛋（UI-006）：打字机 + 闪烁需逐帧驱动。
+    // 起始相位为 Idle（不要求驱动），只有「进入关于页」或「点击切换」后才为真。
+    let echo_cave_animating = root.root.state.echo_cave.is_animating();
+
+    // 更新模式切换按钮的弹簧物理动画、平滑滚动动画和框选框动画
+    let has_selection_anim = root
+        .root
+        .editor
+        .selection_box_anim()
+        .is_some_and(|s| !s.converged);
+    // 剪辑面板独立传输播放中：逐帧驱动重绘，否则秒域时钟只在其它重绘
+    // 机会下推进，画面定格不动（看似「播不动」）
+    let clip_transport_playing =
+        root.root.state.video_clip.clip_playing && root.root.is_renderer_entry_active();
+    let needs_animation = root.root.state.toggle_animation.active
+        || root.root.editor.editor_state.view.smooth_scroll.active
+        || has_selection_anim
+        || clip_transport_playing
+        || about_egg_animating
+        || echo_cave_animating
+        // Toast 存活期间持续出帧：`cleanup_expired` 在 AnimationTick 里执行，
+        // 且右下角卡片的悬停/点击需要重绘。Toast 清空后自动停。
+        || !root.root.toast.is_empty();
+    if needs_animation {
+        root.route_message(Message::AnimationTick);
+        root.window_ctx.window.request_redraw();
+    }
+
+    // 彩蛋动画期间显式置脏：对话框窗口的 `ui_dirty` 只在「消息产生状态变更」或
+    // 上一代 返回 `State::Updated` 时被置位（见 `host/event/window/events.rs` 的
+    // `update_ui_state`），事件队列清空后 `render_ui` 会走「仅 present 缓存帧」
+    // 的早退路径，动画会冻结在上一帧。先例：下方播放分支的同类置脏。
+    if about_egg_animating || echo_cave_animating {
+        root.ui_dirty = true;
+    }
+
+    // 关键：存在**在飞的异步提交**时，即使没有动画也要触发 AnimationTick，
+    // 否则 `poll_async_commit` 不会被调用，提交结果无法落盘、快捷键被阻塞。
+    //
+    // 注意（幽灵直到取消）：`pending_drag_state` 单独存在时**不需要**逐帧驱动——
+    // 幽灵预览只在鼠标事件时重绘，pending 静置期间无任何变化。若用
+    // `has_pending_drag()` 会在 pending 存续的整个期间每帧空转重绘（浪费 GPU）。
+    if root.root.editor.editor_state.data.has_pending_commit() {
+        root.route_message(Message::AnimationTick);
+        root.window_ctx.window.request_redraw();
+    }
+
+    // 音轨拖拽排序候选进行中：每帧触发 AnimationTick 驱动长按计时，
+    // 并持续重绘以刷新插入位置指示线（长按激活后同样需要逐帧重绘）。
+    if root.root.sidebar.track_reorder_pending() {
+        root.route_message(Message::AnimationTick);
+        root.window_ctx.window.request_redraw();
     }
 }

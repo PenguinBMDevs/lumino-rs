@@ -67,14 +67,15 @@ impl Host {
         let total_counter = Cell::new(0usize);
 
         let sent_total = match only_current {
-            Some(track_id) => self.send_current_track_session(
+            Some(track_id) => send_current_track_session(
+                self,
                 data,
                 wgpu_thread,
                 track_id,
                 &aborted,
                 &total_counter,
             ),
-            None => self.send_all_tracks_session(data, wgpu_thread, &aborted, &total_counter),
+            None => send_all_tracks_session(self, data, wgpu_thread, &aborted, &total_counter),
         };
         let Some(sent_total) = sent_total else {
             tracing::warn!(
@@ -118,82 +119,6 @@ impl Host {
             sent_total,
             t_start.elapsed()
         );
-    }
-
-    /// GPU 全轨会话：预分配全部轨实例总数后逐轨分块发送。
-    ///
-    /// 返回 `None` 表示会话被中止（消息未送达）。
-    fn send_all_tracks_session(
-        &self,
-        data: &EditorData,
-        wgpu_thread: &WgpuRenderThread,
-        aborted: &Cell<bool>,
-        total_counter: &Cell<usize>,
-    ) -> Option<usize> {
-        // 预分配：统计所有轨实例总数（ChunkedList len O(1)），
-        // 消除流式 append 2× 倍增的容量余量（2.9 亿音符省 ~4GB GPU 显存）
-        let total: usize = data
-            .document
-            .as_ref()
-            .map(|doc| {
-                (0..doc.track_count())
-                    .map(|t| doc.track_notes(t).len())
-                    .sum()
-            })
-            .unwrap_or(0);
-        if total > 0 && !wgpu_thread.send_onion_skin_msg(OnionSkinStreamMsg::Reserve { total }) {
-            tracing::warn!("[onion-skin] 全量会话中止：Reserve 未送达（降级补发接管）");
-            return None;
-        }
-
-        // 从 MidiDocument 构建所有音轨（单一权威源；含当前轨与静音轨）
-        if let Some(doc) = data.document.as_ref() {
-            for track_idx in 0..doc.track_count() {
-                if aborted.get() {
-                    return None;
-                }
-                send_track_chunked(doc, track_idx, wgpu_thread, aborted, total_counter);
-            }
-        }
-        if aborted.get() {
-            return None;
-        }
-        Some(total_counter.get())
-    }
-
-    /// CPU 单轨会话：只预分配 + 只发送当前轨。
-    ///
-    /// 当前轨越界时**不发送任何 `Chunk`**（`BeginSession` 已清空段表 →
-    /// 渲染侧无段可画），返回 `Some(0)` 让调用方继续发 `Done` / `SetViewState`。
-    fn send_current_track_session(
-        &self,
-        data: &EditorData,
-        wgpu_thread: &WgpuRenderThread,
-        track_id: usize,
-        aborted: &Cell<bool>,
-        total_counter: &Cell<usize>,
-    ) -> Option<usize> {
-        let Some((track_id, note_count)) = current_only_plan(data.document.as_ref(), track_id)
-        else {
-            tracing::debug!(
-                "[onion-skin] CPU 单轨会话：当前轨 {track_id} 越界（文档无该轨），清空段表"
-            );
-            return Some(0);
-        };
-        if note_count > 0
-            && !wgpu_thread.send_onion_skin_msg(OnionSkinStreamMsg::Reserve { total: note_count })
-        {
-            tracing::warn!("[onion-skin] CPU 单轨会话中止：Reserve 未送达（降级补发接管）");
-            return None;
-        }
-        let Some(doc) = data.document.as_ref() else {
-            return Some(0);
-        };
-        send_track_chunked(doc, track_id, wgpu_thread, aborted, total_counter);
-        if aborted.get() {
-            return None;
-        }
-        Some(total_counter.get())
     }
 
     /// 轨数变化增量同步：发送 `TrackLayout`（增删段表）+ 新增轨内容。
@@ -345,3 +270,78 @@ fn flush_chunk(
 #[cfg(test)]
 #[path = "stream/tests.rs"]
 mod tests;
+
+/// GPU 全轨会话：预分配全部轨实例总数后逐轨分块发送。
+///
+/// 返回 `None` 表示会话被中止（消息未送达）。
+fn send_all_tracks_session(
+    _root: &Host,
+    data: &EditorData,
+    wgpu_thread: &WgpuRenderThread,
+    aborted: &Cell<bool>,
+    total_counter: &Cell<usize>,
+) -> Option<usize> {
+    // 预分配：统计所有轨实例总数（ChunkedList len O(1)），
+    // 消除流式 append 2× 倍增的容量余量（2.9 亿音符省 ~4GB GPU 显存）
+    let total: usize = data
+        .document
+        .as_ref()
+        .map(|doc| {
+            (0..doc.track_count())
+                .map(|t| doc.track_notes(t).len())
+                .sum()
+        })
+        .unwrap_or(0);
+    if total > 0 && !wgpu_thread.send_onion_skin_msg(OnionSkinStreamMsg::Reserve { total }) {
+        tracing::warn!("[onion-skin] 全量会话中止：Reserve 未送达（降级补发接管）");
+        return None;
+    }
+
+    // 从 MidiDocument 构建所有音轨（单一权威源；含当前轨与静音轨）
+    if let Some(doc) = data.document.as_ref() {
+        for track_idx in 0..doc.track_count() {
+            if aborted.get() {
+                return None;
+            }
+            send_track_chunked(doc, track_idx, wgpu_thread, aborted, total_counter);
+        }
+    }
+    if aborted.get() {
+        return None;
+    }
+    Some(total_counter.get())
+}
+
+/// CPU 单轨会话：只预分配 + 只发送当前轨。
+///
+/// 当前轨越界时**不发送任何 `Chunk`**（`BeginSession` 已清空段表 →
+/// 渲染侧无段可画），返回 `Some(0)` 让调用方继续发 `Done` / `SetViewState`。
+fn send_current_track_session(
+    _root: &Host,
+    data: &EditorData,
+    wgpu_thread: &WgpuRenderThread,
+    track_id: usize,
+    aborted: &Cell<bool>,
+    total_counter: &Cell<usize>,
+) -> Option<usize> {
+    let Some((track_id, note_count)) = current_only_plan(data.document.as_ref(), track_id) else {
+        tracing::debug!(
+            "[onion-skin] CPU 单轨会话：当前轨 {track_id} 越界（文档无该轨），清空段表"
+        );
+        return Some(0);
+    };
+    if note_count > 0
+        && !wgpu_thread.send_onion_skin_msg(OnionSkinStreamMsg::Reserve { total: note_count })
+    {
+        tracing::warn!("[onion-skin] CPU 单轨会话中止：Reserve 未送达（降级补发接管）");
+        return None;
+    }
+    let Some(doc) = data.document.as_ref() else {
+        return Some(0);
+    };
+    send_track_chunked(doc, track_id, wgpu_thread, aborted, total_counter);
+    if aborted.get() {
+        return None;
+    }
+    Some(total_counter.get())
+}

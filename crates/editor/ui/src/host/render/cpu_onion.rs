@@ -127,7 +127,7 @@ impl Host {
             CpuOnionFrameGate::Hidden => return None,
             CpuOnionFrameGate::Draw => {}
         }
-        let output = self.build_cpu_onion_output(render_scroll_x);
+        let output = build_cpu_onion_output(self, render_scroll_x);
         // 区域重绘时把脏区打出来（trace）：gfx 侧按它做局部上传，出问题时这是
         // 唯一能对齐「CPU 认为变了哪块」与「GPU 写了哪块」的现场
         if let Some(rect) = output.dirty {
@@ -143,101 +143,6 @@ impl Host {
             self.render_ctx.mark_render_content_dirty();
         }
         output.frame
-    }
-
-    /// 收集相机/静音/指纹/脏区并驱动帧状态机（不置内容脏，由调用方决定）。
-    ///
-    /// `render_scroll_x` 是**吸附到物理像素后**的逻辑横向滚动（由
-    /// `collect_render_data` 计算，GPU 网格/当前轨共用同一值），保证 CPU 帧
-    /// 与网格逐像素对齐；纵向滚动仍用 `es.view.scroll_y`。
-    fn build_cpu_onion_output(&mut self, render_scroll_x: f32) -> CpuOnionOutput {
-        // 走带模式：渲染通道在 arrangement 分支提前返回，CPU 叠加层结构上不会绘制；
-        // 纵向卷帘：本步坐标未转置（Step 4 禁用 CPU 后端），跳过以免错位。
-        //
-        // **不 take 脏区**：这两条路径只是「暂时看不到」，回到钢琴卷帘后必须一次性
-        // 消费掉这段时间的编辑，否则脏区被静默丢弃 → CPU 帧永久停在旧内容。
-        if self.root.is_arrangement_mode() || self.root.editor.editor_state.is_vertical_roll {
-            self.cpu_onion_state.clear_frame();
-            return empty_cpu_onion_output();
-        }
-
-        let input = self.cpu_onion_camera_input(render_scroll_x);
-        let track_count = self
-            .root
-            .editor
-            .editor_state
-            .data
-            .document
-            .as_ref()
-            .map_or(0, MidiDocument::track_count);
-        let Some(mut geometry) = input.to_physical() else {
-            self.cpu_onion_state.clear_frame();
-            return empty_cpu_onion_output();
-        };
-        // 横向滚动已由 Host 吸附到物理像素；这里再 round 一次，消除
-        // `logical × scale` 的 f32 尾差（125%/150% DPI 下 10.000001 → 10），
-        // 保证 `shift_frame(dx)` 的整数增量与整帧渲染逐像素同口径。
-        geometry.camera.scroll_x = (input.scroll.0 * input.scale_factor).round();
-        if track_count == 0 {
-            // 无文档：本帧不绘制；脏区保留（下次加载必然走整帧兜底）
-            self.cpu_onion_state.clear_frame();
-            return empty_cpu_onion_output();
-        }
-
-        let (muted, mut muted_ids) = collect_muted_tracks(&self.root.sidebar.tracks, track_count);
-        // 每帧消费一次脏区；`onion_dirty_tracks` 是「变化来源」的独立真源
-        // （GPU 洋葱皮也在用，不能 take，只 clone）。
-        let (dirty, direct_edits, direct_overflow, direct_bbox, dirty_tracks) = {
-            let data = &mut self.root.editor.editor_state.data;
-            let (direct, overflow, bbox) = data.take_cpu_onion_direct_edits();
-            (
-                data.take_cpu_onion_dirty(),
-                direct,
-                overflow,
-                bbox,
-                data.onion_dirty_tracks.clone(),
-            )
-        };
-        let es = &self.root.editor.editor_state;
-        let Some(document) = es.data.document.as_ref() else {
-            self.cpu_onion_state.clear_frame();
-            return empty_cpu_onion_output();
-        };
-        let dirty = self.cpu_onion_state.merge_direct_edits(
-            document,
-            dirty,
-            &direct_edits,
-            direct_overflow,
-            direct_bbox,
-        );
-        let key = CpuOnionFrameKey {
-            track_notes_gen: es.data.track_notes_gen,
-            current_track: es.data.current_track,
-            mute_fingerprint: mute_fingerprint_of(&mut muted_ids),
-            palette_idx: lumino_extras::palette::current_palette_idx(),
-            geometry,
-        };
-        self.cpu_onion_state
-            .update(key, document, &muted, dirty, dirty_tracks.as_ref())
-    }
-
-    /// 收集相机输入（逻辑像素；横向滚动沿用调用方已吸附物理像素的值）。
-    fn cpu_onion_camera_input(&self, render_scroll_x: f32) -> CpuOnionCameraInput {
-        let es = &self.root.editor.editor_state;
-        CpuOnionCameraInput {
-            scale_factor: self.render_ctx.viewport.scale_factor(),
-            canvas_offset: (es.canvas.offset_x, es.canvas.offset_y),
-            canvas_size: (es.canvas.size_x, es.canvas.size_y),
-            // canvas 是**整块**（含键盘栏/标尺）：内容区原点必须再内缩这两项，
-            // 否则 CPU 音符相对 GPU 网格整体左移 keyboard_width、上移 ruler_height
-            keyboard_width: es.view.keyboard_width,
-            ruler_height: es.view.ruler_height,
-            // 与 GPU 主轨同一数据源：钢琴卷帘的 scroll/zoom（逻辑像素）
-            // 横向滚动已吸附物理像素，纵向仍用实时值（本步不做纵向增量）
-            scroll: (render_scroll_x, es.view.scroll_y),
-            zoom: (es.view.zoom_x, es.view.zoom_y),
-            key_count: es.view.visible_key_count,
-        }
     }
 }
 
@@ -299,6 +204,100 @@ pub(crate) fn cpu_onion_frame_gate(
     }
 }
 
-/// CPU 洋葱皮测试（`tests/` 子模块，T-40b）
+/// 收集相机/静音/指纹/脏区并驱动帧状态机（不置内容脏，由调用方决定）。
+///
+/// `render_scroll_x` 是**吸附到物理像素后**的逻辑横向滚动（由
+/// `collect_render_data` 计算，GPU 网格/当前轨共用同一值），保证 CPU 帧
+/// 与网格逐像素对齐；纵向滚动仍用 `es.view.scroll_y`。
+fn build_cpu_onion_output(root: &mut Host, render_scroll_x: f32) -> CpuOnionOutput {
+    // 走带模式：渲染通道在 arrangement 分支提前返回，CPU 叠加层结构上不会绘制；
+    // 纵向卷帘：本步坐标未转置（Step 4 禁用 CPU 后端），跳过以免错位。
+    //
+    // **不 take 脏区**：这两条路径只是「暂时看不到」，回到钢琴卷帘后必须一次性
+    // 消费掉这段时间的编辑，否则脏区被静默丢弃 → CPU 帧永久停在旧内容。
+    if root.root.is_arrangement_mode() || root.root.editor.editor_state.is_vertical_roll {
+        root.cpu_onion_state.clear_frame();
+        return empty_cpu_onion_output();
+    }
+
+    let input = cpu_onion_camera_input(root, render_scroll_x);
+    let track_count = root
+        .root
+        .editor
+        .editor_state
+        .data
+        .document
+        .as_ref()
+        .map_or(0, MidiDocument::track_count);
+    let Some(mut geometry) = input.to_physical() else {
+        root.cpu_onion_state.clear_frame();
+        return empty_cpu_onion_output();
+    };
+    // 横向滚动已由 Host 吸附到物理像素；这里再 round 一次，消除
+    // `logical × scale` 的 f32 尾差（125%/150% DPI 下 10.000001 → 10），
+    // 保证 `shift_frame(dx)` 的整数增量与整帧渲染逐像素同口径。
+    geometry.camera.scroll_x = (input.scroll.0 * input.scale_factor).round();
+    if track_count == 0 {
+        // 无文档：本帧不绘制；脏区保留（下次加载必然走整帧兜底）
+        root.cpu_onion_state.clear_frame();
+        return empty_cpu_onion_output();
+    }
+
+    let (muted, mut muted_ids) = collect_muted_tracks(&root.root.sidebar.tracks, track_count);
+    // 每帧消费一次脏区；`onion_dirty_tracks` 是「变化来源」的独立真源
+    // （GPU 洋葱皮也在用，不能 take，只 clone）。
+    let (dirty, direct_edits, direct_overflow, direct_bbox, dirty_tracks) = {
+        let data = &mut root.root.editor.editor_state.data;
+        let (direct, overflow, bbox) = data.take_cpu_onion_direct_edits();
+        (
+            data.take_cpu_onion_dirty(),
+            direct,
+            overflow,
+            bbox,
+            data.onion_dirty_tracks.clone(),
+        )
+    };
+    let es = &root.root.editor.editor_state;
+    let Some(document) = es.data.document.as_ref() else {
+        root.cpu_onion_state.clear_frame();
+        return empty_cpu_onion_output();
+    };
+    let dirty = root.cpu_onion_state.merge_direct_edits(
+        document,
+        dirty,
+        &direct_edits,
+        direct_overflow,
+        direct_bbox,
+    );
+    let key = CpuOnionFrameKey {
+        track_notes_gen: es.data.track_notes_gen,
+        current_track: es.data.current_track,
+        mute_fingerprint: mute_fingerprint_of(&mut muted_ids),
+        palette_idx: lumino_extras::palette::current_palette_idx(),
+        geometry,
+    };
+    root.cpu_onion_state
+        .update(key, document, &muted, dirty, dirty_tracks.as_ref())
+}
+
+/// 收集相机输入（逻辑像素；横向滚动沿用调用方已吸附物理像素的值）。
+fn cpu_onion_camera_input(root: &Host, render_scroll_x: f32) -> CpuOnionCameraInput {
+    let es = &root.root.editor.editor_state;
+    CpuOnionCameraInput {
+        scale_factor: root.render_ctx.viewport.scale_factor(),
+        canvas_offset: (es.canvas.offset_x, es.canvas.offset_y),
+        canvas_size: (es.canvas.size_x, es.canvas.size_y),
+        // canvas 是**整块**（含键盘栏/标尺）：内容区原点必须再内缩这两项，
+        // 否则 CPU 音符相对 GPU 网格整体左移 keyboard_width、上移 ruler_height
+        keyboard_width: es.view.keyboard_width,
+        ruler_height: es.view.ruler_height,
+        // 与 GPU 主轨同一数据源：钢琴卷帘的 scroll/zoom（逻辑像素）
+        // 横向滚动已吸附物理像素，纵向仍用实时值（本步不做纵向增量）
+        scroll: (render_scroll_x, es.view.scroll_y),
+        zoom: (es.view.zoom_x, es.view.zoom_y),
+        key_count: es.view.visible_key_count,
+    }
+}
+
 #[cfg(test)]
 mod tests;

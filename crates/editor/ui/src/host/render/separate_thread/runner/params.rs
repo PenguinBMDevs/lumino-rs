@@ -80,222 +80,21 @@ struct CanvasRect {
 }
 
 impl Host {
-    /// 计算主题颜色与基础几何量（原函数首批计算，顺序不变）。
-    fn compute_base(&self) -> BaseParams {
-        let es = &self.root.editor.editor_state;
-        let physical_size = self.render_ctx.viewport.physical_size();
-        let theme = self.root.theme();
-        let colors = GridColors::from_theme(&theme);
-
-        let bg_r = colors.bg[0] as f64;
-        let bg_g = colors.bg[1] as f64;
-        let bg_b = colors.bg[2] as f64;
-        let bg_a = colors.bg[3] as f64;
-        let ppq = es.view.ppq;
-        let is_arrangement_mode = self.root.is_arrangement_mode();
-        let max_key_index = if is_arrangement_mode {
-            let av = &self.root.arrangement_view.viewport;
-            let track_count = self.root.sidebar.tracks.len().max(1) as f32;
-            track_count * av.track_height - av.track_height / 128.0
-        } else {
-            (es.view.visible_key_count.saturating_sub(1)) as f32
-        };
-        BaseParams {
-            width: physical_size.width,
-            height: physical_size.height,
-            bg_r,
-            bg_g,
-            bg_b,
-            bg_a,
-            colors,
-            ppq,
-            is_arrangement_mode,
-            max_key_index,
-        }
-    }
-
-    /// 从视口信息计算画布矩形与键盘列/标尺尺寸。
-    fn compute_canvas_rect(&self, is_arrangement_mode: bool) -> CanvasRect {
-        let es = &self.root.editor.editor_state;
-        // 从 collect_viewport_info 获取 canvas_offset 和 canvas_size
-        let viewport_info = self.collect_viewport_info();
-        let (canvas_offset, canvas_size, keyboard_width, ruler_height) = if is_arrangement_mode {
-            (
-                (viewport_info.canvas_offset.x, viewport_info.canvas_offset.y),
-                (viewport_info.canvas_size.x, viewport_info.canvas_size.y),
-                0.0,
-                0.0,
-            )
-        } else {
-            (
-                (es.canvas.offset_x, es.canvas.offset_y),
-                (es.canvas.size_x, es.canvas.size_y),
-                es.view.keyboard_width,
-                es.view.ruler_height,
-            )
-        };
-        CanvasRect {
-            canvas_offset,
-            canvas_size,
-            keyboard_width,
-            ruler_height,
-        }
-    }
-
-    /// 构建走带视图的 arrangement uniform（非走带模式返回默认值）。
-    fn build_arrangement_uniform(
-        &self,
-        data: &RenderData,
-        is_arrangement_mode: bool,
-        canvas_offset: (f32, f32),
-        colors: &GridColors,
-    ) -> ArrangementUniform {
-        // 构建 arrangement uniform
-        let bg_color_arr = colors.bg;
-        let bar_color = colors.bar_line;
-        if is_arrangement_mode {
-            let av = &self.root.arrangement_view.viewport;
-            let track_count = self.root.sidebar.tracks.len().max(1) as f32;
-            let mut track_colors = [[0.0_f32; 4]; 16];
-            // 使用当前调色板的颜色（来自 PaletteManager），
-            // 超出调色板颜色数的轨道循环取色
-            for (i, slot) in track_colors.iter_mut().enumerate() {
-                *slot = lumino_extras::palette::current_track_color_f32(i);
-            }
-            let playhead_x = if self.root.editor.playback_position > 0.0 {
-                self.root.editor.playback_position * av.zoom_x - data.scroll.0
-            } else {
-                -1.0
-            };
-            ArrangementUniform {
-                scroll: [data.scroll.0, data.scroll.1],
-                zoom: data.zoom.0,
-                track_height: av.track_height,
-                // 垂直缩放必须透传：音符 GPU 裁剪/绘制管线用 track_height*zoom_y
-                // 计算泳道高度，与 CPU 端 lane 背景（arrangement_instances.rs 用同一
-                // viewport.zoom_y）保持一致，否则缩放时音符泳道高度与背景失配。
-                zoom_y: av.zoom_y,
-                viewport_size: [data.viewport_size.width, data.viewport_size.height],
-                canvas_offset: [canvas_offset.0, canvas_offset.1],
-                playhead_x,
-                bg_color: [
-                    bg_color_arr[0],
-                    bg_color_arr[1],
-                    bg_color_arr[2],
-                    bg_color_arr[3],
-                ],
-                bar_color: [bar_color[0], bar_color[1], bar_color[2], bar_color[3]],
-                playhead_color: [
-                    lumino_gfx::colors::AR_PLAYHEAD_COLOR.0,
-                    lumino_gfx::colors::AR_PLAYHEAD_COLOR.1,
-                    lumino_gfx::colors::AR_PLAYHEAD_COLOR.2,
-                    lumino_gfx::colors::AR_PLAYHEAD_COLOR.3,
-                ],
-                track_colors,
-                track_count,
-                ..Default::default()
-            }
-        } else {
-            ArrangementUniform::default()
-        }
-    }
-
-    /// 计算力度面板矩形（用于 wgpu scissor 裁剪）。
-    fn compute_velocity_panel_rect(
-        &self,
-        is_arrangement_mode: bool,
-    ) -> Option<(f32, f32, f32, f32)> {
-        use crate::editor::velocity::PANEL_PADDING_Y;
-        // 仅在自动化面板可见时设置，否则跳过 CC bar 渲染器 prepare/draw
-        if is_arrangement_mode || !self.root.sidebar.automation_panel_visible {
-            None
-        } else {
-            let es = &self.root.editor.editor_state;
-            // velocity 面板在 grid Canvas 下方，间隔 0px
-            const H_SCROLLBAR_HEIGHT: f32 = 20.0;
-            Some((
-                es.canvas.offset_x,
-                es.canvas.offset_y + es.canvas.size_y + H_SCROLLBAR_HEIGHT,
-                es.canvas.size_x,
-                self.root.visual.velocity_panel_height + PANEL_PADDING_Y + 10.0,
-            ))
-        }
-    }
-
-    /// 计算内容脏标记并更新视口指纹（含 render_ctx 状态写入，顺序不可变）。
-    fn take_content_dirty(&mut self, width: u32, height: u32) -> bool {
-        // ── 内容脏标记（2026-10-01 滚动拖拽全程卡顿修复）──
-        //
-        // 决定调用方 present 前是否必须等待渲染线程提交本帧：
-        // ① 生产者置位：音符编辑增量 / 洋葱皮重传 / 预览实例变化（新产生的数据）；
-        // ② 首次提交、视口物理尺寸变化或**缩放因子变化**：渲染线程会重建离屏纹理，
-        //    跳过等待可能拷到刚创建、尚未渲染的空纹理。
-        //
-        // REF-001 G-1：键里必须带缩放因子——DPI 从 100% 切到 150% 时物理尺寸可以完全
-        // 不变，只按物理尺寸判会漏掉"视口变了"，渲染线程继续拿旧 DPI 的图。
-        //
-        // 注意：随视口每帧重算的派生实例（网格/标尺/走带覆盖层/CC 柱）**不**置位——
-        // 它们落后一帧无感知，置位会让纯滚动帧永远走等待路径、免等待策略失效。
-        let viewport_key = viewport_key(width, height, self.render_ctx.viewport.scale_factor());
-        let viewport_changed = self.render_ctx.last_sent_viewport != Some(viewport_key);
-        let content_dirty =
-            std::mem::take(&mut self.render_ctx.render_content_dirty) || viewport_changed;
-        self.render_ctx.last_sent_viewport = Some(viewport_key);
-        content_dirty
-    }
-
-    /// 计算亚像素档位与 VS cull 直绘闸门（判据顺序与原来一致）。
-    fn compute_cull_modes(&self, canvas_size: (f32, f32), max_key_index: f32) -> (bool, bool) {
-        let es = &self.root.editor.editor_state;
-        // ── 亚像素档位（PREF-004 P1）──
-        //
-        // 判据：最细可画音符（吸附精度，单位 tick）在时间轴缩放下也不足 1 像素，
-        // 即 `zoom_x × snap_precision < 1`。此时：
-        //   - quad 的形状/描边已无视觉意义（真机上 quad 路径会因 horiz_margin 巨大
-        //     把整块判成描边色，反而更失真）；
-        //   - 每音符仍要付「4 顶点 + 2 三角形」的图元固定成本，真机实测该成本
-        //     是全景帧的主导项（16M 全景 draw 11.97ms vs cull 1.39ms）。
-        // 因此切点图元直绘。仅横向卷帘生效（纵向转置版无点入口）。
-        let subpixel_note_mode = !es.is_vertical_roll
-            && es.view.zoom_x > 0.0
-            && es.view.snap_precision > 0.0
-            && es.view.zoom_x * es.view.snap_precision < 1.0;
-
-        // ── VS cull 直绘闸门（PREF-005）──
-        //
-        // 直绘把「一趟 compute 扫全量」换成「顶点着色器为全部实例各跑一遍」，
-        // 真机实测（RTX 2060）：全量可见时直绘快 ~12%，而放大档（1.5 万可见 /
-        // 1600 万总数）直绘慢 8 倍。由 `0.65N < 0.10N + 0.65V` 得占优条件
-        // `V > 0.85N`，故此处按「可见 tick 比例 × 可见 key 比例」估算可见占比，
-        // 超过阈值才启用（留余量取 0.9，避免临界抖动）。
-        //
-        // 两条路径已由 `direct_tests` 证明逐位像素等价 ⇒ 闸门切换零视觉风险。
-        let visible_fraction = estimate_visible_fraction(
-            es.view.zoom_x,
-            canvas_size.0,
-            es.view.total_ticks,
-            es.view.visible_key_count as usize,
-            max_key_index,
-        );
-        let vs_cull_mode =
-            !es.is_vertical_roll && visible_fraction > VS_CULL_VISIBLE_FRACTION_THRESHOLD;
-        (subpixel_note_mode, vs_cull_mode)
-    }
-
     /// 构建渲染参数：按原顺序逐块计算，最后逐字段装配。
     pub(crate) fn build_render_params(&mut self, data: RenderData) -> RenderParams {
-        let base = self.compute_base();
-        let view = self.compute_canvas_rect(base.is_arrangement_mode);
-        let arrangement_uniform = self.build_arrangement_uniform(
+        let base = compute_base(self);
+        let view = compute_canvas_rect(self, base.is_arrangement_mode);
+        let arrangement_uniform = build_arrangement_uniform(
+            self,
             &data,
             base.is_arrangement_mode,
             view.canvas_offset,
             &base.colors,
         );
-        let velocity_panel_rect = self.compute_velocity_panel_rect(base.is_arrangement_mode);
-        let content_dirty = self.take_content_dirty(base.width, base.height);
+        let velocity_panel_rect = compute_velocity_panel_rect(self, base.is_arrangement_mode);
+        let content_dirty = take_content_dirty(self, base.width, base.height);
         let (subpixel_note_mode, vs_cull_mode) =
-            self.compute_cull_modes(view.canvas_size, base.max_key_index);
+            compute_cull_modes(self, view.canvas_size, base.max_key_index);
 
         // 卷帘骨架：键盘列 / 滚动条 / 标尺全部由 egui 绘制（gfx 网格着色器
         // discard 键盘列，egui 标尺已支持拍号分段）。模型存在时 gfx 让出骨架。
@@ -363,6 +162,208 @@ impl Host {
             ..RenderParams::default()
         }
     }
+}
+
+/// 计算主题颜色与基础几何量（原函数首批计算，顺序不变）。
+fn compute_base(root: &Host) -> BaseParams {
+    let es = &root.root.editor.editor_state;
+    let physical_size = root.render_ctx.viewport.physical_size();
+    let theme = root.root.theme();
+    let colors = GridColors::from_theme(&theme);
+
+    let bg_r = colors.bg[0] as f64;
+    let bg_g = colors.bg[1] as f64;
+    let bg_b = colors.bg[2] as f64;
+    let bg_a = colors.bg[3] as f64;
+    let ppq = es.view.ppq;
+    let is_arrangement_mode = root.root.is_arrangement_mode();
+    let max_key_index = if is_arrangement_mode {
+        let av = &root.root.arrangement_view.viewport;
+        let track_count = root.root.sidebar.tracks.len().max(1) as f32;
+        track_count * av.track_height - av.track_height / 128.0
+    } else {
+        (es.view.visible_key_count.saturating_sub(1)) as f32
+    };
+    BaseParams {
+        width: physical_size.width,
+        height: physical_size.height,
+        bg_r,
+        bg_g,
+        bg_b,
+        bg_a,
+        colors,
+        ppq,
+        is_arrangement_mode,
+        max_key_index,
+    }
+}
+
+/// 从视口信息计算画布矩形与键盘列/标尺尺寸。
+fn compute_canvas_rect(root: &Host, is_arrangement_mode: bool) -> CanvasRect {
+    let es = &root.root.editor.editor_state;
+    // 从 collect_viewport_info 获取 canvas_offset 和 canvas_size
+    let viewport_info = root.collect_viewport_info();
+    let (canvas_offset, canvas_size, keyboard_width, ruler_height) = if is_arrangement_mode {
+        (
+            (viewport_info.canvas_offset.x, viewport_info.canvas_offset.y),
+            (viewport_info.canvas_size.x, viewport_info.canvas_size.y),
+            0.0,
+            0.0,
+        )
+    } else {
+        (
+            (es.canvas.offset_x, es.canvas.offset_y),
+            (es.canvas.size_x, es.canvas.size_y),
+            es.view.keyboard_width,
+            es.view.ruler_height,
+        )
+    };
+    CanvasRect {
+        canvas_offset,
+        canvas_size,
+        keyboard_width,
+        ruler_height,
+    }
+}
+
+/// 构建走带视图的 arrangement uniform（非走带模式返回默认值）。
+fn build_arrangement_uniform(
+    root: &Host,
+    data: &RenderData,
+    is_arrangement_mode: bool,
+    canvas_offset: (f32, f32),
+    colors: &GridColors,
+) -> ArrangementUniform {
+    // 构建 arrangement uniform
+    let bg_color_arr = colors.bg;
+    let bar_color = colors.bar_line;
+    if is_arrangement_mode {
+        let av = &root.root.arrangement_view.viewport;
+        let track_count = root.root.sidebar.tracks.len().max(1) as f32;
+        let mut track_colors = [[0.0_f32; 4]; 16];
+        // 使用当前调色板的颜色（来自 PaletteManager），
+        // 超出调色板颜色数的轨道循环取色
+        for (i, slot) in track_colors.iter_mut().enumerate() {
+            *slot = lumino_extras::palette::current_track_color_f32(i);
+        }
+        let playhead_x = if root.root.editor.playback_position > 0.0 {
+            root.root.editor.playback_position * av.zoom_x - data.scroll.0
+        } else {
+            -1.0
+        };
+        ArrangementUniform {
+            scroll: [data.scroll.0, data.scroll.1],
+            zoom: data.zoom.0,
+            track_height: av.track_height,
+            // 垂直缩放必须透传：音符 GPU 裁剪/绘制管线用 track_height*zoom_y
+            // 计算泳道高度，与 CPU 端 lane 背景（arrangement_instances.rs 用同一
+            // viewport.zoom_y）保持一致，否则缩放时音符泳道高度与背景失配。
+            zoom_y: av.zoom_y,
+            viewport_size: [data.viewport_size.width, data.viewport_size.height],
+            canvas_offset: [canvas_offset.0, canvas_offset.1],
+            playhead_x,
+            bg_color: [
+                bg_color_arr[0],
+                bg_color_arr[1],
+                bg_color_arr[2],
+                bg_color_arr[3],
+            ],
+            bar_color: [bar_color[0], bar_color[1], bar_color[2], bar_color[3]],
+            playhead_color: [
+                lumino_gfx::colors::AR_PLAYHEAD_COLOR.0,
+                lumino_gfx::colors::AR_PLAYHEAD_COLOR.1,
+                lumino_gfx::colors::AR_PLAYHEAD_COLOR.2,
+                lumino_gfx::colors::AR_PLAYHEAD_COLOR.3,
+            ],
+            track_colors,
+            track_count,
+            ..Default::default()
+        }
+    } else {
+        ArrangementUniform::default()
+    }
+}
+
+/// 计算力度面板矩形（用于 wgpu scissor 裁剪）。
+fn compute_velocity_panel_rect(
+    root: &Host,
+    is_arrangement_mode: bool,
+) -> Option<(f32, f32, f32, f32)> {
+    use crate::editor::velocity::PANEL_PADDING_Y;
+    // 仅在自动化面板可见时设置，否则跳过 CC bar 渲染器 prepare/draw
+    if is_arrangement_mode || !root.root.sidebar.automation_panel_visible {
+        None
+    } else {
+        let es = &root.root.editor.editor_state;
+        // velocity 面板在 grid Canvas 下方，间隔 0px
+        const H_SCROLLBAR_HEIGHT: f32 = 20.0;
+        Some((
+            es.canvas.offset_x,
+            es.canvas.offset_y + es.canvas.size_y + H_SCROLLBAR_HEIGHT,
+            es.canvas.size_x,
+            root.root.visual.velocity_panel_height + PANEL_PADDING_Y + 10.0,
+        ))
+    }
+}
+
+/// 计算内容脏标记并更新视口指纹（含 render_ctx 状态写入，顺序不可变）。
+fn take_content_dirty(root: &mut Host, width: u32, height: u32) -> bool {
+    // ── 内容脏标记（2026-10-01 滚动拖拽全程卡顿修复）──
+    //
+    // 决定调用方 present 前是否必须等待渲染线程提交本帧：
+    // ① 生产者置位：音符编辑增量 / 洋葱皮重传 / 预览实例变化（新产生的数据）；
+    // ② 首次提交、视口物理尺寸变化或**缩放因子变化**：渲染线程会重建离屏纹理，
+    //    跳过等待可能拷到刚创建、尚未渲染的空纹理。
+    //
+    // REF-001 G-1：键里必须带缩放因子——DPI 从 100% 切到 150% 时物理尺寸可以完全
+    // 不变，只按物理尺寸判会漏掉"视口变了"，渲染线程继续拿旧 DPI 的图。
+    //
+    // 注意：随视口每帧重算的派生实例（网格/标尺/走带覆盖层/CC 柱）**不**置位——
+    // 它们落后一帧无感知，置位会让纯滚动帧永远走等待路径、免等待策略失效。
+    let viewport_key = viewport_key(width, height, root.render_ctx.viewport.scale_factor());
+    let viewport_changed = root.render_ctx.last_sent_viewport != Some(viewport_key);
+    let content_dirty =
+        std::mem::take(&mut root.render_ctx.render_content_dirty) || viewport_changed;
+    root.render_ctx.last_sent_viewport = Some(viewport_key);
+    content_dirty
+}
+
+/// 计算亚像素档位与 VS cull 直绘闸门（判据顺序与原来一致）。
+fn compute_cull_modes(root: &Host, canvas_size: (f32, f32), max_key_index: f32) -> (bool, bool) {
+    let es = &root.root.editor.editor_state;
+    // ── 亚像素档位（PREF-004 P1）──
+    //
+    // 判据：最细可画音符（吸附精度，单位 tick）在时间轴缩放下也不足 1 像素，
+    // 即 `zoom_x × snap_precision < 1`。此时：
+    //   - quad 的形状/描边已无视觉意义（真机上 quad 路径会因 horiz_margin 巨大
+    //     把整块判成描边色，反而更失真）；
+    //   - 每音符仍要付「4 顶点 + 2 三角形」的图元固定成本，真机实测该成本
+    //     是全景帧的主导项（16M 全景 draw 11.97ms vs cull 1.39ms）。
+    // 因此切点图元直绘。仅横向卷帘生效（纵向转置版无点入口）。
+    let subpixel_note_mode = !es.is_vertical_roll
+        && es.view.zoom_x > 0.0
+        && es.view.snap_precision > 0.0
+        && es.view.zoom_x * es.view.snap_precision < 1.0;
+
+    // ── VS cull 直绘闸门（PREF-005）──
+    //
+    // 直绘把「一趟 compute 扫全量」换成「顶点着色器为全部实例各跑一遍」，
+    // 真机实测（RTX 2060）：全量可见时直绘快 ~12%，而放大档（1.5 万可见 /
+    // 1600 万总数）直绘慢 8 倍。由 `0.65N < 0.10N + 0.65V` 得占优条件
+    // `V > 0.85N`，故此处按「可见 tick 比例 × 可见 key 比例」估算可见占比，
+    // 超过阈值才启用（留余量取 0.9，避免临界抖动）。
+    //
+    // 两条路径已由 `direct_tests` 证明逐位像素等价 ⇒ 闸门切换零视觉风险。
+    let visible_fraction = estimate_visible_fraction(
+        es.view.zoom_x,
+        canvas_size.0,
+        es.view.total_ticks,
+        es.view.visible_key_count as usize,
+        max_key_index,
+    );
+    let vs_cull_mode =
+        !es.is_vertical_roll && visible_fraction > VS_CULL_VISIBLE_FRACTION_THRESHOLD;
+    (subpixel_note_mode, vs_cull_mode)
 }
 
 #[cfg(test)]
