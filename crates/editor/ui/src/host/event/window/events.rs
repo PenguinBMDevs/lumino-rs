@@ -22,9 +22,9 @@ impl Host {
             // 失焦时 IME 状态可能收不到 Disabled（系统直接切走焦点），主动复位，
             // 否则回到窗口后裸字母快捷键会一直失效。
             self.ime_active = false;
-            // 失焦时 Shift 的 Released 也可能收不到：主工具与工具栏都不能残留约束态。
-            self.root.editor.set_shift_pressed(false);
-            self.root.toolbar.shift_pressed = false;
+            // 失焦时 Ctrl / Shift 的 Released 都可能收不到：主工具与工具栏都不能残留约束态。
+            // 画布侧由 dispatch_canvas_focus_lost 清 state，窗口侧由 Root 清 Editor/Toolbar。
+            self.root.clear_modifiers_on_focus_lost();
             self.dispatch_canvas_focus_lost();
         }
         // 重新获得焦点后的光标由 `egui-winit` 自己处理：指针离开窗口时它会丢弃
