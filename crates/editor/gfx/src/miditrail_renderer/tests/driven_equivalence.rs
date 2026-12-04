@@ -18,6 +18,9 @@ mod fused_scan;
 mod pixels;
 mod preview;
 
+/// 一帧「渲染 / 回读」两个 encoder 的标签（仅供 GPU 调试抓帧，不影响输出）。
+pub(crate) type FrameLabels = (&'static str, &'static str);
+
 /// 高密度合成场景：128 键全覆盖、起始交错（active/未开始/已结束混合）、
 ///
 /// 同键叠音（稳定性）与黑白键重叠（覆盖序），复刻真机 dense 帧的特征。

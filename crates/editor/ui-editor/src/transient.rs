@@ -9,6 +9,7 @@ use lumino_editor_state::DragState;
 use lumino_ui_core::geom::Point;
 
 use crate::RemoteSelectionSet;
+use crate::note_ops::selection_remap::MAX_CAPTURE_ENTRIES;
 
 /// 协作 / 拖拽的瞬时状态。
 #[derive(Debug, Default)]
@@ -85,14 +86,30 @@ impl EditorTransient {
         local_timestamp: u64,
         notes: &[(usize, f32, u16, f32)],
     ) -> bool {
+        if notes.len() > MAX_CAPTURE_ENTRIES {
+            tracing::warn!(
+                "本地选择指纹 {} 条超过上限 {}，本次降级为不锁定",
+                notes.len(),
+                MAX_CAPTURE_ENTRIES
+            );
+            return false;
+        }
         let now = now_ms();
-        for sel in self.remote_selections.values() {
+        for (user_id, sel) in &self.remote_selections {
             // 过期检查：远端选择超过 5 秒未更新视为失效（用户已释放或网络断开）
             if now.saturating_sub(sel.timestamp) > 5_000 {
                 continue;
             }
             if sel.timestamp >= local_timestamp {
                 continue; // 远端不更早，不锁定（平局本地赢）
+            }
+            if sel.fingerprints.len() > MAX_CAPTURE_ENTRIES {
+                tracing::warn!(
+                    "远端 {user_id} 的选择指纹 {} 条超过上限 {}，跳过该远端的冲突判定",
+                    sel.fingerprints.len(),
+                    MAX_CAPTURE_ENTRIES
+                );
+                continue;
             }
             for (rtrack, rtick, rkey, rlen) in &sel.fingerprints {
                 for (track, tick, key, len) in notes {
@@ -165,4 +182,40 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conflict_scan_rejects_oversized_local_fingerprints() {
+        let transient = EditorTransient::default();
+        let notes = vec![(0usize, 0.0f32, 60u16, 1.0f32); MAX_CAPTURE_ENTRIES + 1];
+
+        assert!(
+            !transient.is_locked_by_other(1, &notes),
+            "超过上限应降级为不锁定，不能进入 O(远端 × 本地) 双层循环"
+        );
+    }
+
+    #[test]
+    fn conflict_scan_still_locks_normal_selection() {
+        let mut transient = EditorTransient::default();
+        let now = now_ms();
+        transient.remote_selections.insert(
+            "peer".to_string(),
+            RemoteSelectionSet {
+                timestamp: now,
+                fingerprints: vec![(0, 100.0, 60, 50.0)],
+                color: "#fff".to_string(),
+            },
+        );
+        let notes = vec![(0usize, 120.0f32, 60u16, 10.0f32)];
+
+        assert!(
+            transient.is_locked_by_other(now + 1, &notes),
+            "正常规模的先选远端仍应锁定重叠音符"
+        );
+    }
 }

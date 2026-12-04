@@ -440,6 +440,7 @@ mod draw_settings_panel;
 mod draw_thickness_entry;
 mod echo_cave;
 mod fill_division_panel;
+mod focus;
 mod port;
 mod port_soundfonts;
 mod sidebar;

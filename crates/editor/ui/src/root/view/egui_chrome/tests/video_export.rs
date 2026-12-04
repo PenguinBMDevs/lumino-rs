@@ -409,6 +409,11 @@ fn counter_and_data_curve_actions_map_to_messages() {
     let mut root = root();
     root.state.video_export_dialog.basic.render_mode = "计数器".to_owned();
 
+    assert_counter_actions(&mut root);
+    assert_data_curve_actions(&mut root);
+    assert_invalid_video_actions(&mut root);
+}
+fn assert_counter_actions(root: &mut Root) {
     assert!(matches!(
         root.video_export_action_message(&EguiAction::Pick { id: 103.into(), index: 1 }),
         Some(Message::VideoExport(Prod::CounterFontModeChanged(v))) if v == "系统字体"
@@ -462,7 +467,9 @@ fn counter_and_data_curve_actions_map_to_messages() {
         root.video_export_action_message(&EguiAction::Button { id: 106.into() }),
         Some(Message::VideoExport(Prod::CounterBrowseFont))
     ));
+}
 
+fn assert_data_curve_actions(root: &mut Root) {
     // 数据曲线。
     assert!(matches!(
         root.video_export_action_message(&EguiAction::Pick { id: 200.into(), index: 1 }),
@@ -501,7 +508,9 @@ fn counter_and_data_curve_actions_map_to_messages() {
         root.video_export_action_message(&EguiAction::Button { id: 220.into() }),
         Some(Message::VideoExport(Prod::DataCurveBrowseFont))
     ));
+}
 
+fn assert_invalid_video_actions(root: &mut Root) {
     // 越界 / 未知 id 一律拒绝。
     assert!(
         root.video_export_action_message(&EguiAction::Pick {

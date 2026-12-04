@@ -39,6 +39,18 @@ impl Root {
         true
     }
 
+    /// 窗口失焦：清掉可能收不到 Released 的 Ctrl / Shift。
+    ///
+    /// Ctrl 的窗口通道可能因焦点丢失收不到 `CtrlKeyChanged(false)`；画布通道由
+    /// `dispatch_canvas_focus_lost` 清空。两处一起清，避免下一次按下时
+    /// `ctrl || self.ctrl_pressed()` 把旧状态粘住。
+    pub(crate) fn clear_modifiers_on_focus_lost(&mut self) {
+        self.toolbar.ctrl_pressed = false;
+        self.toolbar.shift_pressed = false;
+        self.editor.set_ctrl_pressed(false);
+        self.editor.set_shift_pressed(false);
+    }
+
     /// 力度面板高度
     pub(super) fn velocity_height(&mut self, height: f32) -> bool {
         self.visual.velocity_panel_height = height;

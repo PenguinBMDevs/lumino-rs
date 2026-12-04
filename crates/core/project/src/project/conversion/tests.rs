@@ -268,11 +268,9 @@ fn test_from_midi_document_same_key_adjacent_notes() {
     assert_eq!(sorted[1].end_tick, 960);
 }
 
-/// 空白音轨回归：无音符的音轨必须被保存与加载（不再因 track_notes 为空被跳过）。
-/// 同时验证隐藏/静音等音轨状态在保存→加载往返后保留。
-#[test]
-fn test_blank_track_preserved_roundtrip() {
-    let doc = MidiDocument {
+/// 空白音轨回归用的三轨文档：0 有音符，1/2 空白，并带隐藏/静音/solo 状态。
+fn blank_track_document() -> MidiDocument {
+    MidiDocument {
         notes: vec![
             // track 0：有音符
             lumino_midi_model::ChunkedList::from_sorted(vec![NoteEvent::new(0, 480, 60, 100, 0)]),
@@ -306,7 +304,14 @@ fn test_blank_track_preserved_roundtrip() {
         division: 480,
         track_ports: vec![],
         track_max_end_ticks: vec![],
-    };
+    }
+}
+
+/// 空白音轨回归：无音符的音轨必须被保存与加载（不再因 track_notes 为空被跳过）。
+/// 同时验证隐藏/静音等音轨状态在保存→加载往返后保留。
+#[test]
+fn test_blank_track_preserved_roundtrip() {
+    let doc = blank_track_document();
 
     // from_midi_document：3 条音轨都应保留（含 2 条空白）
     let project = LuminoProject::from_midi_document(&doc);

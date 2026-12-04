@@ -6,6 +6,14 @@
 use super::super::*;
 use std::path::Path;
 
+/// 控制面板标签行（row 2）的 13 个字段标签。
+const CONTROL_LABELS: [&str; 13] = [
+    "PC", "VOL", "EXP", "PAN", "P.BEND", "P.RANGE", "MOD", "HOLD", "CUT", "RESO", "ATT", "DEC",
+    "REL",
+];
+/// 控制面板 13 个字段的起始列（键盘条右侧，同行横向对齐）。
+const FIELD_COLS: [usize; 13] = [71, 76, 81, 86, 91, 99, 107, 112, 117, 122, 127, 132, 137];
+
 fn set(grid: &mut [CellGpu], row: usize, col: usize, ch: char, fg: u32, bg: u32) {
     let idx = row * GRID_COLS + col;
     grid[idx] = CellGpu {
@@ -16,89 +24,75 @@ fn set(grid: &mut [CellGpu], row: usize, col: usize, ch: char, fg: u32, bg: u32)
     };
 }
 
-#[test]
-fn test_gpu_renders_preview_png() {
-    let (device, queue) = crate::test_gpu::shared_device();
+/// 从 `(row, col)` 起横向写一串字符。
+fn put_str(grid: &mut [CellGpu], row: usize, col: usize, text: &str, fg: u32, bg: u32) {
+    for (i, c) in text.chars().enumerate() {
+        set(grid, row, col + i, c, fg, bg);
+    }
+}
 
-    // 输出帧 1480×800，单元 10×20（与 CPU 预览一致）
-    let cell_w = 10u32;
-    let cell_h = 20u32;
-    let width = (GRID_COLS as u32) * cell_w;
-    let height = (GRID_ROWS as u32) * cell_h;
-    let mut renderer = MidiconsoleRenderer::new(&device, &queue, width, height);
+/// 预览配色（暗底亮字 + 暖色高亮，与 CPU 预览一致）。
+struct PreviewPalette {
+    bg_dark: u32,
+    fg_light: u32,
+    key_black: u32,
+    key_white: u32,
+    warm: u32,
+}
 
-    let bg_dark: u32 = pack_rgb(12, 12, 14);
-    let fg_light: u32 = pack_rgb(205, 205, 185);
-    let key_black: u32 = pack_rgb(72, 76, 92);
-    let key_white: u32 = pack_rgb(104, 110, 126);
-    let warm: u32 = pack_rgb(90, 200, 255);
+impl PreviewPalette {
+    fn new() -> Self {
+        Self {
+            bg_dark: pack_rgb(12, 12, 14),
+            fg_light: pack_rgb(205, 205, 185),
+            key_black: pack_rgb(72, 76, 92),
+            key_white: pack_rgb(104, 110, 126),
+            warm: pack_rgb(90, 200, 255),
+        }
+    }
+}
 
-    let mut grid = vec![
-        CellGpu {
-            ch: 32,
-            fg: 0,
-            bg: bg_dark,
-            _pad: 0
+/// 画一行的键盘条：左侧通道标签 + 64 个半块字符（按 `lit` 点亮）。
+fn draw_keyboard_row(
+    grid: &mut [CellGpu],
+    row: usize,
+    label: &str,
+    lit: &[usize],
+    palette: &PreviewPalette,
+) {
+    put_str(grid, row, 1, label, palette.fg_light, palette.bg_dark);
+    let is_black =
+        |k: usize| k % 12 == 1 || k % 12 == 3 || k % 12 == 6 || k % 12 == 8 || k % 12 == 10;
+    for i in 0..64usize {
+        let k0 = i * 2;
+        let k1 = i * 2 + 1;
+        let col0 = if lit.contains(&k0) {
+            palette.warm
+        } else if is_black(k0) {
+            palette.key_black
+        } else {
+            palette.key_white
         };
-        GRID_COLS * GRID_ROWS
-    ];
+        let col1 = if lit.contains(&k1) {
+            palette.warm
+        } else if is_black(k1) {
+            palette.key_black
+        } else {
+            palette.key_white
+        };
+        set(grid, row, 5 + i, '\u{258C}', col0, col1);
+    }
+}
 
-    // 表头
-    let header = "LUMINO MIDICONSOLE";
-    for (i, c) in header.chars().enumerate() {
-        set(&mut grid, 0, 1 + i, c, fg_light, bg_dark);
+/// 控制面板标签行（row 2），位于键盘条右侧（同行横向对齐）。
+fn fill_control_labels(grid: &mut [CellGpu], palette: &PreviewPalette) {
+    for (label, col) in CONTROL_LABELS.iter().zip(FIELD_COLS) {
+        put_str(grid, 2, col, label, palette.fg_light, palette.bg_dark);
     }
-    for (i, c) in "> PLAYING".chars().enumerate() {
-        set(&mut grid, 0, GRID_COLS - 10 + i, c, warm, bg_dark);
-    }
-    // 状态行
-    let stats = "SPD 1.00x  BPM 120.0  4/4  TPQ 480  TICK 0  NOTES 128  EVENTS 64";
-    for (i, c) in stats.chars().enumerate() {
-        set(&mut grid, 1, 1 + i, c, fg_light, bg_dark);
-    }
+}
 
-    // 控制面板标签行（row 2），位于键盘条右侧（同行横向对齐）
-    let labels = [
-        "PC", "VOL", "EXP", "PAN", "P.BEND", "P.RANGE", "MOD", "HOLD", "CUT", "RESO", "ATT", "DEC",
-        "REL",
-    ];
-    let field_cols = [
-        71usize, 76, 81, 86, 91, 99, 107, 112, 117, 122, 127, 132, 137,
-    ];
-    for f in 0..13usize {
-        for (i, c) in labels[f].chars().enumerate() {
-            set(&mut grid, 2, field_cols[f] + i, c, fg_light, bg_dark);
-        }
-    }
-
-    // 每通道：键盘条（左，cols 5..68）+ 控制数据（右，col 71+）在同一行，横向对齐；
-    // 与 CPU 端 render() 的「数据在键盘右侧、同行横向对齐」布局一致
-    let draw_kb = |grid: &mut [CellGpu], row: usize, label: &str, lit: &[usize]| {
-        for (i, c) in label.chars().enumerate() {
-            set(grid, row, 1 + i, c, fg_light, bg_dark);
-        }
-        for i in 0..64usize {
-            let k0 = i * 2;
-            let k1 = i * 2 + 1;
-            let is_black =
-                |k: usize| k % 12 == 1 || k % 12 == 3 || k % 12 == 6 || k % 12 == 8 || k % 12 == 10;
-            let col0 = if lit.contains(&k0) {
-                warm
-            } else if is_black(k0) {
-                key_black
-            } else {
-                key_white
-            };
-            let col1 = if lit.contains(&k1) {
-                warm
-            } else if is_black(k1) {
-                key_black
-            } else {
-                key_white
-            };
-            set(grid, row, 5 + i, '\u{258C}', col0, col1);
-        }
-    };
+/// 16 个通道行：右侧控制数据 + 左侧键盘条（同一行横向对齐）。
+fn fill_channel_rows(grid: &mut [CellGpu], palette: &PreviewPalette) {
     for ch in 0..16usize {
         let kb_row = 3 + ch * 2;
         // 数据（与键盘同行，右侧 col 71+）
@@ -117,24 +111,52 @@ fn test_gpu_renders_preview_png() {
             format!("{:>3}", 20 + ch),
             format!("{:>3}", 30),
         ];
-        for f in 0..13usize {
-            for (i, c) in vals[f].chars().enumerate() {
-                set(&mut grid, kb_row, field_cols[f] + i, c, fg_light, bg_dark);
-            }
+        for (val, col) in vals.iter().zip(FIELD_COLS) {
+            put_str(grid, kb_row, col, val, palette.fg_light, palette.bg_dark);
         }
         // 键盘
         let lit_keys: Vec<usize> = (0..128usize)
             .filter(|k| (k % 12 == ch % 12) || (k % 13 == (ch + 3) % 13))
             .collect();
         let label = format!("CH{:02}", ch + 1);
-        draw_kb(&mut grid, kb_row, &label, &lit_keys);
+        draw_keyboard_row(grid, kb_row, &label, &lit_keys, palette);
     }
+}
+
+/// 构建预览网格：表头 + 状态行 + 控制标签 + 16 通道行 + ALL 行 + 底部亮条。
+fn build_preview_grid(palette: &PreviewPalette) -> Vec<CellGpu> {
+    let mut grid = vec![
+        CellGpu {
+            ch: 32,
+            fg: 0,
+            bg: palette.bg_dark,
+            _pad: 0
+        };
+        GRID_COLS * GRID_ROWS
+    ];
+    let (fg_light, bg_dark, warm) = (palette.fg_light, palette.bg_dark, palette.warm);
+
+    // 表头
+    let header = "LUMINO MIDICONSOLE";
+    put_str(&mut grid, 0, 1, header, fg_light, bg_dark);
+    put_str(&mut grid, 0, GRID_COLS - 10, "> PLAYING", warm, bg_dark);
+    // 状态行
+    let stats = "SPD 1.00x  BPM 120.0  4/4  TPQ 480  TICK 0  NOTES 128  EVENTS 64";
+    put_str(&mut grid, 1, 1, stats, fg_light, bg_dark);
+
+    // 控制面板标签行（row 2），位于键盘条右侧（同行横向对齐）
+    fill_control_labels(&mut grid, palette);
+
+    // 每通道：键盘条（左，cols 5..68）+ 控制数据（右，col 71+）在同一行，横向对齐；
+    // 与 CPU 端 render() 的「数据在键盘右侧、同行横向对齐」布局一致
+    fill_channel_rows(&mut grid, palette);
     // ALL 合并键盘条（row 35，仅键盘）
-    draw_kb(
+    draw_keyboard_row(
         &mut grid,
         3 + 16 * 2,
         "ALL",
         &[0, 12, 24, 36, 48, 60, 72, 84, 96, 108, 120],
+        palette,
     );
 
     // 保证可见性：底部整行用亮色背景填充（即便字体缺失也不会全黑）
@@ -142,12 +164,11 @@ fn test_gpu_renders_preview_png() {
     for c in 0..GRID_COLS {
         set(&mut grid, GRID_ROWS - 1, c, ' ', fg_light, bg_bright);
     }
+    grid
+}
 
-    let rgba = renderer
-        .render_to_rgba(&device, &queue, &grid, 40)
-        .expect("GPU 读回应成功");
-
-    // 统计非黑像素 / 明亮字形像素 / 底部亮条背景像素
+/// 统计非黑像素 / 明亮字形像素 / 底部亮条背景像素。
+fn count_preview_pixels(rgba: &[u8]) -> (usize, usize, usize) {
     let mut non_black = 0usize;
     let mut bright = 0usize;
     let mut bar_color = 0usize;
@@ -165,6 +186,39 @@ fn test_gpu_renders_preview_png() {
             bar_color += 1;
         }
     }
+    (non_black, bright, bar_color)
+}
+
+/// 写 8bit RGBA PNG。
+fn write_preview_png(path: &Path, width: u32, height: u32, rgba: &[u8]) {
+    let file = std::fs::File::create(path).expect("创建预览 PNG 失败");
+    let mut enc = png::Encoder::new(file, width, height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().expect("写 PNG 头失败");
+    writer.write_image_data(rgba).expect("写 PNG 像素失败");
+}
+
+#[test]
+fn test_gpu_renders_preview_png() {
+    let (device, queue) = crate::test_gpu::shared_device();
+
+    // 输出帧 1480×800，单元 10×20（与 CPU 预览一致）
+    let cell_w = 10u32;
+    let cell_h = 20u32;
+    let width = (GRID_COLS as u32) * cell_w;
+    let height = (GRID_ROWS as u32) * cell_h;
+    let mut renderer = MidiconsoleRenderer::new(&device, &queue, width, height);
+
+    let palette = PreviewPalette::new();
+    let grid = build_preview_grid(&palette);
+
+    let rgba = renderer
+        .render_to_rgba(&device, &queue, &grid, 40)
+        .expect("GPU 读回应成功");
+
+    // 统计非黑像素 / 明亮字形像素 / 底部亮条背景像素
+    let (non_black, bright, bar_color) = count_preview_pixels(&rgba);
     assert!(
         non_black > 1000,
         "GPU 渲染应包含大量可见像素，但仅 {non_black} 个非黑像素"
@@ -182,12 +236,7 @@ fn test_gpu_renders_preview_png() {
     let out_dir = Path::new("target");
     std::fs::create_dir_all(out_dir).expect("创建 target 目录失败");
     let path = out_dir.join("midiconsole_gpu_preview.png");
-    let file = std::fs::File::create(&path).expect("创建预览 PNG 失败");
-    let mut enc = png::Encoder::new(file, width, height);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    let mut writer = enc.write_header().expect("写 PNG 头失败");
-    writer.write_image_data(&rgba).expect("写 PNG 像素失败");
+    write_preview_png(&path, width, height, &rgba);
     eprintln!(
         "已写入 GPU 渲染预览: {}（{}×{}，非黑像素 {non_black}）",
         path.display(),

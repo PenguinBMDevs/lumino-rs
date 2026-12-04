@@ -417,19 +417,7 @@ impl Host {
     }
 
     /// 获取当前项目设置数据（用于填充工程设置对话框）
-    #[allow(clippy::type_complexity)]
-    pub fn get_project_settings_data(
-        &self,
-    ) -> (
-        String,
-        String,
-        String,
-        String,
-        String,
-        f64,
-        Vec<(u32, u8, u8)>,
-        bool,
-    ) {
+    pub fn get_project_settings_data(&self) -> crate::root::ProjectSettingsSnapshot {
         self.root.get_project_settings_data()
     }
 

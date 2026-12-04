@@ -17,7 +17,7 @@ pub mod project_settings;
 pub mod save_confirm;
 pub mod settings;
 
-pub use project_settings::ProjectSettingsDialogData;
+pub use project_settings::{ProjectSettingsDialogData, ProjectSettingsSnapshot};
 
 impl Root {
     /// 设置菜单打开状态（菜单打开时不渲染预览音符）

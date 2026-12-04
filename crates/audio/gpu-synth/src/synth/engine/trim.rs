@@ -39,6 +39,32 @@ impl GpuSynth {
         self.spawn_budget.fill(0);
         // Exclusive classes resolved once per block.
         self.trim_exclusive();
+        // Per-(port, key) polyphony trim; rationale on
+        // `trim_keys_over_threshold` below.
+        self.trim_keys_over_threshold();
+        // Rebuild the active-note counts exactly (trims may have released
+        // sustained groups; the in-block counters are stale).
+        self.rebuild_active_note_counts();
+
+        // Drop voices that ended (state refreshed by the previous readback)
+        // and rebuild the per-key index before borrowing the GPU device.
+        self.retain_voices(|v| v.state.ended == 0);
+
+        // Global voice cap and upload-capacity fallback; both keep their
+        // original `max_voices != 0` guard and per-block semantics.
+        let fade_len = fade_frames(self.config.sample_rate);
+        self.apply_global_voice_cap(fade_len);
+        self.enforce_upload_capacity(fade_len);
+        self.retain_voices(|v| v.state.ended == 0);
+
+        self.rebuild_key_voices();
+    }
+
+    /// 每 (port, key) 复音裁剪（REND-002 #87 / REND-008 #94 / REND-011 #105 语义）。
+    ///
+    /// 阈值含迟滞余量；超阈值时委托 `trim_port_key_voices`，后者按组淡出并
+    /// 扣减 `trim_fade_budget`。桶的遍历顺序保持原 `HashMap` 行为。
+    fn trim_keys_over_threshold(&mut self) {
         // Per-(port, key) polyphony trim (REND-002 #87 / REND-008 #94 /
         // REND-011 #105 semantics): the cap is shared by the whole port
         // (across its 16 channels) and counts EVERY sounding note group of
@@ -78,6 +104,10 @@ impl GpuSynth {
                 self.trim_port_key_voices(port, key, &positions, per_key_limit);
             }
         }
+    }
+
+    /// 精确重建活跃音符计数（裁剪可能已释放持续组，块内计数器已过期）。
+    fn rebuild_active_note_counts(&mut self) {
         // Rebuild the active-note counts exactly (trims may have released
         // sustained groups; the in-block counters are stale).
         self.active_notes.fill(0);
@@ -87,10 +117,13 @@ impl GpuSynth {
                 *slot = slot.saturating_add(1);
             }
         }
+    }
 
-        // Drop voices that ended (state refreshed by the previous readback)
-        // and rebuild the per-key index before borrowing the GPU device.
-        self.retain_voices(|v| v.state.ended == 0);
+    /// 全局声部上限裁剪（每块一次；物理池是硬上限，必须收敛）。
+    ///
+    /// 只处理有限池；`max_voices != 0` 的既有判断保留在方法内，调用方不再包
+    /// 条件，避免同一 guard 在三处判断。
+    fn apply_global_voice_cap(&mut self, fade_len: u64) {
         // Global voice cap (once per block, not per note-on): the physical
         // GPU pool (`max_voices + max_voices/FADE_SLOTS_FRACTION`) is the
         // hard limit - a pathological MIDI (black-MIDI note storms) would
@@ -110,7 +143,6 @@ impl GpuSynth {
         // from `trim_fade_budget`: the global cap is a physical safety limit
         // and must still converge; the fade-slot bound below keeps the
         // hard-kill escape hatch for truly overloaded pools.
-        let fade_len = fade_frames(self.config.sample_rate);
         if self.config.max_voices != 0 {
             let pool = self.config.max_voices + self.config.max_voices / FADE_SLOTS_FRACTION;
             if self.voices.len() > pool {
@@ -180,7 +212,13 @@ impl GpuSynth {
                 // `ended` and the next block's readback prunes them).
             }
         }
+    }
 
+    /// 上传容量兜底：物理池仍不够时结束淡出声部（避免 wgpu 越界）。
+    ///
+    /// 必须在 `apply_global_voice_cap` 之后、第二次 `retain_voices` 之前：
+    /// `alive` 必须看到 cap 刚标记的 `ended`，否则会重复杀声部。
+    fn enforce_upload_capacity(&mut self, fade_len: u64) {
         // Upload-capacity fallback: the physical pool buffers cannot hold
         // more than `pool` voices, and fading voices legitimately keep
         // occupying slots until their 5 ms fade completes. If the total
@@ -243,9 +281,6 @@ impl GpuSynth {
                 }
             }
         }
-        self.retain_voices(|v| v.state.ended == 0);
-
-        self.rebuild_key_voices();
     }
 
     /// 端口级每键裁剪（REND-002 #87 / #94 / #105；REND-015 #115 限流）。

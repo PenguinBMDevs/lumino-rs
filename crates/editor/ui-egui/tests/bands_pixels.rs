@@ -243,7 +243,11 @@ fn bands_match_legacy_geometry() {
         .expect("测试目录必须有工作区根")
         .join("target/bands-debug.png");
     bands.save(&debug_path).expect("写入 band 调试图失败");
-
+    assert_chrome_bands(&bands, &baseline);
+    assert_sidebar_bands(&bands, &baseline);
+    assert_canvas_bands(&bands, &baseline);
+}
+fn assert_chrome_bands(bands: &RgbaImage, baseline: &RgbaImage) {
     // 底色必须逐字节一致：band 是不透明覆盖层，色差会造成整条可见接缝。
     let titlebar_pixel = bands.get_pixel(800, 15).0;
     assert_eq!(
@@ -262,18 +266,18 @@ fn bands_match_legacy_geometry() {
     // CJK 文本块按「文本块」比较（merge_runs 6）：macOS 走系统字体（CoreText），
     // 字间 1px 列的 AA 亮度可能低于墨点阈值，标签会裂成单字两段——2026-11-15
     // CI 实测。菜单组间 ≥14px，merge 不会跨标签桥接。
-    let bands_titlebar = merge_runs(&ink_runs(&bands, 2, 28, 0, 340, TITLEBAR_BG), 6);
-    let legacy = merge_runs(&ink_runs(&baseline, 2, 28, 0, 340, TITLEBAR_BG), 6);
+    let bands_titlebar = merge_runs(&ink_runs(bands, 2, 28, 0, 340, TITLEBAR_BG), 6);
+    let legacy = merge_runs(&ink_runs(baseline, 2, 28, 0, 340, TITLEBAR_BG), 6);
     assert_runs_close(&bands_titlebar, &legacy, "标题栏");
 
     // 状态栏左侧描述文本（同为 CJK，同 merge 规则）。
-    let bands_left = merge_runs(&ink_runs(&bands, 982, 997, 0, 120, STATUSBAR_BG), 6);
-    let legacy = merge_runs(&ink_runs(&baseline, 982, 997, 0, 120, STATUSBAR_BG), 6);
+    let bands_left = merge_runs(&ink_runs(bands, 982, 997, 0, 120, STATUSBAR_BG), 6);
+    let legacy = merge_runs(&ink_runs(baseline, 982, 997, 0, 120, STATUSBAR_BG), 6);
     assert_runs_close(&bands_left, &legacy, "状态栏左侧");
 
     // 状态栏右侧 CPU / MEM / FPS 指标组：字形切分不同，按文本块比较。
-    let bands_right = merge_runs(&ink_runs(&bands, 982, 997, 1330, 1599, STATUSBAR_BG), 6);
-    let legacy = merge_runs(&ink_runs(&baseline, 982, 997, 1330, 1599, STATUSBAR_BG), 6);
+    let bands_right = merge_runs(&ink_runs(bands, 982, 997, 1330, 1599, STATUSBAR_BG), 6);
+    let legacy = merge_runs(&ink_runs(baseline, 982, 997, 1330, 1599, STATUSBAR_BG), 6);
     assert_runs_close(&bands_right, &legacy, "状态栏指标");
 
     // 工具栏 band：必须从左侧栏右缘 248 开始，不覆盖路由栏。
@@ -287,8 +291,8 @@ fn bands_match_legacy_geometry() {
         &[0x2A, 0x2F, 0x47],
         "工具栏 band 左边界应为左侧栏宽度 248"
     );
-    let bands_toolbar = ink_runs(&bands, 38, 88, 248, 1599, [0x2A, 0x2F, 0x47]);
-    let legacy = ink_runs(&baseline, 38, 88, 248, 1599, [0x2A, 0x2F, 0x47]);
+    let bands_toolbar = ink_runs(bands, 38, 88, 248, 1599, [0x2A, 0x2F, 0x47]);
+    let legacy = ink_runs(baseline, 38, 88, 248, 1599, [0x2A, 0x2F, 0x47]);
     assert_runs_close(&bands_toolbar, &legacy, "工具栏");
 
     // 左侧栏 band：标题栏下沿到状态栏上沿，宽 48（路由栏）+ 200（面板）。
@@ -312,7 +316,9 @@ fn bands_match_legacy_geometry() {
         &STATUSBAR_BG,
         "左侧栏不得覆盖状态栏"
     );
+}
 
+fn assert_sidebar_bands(bands: &RgbaImage, baseline: &RgbaImage) {
     // 音轨面板：行宽 = 内容宽 - 左右 8px（滚动条不占布局宽度），
     // 行高 36（14px 文本行高 18 + 行内边距 8 + 按钮内边距 10）。
     assert_eq!(
@@ -337,15 +343,15 @@ fn bands_match_legacy_geometry() {
     );
 
     // 路由栏图标列与音轨行文本：墨迹区间与 legacy 基线一致。
-    let bands_route = ink_runs(&bands, 38, 960, 2, 47, [0x33, 0x39, 0x57]);
-    let legacy = ink_runs(&baseline, 38, 960, 2, 47, [0x33, 0x39, 0x57]);
+    let bands_route = ink_runs(bands, 38, 960, 2, 47, [0x33, 0x39, 0x57]);
+    let legacy = ink_runs(baseline, 38, 960, 2, 47, [0x33, 0x39, 0x57]);
     assert_runs_close(&bands_route, &legacy, "路由栏图标");
 
     // 添加音轨行：行内容当前为拉丁文，但 merge 对布局确定的元素是恒等操作，
     // 一并套 CJK 同款规则，防后续行内容改中文后在 macOS 复发单字分裂。
-    let bands_add = merge_runs(&ink_runs(&bands, 139, 152, 60, 240, [0x24, 0x28, 0x3B]), 6);
+    let bands_add = merge_runs(&ink_runs(bands, 139, 152, 60, 240, [0x24, 0x28, 0x3B]), 6);
     let legacy = merge_runs(
-        &ink_runs(&baseline, 139, 152, 60, 240, [0x24, 0x28, 0x3B]),
+        &ink_runs(baseline, 139, 152, 60, 240, [0x24, 0x28, 0x3B]),
         6,
     );
     assert_runs_close(&bands_add, &legacy, "添加音轨行");
@@ -378,10 +384,12 @@ fn bands_match_legacy_geometry() {
     );
 
     // 三个图标（20×20）在 48×48 按钮内居中，按钮间 2px 间距。
-    let bands_icons = ink_row_runs(&bands, 1552, 1599, 100, 260, [0x33, 0x39, 0x57]);
-    let legacy = ink_row_runs(&baseline, 1552, 1599, 100, 260, [0x33, 0x39, 0x57]);
+    let bands_icons = ink_row_runs(bands, 1552, 1599, 100, 260, [0x33, 0x39, 0x57]);
+    let legacy = ink_row_runs(baseline, 1552, 1599, 100, 260, [0x33, 0x39, 0x57]);
     assert_runs_close(&bands_icons, &legacy, "右侧栏图标行");
+}
 
+fn assert_canvas_bands(bands: &RgbaImage, baseline: &RgbaImage) {
     // 钢琴卷帘骨架：键盘列 / 标尺 / 滚动条，网格区域必须保持透明（下层是 wgpu）。
     assert_eq!(
         bands.get_pixel(800, 500).0[3],
@@ -408,15 +416,15 @@ fn bands_match_legacy_geometry() {
         &[0x24, 0x28, 0x3B],
         "标尺底色应为 `background.base`"
     );
-    let bands_keys = merge_runs(&ink_runs(&bands, 127, 145, 250, 366, [0x2A, 0x2F, 0x47]), 4);
+    let bands_keys = merge_runs(&ink_runs(bands, 127, 145, 250, 366, [0x2A, 0x2F, 0x47]), 4);
     let legacy = merge_runs(
-        &ink_runs(&baseline, 127, 145, 250, 366, [0x2A, 0x2F, 0x47]),
+        &ink_runs(baseline, 127, 145, 250, 366, [0x2A, 0x2F, 0x47]),
         4,
     );
     assert_runs_close(&bands_keys, &legacy, "键盘首键音名");
 
-    let bands_ruler = ink_runs(&bands, 104, 124, 372, 700, [0x24, 0x28, 0x3B]);
-    let legacy = ink_runs(&baseline, 104, 124, 372, 700, [0x24, 0x28, 0x3B]);
+    let bands_ruler = ink_runs(bands, 104, 124, 372, 700, [0x24, 0x28, 0x3B]);
+    let legacy = ink_runs(baseline, 104, 124, 372, 700, [0x24, 0x28, 0x3B]);
     assert_runs_close(&bands_ruler, &legacy, "标尺小节号");
 
     // 滚动条：垂直滑块 104..381、水平滑块 250..271（legacy 基线）。
@@ -435,7 +443,7 @@ fn bands_match_legacy_geometry() {
         &[0x39, 0x40, 0x63],
         "水平滚动条滑块应为 `background.weak`"
     );
-    let bands_vthumb = ink_row_runs(&bands, 1532, 1551, 100, 980, [0x44, 0x4D, 0x79]);
-    let legacy = ink_row_runs(&baseline, 1532, 1551, 100, 980, [0x44, 0x4D, 0x79]);
+    let bands_vthumb = ink_row_runs(bands, 1532, 1551, 100, 980, [0x44, 0x4D, 0x79]);
+    let legacy = ink_row_runs(baseline, 1532, 1551, 100, 980, [0x44, 0x4D, 0x79]);
     assert_runs_close(&bands_vthumb, &legacy, "垂直滚动条滑块");
 }

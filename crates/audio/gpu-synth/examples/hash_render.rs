@@ -11,6 +11,8 @@
 //!   --json <out.json> 落盘机器可读指标（供 lgs_ab.py / CI 汇总）
 //!   --prewarm         渲染前调用 prewarm_midi_file（覆盖实时预热路径）
 //!   --no-effects      关闭音源滤波（REF-LGS-005 的未滤波验收路径）
+//!   --max-voices N    全局声部上限（默认 0 = 无限）
+//!   --max-voices-per-key N  每 (port,key) 声部上限（默认 0 = 无限；生产默认 4）
 //!   --sf-stats        只打印音色库采样峰值/越界统计后退出（REF-LGS-007）
 //!   --load-twice      再加载一次音色库并打印 fresh/cached 耗时（REF-LGS-014）
 //!
@@ -84,7 +86,8 @@ fn usage() -> ! {
     eprintln!(
         "用法: hash_render <midi> <sf2> <frames> <block> \
          [--channels N | --auto-channels] [--raw out.f32] [--wav out.wav] \
-         [--json out.json] [--prewarm] [--no-effects] [--max-voices N]"
+         [--json out.json] [--prewarm] [--no-effects] [--max-voices N] \
+         [--max-voices-per-key N]"
     );
     std::process::exit(2);
 }
@@ -103,6 +106,7 @@ struct Cli<'a> {
     prewarm: bool,
     no_effects: bool,
     max_voices: usize,
+    max_voices_per_key: usize,
     sinc: bool,
     sf_stats: bool,
     load_twice: bool,
@@ -161,6 +165,7 @@ fn parse_args(args: &[String]) -> Cli<'_> {
         prewarm: false,
         no_effects: false,
         max_voices: 0,
+        max_voices_per_key: 0,
         sinc: false,
         sf_stats: false,
         load_twice: false,
@@ -198,6 +203,11 @@ fn parse_args(args: &[String]) -> Cli<'_> {
             }
             "--max-voices" if i + 1 < args.len() => {
                 cli.max_voices = args[i + 1].parse().expect("--max-voices 应为整数");
+                i += 2;
+            }
+            "--max-voices-per-key" if i + 1 < args.len() => {
+                cli.max_voices_per_key =
+                    args[i + 1].parse().expect("--max-voices-per-key 应为整数");
                 i += 2;
             }
             "--sinc" => {
@@ -263,6 +273,7 @@ fn print_sf_stats(sf2: &str, no_effects: bool, sample_rate: u32) {
 fn build_config(
     block: usize,
     max_voices: usize,
+    max_voices_per_key: usize,
     midi_channels: usize,
     no_effects: bool,
     sinc: bool,
@@ -272,7 +283,7 @@ fn build_config(
         sample_rate,
         block_size: block,
         max_voices,
-        max_voices_per_key: 0,
+        max_voices_per_key,
         midi_channels,
         show_progress: false,
         use_effects: !no_effects,
@@ -301,6 +312,7 @@ fn prepare_config(cli: &Cli<'_>, sample_rate: u32) -> (SynthConfig, u8, usize) {
     let config = build_config(
         cli.block,
         cli.max_voices,
+        cli.max_voices_per_key,
         midi_channels,
         cli.no_effects,
         cli.sinc,

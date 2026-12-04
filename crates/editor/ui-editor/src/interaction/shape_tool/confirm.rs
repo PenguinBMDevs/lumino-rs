@@ -21,7 +21,7 @@
 //!
 //! 从 `shape_tool.rs` 拆出（文件长度纪律 REF-001：单文件 ≤ 600 行，含测试不豁免）。
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::interaction::bake::BakePending;
 use lumino_core::shape::{ShapeModel, ShapeOp};
@@ -147,8 +147,25 @@ fn dedup_shape_notes(
     outline.retain(|p| seen_outline.insert((p.0.round() as i64, p.1)));
     let mut seen: HashSet<(i64, u16)> = HashSet::new();
     points.retain(|p| seen.insert(((p.0 / snap_key).round() as i64, p.1)));
-    let mut seen_chopped: HashSet<(i64, u16)> = HashSet::new();
-    chopped.retain(|p| seen_chopped.insert(((p.0 / snap_key).round() as i64, p.1)));
+    // 同一 (tick, key) 只保留最长的一条：重叠图形的短残段可能先出现，
+    // 按「先到先得」会把后面的长音符吞掉，导致生成覆盖小于预览。
+    let mut best_chopped: HashMap<(i64, u16), usize> = HashMap::new();
+    for (index, note) in chopped.iter().enumerate() {
+        let key = ((note.0 / snap_key).round() as i64, note.1);
+        match best_chopped.get(&key) {
+            Some(&best) if chopped[best].2 >= note.2 => {}
+            _ => {
+                best_chopped.insert(key, index);
+            }
+        }
+    }
+    let keep: HashSet<usize> = best_chopped.into_values().collect();
+    let mut index = 0;
+    chopped.retain(|_| {
+        let keep_this = keep.contains(&index);
+        index += 1;
+        keep_this
+    });
 }
 
 /// 把组合结果展开成普通音符追加到 `payload`（velocity / channel 原样保留）。
@@ -428,5 +445,29 @@ impl Editor {
         self.shape_tools.pending_edit_redo.clear();
         self.rebuild_pending_mirrors();
         self.mark_notes_changed();
+    }
+}
+
+#[cfg(test)]
+mod dedup_tests {
+    use super::dedup_shape_notes;
+
+    #[test]
+    fn chopped_keeps_longest_for_same_tick_and_key() {
+        let mut outline = Vec::new();
+        let mut points = Vec::new();
+        let mut chopped = vec![
+            (0.0, 60, 120.0, 0),
+            (0.0, 60, 480.0, 1),
+            (120.0, 60, 120.0, 2),
+        ];
+
+        dedup_shape_notes(&mut outline, &mut points, &mut chopped, 120.0);
+
+        assert_eq!(
+            chopped,
+            vec![(0.0, 60, 480.0, 1), (120.0, 60, 120.0, 2)],
+            "同 tick/key 的短残段不能抢先吞掉长音符"
+        );
     }
 }

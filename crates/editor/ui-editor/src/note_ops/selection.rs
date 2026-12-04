@@ -132,6 +132,14 @@ impl Editor {
     pub fn selected_fingerprints(&self) -> Vec<(usize, f32, u16, f32)> {
         let track = self.editor_state.data.current_track;
         let selected = &self.editor_state.interaction.selected_notes;
+        if selected.len() > crate::note_ops::selection_remap::MAX_CAPTURE_ENTRIES {
+            tracing::warn!(
+                "选中 {} 个音符超过协作指纹上限 {}，本次不广播/不锁定",
+                selected.len(),
+                crate::note_ops::selection_remap::MAX_CAPTURE_ENTRIES
+            );
+            return Vec::new();
+        }
         let mut out = Vec::with_capacity(selected.len());
         for (i, n) in self
             .editor_state

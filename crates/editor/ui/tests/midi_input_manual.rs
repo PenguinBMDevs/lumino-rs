@@ -135,6 +135,56 @@ fn note_name(key: u8) -> String {
     format!("{}{}", note, octave)
 }
 
+/// 监听缓冲区中的 MIDI 消息，返回 (总消息数, NoteOn 数, NoteOff 数)。
+fn monitor_messages(
+    buffer: &Arc<Mutex<Vec<Vec<u8>>>>,
+    running: &Arc<Mutex<bool>>,
+) -> (usize, usize, usize) {
+    let mut total_messages = 0usize;
+    let mut note_on_count = 0usize;
+    let mut note_off_count = 0usize;
+
+    loop {
+        // 检查是否应该退出
+        if !*running.lock().expect("锁定运行状态标志失败") {
+            break;
+        }
+
+        // 处理缓冲区中的 MIDI 消息
+        let messages: Vec<Vec<u8>> = {
+            if let Ok(mut buf) = buffer.lock() {
+                let msgs = buf.clone();
+                buf.clear();
+                msgs
+            } else {
+                vec![]
+            }
+        };
+
+        for data in messages {
+            total_messages += 1;
+            print_midi_message(&data);
+
+            // 统计
+            if data.len() >= 3 {
+                let status = data[0];
+                let msg_type = status & 0xF0;
+                let vel = data[2];
+
+                match msg_type {
+                    STATUS_NOTE_ON if vel > 0 => note_on_count += 1,
+                    STATUS_NOTE_OFF | STATUS_NOTE_ON => note_off_count += 1,
+                    _ => {}
+                }
+            }
+        }
+
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    (total_messages, note_on_count, note_off_count)
+}
+
 /// 主测试流程
 fn run_manual_test() {
     println!("\n{}", "═".repeat(60));
@@ -221,9 +271,6 @@ fn run_manual_test() {
     println!("{}", "─".repeat(60));
 
     let start_time = Instant::now();
-    let mut total_messages = 0usize;
-    let mut note_on_count = 0usize;
-    let mut note_off_count = 0usize;
 
     // 使用非阻塞方式读取用户输入
     let running = Arc::new(Mutex::new(true));
@@ -235,49 +282,21 @@ fn run_manual_test() {
         *running_clone.lock().expect("锁定运行状态标志失败") = false;
     });
 
-    loop {
-        // 检查是否应该退出
-        if !*running.lock().expect("锁定运行状态标志失败") {
-            break;
-        }
-
-        // 处理缓冲区中的 MIDI 消息
-        let messages: Vec<Vec<u8>> = {
-            if let Ok(mut buf) = buffer.lock() {
-                let msgs = buf.clone();
-                buf.clear();
-                msgs
-            } else {
-                vec![]
-            }
-        };
-
-        for data in messages {
-            total_messages += 1;
-            print_midi_message(&data);
-
-            // 统计
-            if data.len() >= 3 {
-                let status = data[0];
-                let msg_type = status & 0xF0;
-                let vel = data[2];
-
-                match msg_type {
-                    STATUS_NOTE_ON if vel > 0 => note_on_count += 1,
-                    STATUS_NOTE_OFF | STATUS_NOTE_ON => note_off_count += 1,
-                    _ => {}
-                }
-            }
-        }
-
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    let (total_messages, note_on_count, note_off_count) = monitor_messages(&buffer, &running);
 
     // 关闭连接
     drop(conn);
     success!("输入连接已关闭");
 
-    // 最终报告
+    print_and_verify_report(start_time, total_messages, note_on_count, note_off_count);
+}
+
+fn print_and_verify_report(
+    start_time: Instant,
+    total_messages: usize,
+    note_on_count: usize,
+    note_off_count: usize,
+) {
     let duration = start_time.elapsed();
     println!("\n{}", "═".repeat(60));
     println!("  测试报告");

@@ -26,11 +26,14 @@ const DOMINO_NAME: &[u8] = b"MidiPortalSequence\0";
 
 /// 注册格式名，返回格式 ID（0 = 失败）。
 unsafe fn register(name: &[u8]) -> UINT {
+    // SAFETY: 调用方保证 `name` 以 NUL 结尾且在本调用期间有效；当前只传常量。
     unsafe { RegisterClipboardFormatA(name.as_ptr() as *const i8) }
 }
 
 /// 在已打开的剪贴板会话内，把一段数据写入指定格式（调用方负责 Open/Empty/Close）。
 unsafe fn set_one(fmt: UINT, data: &[u8]) -> bool {
+    // SAFETY: 调用方已打开剪贴板；`data` 有效，GlobalAlloc 容量为 data.len()，
+    // GlobalLock 后指针可写 data.len() 字节；成功后所有权归系统，失败由本函数释放。
     unsafe {
         let h: HGLOBAL = GlobalAlloc(GMEM_MOVEABLE, data.len());
         if h.is_null() {
@@ -55,6 +58,8 @@ unsafe fn set_one(fmt: UINT, data: &[u8]) -> bool {
 
 /// 在已打开的剪贴板会话内，读取指定格式（调用方负责 Open/Close）。
 unsafe fn get_one(fmt: UINT) -> Option<Vec<u8>> {
+    // SAFETY: 调用方已打开剪贴板且已确认格式可用；句柄在会话内有效，
+    // GlobalSize/GlobalLock 给出的缓冲区按 size 拷贝到拥有所有权的 Vec。
     unsafe {
         let h: HGLOBAL = GetClipboardData(fmt);
         if h.is_null() {
@@ -77,6 +82,7 @@ unsafe fn get_one(fmt: UINT) -> Option<Vec<u8>> {
 /// 用于在同一个剪贴板里同时携带 Lumino 与 Domino 互通格式，避免后者被前一次
 /// `EmptyClipboard` 清掉。
 pub fn set_clipboard_binary_pair(lumino: &[u8], domino: &[u8]) -> bool {
+    // SAFETY: Win32 剪贴板会话——Open 成功后必定 Close；空 HWND 表示当前任务。
     unsafe {
         if OpenClipboard(ptr::null_mut()) == 0 {
             return false;
@@ -105,6 +111,7 @@ pub fn set_clipboard_binary_pair(lumino: &[u8], domino: &[u8]) -> bool {
 
 /// 将二进制音符载荷写入系统剪贴板（仅 Lumino 私有格式）。
 pub fn set_clipboard_binary(data: &[u8]) -> bool {
+    // SAFETY: Win32 剪贴板会话——Open 成功后必定 Close；空 HWND 表示当前任务。
     unsafe {
         if OpenClipboard(ptr::null_mut()) == 0 {
             return false;
@@ -131,6 +138,7 @@ pub fn set_clipboard_binary(data: &[u8]) -> bool {
 /// Lumino 会让"正向前置"假通过，进而把残留 Domino 误判成本次写入。
 #[cfg(test)]
 pub fn clear_clipboard() -> bool {
+    // SAFETY: Win32 剪贴板会话——Open 成功后必定 Close；空 HWND 表示当前任务。
     unsafe {
         if OpenClipboard(ptr::null_mut()) == 0 {
             return false;
@@ -143,6 +151,7 @@ pub fn clear_clipboard() -> bool {
 
 /// 从系统剪贴板读取 Lumino 私有二进制音符载荷（无则 None）。
 pub fn get_clipboard_binary() -> Option<Vec<u8>> {
+    // SAFETY: Win32 剪贴板会话——Open 成功后必定 Close；空 HWND 表示当前任务。
     unsafe {
         if OpenClipboard(ptr::null_mut()) == 0 {
             return None;
@@ -164,6 +173,7 @@ pub fn get_clipboard_binary() -> Option<Vec<u8>> {
 
 /// 从系统剪贴板读取 Domino 互通二进制载荷（无则 None）。
 pub fn get_clipboard_domino() -> Option<Vec<u8>> {
+    // SAFETY: Win32 剪贴板会话——Open 成功后必定 Close；空 HWND 表示当前任务。
     unsafe {
         if OpenClipboard(ptr::null_mut()) == 0 {
             return None;

@@ -2,7 +2,6 @@
 //!
 //! 为 arrangement_ops 子模块提供以下共享资源：
 //! - `note_event_to_note`: MIDI NoteEvent → 编辑器 Note
-//! - `note_in_rect`: 音符与擦除矩形相交判断
 //!
 //! 剪贴板音符元组 `ClipboardNoteEntry` 已提升为**跨视图公共类型**
 //! （`crate::clipboard::ClipboardNoteEntry`）——钢琴卷帘与工程走带的粘贴路径
@@ -24,13 +23,6 @@ pub(super) fn note_event_to_note(event: &NoteEvent) -> Note {
         event.velocity,
         event.channel,
     )
-}
-
-/// 判断音符是否与擦除矩形相交（tick 半开区间 [tick_start, tick_end)）。
-#[allow(dead_code)]
-pub(super) fn note_in_rect(note: &Note, tick_start: f64, tick_end: f64) -> bool {
-    let ne = note.tick + note.length;
-    note.tick < tick_end as f32 && ne > tick_start as f32
 }
 
 /// 判断 NoteEvent 是否与擦除矩形相交（document 版本，u32 tick）
