@@ -9,6 +9,10 @@ pub fn lookup(zh: &str) -> Option<&'static str> {
 }
 
 fn lookup_legacy_1(zh: &str) -> Option<&'static str> {
+    lookup_legacy_1a(zh).or_else(|| lookup_legacy_1b(zh))
+}
+
+fn lookup_legacy_1a(zh: &str) -> Option<&'static str> {
     match zh {
         "BPM 速度" => Some("BPM Tempo"),
         "GPU 一次调度的音频帧数，须为 2 的幂（64–8192）；越小延迟越低但密集段落 GPU 开销越大" => {
@@ -85,6 +89,12 @@ fn lookup_legacy_1(zh: &str) -> Option<&'static str> {
                 "When disabled, startup checks are skipped; enable to diagnose startup issues (deadlock prevention)",
             )
         }
+        _ => None,
+    }
+}
+
+fn lookup_legacy_1b(zh: &str) -> Option<&'static str> {
+    match zh {
         "关闭后检测仍会执行，失败时仅在状态栏与日志中提示，不弹出警告窗" => {
             Some(
                 "When disabled, checks still run; failures only appear in the status bar and logs without the warning window",
@@ -163,6 +173,10 @@ fn lookup_legacy_1(zh: &str) -> Option<&'static str> {
 }
 
 fn lookup_legacy_2(zh: &str) -> Option<&'static str> {
+    lookup_legacy_2a(zh).or_else(|| lookup_legacy_2b(zh))
+}
+
+fn lookup_legacy_2a(zh: &str) -> Option<&'static str> {
     match zh {
         "导出为文件夹" => Some("Export as Folder"),
         "导出为素材" => Some("Export as Material"),
@@ -228,6 +242,12 @@ fn lookup_legacy_2(zh: &str) -> Option<&'static str> {
         "撤销" => Some("Undo"),
         "播放" => Some("Play"),
         "操作历史" => Some("Operation History"),
+        _ => None,
+    }
+}
+
+fn lookup_legacy_2b(zh: &str) -> Option<&'static str> {
+    match zh {
         "操作日志总条数上限:" => Some("Total history log limit:"),
         "放大" => Some("Zoom In"),
         "文件" => Some("File"),
@@ -297,6 +317,10 @@ fn lookup_legacy_2(zh: &str) -> Option<&'static str> {
 }
 
 fn lookup_legacy_3(zh: &str) -> Option<&'static str> {
+    lookup_legacy_3a(zh).or_else(|| lookup_legacy_3b(zh))
+}
+
+fn lookup_legacy_3a(zh: &str) -> Option<&'static str> {
     match zh {
         "添加音轨时:" => Some("Add Track Behavior:"),
         "清除最近记录" => Some("Clear Recent"),
@@ -364,6 +388,12 @@ fn lookup_legacy_3(zh: &str) -> Option<&'static str> {
         "设置卷帘自动滚动时演奏指示线的位置行为" => {
             Some("Configure auto-scroll behavior for the playhead in the piano roll")
         }
+        _ => None,
+    }
+}
+
+fn lookup_legacy_3b(zh: &str) -> Option<&'static str> {
+    match zh {
         "设置项开发中：后续在此聚合描边、画笔、形状与颜料桶等绘制参数。" => {
             Some(
                 "Settings in development: stroke, brush, shape and paint bucket options will be gathered here.",

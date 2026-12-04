@@ -100,6 +100,99 @@ pub(super) fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
+/// 基准渲染目标：颜色/深度视图 + 统一 clear 色（各测量段共用）。
+pub(super) struct BenchTargets {
+    color_view: wgpu::TextureView,
+    depth_view: wgpu::TextureView,
+    clear_color: wgpu::Color,
+}
+
+impl BenchTargets {
+    /// 按基准视口创建一对 render attachment（`*_label` 仅供 GPU 调试抓帧）。
+    pub(super) fn new(
+        gpu: &BenchGpu,
+        color_label: &'static str,
+        depth_label: &'static str,
+    ) -> Self {
+        let size = wgpu::Extent3d {
+            width: BENCH_W,
+            height: BENCH_H,
+            depth_or_array_layers: 1,
+        };
+        let color = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(color_label),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: gpu.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let depth = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(depth_label),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        Self {
+            color_view: color.create_view(&wgpu::TextureViewDescriptor::default()),
+            depth_view: depth.create_view(&wgpu::TextureViewDescriptor::default()),
+            clear_color: wgpu::Color {
+                r: 0.05,
+                g: 0.05,
+                b: 0.05,
+                a: 1.0,
+            },
+        }
+    }
+
+    /// 颜色 attachment：clear 到基准底色、store。
+    fn color_attachment(&self) -> wgpu::RenderPassColorAttachment<'_> {
+        wgpu::RenderPassColorAttachment {
+            view: &self.color_view,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(self.clear_color),
+                store: wgpu::StoreOp::Store,
+            },
+            depth_slice: None,
+        }
+    }
+
+    /// 深度 attachment：clear 到 1.0、丢弃 store。
+    fn depth_attachment(&self) -> wgpu::RenderPassDepthStencilAttachment<'_> {
+        wgpu::RenderPassDepthStencilAttachment {
+            view: &self.depth_view,
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(1.0),
+                store: wgpu::StoreOp::Discard,
+            }),
+            stencil_ops: None,
+        }
+    }
+
+    /// 开始一帧的 render pass（`label` 区分测量段/路径）。
+    pub(super) fn begin_pass<'a>(
+        &self,
+        encoder: &'a mut wgpu::CommandEncoder,
+        label: &'static str,
+    ) -> wgpu::RenderPass<'a> {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some(label),
+            color_attachments: &[Some(self.color_attachment())],
+            depth_stencil_attachment: Some(self.depth_attachment()),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        })
+    }
+}
+
 /// 有界回读 staging（复刻 depth_tests 的非阻塞轮询模式）。
 pub(super) fn read_u32(
     device: &wgpu::Device,

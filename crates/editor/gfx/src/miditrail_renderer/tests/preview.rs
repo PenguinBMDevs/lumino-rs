@@ -114,17 +114,9 @@ fn test_frame_renders_visible_content() {
     );
 }
 
-/// 渲染一帧 1280x720 的 MIDITrail 预览并写入 `target/miditrail_preview.png`。
-///
-/// 该测试不用于断言具体像素值，而是生成可视化产物供人工检查。
-/// 若输出全黑或文件为空，则测试失败。
-#[test]
-fn test_export_preview_png() {
-    let (device, queue) = crate::test_gpu::shared_device();
-
-    let mut renderer = MiditrailRenderer::new(&device);
-
-    let uniform = MiditrailUniformGpu {
+/// 1280×720 预览用的固定 uniform（tick=0，Normal 视图）。
+fn preview_uniform() -> MiditrailUniformGpu {
+    MiditrailUniformGpu {
         tick: 0,
         ppq: 480,
         key_count: 128,
@@ -140,8 +132,12 @@ fn test_export_preview_png() {
         view_mode: MiditrailViewMode::Normal,
         ticks_per_second: 960.0,
         _padding1: 0,
-    };
-    let notes = vec![
+    }
+}
+
+/// 预览场景：C4/E4/G4 三个长音符（红/绿/蓝）。
+fn preview_notes() -> Vec<MiditrailNoteGpu> {
+    vec![
         MiditrailNoteGpu {
             key: 60,
             start_tick: 0,
@@ -172,19 +168,30 @@ fn test_export_preview_png() {
             channel: 0,
             _padding: 0,
         },
-    ];
+    ]
+}
 
+/// 渲染一帧、回读并去掉行 padding（渲染与拷贝同一 encoder，一次 submit）。
+fn render_frame_pixels(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &mut MiditrailRenderer,
+    uniform: &MiditrailUniformGpu,
+    notes: &[MiditrailNoteGpu],
+    encoder_label: &'static str,
+) -> Vec<u8> {
+    let (width, height) = (uniform.frame_width, uniform.frame_height);
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("miditrail_preview_encoder"),
+        label: Some(encoder_label),
     });
-    renderer.render(&device, &queue, &mut encoder, &uniform, &notes);
+    renderer.render(device, queue, &mut encoder, uniform, notes);
 
     let texture = renderer.output_texture().expect("渲染后应存在输出纹理");
 
     let bytes_per_pixel = 4u32;
     let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let padded_bytes_per_row = (1280 * bytes_per_pixel).next_multiple_of(align);
-    let buffer_size = (padded_bytes_per_row * 720) as u64;
+    let padded_bytes_per_row = (width * bytes_per_pixel).next_multiple_of(align);
+    let buffer_size = (padded_bytes_per_row * height) as u64;
     let staging = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("miditrail_preview_staging"),
         contents: &vec![0u8; buffer_size as usize],
@@ -203,12 +210,12 @@ fn test_export_preview_png() {
             layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(padded_bytes_per_row),
-                rows_per_image: Some(720),
+                rows_per_image: Some(height),
             },
         },
         wgpu::Extent3d {
-            width: 1280,
-            height: 720,
+            width,
+            height,
             depth_or_array_layers: 1,
         },
     );
@@ -229,33 +236,56 @@ fn test_export_preview_png() {
         .expect("map_async 失败");
 
     let data = slice.get_mapped_range().expect("映射范围应有效");
-    let mut image_data = Vec::with_capacity(1280 * 720 * 4);
-    for row in 0..720 {
+    let mut image_data = Vec::with_capacity((width * height * 4) as usize);
+    for row in 0..height {
         let row_start = (row * padded_bytes_per_row) as usize;
-        image_data.extend_from_slice(&data[row_start..row_start + 1280 * 4]);
+        image_data.extend_from_slice(&data[row_start..row_start + (width * 4) as usize]);
     }
     drop(data);
     staging.unmap();
+    image_data
+}
 
-    let target_dir = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".to_string());
-    let path = std::path::Path::new(&target_dir).join("miditrail_preview.png");
+/// 写 8bit RGBA PNG（父目录缺失时创建），返回写完后的文件字节数。
+fn write_preview_png(path: &std::path::Path, width: u32, height: u32, rgba: &[u8]) -> u64 {
     std::fs::create_dir_all(path.parent().expect("预览路径父目录")).expect("创建预览目录失败");
-    let file = std::fs::File::create(&path).expect("创建预览文件失败");
-    let mut encoder = png::Encoder::new(file, 1280, 720);
+    let file = std::fs::File::create(path).expect("创建预览文件失败");
+    let mut encoder = png::Encoder::new(file, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().expect("PNG 写入头失败");
-    writer
-        .write_image_data(&image_data)
-        .expect("PNG 写入数据失败");
+    writer.write_image_data(rgba).expect("PNG 写入数据失败");
     writer.finish().expect("PNG 完成写入失败");
+    std::fs::metadata(path)
+        .expect("读取预览文件元数据失败")
+        .len()
+}
 
-    let metadata = std::fs::metadata(&path).expect("读取预览文件元数据失败");
-    assert!(
-        metadata.len() > 1024,
-        "生成的预览文件过小：{} 字节",
-        metadata.len()
+/// 渲染一帧 1280x720 的 MIDITrail 预览并写入 `target/miditrail_preview.png`。
+///
+/// 该测试不用于断言具体像素值，而是生成可视化产物供人工检查。
+/// 若输出全黑或文件为空，则测试失败。
+#[test]
+fn test_export_preview_png() {
+    let (device, queue) = crate::test_gpu::shared_device();
+
+    let mut renderer = MiditrailRenderer::new(&device);
+    let uniform = preview_uniform();
+    let notes = preview_notes();
+    let image_data = render_frame_pixels(
+        &device,
+        &queue,
+        &mut renderer,
+        &uniform,
+        &notes,
+        "miditrail_preview_encoder",
     );
+
+    let target_dir = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".to_string());
+    let path = std::path::Path::new(&target_dir).join("miditrail_preview.png");
+    let (width, height) = (uniform.frame_width, uniform.frame_height);
+    let len = write_preview_png(&path, width, height, &image_data);
+    assert!(len > 1024, "生成的预览文件过小：{len} 字节");
     eprintln!("MIDITrail 预览已写入：{}", path.display());
 }
 

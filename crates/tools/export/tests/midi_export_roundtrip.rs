@@ -23,6 +23,7 @@ use lumino_export::midi::{
     MidiTrackData, export_midi_to_bytes, extract_passthrough_events, extract_pc_cc_events,
 };
 use lumino_midi_loader::{MidiDocument, bpm_to_tempo};
+use midly::num::{u4, u7, u24, u28};
 use midly::{MetaMessage, MidiMessage, Smf, TrackEventKind};
 
 /// 定位仓库根目录下的测试资源 MIDI
@@ -204,29 +205,37 @@ fn test_midi_export_roundtrip_strict() {
 ///
 /// 覆盖：tick=0 音符、零长度音符、非零释放力度、tempo/拍号/调号、PC/CC、
 /// 弯音、通道触后、复音触后、歌词、标记、文本(0x01)、SysEx、轨名、MidiPort。
-fn build_full_coverage_midi() -> Vec<u8> {
-    use midly::num::{u4, u7, u24, u28};
-    fn ev<'a>(delta: u32, kind: TrackEventKind<'a>) -> midly::TrackEvent<'a> {
-        midly::TrackEvent {
-            delta: u28::new(delta),
-            kind,
-        }
+fn ev<'a>(delta: u32, kind: TrackEventKind<'a>) -> midly::TrackEvent<'a> {
+    midly::TrackEvent {
+        delta: u28::new(delta),
+        kind,
     }
-    let midi = |ch: u8, msg: MidiMessage| TrackEventKind::Midi {
+}
+
+fn midi<'a>(ch: u8, msg: MidiMessage) -> TrackEventKind<'a> {
+    TrackEventKind::Midi {
         channel: u4::new(ch),
         message: msg,
-    };
-    let meta = TrackEventKind::Meta;
+    }
+}
 
-    let track0 = vec![
+fn meta<'a>(msg: MetaMessage<'a>) -> TrackEventKind<'a> {
+    TrackEventKind::Meta(msg)
+}
+
+fn coverage_track0() -> Vec<midly::TrackEvent<'static>> {
+    vec![
         ev(0, meta(MetaMessage::TrackName(b"Conductor"))),
         ev(0, meta(MetaMessage::Tempo(u24::new(500_000)))),
         ev(0, meta(MetaMessage::TimeSignature(4, 2, 24, 8))),
         ev(0, meta(MetaMessage::KeySignature(2, false))),
         ev(0, meta(MetaMessage::Marker(b"Intro"))),
         ev(0, meta(MetaMessage::EndOfTrack)),
-    ];
-    let track1 = vec![
+    ]
+}
+
+fn coverage_track1() -> Vec<midly::TrackEvent<'static>> {
+    vec![
         ev(0, meta(MetaMessage::TrackName(b"Piano"))),
         ev(0, meta(MetaMessage::MidiPort(u7::new(1)))),
         // 零长度音符：tick=0 处开即关
@@ -317,14 +326,16 @@ fn build_full_coverage_midi() -> Vec<u8> {
         ev(0, meta(MetaMessage::Text(b"hello"))),
         ev(0, TrackEventKind::SysEx(b"\x01\x02\x03\xF7")),
         ev(0, meta(MetaMessage::EndOfTrack)),
-    ];
+    ]
+}
 
+fn build_full_coverage_midi() -> Vec<u8> {
     let smf = Smf {
         header: midly::Header::new(
             midly::Format::Parallel,
             midly::Timing::Metrical(midly::num::u15::new(480)),
         ),
-        tracks: vec![track0, track1],
+        tracks: vec![coverage_track0(), coverage_track1()],
     };
     let mut bytes = Vec::new();
     smf.write(&mut bytes).expect("合成测试MIDI失败");

@@ -78,9 +78,8 @@ fn snapshot(page: SettingsPageModel) -> ChromeModel {
     }
 }
 
-#[test]
-fn editing_palette_about_rows_dispatch() {
-    let page = UiPageModel {
+fn editing_palette_page() -> UiPageModel {
+    UiPageModel {
         title: "编辑".to_owned(),
         rows: vec![
             UiRow::Text {
@@ -115,7 +114,12 @@ fn editing_palette_about_rows_dispatch() {
                 opacity: 1.0,
             },
         ],
-    };
+    }
+}
+
+#[test]
+fn editing_palette_about_rows_dispatch() {
+    let page = editing_palette_page();
     let (mut harness, actions) = harness(snapshot(SettingsPageModel::Ui(Box::new(page))));
 
     let hits = lumino_ui_egui::settings::hits(&harness.ctx);

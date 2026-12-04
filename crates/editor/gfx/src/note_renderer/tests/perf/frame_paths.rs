@@ -73,6 +73,38 @@ pub(super) enum FramePath {
     DirectOpaque,
 }
 
+/// 路径在返回值中的下标（`[mixed, cull, direct]`）。
+fn path_slot(path: FramePath) -> usize {
+    match path {
+        FramePath::CullBlended => 0,
+        FramePath::CullOpaque => 1,
+        FramePath::DirectOpaque => 2,
+    }
+}
+
+/// 编码一帧：cull 路径走 `prepare_pass` + `draw`，直绘路径走 `prepare_direct` + `draw_direct`。
+fn encode_frame(
+    renderer: &mut NoteRenderer,
+    path: FramePath,
+    encoder: &mut wgpu::CommandEncoder,
+    camera: CameraUniform,
+    targets: &BenchTargets,
+    queue: &wgpu::Queue,
+) {
+    match path {
+        FramePath::CullBlended | FramePath::CullOpaque => {
+            renderer.prepare_pass(encoder, camera, queue);
+            let mut pass = targets.begin_pass(encoder, "vs_cull_ab_cull_path");
+            renderer.draw(&mut pass, true, None);
+        }
+        FramePath::DirectOpaque => {
+            renderer.prepare_direct(camera, queue);
+            let mut pass = targets.begin_pass(encoder, "vs_cull_ab_direct_path");
+            renderer.draw_direct(&mut pass, true, None);
+        }
+    }
+}
+
 /// 测量三条路径的**整帧**耗时（含各自的准备阶段），返回 `[mixed, cull, direct]`（ms）。
 pub(super) fn measure_frame_paths(
     gpu: &BenchGpu,
@@ -80,39 +112,7 @@ pub(super) fn measure_frame_paths(
     camera: CameraUniform,
     iters: usize,
 ) -> [f64; 3] {
-    let size = wgpu::Extent3d {
-        width: BENCH_W,
-        height: BENCH_H,
-        depth_or_array_layers: 1,
-    };
-    let color = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("vs_cull_ab_color"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: gpu.format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let depth = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("vs_cull_ab_depth"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Depth32Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
-    let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
-    let clear_color = wgpu::Color {
-        r: 0.05,
-        g: 0.05,
-        b: 0.05,
-        a: 1.0,
-    };
+    let targets = BenchTargets::new(gpu, "vs_cull_ab_color", "vs_cull_ab_depth");
 
     let mut renderer = NoteRenderer::new_onion_skin(
         &gpu.device,
@@ -137,80 +137,14 @@ pub(super) fn measure_frame_paths(
             order.reverse();
         }
         for path in order {
-            let slot = match path {
-                FramePath::CullBlended => 0,
-                FramePath::CullOpaque => 1,
-                FramePath::DirectOpaque => 2,
-            };
+            let slot = path_slot(path);
             // 混合基线：把横向 quad 管线换成混合变体（复刻改动前状态）
             if path == FramePath::CullBlended {
                 renderer.rebuild_blended_quad_pipeline_for_bench(&gpu.device, gpu.format);
             }
-            let elapsed = ms(median_time(
-                &gpu.device,
-                &gpu.queue,
-                iters,
-                |enc| match path {
-                    FramePath::CullBlended | FramePath::CullOpaque => {
-                        renderer.prepare_pass(enc, camera, &gpu.queue);
-                        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                            label: Some("vs_cull_ab_cull_path"),
-                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                                view: &color_view,
-                                resolve_target: None,
-                                ops: wgpu::Operations {
-                                    load: wgpu::LoadOp::Clear(clear_color),
-                                    store: wgpu::StoreOp::Store,
-                                },
-                                depth_slice: None,
-                            })],
-                            depth_stencil_attachment: Some(
-                                wgpu::RenderPassDepthStencilAttachment {
-                                    view: &depth_view,
-                                    depth_ops: Some(wgpu::Operations {
-                                        load: wgpu::LoadOp::Clear(1.0),
-                                        store: wgpu::StoreOp::Discard,
-                                    }),
-                                    stencil_ops: None,
-                                },
-                            ),
-                            timestamp_writes: None,
-                            occlusion_query_set: None,
-                            multiview_mask: None,
-                        });
-                        renderer.draw(&mut pass, true, None);
-                    }
-                    FramePath::DirectOpaque => {
-                        renderer.prepare_direct(camera, &gpu.queue);
-                        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                            label: Some("vs_cull_ab_direct_path"),
-                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                                view: &color_view,
-                                resolve_target: None,
-                                ops: wgpu::Operations {
-                                    load: wgpu::LoadOp::Clear(clear_color),
-                                    store: wgpu::StoreOp::Store,
-                                },
-                                depth_slice: None,
-                            })],
-                            depth_stencil_attachment: Some(
-                                wgpu::RenderPassDepthStencilAttachment {
-                                    view: &depth_view,
-                                    depth_ops: Some(wgpu::Operations {
-                                        load: wgpu::LoadOp::Clear(1.0),
-                                        store: wgpu::StoreOp::Discard,
-                                    }),
-                                    stencil_ops: None,
-                                },
-                            ),
-                            timestamp_writes: None,
-                            occlusion_query_set: None,
-                            multiview_mask: None,
-                        });
-                        renderer.draw_direct(&mut pass, true, None);
-                    }
-                },
-            ));
+            let elapsed = ms(median_time(&gpu.device, &gpu.queue, iters, |enc| {
+                encode_frame(&mut renderer, path, enc, camera, &targets, &gpu.queue);
+            }));
             out[slot] = out[slot].min(elapsed);
         }
     }

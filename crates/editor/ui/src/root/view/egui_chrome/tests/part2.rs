@@ -57,14 +57,13 @@ fn check_entries(root: &Root, entries: &[MenuEntry]) -> usize {
 
 /// 有历史时文件菜单出现「最近打开」子菜单：条目按顺序、可解析回 `OpenRecent`，
 /// 末尾是「清除最近记录」；没有历史时仍保留入口，展示一个禁用的空态占位项。
-#[test]
-fn file_menu_recent_submenu_tracks_recent_files() {
-    // 路径用平台无关的相对形式：`Path::file_name` 只在 Windows 把 `\` 当分隔符，
-    // 写死 Windows 路径会让 Linux/macOS 把整串路径当成文件名。
+/// 两条历史记录；路径用平台无关的相对形式：`Path::file_name` 只在 Windows
+/// 把 `\` 当分隔符，写死 Windows 路径会让 Linux/macOS 把整串路径当成文件名。
+fn recent_files_config() -> lumino_core::storage::config::UiConfig {
     let music = std::path::Path::new("Music");
     let first = music.join("a.mid");
     let second = music.join("b.lmpj");
-    let config = lumino_core::storage::config::UiConfig {
+    lumino_core::storage::config::UiConfig {
         recent_files: vec![
             lumino_core::storage::config::RecentFile {
                 path: first.to_string_lossy().into_owned(),
@@ -76,7 +75,13 @@ fn file_menu_recent_submenu_tracks_recent_files() {
             },
         ],
         ..Default::default()
-    };
+    }
+}
+
+#[test]
+fn file_menu_recent_submenu_tracks_recent_files() {
+    let config = recent_files_config();
+    let first = std::path::Path::new("Music").join("a.mid");
     let root = Root::new(&config);
     let model = root.egui_chrome_model();
     let bar = model

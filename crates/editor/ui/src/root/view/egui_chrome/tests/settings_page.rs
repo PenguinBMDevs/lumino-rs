@@ -2,7 +2,7 @@
 
 use super::*;
 use lumino_core::storage::config::{EraserBehavior, OnionSkinBackend, TrackAddBehavior};
-use lumino_ui_egui::chrome::{DialogModel, SettingsPageModel, UiField, UiRow};
+use lumino_ui_egui::chrome::{DialogModel, SettingsPageModel, UiField, UiPageModel, UiRow};
 use lumino_ui_egui::settings::{SettingsAction, WindowControl};
 
 use crate::Message;
@@ -96,68 +96,7 @@ fn ui_page_reflects_settings_and_maps_actions() {
     let SettingsPageModel::Ui(page) = values.page else {
         panic!("第 2 页应为界面");
     };
-    assert!(!page.title.is_empty());
-    let has_field = |field| {
-        page.rows.iter().any(|row| match row {
-            UiRow::Combo { field: f, .. }
-            | UiRow::Text { field: f, .. }
-            | UiRow::Checkbox { field: f, .. }
-            | UiRow::Slider { field: f, .. }
-            | UiRow::Button { field: f, .. } => *f == field,
-            _ => false,
-        })
-    };
-    for field in [
-        UiField::Language,
-        UiField::ProgramFontName,
-        UiField::ProgramFontPath,
-        UiField::BrowseProgramFont,
-        UiField::IconHidpi,
-        UiField::NoteCountDisplay,
-        UiField::AutoScrollFixed,
-        UiField::AutoScrollTrigger,
-        UiField::AutoScrollReturn,
-        UiField::SelectionBoxMode,
-        UiField::Enable256Key,
-        UiField::VelocityCurveStyle,
-        UiField::PlaybackKeyColors,
-        UiField::AutomationLineThickness,
-        UiField::MonitorRefreshInterval,
-        UiField::FirstScreenOpacity,
-    ] {
-        assert!(has_field(field), "界面页缺少 {field:?}");
-    }
-
-    // 第一屏不透明度滑杆：值 / 百分比文案跟随设置。
-    let first_screen = page
-        .rows
-        .iter()
-        .find_map(|row| match row {
-            UiRow::Slider {
-                field: UiField::FirstScreenOpacity,
-                value,
-                value_text,
-                ..
-            } => Some((*value, value_text.clone())),
-            _ => None,
-        })
-        .expect("界面页缺少第一屏不透明度滑杆");
-    assert!((first_screen.0 - 0.35).abs() < f32::EPSILON);
-    assert_eq!(first_screen.1, "35%");
-    let cards = page
-        .rows
-        .iter()
-        .find_map(|row| match row {
-            UiRow::ThemeCards { cards, .. } => Some(cards),
-            _ => None,
-        })
-        .expect("主题卡片行");
-    assert_eq!(
-        cards.len(),
-        lumino_ui_core::Theme::ALL.len() + 1,
-        "高对比度 + 注册表全部主题"
-    );
-    assert_eq!(cards[0].display, "高对比度");
+    assert_ui_page_fields(&page);
 
     // 动作 → 生产 Message。
     assert!(matches!(
@@ -231,6 +170,70 @@ fn ui_page_reflects_settings_and_maps_actions() {
             Some(Message::Settings(Event::ProgramFontNameChanged(name))) if name == first.name
         ));
     }
+}
+fn assert_ui_page_fields(page: &UiPageModel) {
+    assert!(!page.title.is_empty());
+    let has_field = |field| {
+        page.rows.iter().any(|row| match row {
+            UiRow::Combo { field: f, .. }
+            | UiRow::Text { field: f, .. }
+            | UiRow::Checkbox { field: f, .. }
+            | UiRow::Slider { field: f, .. }
+            | UiRow::Button { field: f, .. } => *f == field,
+            _ => false,
+        })
+    };
+    for field in [
+        UiField::Language,
+        UiField::ProgramFontName,
+        UiField::ProgramFontPath,
+        UiField::BrowseProgramFont,
+        UiField::IconHidpi,
+        UiField::NoteCountDisplay,
+        UiField::AutoScrollFixed,
+        UiField::AutoScrollTrigger,
+        UiField::AutoScrollReturn,
+        UiField::SelectionBoxMode,
+        UiField::Enable256Key,
+        UiField::VelocityCurveStyle,
+        UiField::PlaybackKeyColors,
+        UiField::AutomationLineThickness,
+        UiField::MonitorRefreshInterval,
+        UiField::FirstScreenOpacity,
+    ] {
+        assert!(has_field(field), "界面页缺少 {field:?}");
+    }
+
+    // 第一屏不透明度滑杆：值 / 百分比文案跟随设置。
+    let first_screen = page
+        .rows
+        .iter()
+        .find_map(|row| match row {
+            UiRow::Slider {
+                field: UiField::FirstScreenOpacity,
+                value,
+                value_text,
+                ..
+            } => Some((*value, value_text.clone())),
+            _ => None,
+        })
+        .expect("界面页缺少第一屏不透明度滑杆");
+    assert!((first_screen.0 - 0.35).abs() < f32::EPSILON);
+    assert_eq!(first_screen.1, "35%");
+    let cards = page
+        .rows
+        .iter()
+        .find_map(|row| match row {
+            UiRow::ThemeCards { cards, .. } => Some(cards),
+            _ => None,
+        })
+        .expect("主题卡片行");
+    assert_eq!(
+        cards.len(),
+        lumino_ui_core::Theme::ALL.len() + 1,
+        "高对比度 + 注册表全部主题"
+    );
+    assert_eq!(cards[0].display, "高对比度");
 }
 
 #[test]

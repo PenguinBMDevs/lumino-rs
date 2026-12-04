@@ -123,6 +123,13 @@ fn tool_panel_actions_map_to_production_messages() {
     let mut root = root();
     root.toolbar.tool_panel_open = true;
 
+    assert_tool_panel_item_actions(&mut root);
+    assert_tool_panel_drag_actions(&mut root);
+    assert_tool_panel_close_actions(&mut root);
+    assert_tool_panel_extra_actions(&mut root);
+    assert_tool_panel_text_actions(&mut root);
+}
+fn assert_tool_panel_item_actions(root: &mut Root) {
     assert!(matches!(
         root.toolbar_action_message(&ToolbarAction::ToolPanelItem {
             kind: ToolPanelItemKind::Curve,
@@ -163,7 +170,9 @@ fn tool_panel_actions_map_to_production_messages() {
         root.toolbar_action_message(&ToolbarAction::FillDisable),
         Some(Message::Toolbar(ToolbarEvent::FillToggled(false)))
     ));
+}
 
+fn assert_tool_panel_drag_actions(root: &mut Root) {
     // 拖拽三个动作。
     assert!(matches!(
         root.toolbar_action_message(&ToolbarAction::ToolPanelDragStarted),
@@ -177,7 +186,9 @@ fn tool_panel_actions_map_to_production_messages() {
         root.toolbar_action_message(&ToolbarAction::ToolPanelDragEnded),
         Some(Message::Toolbar(ToolbarEvent::ToolPanelDragEnded))
     ));
+}
 
+fn assert_tool_panel_close_actions(root: &mut Root) {
     // 五个面板的关闭动作。
     assert!(matches!(
         root.toolbar_action_message(&ToolbarAction::CloseBrushPanel),
@@ -199,7 +210,9 @@ fn tool_panel_actions_map_to_production_messages() {
         root.toolbar_action_message(&ToolbarAction::CloseThicknessPanel),
         Some(Message::Toolbar(ToolbarEvent::CloseThicknessPanel))
     ));
+}
 
+fn assert_tool_panel_extra_actions(root: &mut Root) {
     // 齿轮 / 形状抽屉（正式发布构建不编译）/ 绘制行为。
     assert!(matches!(
         root.toolbar_action_message(&ToolbarAction::OpenDrawSettings),
@@ -214,7 +227,9 @@ fn tool_panel_actions_map_to_production_messages() {
         root.toolbar_action_message(&ToolbarAction::BrushSettingsOpen),
         Some(Message::BrushSettings(BrushSettingsAction::OpenDialog(_)))
     ));
+}
 
+fn assert_tool_panel_text_actions(root: &mut Root) {
     // 文字参数：整体回传 + 模式切换目标由生产当前模式推导。
     let mut params = root.editor.editor_state.text_tool.params.clone();
     params.size = 48.0;

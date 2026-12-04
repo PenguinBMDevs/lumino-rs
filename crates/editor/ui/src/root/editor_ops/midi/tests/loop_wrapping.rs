@@ -69,6 +69,13 @@ fn test_loop_wrapping_full_pipeline_position_verification() {
 
     let current_tick = wrapped_tick;
 
+    assert_fixed_indicator_left(&mut editor, current_tick);
+    assert_scrolling_indicator(&mut editor, current_tick);
+    assert_auto_scroll_off(&mut editor, current_tick);
+
+    manager.stop();
+}
+fn assert_fixed_indicator_left(editor: &mut Editor, current_tick: f32) {
     // 验证 2: FixedIndicatorLeft 模式
     {
         editor.set_auto_scroll_config(AutoScrollConfig {
@@ -96,7 +103,9 @@ fn test_loop_wrapping_full_pipeline_position_verification() {
             screen_x.expect("指示线 screen_x 应为 Some，用于显示实际值"),
         );
     }
+}
 
+fn assert_scrolling_indicator(editor: &mut Editor, current_tick: f32) {
     // 验证 3: ScrollingIndicator 模式
     {
         editor.set_auto_scroll_config(AutoScrollConfig {
@@ -124,7 +133,9 @@ fn test_loop_wrapping_full_pipeline_position_verification() {
             screen_x.expect("ScrollingIndicator 指示线 screen_x 应为 Some，用于显示实际值"),
         );
     }
+}
 
+fn assert_auto_scroll_off(editor: &mut Editor, current_tick: f32) {
     // 验证 4: Off 模式
     {
         editor.set_auto_scroll_config(AutoScrollConfig {
@@ -149,8 +160,6 @@ fn test_loop_wrapping_full_pipeline_position_verification() {
             screen_x.expect("Off 模式指示线 screen_x 应为 Some，用于显示实际值"),
         );
     }
-
-    manager.stop();
 }
 
 /// 回归测试：未处于播放状态时，自动翻页（模式2 `ScrollingIndicator`）不应触发。
