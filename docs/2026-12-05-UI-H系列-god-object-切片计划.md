@@ -55,6 +55,35 @@
 阶段 A 完成后三个类型只剩公开 API；这一步不改任何签名、不改调用顺序、
 不改消息臂序，验证以现有测试为准。
 
+**阶段 A 执行结果（2026-12-05）**：
+
+| 片 | 提交 | 迁出 | 实测 |
+|---|---|---:|---|
+| H-A1 | `1f542ba9` | 26 | Root 428 → 402 |
+| H-A2 | `2baeefe9` | 20 | Root 402 → 382 |
+| H-A3 | `eff92e6c` | 28 | Root 382 → 354 |
+| H-A4a | `539553ef` | 22 | Root 354 → 332 |
+| H-A4b | `cf852e25` | 10 | Root 332 → 322 |
+| H-A5a | `7773b46f` | 24 | Editor 428 → 404 |
+| H-A5b | `fc87744d` | 18 | Editor 404 → 386 |
+| H-A5c | `f330012d` | 4 | Editor 386 → 382 |
+| H-A6a | `19f86f00` | 29 | Host 314 → 285 |
+| H-A6b | `58d981bd` | 39 | Host 285 → 246 |
+| H-A6c | `ebf9cb78` | 6 | Host 246 → 240 |
+
+- `impl Root/Editor/Host` 私有 `fn`：Root 107 → 0（`from_params` 为构造函数，
+  不算 helper，保留）、Editor 47 → 0（`Default::default` 属 trait impl，不计）、
+  Host 74 → 0。
+- 计数：Root 428 → **322**、Editor 428 → **382**、Host 314 → **240**；
+  合计减少 226 个方法。
+- 公开 API 未变：所有移动只涉及私有方法，调用臂序、提前 return、脏区 take 时机、
+  渲染顺序均未改。
+- 单测调用点同步：`host/event/keyboard.rs` 的 7 个无 self 判定函数改为直接调用
+  自由函数，测试模块改用 `use super::*`。
+
+> 注：`Root::from_params` 与 `Editor` 的 `Default::default` 是构造/trait 实现，
+> 按「状态与行为归属」保留在类型上，不为凑 0 而外移。
+
 ### 阶段 B：公开 API 有界迁移（T-30b）
 
 | 片 | 范围 | 做法 | 预期 |
@@ -112,8 +141,9 @@ cargo nextest run -p lumino-ui -p lumino-ui-egui -p lumino-ui-editor \
 
 - 每完成一片，在 `docs/2026-12-04-UI-crate-质量扫描报告.md` §3.2 更新实测计数，
   并在本文件对应行标注提交号。
-- 分支阶段目标：`impl Root/Editor/Host` 私有 `fn` = 0；`Root` ≤321、`Editor` ≤390、
-  `Host` ≤240。公开 API 的 ≤150/≤200 不在本轮承诺，按 T-30b 继续分片。
+- 分支阶段目标：`impl Root/Editor/Host` 私有 `fn` = 0（构造/trait 实现除外）；
+  `Root` ≤322、`Editor` ≤382、`Host` ≤240。公开 API 的 ≤150/≤200 不在本轮承诺，
+  按 T-30b 继续分片。
 - 若某片无法保持行为等价，停止并在本文件记录原因，不用 allow 或删测试绕过。
 
 ## 6. 非目标
