@@ -297,21 +297,22 @@ impl RunnerInner {
         // 从 .lmpj 工程文件恢复历史累计创作时间（metadata.stats.working_time_seconds），
         // 常规 MIDI 文件加载时该值为 0——跨会话累计的关键一环。
         self.session_tracker.accumulated_editing_secs = meta.accumulated_editing_secs;
-        self.window_state.window.ui_mut().reset_project_settings();
+        let ui = self.window_state.window.ui_mut();
+        lumino_ui::host::update_root(ui, |root| root.reset_project_settings());
 
         // 回填 .lmpj 携带的作者/版权到工程设置对话框状态
         // （reset 已清空，此处重新写入，关闭工程后重开面板显示正确值）
-        self.window_state
-            .window
-            .ui_mut()
-            .set_project_author_and_copyright(meta.author, meta.copyright, meta.use10, meta.i2m);
+        let ui = self.window_state.window.ui_mut();
+        lumino_ui::host::update_root(ui, |root| {
+            root.apply_loaded_project_metadata(meta.author, meta.copyright, meta.use10, meta.i2m);
+        });
 
         // REND-005：端口音色库映射随工程恢复；UI 作为保存/导出的权威源，
         // 实时合成器走后台延迟应用（播放中自动延后到停播）。
-        self.window_state
-            .window
-            .ui_mut()
-            .apply_project_port_soundfonts(meta.port_soundfonts.clone());
+        let ui = self.window_state.window.ui_mut();
+        lumino_ui::host::update_root(ui, |root| {
+            root.set_port_soundfonts(meta.port_soundfonts.clone());
+        });
         self.midi_state
             .midi
             .apply_port_soundfonts_deferred(meta.port_soundfonts);

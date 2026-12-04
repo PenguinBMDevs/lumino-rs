@@ -138,18 +138,17 @@ fn seed_document_state(
         }
         DialogType::PortSoundfonts => {
             // REND-005：映射与文档端口数都来自主窗口；对话框只编辑草稿。
-            ui.set_port_soundfonts_dialog(
-                main_ui.root().port_soundfonts().clone(),
-                main_ui.root().document_max_port(),
-            );
+            let map = main_ui.root().port_soundfonts().clone();
+            let max_port = main_ui.root().document_max_port();
+            update_root(ui, |root| root.set_port_soundfonts_dialog(&map, max_port));
         }
         DialogType::Settings => {
             // MIDI 输入设备页需要主窗口的输入 API 与设备快照（设置面板为独立 Root）；
             // 必须在 `set_settings_dialog_open` 之前注入，后者会立刻发起后台扫描。
-            ui.sync_midi_state_from(main_ui);
+            update_root(ui, |root| root.sync_midi_state_from(main_ui.root()));
             ui.set_settings_dialog_open(true);
             // 云管理页需要主窗口的连接快照（设置面板为独立 Root）
-            ui.sync_cloud_state_from(main_ui);
+            update_root(ui, |root| root.sync_cloud_state_from(main_ui.root()));
             // 洋葱皮后端锁定态的唯一真源是主窗口（是否有 MIDI 文档）：
             // 对话框 Root 里没有文档，必须显式注入，否则设置页会一直可切换。
             ui.set_settings_onion_backend_locked(main_ui.onion_backend_locked());
@@ -157,7 +156,7 @@ fn seed_document_state(
         DialogType::CloudConnect | DialogType::CloudBrowser | DialogType::CloudNotice => {
             // 同步主窗口的云存储快照（连接列表/表单回显/提醒内容）。
             // 云存储唯一数据源是主窗口 Root，对话框为独立 Root 需拉取。
-            ui.sync_cloud_state_from(main_ui);
+            update_root(ui, |root| root.sync_cloud_state_from(main_ui.root()));
         }
         DialogType::History => {
             update_root(ui, |root| root.set_history_dialog_open(true));
@@ -190,7 +189,9 @@ fn seed_pending_state(
                 .pending_port_soundfonts_unsupported
                 .clone()
                 .unwrap_or_default();
-            ui.set_port_soundfonts_unsupported_dialog(backend, ports);
+            update_root(ui, |root| {
+                root.set_port_soundfonts_unsupported_dialog(backend, ports);
+            });
         }
         DialogType::MaterialDelete => {
             // DRAW-045：下标与素材名快照由 Runner 注入（Dialog 层不读右侧栏）。
@@ -256,7 +257,15 @@ fn set_dialog_open_flags(ui: &mut lumino_ui::Host, dialog_type: DialogType) {
             update_root(ui, |root| root.set_export_progress_dialog_open(true));
         }
         DialogType::VideoExport => {
-            ui.update_video_export_progress(tr!("正在初始化...").to_string(), 0.0, 0, 0.0, 0.0);
+            update_root(ui, |root| {
+                root.update_video_export_progress(
+                    tr!("正在初始化...").to_string(),
+                    0.0,
+                    0,
+                    0.0,
+                    0.0,
+                );
+            });
         }
         DialogType::MemoryMonitor => {
             update_root(ui, |root| root.set_memory_monitor_dialog_open(true));

@@ -76,7 +76,16 @@ impl RunnerInner {
                     author,
                     time_signatures.len()
                 );
-                ui.apply_project_settings(title, tempo, copyright, author, time_signatures, use10);
+                lumino_ui::host::update_root(ui, |root| {
+                    root.apply_project_settings(
+                        title,
+                        tempo,
+                        copyright,
+                        author,
+                        time_signatures,
+                        use10,
+                    );
+                });
             }
             DialogResult::Settings { settings, theme } => {
                 tracing::info!("应用设置面板配置，主题: {}", theme);
@@ -84,7 +93,7 @@ impl RunnerInner {
             }
             DialogResult::SpeedChange { factor } => {
                 tracing::info!("应用音符变速: 倍率={}", factor);
-                ui.apply_speed_change(factor);
+                lumino_ui::host::update_root(ui, |root| root.apply_speed_change(factor));
             }
             DialogResult::BatchEdit {
                 velocity,
@@ -93,11 +102,13 @@ impl RunnerInner {
                 tick,
             } => {
                 tracing::info!("应用批量编辑");
-                ui.apply_batch_edit(&velocity, &gate, &key, &tick);
+                lumino_ui::host::update_root(ui, |root| {
+                    root.apply_batch_edit(&velocity, &gate, &key, &tick);
+                });
             }
             DialogResult::BrushSettings(config) => {
                 tracing::info!("应用画刷绘制行为配置: 粗细度={}", config.thickness);
-                ui.apply_brush_settings(config);
+                lumino_ui::host::update_root(ui, |root| root.apply_brush_settings(config));
             }
             DialogResult::InsertShapeDrawing { drawing, options } => {
                 tracing::info!("形状抽屉：插入工程 {}", drawing.name);
@@ -175,7 +186,7 @@ impl RunnerInner {
                     original_index,
                     notes,
                 };
-                ui.apply_track_restored(payload);
+                lumino_ui::host::update_root(ui, |root| root.apply_track_restored(payload));
             }
             Err(e) => {
                 tracing::error!("找回删除音轨：加载缓存失败 path={:?} err={}", path, e);
@@ -199,7 +210,7 @@ impl RunnerInner {
         }
         // 无论磁盘删除是否成功，都释放 reserved track_id
         // （文件不存在时 delete_permanently 静默返回 Ok，此处总能到达）
-        ui.apply_track_permanently_deleted(track_id);
+        lumino_ui::host::update_root(ui, |root| root.apply_track_permanently_deleted(track_id));
     }
 
     /// 重启窗口（标题栏设置变更后）

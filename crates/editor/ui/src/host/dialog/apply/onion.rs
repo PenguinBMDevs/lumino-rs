@@ -130,7 +130,7 @@ impl Host {
             arrangement: self.root.is_arrangement_mode(),
             waterfall: self.root.state.current_mode == AppMode::Waterfall
                 || self.root.state.toggle_animation.is_heading_to_waterfall(),
-            exporting: self.is_video_exporting(),
+            exporting: self.root.is_video_exporting(),
             video_panel_visible: self.root.sidebar.video_export_visible,
         };
 

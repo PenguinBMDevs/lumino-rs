@@ -7,6 +7,12 @@ use lumino_core::BrushConfig;
 use crate::root::Root;
 
 impl Root {
+    /// 应用画刷「绘制行为」配置到主窗口（对话框 Save 后由 runner 调用）
+    pub fn apply_brush_settings(&mut self, config: BrushConfig) {
+        self.toolbar.brush = config.clone();
+        self.editor.brush = config;
+    }
+
     /// 种入画刷「绘制行为」对话框本地草稿（Runner 在对话框 UI 就绪后注入）
     pub fn set_brush_settings_draft(&mut self, config: BrushConfig) {
         self.state.brush_settings_draft = config;

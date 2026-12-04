@@ -265,14 +265,16 @@ impl RunnerInner {
                     time_signatures.len()
                 );
                 let main_ui = self.window_state.window.ui_mut();
-                main_ui.apply_project_settings(
-                    title.clone(),
-                    *tempo,
-                    copyright.clone(),
-                    author.clone(),
-                    time_signatures.clone(),
-                    *use10,
-                );
+                lumino_ui::host::update_root(main_ui, |root| {
+                    root.apply_project_settings(
+                        title.clone(),
+                        *tempo,
+                        copyright.clone(),
+                        author.clone(),
+                        time_signatures.clone(),
+                        *use10,
+                    );
+                });
                 // 更新主窗口标题
                 self.window_state
                     .window
@@ -289,10 +291,10 @@ impl RunnerInner {
             DialogResult::PortSoundfonts(map) => {
                 let map = (**map).clone();
                 tracing::info!("应用端口音色库映射（{} 个端口）", map.len());
-                self.window_state
-                    .window
-                    .ui_mut()
-                    .apply_project_port_soundfonts(map.clone());
+                let ui = self.window_state.window.ui_mut();
+                lumino_ui::host::update_root(ui, |root| {
+                    root.set_port_soundfonts(map.clone());
+                });
                 // 实时合成器：空闲立即应用，播放中延后到停播（P2 状态机）。
                 self.midi_state
                     .midi
@@ -351,7 +353,7 @@ impl RunnerInner {
             && let Some(dialog) = self.window_state.dialog_manager.get_dialog_mut(id)
         {
             if let Some(ui) = dialog.ui_mut() {
-                ui.apply_project_port_soundfonts(map);
+                lumino_ui::host::update_root(ui, |root| root.set_port_soundfonts(map));
             }
             dialog.request_redraw();
         }

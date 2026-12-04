@@ -92,13 +92,15 @@ impl DialogManager {
             if dialog.dialog_type == DialogType::VideoExport
                 && let Some(ui) = dialog.ui_mut()
             {
-                ui.update_video_export_progress(
-                    message.clone(),
-                    progress,
-                    total_frames,
-                    render_fps,
-                    elapsed_secs,
-                );
+                update_root(ui, |root| {
+                    root.update_video_export_progress(
+                        message.clone(),
+                        progress,
+                        total_frames,
+                        render_fps,
+                        elapsed_secs,
+                    );
+                });
                 dialog.request_redraw();
             }
         }
@@ -110,7 +112,9 @@ impl DialogManager {
             if dialog.dialog_type == DialogType::VideoExport
                 && let Some(ui) = dialog.ui_mut()
             {
-                ui.update_video_export_preview_frame(data.clone(), w, h);
+                update_root(ui, |root| {
+                    root.update_video_export_preview_frame(data.clone(), w, h)
+                });
                 dialog.request_redraw();
             }
         }
@@ -122,7 +126,7 @@ impl DialogManager {
             if dialog.dialog_type == DialogType::VideoExport
                 && let Some(ui) = dialog.ui_mut()
             {
-                ui.set_video_export_completed(elapsed_secs);
+                update_root(ui, |root| root.set_video_export_completed(elapsed_secs));
                 dialog.request_redraw();
             }
         }
@@ -134,7 +138,7 @@ impl DialogManager {
             if dialog.dialog_type == DialogType::VideoExport
                 && let Some(ui) = dialog.ui_mut()
             {
-                ui.set_video_export_failed(error.clone());
+                update_root(ui, |root| root.set_video_export_failed(error.clone()));
                 dialog.request_redraw();
             }
         }

@@ -97,7 +97,7 @@ impl RunnerInner {
             let author = ui.root().get_project_author();
             let copyright = ui.root().get_project_copyright();
             let use10 = ui.root().get_project_use10();
-            let i2m = ui.get_project_i2m_config();
+            let i2m = ui.root().get_project_i2m_config();
             let onion_skin_mode = ui.onion_skin_mode().as_str().to_string();
             let port_soundfonts = ui.root().port_soundfonts().clone();
             (

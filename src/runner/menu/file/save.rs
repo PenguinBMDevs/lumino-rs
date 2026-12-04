@@ -77,7 +77,7 @@ impl RunnerInner {
                 .metadata
                 .settings
                 .get_or_insert_with(Default::default)
-                .i2m = Some(ui.get_project_i2m_config());
+                .i2m = Some(ui.root().get_project_i2m_config());
             // REND-005：端口音色库映射随素材落盘（与工程设置同口径继承）
             project
                 .metadata
