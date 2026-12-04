@@ -5,7 +5,7 @@
 
 use egui::Color32;
 
-use super::SettingsPageModel;
+use crate::chrome::model::SettingsPageModel;
 
 /// 启动/加载进度窗模型。
 #[derive(Debug, Clone, Default, PartialEq)]

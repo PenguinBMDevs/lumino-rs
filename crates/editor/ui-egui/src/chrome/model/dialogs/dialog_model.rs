@@ -3,7 +3,7 @@
 //! 从 `dialog.rs` 拆出：模型结构体按领域继续留在 `dialog.rs`，本文件只保留
 //! 「一个窗口一帧用哪个模型」的枚举，避免单文件随对话框数量增长而超限。
 
-use super::{
+use crate::chrome::model::{
     AboutModel, AutosaveRecoverModel, BatchEditModel, BrushSettingsModel, CloudBrowserModel,
     CloudConnectModel, CloudNoticeModel, CollaborationModel, CustomPrecisionModel,
     DeviceWarningModel, DrawSettingsModel, ExportProgressModel, HelpModel, HistoryModel,
