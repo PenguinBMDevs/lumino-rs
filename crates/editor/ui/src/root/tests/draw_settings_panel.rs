@@ -175,7 +175,7 @@ fn test_gear_closes_in_window_panels_like_any_other_action() {
 fn test_draw_settings_dialog_root_renders() {
     let _guard = crate::test_helpers::event_queue_lock();
     let mut root = Root::new_dialog("dark", DialogType::DrawSettings);
-    root.set_draw_settings_dialog_open(true);
+    root.set_dialog_open(crate::state::root_state::DialogType::DrawSettings, true);
     assert_eq!(
         root.state.dialog_type,
         DialogType::DrawSettings,

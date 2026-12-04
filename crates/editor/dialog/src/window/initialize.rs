@@ -121,7 +121,9 @@ fn seed_document_state(
             });
         }
         DialogType::ProjectSettings => {
-            update_root(ui, |root| root.set_project_settings_dialog_open(true));
+            update_root(ui, |root| {
+                root.set_dialog_open(DialogType::ProjectSettings, true)
+            });
             let snapshot = main_ui.root().get_project_settings_data();
             let data = lumino_ui::root::ProjectSettingsDialogData {
                 title: snapshot.title,
@@ -161,7 +163,7 @@ fn seed_document_state(
             update_root(ui, |root| root.sync_cloud_state_from(main_ui.root()));
         }
         DialogType::History => {
-            update_root(ui, |root| root.set_history_dialog_open(true));
+            update_root(ui, |root| root.set_dialog_open(DialogType::History, true));
             let (steps, current) = main_ui.root().history_view();
             update_root_if_changed(ui, |root| root.set_history_view(steps, current));
         }
@@ -232,7 +234,9 @@ fn seed_pending_state(
             update_root(ui, |root| {
                 root.set_shape_drawer_use10(main_ui.root().get_project_use10());
             });
-            update_root(ui, |root| root.set_shape_drawer_dialog_open(true));
+            update_root(ui, |root| {
+                root.set_dialog_open(DialogType::ShapeDrawer, true)
+            });
         }
         // 其余类型不读 `pending`：由 `seed_document_state` 或 `set_dialog_open_flags` 处理。
         _ => {}
@@ -247,16 +251,22 @@ fn set_dialog_open_flags(ui: &mut lumino_ui::Host, dialog_type: DialogType) {
     match dialog_type {
         DialogType::None => {}
         DialogType::CustomPrecision => {
-            update_root(ui, |root| root.set_custom_precision_dialog_open(true));
+            update_root(ui, |root| {
+                root.set_dialog_open(DialogType::CustomPrecision, true)
+            });
         }
         DialogType::SpeedChange => {
-            update_root(ui, |root| root.set_speed_change_dialog_open(true));
+            update_root(ui, |root| {
+                root.set_dialog_open(DialogType::SpeedChange, true)
+            });
         }
         DialogType::BatchEdit => {
-            update_root(ui, |root| root.set_batch_edit_dialog_open(true));
+            update_root(ui, |root| root.set_dialog_open(DialogType::BatchEdit, true));
         }
         DialogType::ExportProgress => {
-            update_root(ui, |root| root.set_export_progress_dialog_open(true));
+            update_root(ui, |root| {
+                root.set_dialog_open(DialogType::ExportProgress, true)
+            });
         }
         DialogType::VideoExport => {
             update_root(ui, |root| {
@@ -270,23 +280,31 @@ fn set_dialog_open_flags(ui: &mut lumino_ui::Host, dialog_type: DialogType) {
             });
         }
         DialogType::MemoryMonitor => {
-            update_root(ui, |root| root.set_memory_monitor_dialog_open(true));
+            update_root(ui, |root| {
+                root.set_dialog_open(DialogType::MemoryMonitor, true)
+            });
         }
         DialogType::RecoverTrack => {
-            update_root(ui, |root| root.set_recover_track_dialog_open(true));
+            update_root(ui, |root| {
+                root.set_dialog_open(DialogType::RecoverTrack, true)
+            });
         }
         DialogType::SaveConfirm => {
-            update_root(ui, |root| root.set_save_confirm_dialog_open(true));
+            update_root(ui, |root| {
+                root.set_dialog_open(DialogType::SaveConfirm, true)
+            });
         }
         DialogType::DrawSettings => {
             // 「音符画设置」当前为占位面板（设置项待接入），无草稿需要种入；
             // 但仍需切到本对话框类型，否则 overlay 会落到 `DialogType::None`
             // 的空容器分支（窗口一片空白）。
-            update_root(ui, |root| root.set_draw_settings_dialog_open(true));
+            update_root(ui, |root| {
+                root.set_dialog_open(DialogType::DrawSettings, true)
+            });
         }
         DialogType::Help => {
             // 帮助窗口是独立 Root；切类型后 overlay 才会渲染帮助视图。
-            update_root(ui, |root| root.set_help_dialog_open(true));
+            update_root(ui, |root| root.set_dialog_open(DialogType::Help, true));
         }
         DialogType::About => {
             // 关于窗口是独立 Root：`new_dialog` 已按 dialog_type 切到 About，
@@ -295,7 +313,7 @@ fn set_dialog_open_flags(ui: &mut lumino_ui::Host, dialog_type: DialogType) {
         DialogType::Mixer => {
             // 通道条快照由 Runner 在 `sync_mixer_dialog` 中逐帧注入；
             // 这里只切换对话框类型，让 overlay 渲染混音台视图。
-            update_root(ui, |root| root.set_mixer_dialog_open(true));
+            update_root(ui, |root| root.set_dialog_open(DialogType::Mixer, true));
         }
         // 以下类型的初始状态由前两个助手注入，空臂只为让本 `match` 保持穷尽。
         DialogType::Collaboration

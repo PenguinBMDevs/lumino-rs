@@ -155,9 +155,9 @@ fn test_shape_drawer_area_paint_and_insert_result() {
 #[test]
 fn test_shape_drawer_open_close_switches_dialog_type() {
     let mut root = Root::new_dialog("dark", DialogType::None);
-    root.set_shape_drawer_dialog_open(true);
+    root.set_dialog_open(DialogType::ShapeDrawer, true);
     assert_eq!(root.state.dialog_type, DialogType::ShapeDrawer);
-    root.set_shape_drawer_dialog_open(false);
+    root.set_dialog_open(DialogType::ShapeDrawer, false);
     assert_eq!(root.state.dialog_type, DialogType::None);
 }
 

@@ -15,7 +15,7 @@ impl Root {
     /// `path` / `modified_at` 由 Runner 注入——恢复语义与文件系统都在 Runner 侧，
     /// UI 只负责展示与产出用户选择。
     pub fn set_autosave_recover_dialog(&mut self, path: String, modified_at: String) {
-        self.set_autosave_recover_dialog_open(true);
+        self.set_dialog_open(crate::state::root_state::DialogType::AutosaveRecover, true);
         let state = &mut self.state.autosave_recover_dialog;
         state.path = path;
         state.modified_at = modified_at;

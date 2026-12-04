@@ -71,7 +71,7 @@ fn test_open_settings_dialog_triggers_input_device_scan() {
     let mut root = create_root();
     root.set_midi_api(Box::new(FakeApi));
 
-    root.set_settings_dialog_open(true);
+    root.set_dialog_open(crate::state::root_state::DialogType::Settings, true);
 
     assert!(
         root.pending_midi_devices_scan.is_some(),

@@ -197,6 +197,72 @@ impl Default for RootState {
 }
 
 impl RootState {
+    /// 纯开关类对话框：按类型切换 `is_open` 位并同步 `dialog_type`。
+    ///
+    /// 返回 `false` 表示 `ty` 不是纯开关类型（携带数据的对话框由各自的
+    /// 注入方法打开），调用方不得继续执行打开副作用。
+    ///
+    /// 关闭语义：`is_open` 总是清零，但 `dialog_type` **只在当前就是 `ty` 时**
+    /// 才归零——避免关闭 A 时抹掉刚打开的 B。
+    pub(crate) fn apply_dialog_toggle(&mut self, ty: DialogType, open: bool) -> bool {
+        let toggleable = match ty {
+            DialogType::CustomPrecision => {
+                self.custom_precision_dialog.is_open = open;
+                true
+            }
+            DialogType::ProjectSettings => {
+                self.project_settings_dialog.is_open = open;
+                true
+            }
+            // 设置面板无独立 `is_open` 位：`dialog_type` 本身就是开/关来源
+            DialogType::Settings => true,
+            DialogType::SpeedChange => {
+                self.speed_change_dialog.is_open = open;
+                true
+            }
+            DialogType::BatchEdit => {
+                self.batch_edit_dialog.is_open = open;
+                true
+            }
+            DialogType::ExportProgress => {
+                self.export_progress_dialog.is_open = open;
+                true
+            }
+            DialogType::MemoryMonitor => {
+                self.memory_monitor_dialog.is_open = open;
+                true
+            }
+            DialogType::RecoverTrack => {
+                self.recover_track_dialog.is_open = open;
+                true
+            }
+            DialogType::SaveConfirm => {
+                self.save_confirm_dialog.is_open = open;
+                true
+            }
+            DialogType::AutosaveRecover => {
+                self.autosave_recover_dialog.is_open = open;
+                true
+            }
+            // 以下类型无独立状态位，`dialog_type` 是唯一来源
+            DialogType::DrawSettings
+            | DialogType::Help
+            | DialogType::ShapeDrawer
+            | DialogType::Mixer
+            | DialogType::History => true,
+            _ => false,
+        };
+        if !toggleable {
+            return false;
+        }
+        if open {
+            self.dialog_type = ty;
+        } else if self.dialog_type == ty {
+            self.dialog_type = DialogType::None;
+        }
+        true
+    }
+
     /// 创建一个默认的根组件状态
     pub fn new() -> Self {
         puffin::profile_scope!("root_state_new");
@@ -365,5 +431,38 @@ mod tests {
         assert!(!state.is_menu_open);
         assert!(!state.is_dialog_window);
         assert_eq!(state.dialog_type, DialogType::None);
+    }
+
+    /// 关闭 A 时不得抹掉刚打开的 B；`is_open` 位与 `dialog_type` 必须同源。
+    #[test]
+    fn test_apply_dialog_toggle_close_keeps_other_dialog() {
+        let mut state = RootState::new();
+        assert!(state.apply_dialog_toggle(DialogType::SpeedChange, true));
+        assert!(state.speed_change_dialog.is_open);
+        assert_eq!(state.dialog_type, DialogType::SpeedChange);
+
+        // 打开 B 后关闭 A：A 的状态位清零，但 dialog_type 属于 B
+        assert!(state.apply_dialog_toggle(DialogType::Help, true));
+        assert!(state.apply_dialog_toggle(DialogType::SpeedChange, false));
+        assert!(!state.speed_change_dialog.is_open);
+        assert_eq!(
+            state.dialog_type,
+            DialogType::Help,
+            "关闭 A 不得把 B 的 dialog_type 抹成 None"
+        );
+
+        // 关闭当前类型才归零
+        assert!(state.apply_dialog_toggle(DialogType::Help, false));
+        assert_eq!(state.dialog_type, DialogType::None);
+    }
+
+    /// 携带数据的对话框必须走注入方法，统一入口要拒绝。
+    #[test]
+    fn test_apply_dialog_toggle_rejects_data_carried_dialogs() {
+        let mut state = RootState::new();
+        assert!(!state.apply_dialog_toggle(DialogType::MaterialDelete, true));
+        assert!(!state.apply_dialog_toggle(DialogType::TempoMaxBpm, true));
+        assert!(!state.apply_dialog_toggle(DialogType::PortSoundfonts, true));
+        assert_eq!(state.dialog_type, DialogType::None, "被拒绝时不得切类型");
     }
 }
