@@ -12,7 +12,7 @@ use crate::state::cloud_state::CloudEntryUi;
 
 impl crate::root::Root {
     /// 云浏览面板模型。
-    pub(super) fn cloud_browser_model(&self) -> CloudBrowserModel {
+    pub(crate) fn cloud_browser_model(&self) -> CloudBrowserModel {
         let state = &self.cloud;
         let devices = state
             .connections
@@ -97,7 +97,7 @@ impl crate::root::Root {
     }
 
     /// 断连提醒模型。
-    pub(super) fn cloud_notice_model(&self) -> CloudNoticeModel {
+    pub(crate) fn cloud_notice_model(&self) -> CloudNoticeModel {
         CloudNoticeModel {
             titlebar: !self.settings.synth.use_native_titlebar,
             title: tr!("云存储提示").to_string(),
