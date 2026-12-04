@@ -5,6 +5,30 @@ use lumino_midi_model::multi_port::PortSoundfontMap;
 
 use crate::root::Root;
 
+/// 工程设置对话框的只读数据源（从 `Root` 读出，供多窗口对话框填充）。
+///
+/// 不复用 [`ProjectSettingsDialogData`]：音符总量与端口音色映射由对话框窗口
+/// 单独注入，数据源只负责工程元数据，避免把 UI 展示字段带进读取路径。
+#[derive(Debug, Clone, Default)]
+pub struct ProjectSettingsSnapshot {
+    /// 项目标题
+    pub title: String,
+    /// 速度（BPM）
+    pub tempo: String,
+    /// 版权信息
+    pub copyright: String,
+    /// 作者
+    pub author: String,
+    /// 创建时间显示文本
+    pub created_display: String,
+    /// 累计编辑时长（秒）
+    pub total_editing_time_seconds: f64,
+    /// 拍号变化列表 (tick, 分子, 分母)
+    pub time_signatures: Vec<(u32, u8, u8)>,
+    /// 启用通道 10（DRAW-032）：区域着色色号上限 15 → 16
+    pub use10: bool,
+}
+
 /// 工程设置对话框数据包（消除 `set_project_settings_data` 的 8 个参数）
 #[derive(Debug, Clone, Default)]
 pub struct ProjectSettingsDialogData {
@@ -203,20 +227,7 @@ impl Root {
     }
 
     /// 获取当前项目设置数据（用于填充工程设置对话框）
-    /// 返回 (title, tempo, copyright, author, created_display, total_editing_time_seconds, time_signatures)
-    #[allow(clippy::type_complexity)]
-    pub fn get_project_settings_data(
-        &self,
-    ) -> (
-        String,
-        String,
-        String,
-        String,
-        String,
-        f64,
-        Vec<(u32, u8, u8)>,
-        bool,
-    ) {
+    pub fn get_project_settings_data(&self) -> ProjectSettingsSnapshot {
         let dialog = &self.state.project_settings_dialog;
         // 从编辑器 tempo_points 读取当前 BPM（反映工程设置和指挥轨道编辑的变更）
         let tempo = self
@@ -246,15 +257,15 @@ impl Root {
             (dialog.title.clone(), dialog.copyright.clone())
         };
 
-        (
+        ProjectSettingsSnapshot {
             title,
             tempo,
             copyright,
-            dialog.author.clone(),
+            author: dialog.author.clone(),
             created_display,
-            editing_time,
+            total_editing_time_seconds: editing_time,
             time_signatures,
-            self.editor.editor_state.use10,
-        )
+            use10: self.editor.editor_state.use10,
+        }
     }
 }

@@ -119,27 +119,18 @@ fn seed_document_state(
         }
         DialogType::ProjectSettings => {
             ui.set_project_settings_dialog_open(true);
-            let (
-                title,
-                tempo,
-                copyright,
-                author,
-                created_display,
-                editing_time,
-                time_signatures,
-                use10,
-            ) = main_ui.get_project_settings_data();
+            let snapshot = main_ui.get_project_settings_data();
             ui.set_project_settings_data(lumino_ui::root::ProjectSettingsDialogData {
-                title,
-                tempo,
-                copyright,
-                author,
-                created_display,
-                total_editing_time_seconds: editing_time,
+                title: snapshot.title,
+                tempo: snapshot.tempo,
+                copyright: snapshot.copyright,
+                author: snapshot.author,
+                created_display: snapshot.created_display,
+                total_editing_time_seconds: snapshot.total_editing_time_seconds,
                 note_count: main_ui.get_editor_note_count(),
                 note_count_display: main_ui.note_count_display(),
-                time_signatures,
-                use10,
+                time_signatures: snapshot.time_signatures,
+                use10: snapshot.use10,
                 port_soundfonts: main_ui.get_project_port_soundfonts(),
             });
         }

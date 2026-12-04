@@ -43,7 +43,7 @@ pub(crate) mod video_clip_math;
 pub use video_clip_math::ticks_to_seconds;
 mod view;
 
-pub use editor_ops::dialog::ProjectSettingsDialogData;
+pub use editor_ops::dialog::{ProjectSettingsDialogData, ProjectSettingsSnapshot};
 
 /// 应用程序根组件
 pub struct Root {
