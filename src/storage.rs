@@ -1,16 +1,26 @@
 mod config;
 mod ui_state;
 
+use std::io;
 use std::path::PathBuf;
-use std::{fs, io};
 
+#[cfg(not(target_os = "android"))]
+use std::fs;
+
+#[cfg(not(target_os = "android"))]
 use directories::ProjectDirs;
 
+// 以下目录常量与迁移逻辑只服务桌面（`ProjectDirs` 在 Android 恒为 None，
+// 数据目录由 `android_main` 注入）。Android 上保留会触发 dead_code 告警。
+#[cfg(not(target_os = "android"))]
 const QUALIFIER: &str = "com";
+#[cfg(not(target_os = "android"))]
 const ORGANIZATION: &str = "PenguinBMDevs";
+#[cfg(not(target_os = "android"))]
 const APPLICATION: &str = "lumino";
 
 /// 旧组织名（buickmeow），用于迁移旧版配置文件
+#[cfg(not(target_os = "android"))]
 const OLD_ORGANIZATION: &str = "buickmeow";
 
 #[derive(Debug)]
@@ -23,6 +33,9 @@ pub struct Storage {
 ///
 /// 检查 `com.buickmeow.lumino` 是否存在且 `com.PenguinBMDevs.lumino` 尚不存在，
 /// 若成立则完整复制所有旧配置文件到新路径，然后删除旧目录。
+///
+/// Android 没有 `ProjectDirs`，也没有"旧版桌面目录"要迁移。
+#[cfg(not(target_os = "android"))]
 fn migrate_old_dir() {
     let old_dirs = match ProjectDirs::from(QUALIFIER, OLD_ORGANIZATION, APPLICATION) {
         Some(d) => d,
@@ -74,7 +87,8 @@ fn migrate_old_dir() {
     }
 }
 
-/// 递归复制目录内容
+/// 递归复制目录内容（仅桌面旧目录迁移使用）
+#[cfg(not(target_os = "android"))]
 fn copy_dir(src: &std::path::Path, dst: &std::path::Path) -> io::Result<()> {
     if !dst.exists() {
         fs::create_dir_all(dst)?;
@@ -114,10 +128,11 @@ pub(crate) fn set_android_data_dir(dir: std::path::PathBuf) {
 pub fn config_dir() -> PathBuf {
     #[cfg(target_os = "android")]
     {
-        return ANDROID_DATA_DIR
+        // cfg 剥离后本块即函数尾表达式，不需要（也不应写）`return`
+        ANDROID_DATA_DIR
             .get()
             .cloned()
-            .unwrap_or_else(|| PathBuf::from("."));
+            .unwrap_or_else(|| PathBuf::from("."))
     }
 
     #[cfg(not(target_os = "android"))]
@@ -157,10 +172,11 @@ impl Storage {
             let config = data.join("config");
             let preference = data.join("preference");
 
-            return Ok(Self {
+            // cfg 剥离后本块即函数尾表达式，不需要（也不应写）`return`
+            Ok(Self {
                 config: config::ConfigWrapper::new(config.join("config.json"))?,
                 ui_state: ui_state::UiStateWrapper::new(preference.join("ui_state.json")),
-            });
+            })
         }
 
         #[cfg(not(target_os = "android"))]

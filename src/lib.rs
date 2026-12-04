@@ -257,11 +257,9 @@ pub fn run(app: Option<PlatformApp>) -> anyhow::Result<()> {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub fn android_main(app: PlatformApp) {
-    android_logger::init_once(
-        android_logger::Config::default()
-            .with_max_level(log::LevelFilter::Trace)
-            .with_tag("lumino"),
-    );
+    // 日志必须在**最早**处就绪：Android 上 logcat 是唯一可见出口，晚一步的话
+    // 下面「数据目录」这类启动诊断全部丢失。`run()` 之后还会调用一次，init 幂等。
+    logging::init();
 
     // android-activity 在 Activity 被系统销毁并重建时，会**再次**调用 `android_main`。
     // 而 winit 的 `EventLoop` 每进程只能创建一个（`EventLoopError::RecreationAttempt`），

@@ -23,7 +23,8 @@ import com.google.androidgamesdk.GameActivity;
  */
 public class MainActivity extends GameActivity {
 
-    private static final String TAG = "LuminoProbe";
+    // 与 Rust 侧 logcat tag 一致，`adb logcat -s lumino` 可一并拿到壳层与内核日志
+    private static final String TAG = "lumino";
 
     static {
         // 名字必须与 AndroidManifest 的 android.app.lib_name 及 Cargo [lib] name 一致。

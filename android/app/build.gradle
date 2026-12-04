@@ -1,8 +1,8 @@
-// Lumino Android 壳工程（M0 探针 + 后续正式版共用）。
+// Lumino Android 壳工程（正式主程序 `lumino-rs`）。
 //
 // 关键约定：
-// - 原生库由 `cargo ndk` 产出到 `app/src/main/jniLibs/<abi>/liblumino_probe.so`
-//   （正式版换成 `liblumino_rs.so`），**不入库**，见 .gitignore。
+// - 原生库由 `cargo ndk` 产出到 `app/src/main/jniLibs/<abi>/liblumino.so`
+//   （与 `Cargo.toml` 的 `[lib] name` 一致），**不入库**，见 .gitignore。
 // - compileSdk 34 + `androidx.games:games-activity:3.0.5`（**版本强绑定，别乱升/降**）：
 //   GameActivity 的 Java 类与「android-activity 0.6.1 自带的 AGDK C++ glue」必须签名
 //   逐一对上。glue 的 RegisterNatives 表要求

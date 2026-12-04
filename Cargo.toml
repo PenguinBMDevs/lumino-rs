@@ -121,7 +121,9 @@ anyhow = "1.0"
 # 该特性只在 target_os="android" 时激活依赖，桌面构建无副作用。
 winit = { version = "0.30", features = ["android-game-activity"] }
 # ── Android 平台层（仅 target 依赖，桌面构建不编译）──
-android_logger = "0.14"
+# liblog 的原始 FFI：tracing 出口直写 logcat。不用 android_logger——它会占住
+# `log` 门面，使 tracing→log→tracing 成环（详见 src/logging/logcat.rs）。
+android_log-sys = "0.3"
 log = "0.4"
 clap = { version = "4.4", features = ["derive"] }
 futures = "0.3.31"
@@ -272,7 +274,6 @@ lumino-platform = { workspace = true }
 midly = { workspace = true }
 tokio = { workspace = true }
 puffin = { workspace = true }
-puffin_http = { workspace = true }
 # Tracy 客户端（optional，由 `tracy` feature 开启；与成员 crate 同一版本）
 tracy-client = { workspace = true, optional = true }
 png = { workspace = true }
@@ -282,8 +283,13 @@ chrono = { workspace = true }
 
 
 [target.'cfg(target_os = "android")'.dependencies]
-# logcat：android_logger 接管 log 门面（tracing 事件经 fmt 层写入 log）。
-android_logger = { workspace = true }
+# logcat：tracing 事件直写 liblog（`__android_log_write`），按真实级别落盘。
+android_log-sys = { workspace = true }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# puffin 的 HTTP 服务器只在桌面启动：Android 不监听端口、也不申请 INTERNET 权限。
+# 放在 target 依赖里还能让 Android 构建少编译一个 crate（此前是 cargo 的未使用依赖告警）。
+puffin_http = { workspace = true }
 [target.'cfg(target_os = "windows")'.dependencies]
 # jobapi2/winnt/handleapi：GPU 检测探针的 Job Object（父进程崩溃连带杀子进程，
 # 见 `src/device_probe/supervisor/job.rs`）。
@@ -343,6 +349,16 @@ opt-level = 3
 
 [profile.dev.package.lumino-midi-loader]
 opt-level = 3
+
+# 根 crate（Runner）：Android 的 android_main 线程由 AGDK 胶水创建，栈只有 1MB，
+# 而启动路径把 WindowState / RunnerInner 这类大状态按值搬运。opt-level 0 下不做
+# 返回值消除，真机实测同一条链上的栈帧：resumed_start 155KB + init_inner 518KB +
+# init_window_state 302KB ≈ 975KB（不含 winit 自身帧），启动即 SIGSEGV。
+# opt-level 1 恢复消除后帧回落到安全范围；与上面 xsynth/export 同理——
+# 有些路径在 opt-0 下根本跑不起来，不能只靠 release 验证。
+# 依赖 crate 不受影响，仅根 crate 重新编译。
+[profile.dev.package.lumino-rs]
+opt-level = 1
 
 # cargo test / cargo nextest 的测试二进制走 test profile（默认继承 dev）。
 # 显式关闭 debug，确保测试构建绝不产出 PDB。

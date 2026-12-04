@@ -110,6 +110,9 @@ fn map_maestro_error(error: MaestroError) -> Error {
 }
 
 impl MaestroShared {
+    /// Android 不支持 Maestro（运行期由 `Maestro::new` 直接返回「平台不支持」），
+    /// 因此唯一调用点被 `cfg(not(android))` 剥离，构造函数也随之门控。
+    #[cfg(not(target_os = "android"))]
     fn new(lib: MaestroLib, app_id: &str, max_port: u8) -> Result<Arc<Self>, Error> {
         let shared = Arc::new(Self {
             lib,
@@ -220,9 +223,10 @@ impl Maestro {
         #[cfg(target_os = "android")]
         {
             let _ = (app_id, midi_max_port);
-            return Err(Error::InitFailed(
+            // cfg 剥离后本块即函数尾表达式，不需要（也不应写）`return`
+            Err(Error::InitFailed(
                 "Maestro 后端在 Android 上不可用，请改用 XSynth / LGS".to_string(),
-            ));
+            ))
         }
 
         #[cfg(not(target_os = "android"))]

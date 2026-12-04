@@ -1,6 +1,7 @@
 //! 日志系统初始化
 //!
-//! 支持控制台输出（stderr）和异步非阻塞文件日志写盘。
+//! 桌面输出到 stderr；Android 输出到 logcat（真机上 stdout 等于黑洞）。
+//! 两端都支持异步非阻塞文件日志写盘。
 //!
 //! # 文件日志
 //!
@@ -8,18 +9,28 @@
 //! - 使用后台线程 + mpsc channel 实现异步非阻塞写入
 //! - 支持自动轮转，默认保留最近 10 份日志文件
 //! - 安装 panic hook 捕获 Rust 崩溃信息并写入日志
+//!
+//! # Android
+//!
+//! `tracing` 事件由 `logcat` 模块的 Layer 按真实级别直写 liblog；第三方 crate 的
+//! `log` 记录经 `tracing_log::LogTracer` 汇入同一条过滤链。日志级别在**编译期**
+//! 固化（Android 应用进程没有可用环境变量）：`RUST_LOG=debug ./scripts/build-android.sh`。
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
+use std::sync::{Once, OnceLock};
 use std::{fs, thread};
 
 use tracing::Level;
 use tracing_subscriber::{
     EnvFilter, filter::filter_fn, fmt, layer::SubscriberExt, util::SubscriberInitExt,
 };
+
+/// Android logcat 出口（纯逻辑部分在桌面测试下也会编译，见模块文档）。
+#[cfg(any(test, target_os = "android"))]
+mod logcat;
 
 /// 全局日志文件发送器（用于 ChannelWriter 异步写文件）
 static LOG_SENDER: OnceLock<mpsc::Sender<String>> = OnceLock::new();
@@ -53,12 +64,21 @@ impl Write for ChannelWriter {
 
 /// 初始化日志系统
 ///
-/// 设置控制台日志输出（stderr），并添加文件日志层（暂不激活，等待 `start_file_logging` 启动）。
-/// 安装 panic hook 以捕获崩溃信息。
+/// 桌面输出到 stderr，Android 输出到 logcat；两端都挂文件日志层（层先安装，
+/// 真正落盘要等 [`start_file_logging`]）。同时安装 panic hook 捕获崩溃信息。
+///
+/// # 幂等
+///
+/// Android 的 `android_main` 必须在**最早**处初始化日志（否则「数据目录」那行
+/// info 会丢），随后 `run()` 还会调用一次。重复调用直接返回，不会 panic。
 pub fn init() {
-    // 控制我们的 crate 的日志级别
-    // 当环境变量 'RUST_LOG' 未指定时，默认为 INFO+
-    let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    static INIT: Once = Once::new();
+    INIT.call_once(init_subscriber);
+}
+
+/// 安装 tracing subscriber 与 panic hook（进程内只执行一次）。
+fn init_subscriber() {
+    let env_filter = default_env_filter();
 
     let level_filter = filter_fn(|metadata| {
         if metadata.target().starts_with("lumino") {
@@ -74,32 +94,35 @@ pub fn init() {
         }
     });
 
-    // 控制台输出层（Android 分支不用它——真机 stdout 是黑洞，且未使用的 `fmt::layer()`
-    // 会让类型推断失败 E0282）
-    #[cfg(not(target_os = "android"))]
-    let stdout_layer = fmt::layer().compact();
-
-    // 文件日志层（通过 ChannelWriter 异步写入，启动时暂不激活，等待 start_file_logging）
-    #[cfg(not(target_os = "android"))]
+    // 文件日志层（通过 ChannelWriter 异步写入，启动时暂不激活，等待 start_file_logging）。
+    // Android 同样启用：logcat 是环形缓冲，会被后续日志冲掉，落盘文件才是回溯长问题的凭据。
     let file_layer = fmt::layer()
         .with_writer(|| ChannelWriter)
         .with_ansi(false)
         .compact();
 
-    // Android：logcat 是唯一可见出口（真机上 stdout 等于黑洞）。
-    // android_logger 接管 `log` 门面；tracing 事件经 LogcatLayer 反向转发进 `log`。
-    // 注意**不能**再装 LogTracer（log→tracing），否则 tracing→log→tracing 递归。
+    // Android：logcat 是唯一可见出口（真机上 stdout 是黑洞）。
+    // `log` 门面交给 LogTracer（第三方 crate → tracing），tracing 事件由 LogcatLayer
+    // 直写 liblog；两条链路在 logcat 汇合，且不会成环（原因见 logcat.rs 模块文档）。
     #[cfg(target_os = "android")]
     {
-        android_logger::init_once(
-            android_logger::Config::default()
-                .with_max_level(log::LevelFilter::Trace)
-                .with_tag("lumino"),
-        );
+        tracing_subscriber::registry()
+            .with(level_filter)
+            .with(env_filter)
+            .with(logcat::LogcatLayer)
+            .with(file_layer)
+            .init();
+
+        // `log` → `tracing` 桥：捕获 wgpu / winit 等的 log 记录（EnvFilter 控制档位）
+        tracing_log::LogTracer::init().ok();
     }
 
+    // 桌面：控制台输出层（Android 分支不用它——真机 stdout 是黑洞，且未使用的
+    // `fmt::layer()` 会让类型推断失败 E0282）
     #[cfg(not(target_os = "android"))]
     {
+        let stdout_layer = fmt::layer().compact();
+
         tracing_subscriber::registry()
             .with(level_filter)
             .with(env_filter)
@@ -113,6 +136,28 @@ pub fn init() {
 
     // 安装 panic hook
     install_panic_hook();
+}
+
+/// 构造环境过滤指令（桌面：运行期 `RUST_LOG`，缺省 `info`）。
+#[cfg(not(target_os = "android"))]
+fn default_env_filter() -> EnvFilter {
+    // 当环境变量 'RUST_LOG' 未指定时，默认为 INFO+
+    EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"))
+}
+
+/// 构造环境过滤指令（Android）。
+///
+/// Android 应用进程拿不到可用的 `RUST_LOG`，改为**编译期固化**：
+/// `RUST_LOG=debug ./scripts/build-android.sh` 会把指令烘进二进制。未指定时
+/// debug 构建给 `debug`、release 给 `info`。
+#[cfg(target_os = "android")]
+fn default_env_filter() -> EnvFilter {
+    let baked = option_env!("RUST_LOG");
+    EnvFilter::new(baked.unwrap_or(if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "info"
+    }))
 }
 
 /// 启动文件日志
@@ -374,32 +419,5 @@ fn install_panic_hook() {
         prev_hook(panic_info);
     }));
 }
-// ── Android：tracing → logcat ────────────────────────────────
-
-/// logcat 写入器：把 `fmt` 层格式化后的一行交给 `log`（android_logger 落到 logcat）。
-///
-/// 为什么不用自定义 `tracing_subscriber::Layer`：泛型 `Layer<S>` 在 android 分支会
-/// 触发 `E0282`（S 推断不出），而 `fmt::layer().with_writer(...)` 是现成且稳定的路径。
-/// 代价是 logcat 里优先级统一为 I——但格式化正文本身带 "INFO/WARN/ERROR" 与 target，
-/// 过滤体验不受影响。
-#[cfg(target_os = "android")]
-struct LogcatWriter;
-
-#[cfg(target_os = "android")]
-impl Write for LogcatWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let text = String::from_utf8_lossy(buf);
-        let line = text.trim_end();
-        if !line.is_empty() {
-            log::info!("{line}");
-        }
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests;

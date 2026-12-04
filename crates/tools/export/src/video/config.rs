@@ -193,6 +193,9 @@ impl EncoderBackend {
     /// 返回当前操作系统可用的后端列表
     pub fn available_on_current_platform() -> Vec<EncoderBackend> {
         use EncoderBackend::*;
+        // Android 等平台没有可追加的硬件编码后端（下面的 push 都挂在桌面 cfg 下），
+        // 此时 `mut` 无意义；用精确的 cfg_attr 而不是全局 allow。
+        #[cfg_attr(target_os = "android", allow(unused_mut))]
         let mut list = vec![Software];
         // macOS
         #[cfg(target_os = "macos")]

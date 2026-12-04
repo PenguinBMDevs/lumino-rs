@@ -104,6 +104,10 @@ fn select_present_mode(modes: &[wgpu::PresentMode]) -> wgpu::PresentMode {
 /// 队列背压（渲染线程全程无阻塞式 `device.poll(Wait)`）；因此背压交给交换链。
 ///
 /// 可用 `LUMINO_FRAME_LATENCY` 覆盖（1~3）做真机 A/B。
+///
+/// Android 不走这条路径：交换链帧延迟固定为驱动安全值 2（见下方 `SurfaceConfiguration`），
+/// 因此本函数与默认常量在 Android 目标下不参与编译。
+#[cfg(not(target_os = "android"))]
 fn desired_maximum_frame_latency() -> u32 {
     std::env::var("LUMINO_FRAME_LATENCY")
         .ok()
@@ -111,7 +115,8 @@ fn desired_maximum_frame_latency() -> u32 {
         .map_or(DEFAULT_FRAME_LATENCY, |v| v.clamp(1, 3))
 }
 
-/// 默认交换链帧延迟（低延迟优先）
+/// 默认交换链帧延迟（低延迟优先；仅桌面路径使用）
+#[cfg(not(target_os = "android"))]
 const DEFAULT_FRAME_LATENCY: u32 = 1;
 
 /// 创建临时 wgpu 实例（共享 GPU 尚未初始化时使用）。

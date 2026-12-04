@@ -1,11 +1,13 @@
 @echo off
-REM Build the Android probe APK (L0 / M0). Script lives in scripts/; switch to repo root.
+REM Build the Android APK (egui runtime). Script lives in scripts/; switch to repo root.
 REM NOTE: keep this file ASCII-only -- cmd.exe mis-parses UTF-8 Chinese in echo lines.
 pushd "%~dp0.." >nul
 
 if "%~1"=="" ( set "ABI=arm64-v8a" ) else ( set "ABI=%~1" )
 if "%API%"=="" set "API=28"
-if "%PKG%"=="" set "PKG=lumino-android-probe"
+if "%PKG%"=="" set "PKG=lumino-rs"
+REM release (default) ^| fast-release (fast device iteration) ^| dev
+if "%PROFILE%"=="" set "PROFILE=release"
 
 if "%ANDROID_HOME%"=="" if not "%ANDROID_SDK_ROOT%"=="" set "ANDROID_HOME=%ANDROID_SDK_ROOT%"
 if "%ANDROID_HOME%"=="" (
@@ -21,8 +23,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [1/2] cross-compiling %PKG% for %ABI% ^(API %API%^)
-cargo ndk -t %ABI% -P %API% -o android\app\src\main\jniLibs build -p %PKG% --release
+echo [1/2] cross-compiling %PKG% for %ABI% ^(API %API%^, profile %PROFILE%)
+cargo ndk -t %ABI% -P %API% -o android\app\src\main\jniLibs build -p %PKG% --profile %PROFILE%
 if errorlevel 1 (
     echo [ERROR] cross compilation failed
     popd >nul
@@ -43,5 +45,5 @@ if not "%RC%"=="0" (
 echo.
 echo [DONE] APK: android\app\build\outputs\apk\debug\app-debug.apk
 echo [HINT] install: adb install -r android\app\build\outputs\apk\debug\app-debug.apk
-echo [HINT] logs:    adb logcat -s lumino-probe RustStdoutStderr
+echo [HINT] logs:    adb logcat -s lumino
 popd >nul
