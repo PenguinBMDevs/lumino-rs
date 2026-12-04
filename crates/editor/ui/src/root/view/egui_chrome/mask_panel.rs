@@ -3,6 +3,7 @@
 //! 面板锚点为 `MaskPanelState.anchor`（全局鼠标点），原点再右下偏移 12——
 //! 与 上一代 原实现同口径。
 
+use lumino_core::i18n::{self, Language};
 use lumino_core::shape::MaskShow;
 use lumino_message::MaskPanelAction as MsgAction;
 use lumino_ui_egui::mask_panel::{MaskPanelAction, MaskPanelLabels, MaskPanelModel, MaskShowKind};
@@ -60,24 +61,36 @@ const ANCHOR_OFFSET: f32 = 12.0;
 
 /// 面板文案（对应 上一代 视图里的字面量）。
 fn labels() -> MaskPanelLabels {
+    labels_for(i18n::current_language())
+}
+
+/// 按指定语言生成面板文案。
+///
+/// `ui-egui` 不依赖 i18n，文案由生产侧注入；这里用 `tr_in` 而不是 `tr!`，
+/// 让英文覆盖可以在测试里直接验证，不必改动进程级语言。
+fn labels_for(language: Language) -> MaskPanelLabels {
     MaskPanelLabels {
-        title: "遮罩".to_string(),
+        title: i18n::tr_in("遮罩", language).to_string(),
         close: "×".to_string(),
-        enable: "启用".to_string(),
+        enable: i18n::tr_in("启用", language).to_string(),
         enable_on: "On".to_string(),
-        region: "区域".to_string(),
-        inside: "内部".to_string(),
-        line: "沿线".to_string(),
-        size: "带宽".to_string(),
-        invert: "取反".to_string(),
-        hole: "挖洞".to_string(),
-        own: "自身发声".to_string(),
-        own_border: "边框".to_string(),
-        apply: "应用".to_string(),
-        apply_dirty: "应用 *".to_string(),
-        synced: "已同步".to_string(),
-        pending: "未应用".to_string(),
-        apply_hint: "已 Bake 图形：点「应用」才写入文档（一次撤销单元）".to_string(),
+        region: i18n::tr_in("区域", language).to_string(),
+        inside: i18n::tr_in("内部", language).to_string(),
+        line: i18n::tr_in("沿线", language).to_string(),
+        size: i18n::tr_in("带宽", language).to_string(),
+        invert: i18n::tr_in("取反", language).to_string(),
+        hole: i18n::tr_in("挖洞", language).to_string(),
+        own: i18n::tr_in("自身发声", language).to_string(),
+        own_border: i18n::tr_in("边框", language).to_string(),
+        apply: i18n::tr_in("应用", language).to_string(),
+        apply_dirty: i18n::tr_in("应用 *", language).to_string(),
+        synced: i18n::tr_in("已同步", language).to_string(),
+        pending: i18n::tr_in("未应用", language).to_string(),
+        apply_hint: i18n::tr_in(
+            "已 Bake 图形：点「应用」才写入文档（一次撤销单元）",
+            language,
+        )
+        .to_string(),
     }
 }
 
@@ -120,6 +133,44 @@ mod tests {
         assert_eq!(model.size_keys, 6.5);
         assert!(model.invert && model.own);
         assert!(!model.baked, "pending 目标不显示应用行");
+    }
+
+    #[test]
+    fn labels_follow_language() {
+        let zh = labels_for(Language::ZhCn);
+        assert_eq!(zh.title, "遮罩");
+        assert_eq!(zh.apply_dirty, "应用 *");
+
+        let en = labels_for(Language::EnUs);
+        assert_eq!(en.title, "Mask");
+        assert_eq!(en.apply, "Apply");
+        assert_eq!(en.pending, "Not Applied");
+
+        let all = [
+            &en.title,
+            &en.close,
+            &en.enable,
+            &en.enable_on,
+            &en.region,
+            &en.inside,
+            &en.line,
+            &en.size,
+            &en.invert,
+            &en.hole,
+            &en.own,
+            &en.own_border,
+            &en.apply,
+            &en.apply_dirty,
+            &en.synced,
+            &en.pending,
+            &en.apply_hint,
+        ];
+        for text in all {
+            assert!(
+                !text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+                "英文面板文案回退成了中文：{text:?}"
+            );
+        }
     }
 
     #[test]
