@@ -80,7 +80,7 @@ impl Root {
     /// 返回是否需要重新渲染（仅供调用方决策；`Root::update` 始终将
     /// Sidebar 消息视为已处理，不会因无需重绘而把消息继续路由）
     pub(crate) fn handle_sidebar_event(&mut self, event: sidebar::Event) -> bool {
-        if let Some(result) = self.sidebar_early_handled(&event) {
+        if let Some(result) = sidebar_early_handled(self, &event) {
             return result;
         }
 
@@ -94,265 +94,264 @@ impl Root {
         // 更新 sidebar，获取是否需要重新渲染
         let needs_redraw = self.sidebar.update(event.clone());
 
-        self.sync_track_state_to_engine(&event);
-        self.sync_track_structure(&event);
-        self.sync_app_mode_and_export(&event);
-        self.sync_roll_orientation();
-        self.emit_pending_track_events(&event, track_selected_idx);
+        sync_track_state_to_engine(self, &event);
+        sync_track_structure(self, &event);
+        sync_app_mode_and_export(self, &event);
+        sync_roll_orientation(self);
+        emit_pending_track_events(self, &event, track_selected_idx);
 
         needs_redraw
     }
+}
 
-    /// 早期分派：返回 `Some(结果)` 表示已处理，`None` 表示继续走通用更新路径。
-    /// 关卡顺序与原实现一致；CPU 拦截必须早于 `sidebar.update`（见下方原注释）。
-    fn sidebar_early_handled(&mut self, event: &sidebar::Event) -> Option<bool> {
-        // 窗口最大化/还原期间阻止路由被意外切换
-        if self.window_resize_guard
-            && matches!(
-                event,
-                sidebar::Event::RouteUpdated(_) | sidebar::Event::GroupToggled(_)
-            )
-        {
-            tracing::warn!("Root: 窗口最大化/还原期间忽略路由切换");
-            return Some(false);
-        }
-
-        // CPU 洋葱皮后端：纵向卷帘 / 工程走带 / 全屏瀑布流 / 视频导出的入口一律拒绝。
-        // **必须早于** `self.sidebar.update`：那里会写 route / active_group /
-        // roll_bar_active / video_export_visible，先改一半再弹 Toast 会让界面停在
-        // 「按钮已点亮但功能不可用」的自相矛盾状态。CPU 判定与文案见 `cpu_guard`。
-        if self.cpu_block_sidebar_event(event) {
-            return Some(true);
-        }
-
-        // 自动化面板切换始终触发重绘
-        if matches!(event, sidebar::Event::AutomationPanelToggled) {
-            self.sidebar.update(event.clone());
-            return Some(true);
-        }
-
-        // 钢琴卷帘切换始终触发重绘
-        if matches!(event, sidebar::Event::PianoRollToggled) {
-            // 互斥：打开钢琴卷帘时退出瀑布流模式
-            if !self.sidebar.piano_roll_visible {
-                self.state.current_mode = AppMode::Editor;
-                self.state.toggle_animation.animate_to(0.0);
-            }
-            self.sidebar.update(event.clone());
-            return Some(true);
-        }
-
-        // 混音台独立窗口：主窗口只维护「是否请求打开」的镜像开关与主音量。
-        // 真正的窗口开关 / 通道条快照 / 本地滚动都在 Runner 与对话框 Host 里。
-        if matches!(
+/// 早期分派：返回 `Some(结果)` 表示已处理，`None` 表示继续走通用更新路径。
+/// 关卡顺序与原实现一致；CPU 拦截必须早于 `sidebar.update`（见下方原注释）。
+fn sidebar_early_handled(root: &mut Root, event: &sidebar::Event) -> Option<bool> {
+    // 窗口最大化/还原期间阻止路由被意外切换
+    if root.window_resize_guard
+        && matches!(
             event,
-            sidebar::Event::MixerPanelToggled | sidebar::Event::MixerPanelMasterVolumeChanged(_)
-        ) {
-            match event {
-                sidebar::Event::MixerPanelToggled => {
-                    self.mixer_panel.open = !self.mixer_panel.open;
-                }
-                // 主音量变化：更新状态并即时同步到播放引擎（全局缩放所有通道增益）。
-                sidebar::Event::MixerPanelMasterVolumeChanged(v) => {
-                    self.mixer_panel.master_volume = (*v).clamp(0, sidebar::MIXER_MAX_VOLUME);
-                    self.update_playback_track_mix();
-                }
-                _ => {}
-            }
-            return Some(true);
-        }
-        None
+            sidebar::Event::RouteUpdated(_) | sidebar::Event::GroupToggled(_)
+        )
+    {
+        tracing::warn!("Root: 窗口最大化/还原期间忽略路由切换");
+        return Some(false);
     }
 
-    /// 静音/独奏与增益/声像 → 即时同步播放引擎，并把可见性写回 document。
-    fn sync_track_state_to_engine(&mut self, event: &sidebar::Event) {
-        // 静音/独奏切换 → 立即同步到播放引擎，使独奏/静音实时过滤播放。
-        // 同时写回 document —— `.lmpj` 保存链路读的是 `doc.tracks` 的
-        // visibility/solo，只改 sidebar 会让「静音/独奏」在保存重开后丢失。
-        if let sidebar::Event::TrackMuteToggled(id) | sidebar::Event::TrackSoloToggled(id) = event {
-            self.update_playback_track_states();
-            self.apply_track_visibility_to_document(*id);
-        }
-
-        // 增益/声像变化 → 立即同步到播放引擎（音频域混音，与 MIDI CC 解耦）。
-        if matches!(
-            event,
-            sidebar::Event::TrackGainChanged(_, _) | sidebar::Event::TrackPanChanged(_, _)
-        ) {
-            self.update_playback_track_mix();
-        }
+    // CPU 洋葱皮后端：纵向卷帘 / 工程走带 / 全屏瀑布流 / 视频导出的入口一律拒绝。
+    // **必须早于** `root.sidebar.update`：那里会写 route / active_group /
+    // roll_bar_active / video_export_visible，先改一半再弹 Toast 会让界面停在
+    // 「按钮已点亮但功能不可用」的自相矛盾状态。CPU 判定与文案见 `cpu_guard`。
+    if root.cpu_block_sidebar_event(event) {
+        return Some(true);
     }
 
-    /// 音轨结构变化 → 扩轨、视觉顺序、当前轨兜底与待处理队列转发。
-    fn sync_track_structure(&mut self, event: &sidebar::Event) {
-        // 音轨新增类事件：同步扩展 document（单一权威源）。
-        // 2026-08 修复：sidebar 新建音轨只更新 UI 列表，document 未扩轨，
-        // 导致新音轨 insert_note 越界静默失败（音符无法放置）。
-        // 必须在发射 TrackSelected 之前完成，保证切换后立即可编辑。
-        if matches!(
-            event,
-            sidebar::Event::AddTrack
-                | sidebar::Event::TrackAddAbove(_)
-                | sidebar::Event::TrackAddBelow(_)
-        ) {
-            self.ensure_sidebar_tracks_in_document();
-        }
-
-        // 音轨结构变化（拖拽排序 / 新增 / 删除）→ 同步视觉位置映射。
-        // sidebar.tracks 顺序即视觉顺序，track_visual_order 是走带交互层
-        // 把视觉位置转换为 document 音轨索引的依据，不同步会导致排序后
-        // 走带编辑（添加/框选/移动/擦除/切割）落在错误的音轨上。
-        let track_structure_changed = matches!(
-            event,
-            sidebar::Event::AddTrack
-                | sidebar::Event::TrackAddAbove(_)
-                | sidebar::Event::TrackAddBelow(_)
-                | sidebar::Event::TrackReorderEnded(_)
-                | sidebar::Event::TrackContextMenuItemClicked(
-                    _,
-                    lumino_message::TrackContextMenuItem::Delete
-                )
-        ) || self.sidebar.pending_track_deletion.is_some();
-        if track_structure_changed {
-            self.sync_track_visual_order();
-        }
-
-        // 删除当前音轨后，editor.current_track 必须跟随 sidebar.selected_track 切走，
-        // 否则卷帘（钢琴卷帘）仍渲染已删除音轨——其文档数据被保留用于「找回删除音轨」，
-        // 表现为「删除动作未同步到卷帘」。仅当当前音轨已不在音轨列表时兜底切换
-        // （新增/排序不会改变当前音轨，any() 为真，不触发）。
-        if !self
-            .sidebar
-            .tracks
-            .iter()
-            .any(|t| t.id == self.editor.editor_state.data.current_track)
-        {
-            self.set_current_track(self.sidebar.selected_track, false);
-        }
-
-        // 消费 sidebar 中待删除音轨请求，构造 payload 转发给 Runner 写入 .lmdeltrack
-        // 必须在 sidebar.update 之后调用——此时 pending_track_deletion 才被设置。
-        self.forward_pending_track_deletion();
-
-        // 消费 sidebar 中"找回删除音轨"对话框打开请求，转发给 Runner 打开对话框
-        self.forward_pending_recover_track_dialog();
-
-        // 消费 sidebar 中待应用的端口编辑，写回文档（导出/播放映射依赖文档端口）
-        self.forward_pending_track_port_change();
-
-        // 消费 sidebar 中待应用的通道编辑，批量改写音符/控制事件/自动化 lane 通道
-        self.forward_pending_track_channel_change();
+    // 自动化面板切换始终触发重绘
+    if matches!(event, sidebar::Event::AutomationPanelToggled) {
+        root.sidebar.update(event.clone());
+        return Some(true);
     }
 
-    /// 分组切换 → AppMode 同步；音频导出面板 → 音色库路径填充。
-    fn sync_app_mode_and_export(&mut self, event: &sidebar::Event) {
-        // 分组切换 → 同步 AppMode（必须在 sidebar.update 之后，因为 active_group 在那里改变）
-        if matches!(event, sidebar::Event::GroupToggled(_)) {
-            match self.sidebar.active_group {
-                Some(sidebar::GroupId::Waterfall) => {
-                    self.state.current_mode = AppMode::Waterfall;
-                    self.state.toggle_animation.animate_to(1.0);
-                }
-                _ => {
-                    self.state.current_mode = AppMode::Editor;
-                    self.state.toggle_animation.animate_to(0.0);
-                }
-            }
+    // 钢琴卷帘切换始终触发重绘
+    if matches!(event, sidebar::Event::PianoRollToggled) {
+        // 互斥：打开钢琴卷帘时退出瀑布流模式
+        if !root.sidebar.piano_roll_visible {
+            root.state.current_mode = AppMode::Editor;
+            root.state.toggle_animation.animate_to(0.0);
         }
-
-        // 音频导出面板打开时，从设置自动填充音色库路径（用户选择可覆盖）
-        if matches!(
-            event,
-            sidebar::Event::RouteUpdated(sidebar::Route::AudioExport)
-        ) && self.sidebar.audio_export_visible
-            && self.state.audio_export_dialog.soundfont_path.is_empty()
-        {
-            self.state.audio_export_dialog.soundfont_path =
-                self.settings.synth.soundfont_path.clone();
-        }
+        root.sidebar.update(event.clone());
+        return Some(true);
     }
 
-    /// 卷帘方向镜像、纵向进入/退出的视图备份切换，最后更新画布偏移。
-    fn sync_roll_orientation(&mut self) {
-        // 卷帘方向切换 → 镜像到右侧栏，驱动瀑布流预览入口按钮显隐
-        // （纵向卷帘模式下该入口隐藏，因其内容已并入纵向卷帘编辑区）
-        self.right_sidebar.roll_mode = self
-            .sidebar
-            .roll_bar_active
-            .unwrap_or(sidebar::RollBarButton::Horizontal);
-
-        // 卷帘方向 → 写入 editor_state，供自动滚动轴向与播放指示线方向共享同一事实源
-        let was_vertical = self.editor.editor_state.is_vertical_roll;
-        let is_vertical = self.sidebar.is_vertical_roll();
-        self.editor.editor_state.is_vertical_roll = is_vertical;
-        if is_vertical && !was_vertical {
-            // 进入纵向：先备份横向视图，再重置键盘缩放以完整显示 128/256 键（铺满视口宽度）
-            self.editor.editor_state.save_horizontal_backup();
-            let vw = self.editor.editor_state.canvas.size_x;
-            if vw > 1.0 {
-                self.editor.fit_vertical_keyboard_to_viewport();
-            } else {
-                // 视口尚未初始化（首次进入），按典型宽度估算保证 128 键大致铺满
-                let visible = self.editor.editor_state.view.visible_key_count as f32;
-                let typical_vw = 1200.0;
-                let target_zoom = (typical_vw / visible).clamp(
-                    crate::constants::editor::zoom::MIN_ZOOM_Y,
-                    crate::constants::editor::zoom::MAX_ZOOM_Y,
-                );
-                self.editor.editor_state.view.zoom_y = target_zoom;
-                self.editor.editor_state.max_scroll.1 = visible * target_zoom;
-                self.editor.editor_state.view.scroll_y = 0.0;
-                self.editor.editor_state.view.smooth_scroll.target_y = 0.0;
-                self.editor.editor_state.view.smooth_scroll.active = false;
-            }
-        } else if !is_vertical && was_vertical {
-            // 退出纵向：恢复横向视图备份，避免“音符消失”（缩放/滚动错位）
-            self.editor.editor_state.restore_horizontal_backup();
-        }
-
-        // 更新画布偏移
-        let sidebar_width = self.sidebar.width() as f32;
-        let current_offset_y = self.editor.editor_state.canvas.offset_y;
-        self.editor
-            .editor_state
-            .canvas
-            .set_offset(sidebar_width, current_offset_y);
-    }
-
-    /// 音轨选择事件发射；添加音轨时按用户设置决定是否自动切到新轨。
-    fn emit_pending_track_events(
-        &mut self,
-        event: &sidebar::Event,
-        track_selected_idx: Option<usize>,
+    // 混音台独立窗口：主窗口只维护「是否请求打开」的镜像开关与主音量。
+    // 真正的窗口开关 / 通道条快照 / 本地滚动都在 Runner 与对话框 Host 里。
+    if matches!(
+        event,
+        sidebar::Event::MixerPanelToggled | sidebar::Event::MixerPanelMasterVolumeChanged(_)
     ) {
-        // 如果是音轨切换，发送 Core 事件
-        if let Some(track_idx) = track_selected_idx {
-            tracing::debug!("Root: 发射音轨选择事件，音轨 {}", track_idx);
+        match event {
+            sidebar::Event::MixerPanelToggled => {
+                root.mixer_panel.open = !root.mixer_panel.open;
+            }
+            // 主音量变化：更新状态并即时同步到播放引擎（全局缩放所有通道增益）。
+            sidebar::Event::MixerPanelMasterVolumeChanged(v) => {
+                root.mixer_panel.master_volume = (*v).clamp(0, sidebar::MIXER_MAX_VOLUME);
+                root.update_playback_track_mix();
+            }
+            _ => {}
+        }
+        return Some(true);
+    }
+    None
+}
+
+/// 静音/独奏与增益/声像 → 即时同步播放引擎，并把可见性写回 document。
+fn sync_track_state_to_engine(root: &mut Root, event: &sidebar::Event) {
+    // 静音/独奏切换 → 立即同步到播放引擎，使独奏/静音实时过滤播放。
+    // 同时写回 document —— `.lmpj` 保存链路读的是 `doc.tracks` 的
+    // visibility/solo，只改 sidebar 会让「静音/独奏」在保存重开后丢失。
+    if let sidebar::Event::TrackMuteToggled(id) | sidebar::Event::TrackSoloToggled(id) = event {
+        root.update_playback_track_states();
+        root.apply_track_visibility_to_document(*id);
+    }
+
+    // 增益/声像变化 → 立即同步到播放引擎（音频域混音，与 MIDI CC 解耦）。
+    if matches!(
+        event,
+        sidebar::Event::TrackGainChanged(_, _) | sidebar::Event::TrackPanChanged(_, _)
+    ) {
+        root.update_playback_track_mix();
+    }
+}
+
+/// 音轨结构变化 → 扩轨、视觉顺序、当前轨兜底与待处理队列转发。
+fn sync_track_structure(root: &mut Root, event: &sidebar::Event) {
+    // 音轨新增类事件：同步扩展 document（单一权威源）。
+    // 2026-08 修复：sidebar 新建音轨只更新 UI 列表，document 未扩轨，
+    // 导致新音轨 insert_note 越界静默失败（音符无法放置）。
+    // 必须在发射 TrackSelected 之前完成，保证切换后立即可编辑。
+    if matches!(
+        event,
+        sidebar::Event::AddTrack
+            | sidebar::Event::TrackAddAbove(_)
+            | sidebar::Event::TrackAddBelow(_)
+    ) {
+        root.ensure_sidebar_tracks_in_document();
+    }
+
+    // 音轨结构变化（拖拽排序 / 新增 / 删除）→ 同步视觉位置映射。
+    // sidebar.tracks 顺序即视觉顺序，track_visual_order 是走带交互层
+    // 把视觉位置转换为 document 音轨索引的依据，不同步会导致排序后
+    // 走带编辑（添加/框选/移动/擦除/切割）落在错误的音轨上。
+    let track_structure_changed = matches!(
+        event,
+        sidebar::Event::AddTrack
+            | sidebar::Event::TrackAddAbove(_)
+            | sidebar::Event::TrackAddBelow(_)
+            | sidebar::Event::TrackReorderEnded(_)
+            | sidebar::Event::TrackContextMenuItemClicked(
+                _,
+                lumino_message::TrackContextMenuItem::Delete
+            )
+    ) || root.sidebar.pending_track_deletion.is_some();
+    if track_structure_changed {
+        root.sync_track_visual_order();
+    }
+
+    // 删除当前音轨后，editor.current_track 必须跟随 sidebar.selected_track 切走，
+    // 否则卷帘（钢琴卷帘）仍渲染已删除音轨——其文档数据被保留用于「找回删除音轨」，
+    // 表现为「删除动作未同步到卷帘」。仅当当前音轨已不在音轨列表时兜底切换
+    // （新增/排序不会改变当前音轨，any() 为真，不触发）。
+    if !root
+        .sidebar
+        .tracks
+        .iter()
+        .any(|t| t.id == root.editor.editor_state.data.current_track)
+    {
+        root.set_current_track(root.sidebar.selected_track, false);
+    }
+
+    // 消费 sidebar 中待删除音轨请求，构造 payload 转发给 Runner 写入 .lmdeltrack
+    // 必须在 sidebar.update 之后调用——此时 pending_track_deletion 才被设置。
+    root.forward_pending_track_deletion();
+
+    // 消费 sidebar 中"找回删除音轨"对话框打开请求，转发给 Runner 打开对话框
+    root.forward_pending_recover_track_dialog();
+
+    // 消费 sidebar 中待应用的端口编辑，写回文档（导出/播放映射依赖文档端口）
+    root.forward_pending_track_port_change();
+
+    // 消费 sidebar 中待应用的通道编辑，批量改写音符/控制事件/自动化 lane 通道
+    root.forward_pending_track_channel_change();
+}
+
+/// 分组切换 → AppMode 同步；音频导出面板 → 音色库路径填充。
+fn sync_app_mode_and_export(root: &mut Root, event: &sidebar::Event) {
+    // 分组切换 → 同步 AppMode（必须在 sidebar.update 之后，因为 active_group 在那里改变）
+    if matches!(event, sidebar::Event::GroupToggled(_)) {
+        match root.sidebar.active_group {
+            Some(sidebar::GroupId::Waterfall) => {
+                root.state.current_mode = AppMode::Waterfall;
+                root.state.toggle_animation.animate_to(1.0);
+            }
+            _ => {
+                root.state.current_mode = AppMode::Editor;
+                root.state.toggle_animation.animate_to(0.0);
+            }
+        }
+    }
+
+    // 音频导出面板打开时，从设置自动填充音色库路径（用户选择可覆盖）
+    if matches!(
+        event,
+        sidebar::Event::RouteUpdated(sidebar::Route::AudioExport)
+    ) && root.sidebar.audio_export_visible
+        && root.state.audio_export_dialog.soundfont_path.is_empty()
+    {
+        root.state.audio_export_dialog.soundfont_path = root.settings.synth.soundfont_path.clone();
+    }
+}
+
+/// 卷帘方向镜像、纵向进入/退出的视图备份切换，最后更新画布偏移。
+fn sync_roll_orientation(root: &mut Root) {
+    // 卷帘方向切换 → 镜像到右侧栏，驱动瀑布流预览入口按钮显隐
+    // （纵向卷帘模式下该入口隐藏，因其内容已并入纵向卷帘编辑区）
+    root.right_sidebar.roll_mode = root
+        .sidebar
+        .roll_bar_active
+        .unwrap_or(sidebar::RollBarButton::Horizontal);
+
+    // 卷帘方向 → 写入 editor_state，供自动滚动轴向与播放指示线方向共享同一事实源
+    let was_vertical = root.editor.editor_state.is_vertical_roll;
+    let is_vertical = root.sidebar.is_vertical_roll();
+    root.editor.editor_state.is_vertical_roll = is_vertical;
+    if is_vertical && !was_vertical {
+        // 进入纵向：先备份横向视图，再重置键盘缩放以完整显示 128/256 键（铺满视口宽度）
+        root.editor.editor_state.save_horizontal_backup();
+        let vw = root.editor.editor_state.canvas.size_x;
+        if vw > 1.0 {
+            root.editor.fit_vertical_keyboard_to_viewport();
+        } else {
+            // 视口尚未初始化（首次进入），按典型宽度估算保证 128 键大致铺满
+            let visible = root.editor.editor_state.view.visible_key_count as f32;
+            let typical_vw = 1200.0;
+            let target_zoom = (typical_vw / visible).clamp(
+                crate::constants::editor::zoom::MIN_ZOOM_Y,
+                crate::constants::editor::zoom::MAX_ZOOM_Y,
+            );
+            root.editor.editor_state.view.zoom_y = target_zoom;
+            root.editor.editor_state.max_scroll.1 = visible * target_zoom;
+            root.editor.editor_state.view.scroll_y = 0.0;
+            root.editor.editor_state.view.smooth_scroll.target_y = 0.0;
+            root.editor.editor_state.view.smooth_scroll.active = false;
+        }
+    } else if !is_vertical && was_vertical {
+        // 退出纵向：恢复横向视图备份，避免“音符消失”（缩放/滚动错位）
+        root.editor.editor_state.restore_horizontal_backup();
+    }
+
+    // 更新画布偏移
+    let sidebar_width = root.sidebar.width() as f32;
+    let current_offset_y = root.editor.editor_state.canvas.offset_y;
+    root.editor
+        .editor_state
+        .canvas
+        .set_offset(sidebar_width, current_offset_y);
+}
+
+/// 音轨选择事件发射；添加音轨时按用户设置决定是否自动切到新轨。
+fn emit_pending_track_events(
+    root: &mut Root,
+    event: &sidebar::Event,
+    track_selected_idx: Option<usize>,
+) {
+    // 如果是音轨切换，发送 Core 事件
+    if let Some(track_idx) = track_selected_idx {
+        tracing::debug!("Root: 发射音轨选择事件，音轨 {}", track_idx);
+        crate::event::emit(crate::event::Event::Menu(crate::event::menu::Event::File(
+            crate::event::menu::file::Event::TrackSelected(track_idx),
+        )));
+    }
+
+    // 如果是添加音轨，根据用户设置决定是否切换到新音轨
+    if matches!(event, sidebar::Event::AddTrack) {
+        if root.settings.editing.track_add_behavior == TrackAddBehavior::AutoSwitch {
+            let track_idx = root
+                .sidebar
+                .tracks
+                .last()
+                .map(|track| track.id)
+                .unwrap_or(0);
+            root.sidebar.selected_track = track_idx;
+            tracing::debug!("Root: 添加音轨后自动选中新音轨 {}", track_idx);
             crate::event::emit(crate::event::Event::Menu(crate::event::menu::Event::File(
                 crate::event::menu::file::Event::TrackSelected(track_idx),
             )));
-        }
-
-        // 如果是添加音轨，根据用户设置决定是否切换到新音轨
-        if matches!(event, sidebar::Event::AddTrack) {
-            if self.settings.editing.track_add_behavior == TrackAddBehavior::AutoSwitch {
-                let track_idx = self
-                    .sidebar
-                    .tracks
-                    .last()
-                    .map(|track| track.id)
-                    .unwrap_or(0);
-                self.sidebar.selected_track = track_idx;
-                tracing::debug!("Root: 添加音轨后自动选中新音轨 {}", track_idx);
-                crate::event::emit(crate::event::Event::Menu(crate::event::menu::Event::File(
-                    crate::event::menu::file::Event::TrackSelected(track_idx),
-                )));
-            } else {
-                tracing::debug!(
-                    "Root: 添加音轨，保持当前音轨 {} 不变",
-                    self.sidebar.selected_track
-                );
-            }
+        } else {
+            tracing::debug!(
+                "Root: 添加音轨，保持当前音轨 {} 不变",
+                root.sidebar.selected_track
+            );
         }
     }
 }
