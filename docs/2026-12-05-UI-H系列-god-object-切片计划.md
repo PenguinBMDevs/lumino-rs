@@ -95,6 +95,23 @@
 > H-B1 的 `update_root` 不是又一个门面：它只有「执行一次 Root 变更 + 置脏 + 请求重绘」
 > 一个职责，替代 52 个同构转发；带返回值的签名用 `update_root<R>` 保留原有语义。
 
+**H-B1 执行结果（2026-12-05）**：
+
+| 片 | 提交 | 内容 | 实测 |
+|---|---|---|---|
+| H-B1a | `9671430c` | 22 个纯转发删除，新增 `host::{update_root, update_root_if_changed, invalidate}` | Host 240 → 218 |
+| H-B1b | `08515859` | 9 个查询改走 `root()`；工程标记/工程设置查询落到 `Root` | Host 218 → 209，Root 322 → 328 |
+| H-B1c | `b81be7dc` | 18 个带逻辑方法下沉 `Root`；新增 `status`/`shape_drawer`/`brush_settings` 子模块 | Host 209 → 191，Root 328 → 342 |
+
+- `Host` 只保留 3 个对话框方法：`set_settings_dialog_open`（`last_midi_devices_scan`
+  是 Host 字段）、`apply_tempo_max_bpm` / `update_progress`（必须走消息路由）。
+- `dialog/state.rs` 从 52 个方法降到 3 个；`state/tests.rs` 的历史投影测试随
+  `history_kind` 迁到 `root/editor_ops/dialog/tests.rs`。
+- 零调用的 `Host::set_custom_precision` / `Host::set_collaboration_dialog_open`
+  随 H-B1a 删除（原本没有任何调用点）。
+- **Root 在阶段 B 期间允许临时上升**：H-B1 把 18 个行为随状态下沉，Root 328 → 342；
+  H-B3 收口 23 个对话框开关后回到 ≤322。这不是指标倒退，是「先归位、再减法」的顺序。
+
 ### 阶段 C：宽状态收口
 
 | 片 | 范围 | 目标 |
@@ -142,8 +159,8 @@ cargo nextest run -p lumino-ui -p lumino-ui-egui -p lumino-ui-editor \
 - 每完成一片，在 `docs/2026-12-04-UI-crate-质量扫描报告.md` §3.2 更新实测计数，
   并在本文件对应行标注提交号。
 - 分支阶段目标：`impl Root/Editor/Host` 私有 `fn` = 0（构造/trait 实现除外）；
-  `Root` ≤322、`Editor` ≤382、`Host` ≤240。公开 API 的 ≤150/≤200 不在本轮承诺，
-  按 T-30b 继续分片。
+  `Editor` ≤382、`Host` ≤191；`Root` 在 H-B1 下沉后为 342，H-B3 收口后回到 ≤322。
+  公开 API 的 ≤150/≤200 不在本轮承诺，按 T-30b 继续分片。
 - 若某片无法保持行为等价，停止并在本文件记录原因，不用 allow 或删测试绕过。
 
 ## 6. 非目标
