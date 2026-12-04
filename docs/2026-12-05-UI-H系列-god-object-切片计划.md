@@ -1,0 +1,124 @@
+# UI H 系列：god object 有界切片计划
+
+> 日期：2026-12-05
+> 分支：`refactor/ui-h-series`（基线 `d5e75b99`，UI M 系列合并后的 `dev`）
+> 关联：`docs/2026-12-04-UI-crate-质量扫描报告.md` §3.2 / §4、
+> `docs/2026-11-26-DEBT-10-结构减法与尺寸治理.md` T-30 / T-30b、
+> `docs/2026-11-27-DEBT-10-T-30-状态归属表.md`
+
+## 1. 问题与基线
+
+扫描报告把 H2/H3 定义为三个 god object：
+
+| 类型 | 报告基线（12-03） | 本分支实测（12-05） | 私有 helper | DEBT-10 目标 |
+|---|---:|---:|---:|---:|
+| `Root` | 427 | **428** | **107** | ≤150 |
+| `Editor` | 397 | **428** | **47** | ≤390（T-30 修订） |
+| `Host` | 314 | **314** | **74** | ≤150 |
+
+> 口径：`python scripts/debt_metrics.py --root . --json` 的 `god_objects`；
+> 私有 helper 为 `impl Type` 块内无 `pub` 修饰的 `fn`，由同口径脚本统计。
+> `Editor` 从 397 增至 428 的增量来自 12-03 之后的 H4–H7 正确性修复与形状绘制批次，
+> 不是本轮引入。
+
+根因在报告 §3.2 已写明：**不是文件没拆，是职责没搬**。文件数已经很多
+（`Root` 98、`Editor` 93、`Host` 43），继续拆文件不会降低任何计数。
+
+## 2. 原则
+
+1. **沿用 T-30 已验证的模式**：私有 helper 改为同模块自由函数，首参 `&mut Root` /
+   `&mut Editor` / `&mut Host`；不再计入该类型的 `impl` 方法数，也不改变调用顺序。
+   T-30 对 `Editor` 的验收口径就是「`impl Editor` 私有 `fn` 为 0」，本轮把同一口径
+   推广到 `Root` / `Host`。
+2. **公开 API 只在有界切片里迁**：一次一个域（≤20 个方法），迁移状态与行为一起走，
+   调用点同片更新；不做「保留同名薄委托」的假迁移。
+3. **状态跟着行为走**：方法迁到哪，读写该状态的所有权就归哪；不把状态留在原类型、
+   只把函数搬到别处。
+4. **不按行数拆文件**：不为凑数字新建空模块；拆分必须能说清「哪一段职责」。
+5. **零新增 `allow` / `deny`**：不用 lint 开关换绿；`too_many_lines` 维持 warn-only。
+6. **不碰 DSP 只读区、`traits/`、工程文件格式、导出映射**。
+7. **每片独立可回滚**：一个提交只做一个切片；验证不过就不进入下一片。
+
+## 3. 切片总表
+
+### 阶段 A：私有 helper 外移（零公开 API 变更，优先执行）
+
+| 片 | 范围 | 迁出方法 | 预期计数 | 风险 |
+|---|---|---:|---:|---|
+| H-A1 | `root/handlers/sidebar/right_sidebar.rs` 全部 `on_*` | 26 | Root 428 → 402 | Low |
+| H-A2 | `root/handlers/editor_action.rs`、`editor_action/shape_ops_menu.rs`、`handlers/sidebar.rs` | 20 | Root → 382 | Low |
+| H-A3 | `root/view/egui_chrome/` 的 `plan_*` / `*_model` / 布局助手 | 28 | Root → 354 | Low |
+| H-A4 | Root 剩余私有：协作远端、设置同步、视频片段、素材放置、录制、`set_dialog*`、文件对话框 | 33 | Root → **321（仅公开）** | Low–Med |
+| H-A5 | `ui-editor/src/interaction/events/{released,pressed,moved}.rs` 及其余交互私有 helper | 47 | Editor → **约 381** | Med |
+| H-A6 | `host/event/keyboard.rs`、`render/**` 私有 helper、触摸/画布/消息路由 | 74 | Host → **240（仅公开）** | Med |
+
+阶段 A 完成后三个类型只剩公开 API；这一步不改任何签名、不改调用顺序、
+不改消息臂序，验证以现有测试为准。
+
+### 阶段 B：公开 API 有界迁移（T-30b）
+
+| 片 | 范围 | 做法 | 预期 |
+|---|---|---|---|
+| H-B1 | `Host` 对话框门面 52 方法 | 22 个纯转发 + 9 个查询先改走 `root()` / `update_root()`；21 个带逻辑的下沉 `Root`；`apply_tempo_max_bpm` / `update_progress` 走消息路由的保留 | Host 314 → 约 210 |
+| H-B2 | `Editor` 配置 / 播放 / 剪贴板域 | 每片 ≤20 个公开方法，状态类型长出行为；调用点同片更新 | Editor 每片 −10~20 |
+| H-B3 | `Root` 对话框开关 23 方法 | 开关与 `dialog_type` 的对应关系移入 `RootState`，Root 只保留派发入口 | Root 每片 −20 左右 |
+
+> H-B1 的 `update_root` 不是又一个门面：它只有「执行一次 Root 变更 + 置脏 + 请求重绘」
+> 一个职责，替代 52 个同构转发；带返回值的签名用 `update_root<R>` 保留原有语义。
+
+### 阶段 C：宽状态收口
+
+| 片 | 范围 | 目标 |
+|---|---|---|
+| H-C1 | `ShellActions` 51 字段 | 按 transport / dialogs / panels / canvas 拆 4 个 bundle，构造点同步；ui + ui-egui 同片 |
+| H-C2 | `RootState` 38 字段 | 先出归属表，再按对话框 / 面板分组；不允许字段回流 `Root` |
+
+### 阶段 D：App 层收口（F1）
+
+| 片 | 范围 | 产出 |
+|---|---|---|
+| H-D1 | `ui` 与 `src/runner` 的职责边界 | 设计文档：Action 规则、谁持有窗口/设备/后台任务、迁移顺序与回滚点；本轮**只写设计**，不改代码 |
+
+### 阶段 E：长尾 L1
+
+| 片 | 范围 | 目标 |
+|---|---|---|
+| H-E1 | 13 个 `>100` 测试函数 | 按 T-41 拆到单测试 ≤40 行，不动生产代码 |
+| H-E2 | `dialog` 的 `unreachable!` | 改为显式错误路径 + 回归测试 |
+| H-E3 | 平台 SAFETY 注释缺口 | 逐条补「为什么安全」的说明 |
+
+## 4. 执行顺序与门禁
+
+顺序：**H-A1 → H-A6（按文件独立提交）→ H-B1 → 重新量测 → 决定 B2/B3 的下一片**。
+
+每片固定门禁：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy -p <受影响 crate> --all-targets -- -D warnings
+cargo nextest run -p <受影响 crate> --no-fail-fast
+```
+
+跨 crate 的片（H-B1、H-C1）追加：
+
+```bash
+cargo nextest run -p lumino-ui -p lumino-ui-egui -p lumino-ui-editor \
+  -p lumino-core -p lumino-ui-runtime -p lumino-dialog --no-fail-fast
+```
+
+不跑 workspace 全量测试；全量留给 CI。每片提交信息带切片编号，便于单独 revert。
+
+## 5. 验收与记录
+
+- 每完成一片，在 `docs/2026-12-04-UI-crate-质量扫描报告.md` §3.2 更新实测计数，
+  并在本文件对应行标注提交号。
+- 分支阶段目标：`impl Root/Editor/Host` 私有 `fn` = 0；`Root` ≤321、`Editor` ≤390、
+  `Host` ≤240。公开 API 的 ≤150/≤200 不在本轮承诺，按 T-30b 继续分片。
+- 若某片无法保持行为等价，停止并在本文件记录原因，不用 allow 或删测试绕过。
+
+## 6. 非目标
+
+- 不重写 `Runner`、不合并 `ui` / `ui-egui`、不动 crate 边界；
+- 不为了计数把私有方法改成 `pub(crate)` 再挪到别的 `impl`；
+- 不做跨域的「大爆炸」重构；每片一个提交；
+- 不改 DSP、导出管线、工程文件格式与默认合成后端。
