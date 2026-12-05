@@ -227,9 +227,13 @@ transport / dialogs / panels / canvas 拆包会让每个 planner 同时持有多
 |---|---|---|
 | H-D1 | App 层收口（F1） | 设计文档：Action 规则、谁持有窗口/设备/后台任务、迁移顺序与回滚点；本轮**只写设计**，不改代码 | ✅ `docs/2026-12-05-UI-D1-App层职责边界.md` |
 
-D1a~D1e 按设计稿逐片执行；**D1e 已完成**（2026-12-05）：`host::invalidate` 成为
-「置脏 + 重绘」唯一入口，23 处两件套收敛，守卫测试 `invalidate_pairs_do_not_reappear`
-冻结规则。提交 `87edd54a` / `689dd5ee` / `1617ef0e`。
+D1a~D1e 按设计稿逐片执行。
+
+- **D1a 已完成**（2026-12-05）：MIDI / WinMM 设备枚举移交 Runner，Root 只留请求位；
+  多窗口结果注入走 `DialogManager::apply_*_all`；提交 `6a992712`。
+- **D1e 已完成**（2026-12-05）：`host::invalidate` 成为「置脏 + 重绘」唯一入口，
+  23 处两件套收敛，守卫测试 `invalidate_pairs_do_not_reappear` 冻结规则。
+  提交 `87edd54a` / `689dd5ee` / `1617ef0e`。
 
 ### 阶段 E：长尾 L1
 
