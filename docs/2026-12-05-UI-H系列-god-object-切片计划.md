@@ -168,6 +168,10 @@
 > 迁走字段会把状态与行为拆到两个类型；只迁 getter/clear 属计数游戏。三方法整体保留在
 > `Editor`，记录见 B2 设计稿 §8.2。下一片转 B2d1（文本工具纯状态方法）。
 
+> **2026-12-05 B2d1 完成**：文字工具 4 个纯状态方法迁入 `TextToolState`，
+> `Editor` 375 → **371**；`set_text_params` 因 ab_glyph 单位换算保留 facade。
+> 提交 `156353f4`。下一片 B2d2（`cancel_text_tool` / `confirm_text_tool`）先列字段清单。
+
 ### 阶段 B 追加：函数长度硬限（DEBT-10）
 
 H-B1 审计顺带发现 runner 侧两个函数超过 100 行硬限，先修硬限再做下一片：
