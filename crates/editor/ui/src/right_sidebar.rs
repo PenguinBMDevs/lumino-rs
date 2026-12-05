@@ -24,7 +24,7 @@ pub use i2m_tables::{
     resize_algorithms,
 };
 pub use material::{
-    MaterialEntry, MaterialImportOutcome, MaterialLibrary, MaterialSource,
-    copy_material_to_user_dir, import_material_from_dialog, project_to_material_preview,
-    scan_materials, user_materials_dir,
+    MaterialEntry, MaterialFileOp, MaterialFileOutcome, MaterialImportOutcome, MaterialLibrary,
+    MaterialSource, copy_material_to_user_dir, execute_material_file_op,
+    import_material_from_dialog, project_to_material_preview, scan_materials, user_materials_dir,
 };

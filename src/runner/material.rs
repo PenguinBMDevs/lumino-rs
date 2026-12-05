@@ -11,17 +11,19 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use lumino_ui::right_sidebar::{
-    MaterialEntry, MaterialImportOutcome, import_material_from_dialog, scan_materials,
+    MaterialEntry, MaterialFileOp, MaterialFileOutcome, MaterialImportOutcome,
+    execute_material_file_op, import_material_from_dialog, scan_materials,
 };
 
 /// 在飞期间的轮询间隔（替代迁移前 Host 的每帧轮询）。
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
-/// 一轮收割得到的素材结果；两个字段独立。
+/// 一轮收割得到的素材结果；三个字段独立。
 #[derive(Debug, Default)]
 pub(crate) struct MaterialResults {
     pub(crate) entries: Option<Vec<MaterialEntry>>,
     pub(crate) import: Option<MaterialImportOutcome>,
+    pub(crate) file_op: Option<MaterialFileOutcome>,
 }
 
 /// 素材扫描 / 导入在飞状态（Runner 唯一持有）。
@@ -29,6 +31,10 @@ pub(crate) struct MaterialResults {
 pub(crate) struct MaterialService {
     pending_scan: Option<Receiver<Vec<MaterialEntry>>>,
     pending_import: Option<Receiver<MaterialImportOutcome>>,
+    /// 待执行的素材文件操作（重命名 / 删除），按用户操作顺序串行执行
+    file_queue: std::collections::VecDeque<MaterialFileOp>,
+    /// 当前在飞的文件操作
+    active_file: Option<Receiver<MaterialFileOutcome>>,
 }
 
 impl MaterialService {
@@ -53,6 +59,26 @@ impl MaterialService {
         self.pending_import = Some(rx);
     }
 
+    /// 排队一次素材文件操作（重命名 / 删除）。
+    pub(crate) fn enqueue_file_op(&mut self, op: MaterialFileOp) {
+        self.file_queue.push_back(op);
+    }
+
+    /// 若没有在飞操作，启动队首任务；一次只跑一个，保持用户操作顺序。
+    pub(crate) fn start_next_file_op(&mut self) {
+        if self.active_file.is_some() {
+            return;
+        }
+        let Some(op) = self.file_queue.pop_front() else {
+            return;
+        };
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(execute_material_file_op(op));
+        });
+        self.active_file = Some(rx);
+    }
+
     /// 收割已完成的结果；没有完成项时返回 `None`。
     ///
     /// 线程断开按「空列表 / 取消」收尾并清空槽位——迁移前的轮询会永远停在
@@ -64,16 +90,43 @@ impl MaterialService {
             "素材导入",
             MaterialImportOutcome::Cancelled,
         );
-        if entries.is_none() && import.is_none() {
+        let file_op = finish_file_op(&mut self.active_file);
+        if entries.is_none() && import.is_none() && file_op.is_none() {
             return None;
         }
-        Some(MaterialResults { entries, import })
+        Some(MaterialResults {
+            entries,
+            import,
+            file_op,
+        })
     }
 
     /// 下一个需要唤醒轮询的时刻（在飞时为 `now + 50ms`）。
     pub(crate) fn next_wake(&self, now: Instant) -> Option<Instant> {
-        let busy = self.pending_scan.is_some() || self.pending_import.is_some();
+        let busy = self.pending_scan.is_some()
+            || self.pending_import.is_some()
+            || self.active_file.is_some()
+            || !self.file_queue.is_empty();
         busy.then(|| now + POLL_INTERVAL)
+    }
+}
+
+/// 收割在飞的文件操作：空 → 继续等，断开 → 报线程异常。
+fn finish_file_op(slot: &mut Option<Receiver<MaterialFileOutcome>>) -> Option<MaterialFileOutcome> {
+    let receiver = slot.as_ref()?;
+    match receiver.try_recv() {
+        Ok(outcome) => {
+            *slot = None;
+            Some(outcome)
+        }
+        Err(TryRecvError::Empty) => None,
+        Err(TryRecvError::Disconnected) => {
+            tracing::warn!("素材文件操作线程异常断开");
+            *slot = None;
+            Some(MaterialFileOutcome::UnexpectedFailure(
+                "后台线程异常断开".to_string(),
+            ))
+        }
     }
 }
 
@@ -96,10 +149,24 @@ fn take_result<T>(slot: &mut Option<Receiver<T>>, label: &str, fallback: T) -> O
 
 #[cfg(test)]
 mod tests {
-    use super::{MaterialService, POLL_INTERVAL};
-    use lumino_ui::right_sidebar::{MaterialEntry, MaterialImportOutcome};
+    use super::{MaterialResults, MaterialService, POLL_INTERVAL};
+    use lumino_ui::right_sidebar::{
+        MaterialEntry, MaterialFileOp, MaterialFileOutcome, MaterialImportOutcome,
+    };
     use std::path::PathBuf;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
+
+    /// 等待至少一轮结果（后台线程调度有延迟）。
+    fn wait_results(service: &mut MaterialService) -> Option<MaterialResults> {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let results = service.try_finish();
+            if results.is_some() || Instant::now() >= deadline {
+                return results;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 
     /// 扫描结果回传后清空在飞状态。
     #[test]
@@ -144,6 +211,48 @@ mod tests {
 
         assert!(service.try_finish().is_none());
         assert_eq!(service.next_wake(now), Some(now + POLL_INTERVAL));
+    }
+
+    /// 文件操作按队列串行执行：第一个完成后才启动第二个。
+    #[test]
+    fn file_ops_run_one_at_a_time() {
+        let dir = std::env::temp_dir().join(format!(
+            "lumino_material_svc_{}_{}",
+            std::process::id(),
+            Instant::now().elapsed().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("创建临时目录");
+        let first = dir.join("a.lmmaterial");
+        let second = dir.join("b.lmmaterial");
+        std::fs::write(&first, b"a").expect("写临时文件");
+        std::fs::write(&second, b"b").expect("写临时文件");
+
+        let mut service = MaterialService::default();
+        service.enqueue_file_op(MaterialFileOp::Delete {
+            path: first.clone(),
+        });
+        service.enqueue_file_op(MaterialFileOp::Delete {
+            path: second.clone(),
+        });
+        service.start_next_file_op();
+
+        let results = wait_results(&mut service).expect("第一个操作应完成");
+        assert!(matches!(
+            results.file_op,
+            Some(MaterialFileOutcome::Deleted)
+        ));
+        assert!(!first.exists(), "第一个文件应已删除");
+        assert!(second.exists(), "第二个操作应仍在排队，未执行");
+
+        service.start_next_file_op();
+        let results = wait_results(&mut service).expect("第二个操作应完成");
+        assert!(matches!(
+            results.file_op,
+            Some(MaterialFileOutcome::Deleted)
+        ));
+        assert!(!second.exists(), "第二个文件应已删除");
+
+        let _ = std::fs::remove_dir(&dir);
     }
 
     /// 线程断开：扫描按空列表、导入按取消收尾，不留在途状态。

@@ -7,9 +7,11 @@
 //!
 //! 与设备枚举（H-D1a）同一模板；素材 UI 只在主窗，故请求与注入都只走主窗。
 
-use lumino_core::tr;
+use lumino_core::{tr, trf};
 
-use crate::right_sidebar::{MaterialEntry, MaterialImportOutcome};
+use crate::right_sidebar::{
+    MaterialEntry, MaterialFileOp, MaterialFileOutcome, MaterialImportOutcome,
+};
 use crate::root::Root;
 
 /// 待执行的素材后台任务。
@@ -65,6 +67,49 @@ impl Root {
             "素材库扫描完成：{} 个素材（内置 + 本地）",
             self.right_sidebar.materials.entries.len()
         );
+    }
+
+    /// 取走待执行的素材文件操作（重命名 / 删除；Runner 每帧调用一次）。
+    pub fn take_material_file_ops(&mut self) -> Vec<MaterialFileOp> {
+        std::mem::take(&mut self.material_file_ops)
+    }
+
+    /// 注入素材文件操作结果（Runner 后台线程完成后调用）。
+    pub fn apply_material_file_outcome(&mut self, outcome: MaterialFileOutcome) {
+        match outcome {
+            MaterialFileOutcome::Renamed => {
+                self.toast
+                    .push(crate::toast::ToastLevel::Success, tr!("素材已重命名"));
+                self.request_material_scan();
+            }
+            MaterialFileOutcome::RenamedOldFileKept(e) => {
+                self.toast.push(
+                    crate::toast::ToastLevel::Error,
+                    trf!("素材已保存为新名称，但旧文件删除失败：{e}", e = e),
+                );
+                self.request_material_scan();
+            }
+            MaterialFileOutcome::RenameFailed(message) => {
+                self.toast.push(crate::toast::ToastLevel::Error, message);
+            }
+            MaterialFileOutcome::Deleted => {
+                self.toast
+                    .push(crate::toast::ToastLevel::Success, tr!("素材已删除"));
+                self.request_material_scan();
+            }
+            MaterialFileOutcome::DeleteFailed(e) => {
+                self.toast.push(
+                    crate::toast::ToastLevel::Error,
+                    trf!("素材删除失败：{e}", e = e),
+                );
+            }
+            MaterialFileOutcome::UnexpectedFailure(e) => {
+                self.toast.push(
+                    crate::toast::ToastLevel::Error,
+                    trf!("素材操作失败：{e}", e = e),
+                );
+            }
+        }
     }
 
     /// 注入素材导入结果（Runner 后台流程完成后调用）。

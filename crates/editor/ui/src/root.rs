@@ -96,6 +96,8 @@ pub struct Root {
     pub(crate) i2m_request: Option<I2mConversionJob>,
     /// 待执行的素材后台任务（H-D1c：Root 只置位，Runner 后台扫描/导入）
     pub(crate) material_requests: MaterialRequests,
+    /// 待执行的素材文件操作队列（H-D1c2：重命名/删除，Runner 后台线程执行）
+    pub(crate) material_file_ops: Vec<crate::right_sidebar::MaterialFileOp>,
     /// 待执行的 MIDI 设备枚举请求（H-D1a：Root 只置位，Runner 后台枚举）
     pub(crate) midi_scan_requests: MidiScanRequests,
     /// 后台文件对话框任务队列（H-D1b：Root 只排队，Runner 起线程并注入结果）
@@ -258,6 +260,7 @@ impl Root {
                 window_resize_guard: false,
                 i2m_request: None,
                 material_requests: MaterialRequests::default(),
+                material_file_ops: Vec::new(),
                 midi_scan_requests: MidiScanRequests::default(),
                 pending_path_dialog_jobs: Vec::new(),
                 i2m_restore_tool: None,

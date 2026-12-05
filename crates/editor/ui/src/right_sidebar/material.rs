@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lumino_core::tr;
+use lumino_core::{tr, trf};
 use lumino_editor_state::{ImageToMidiPreview, PreviewNote};
 
 /// 素材来源
@@ -327,6 +327,96 @@ pub fn import_material_from_dialog(user_dir: &Path) -> MaterialImportOutcome {
             tracing::error!("素材复制失败: {e}");
             MaterialImportOutcome::CopyFailed(e.to_string())
         }
+    }
+}
+
+/// 素材文件操作（H-D1c2）：全部是阻塞 IO，必须由 Runner 的后台线程执行。
+#[derive(Debug, Clone)]
+pub enum MaterialFileOp {
+    /// 重命名用户素材：读取旧归档 → 以新名称重新保存 → 删除旧文件
+    Rename {
+        /// 旧素材归档路径
+        old_path: PathBuf,
+        /// 新名称（不含扩展名）
+        new_name: String,
+        /// 用户素材目录（新文件落点）
+        user_dir: PathBuf,
+    },
+    /// 删除用户素材归档
+    Delete {
+        /// 要删除的素材归档路径
+        path: PathBuf,
+    },
+}
+
+/// 素材文件操作的执行结果（toast 文案由 Root 统一映射）。
+#[derive(Debug)]
+pub enum MaterialFileOutcome {
+    /// 重命名完成（旧文件已删除）
+    Renamed,
+    /// 新文件已保存，但旧文件删除失败（附错误描述）
+    RenamedOldFileKept(String),
+    /// 重命名失败（附用户可见原因）
+    RenameFailed(String),
+    /// 删除完成
+    Deleted,
+    /// 删除失败（附错误描述）
+    DeleteFailed(String),
+    /// 后台线程异常断开（无具体 op 上下文）
+    UnexpectedFailure(String),
+}
+
+/// 执行一次素材文件操作。
+///
+/// **必须在非 UI 线程调用**：`load_project` / `save_material` / `remove_file`
+/// 都是阻塞文件 IO。迁移前它们直接跑在 UI 线程（H-D1c2）。
+pub fn execute_material_file_op(op: MaterialFileOp) -> MaterialFileOutcome {
+    match op {
+        MaterialFileOp::Rename {
+            old_path,
+            new_name,
+            user_dir,
+        } => {
+            // 新路径 = 用户素材目录 / 新名称.lmmaterial（与导入落点一致）
+            let new_path = user_dir.join(format!("{new_name}.lmmaterial"));
+            if new_path.exists() {
+                return MaterialFileOutcome::RenameFailed(tr!("已存在同名素材").to_string());
+            }
+            // 加载工程 → 以新名称重新保存（同步 metadata.project.name）→ 删除旧文件
+            let project = match lumino_project::project::load::load_project(&old_path) {
+                Ok(project) => project,
+                Err(e) => {
+                    return MaterialFileOutcome::RenameFailed(
+                        trf!("素材重命名失败：无法读取原文件 {e}", e = e).to_string(),
+                    );
+                }
+            };
+            if let Err(e) =
+                lumino_project::project::material::save_material(&project, &new_name, &new_path)
+            {
+                return MaterialFileOutcome::RenameFailed(
+                    trf!("素材重命名失败：{e}", e = e).to_string(),
+                );
+            }
+            match std::fs::remove_file(&old_path) {
+                Ok(()) => MaterialFileOutcome::Renamed,
+                Err(e) => {
+                    // 新文件已保存；旧文件删除失败会导致列表出现两份，提示用户处理
+                    tracing::warn!("素材重命名后旧文件删除失败: {e}");
+                    MaterialFileOutcome::RenamedOldFileKept(e.to_string())
+                }
+            }
+        }
+        MaterialFileOp::Delete { path } => match std::fs::remove_file(&path) {
+            Ok(()) => {
+                tracing::info!("素材已删除: {}", path.display());
+                MaterialFileOutcome::Deleted
+            }
+            Err(e) => {
+                tracing::error!("素材删除失败: {e}");
+                MaterialFileOutcome::DeleteFailed(e.to_string())
+            }
+        },
     }
 }
 

@@ -25,6 +25,18 @@ impl RunnerInner {
             self.material
                 .start_import(lumino_ui::right_sidebar::user_materials_dir());
         }
+
+        let file_ops = self
+            .window_state
+            .window
+            .ui_mut()
+            .root_mut()
+            .take_material_file_ops();
+        for op in file_ops {
+            self.material.enqueue_file_op(op);
+        }
+        // 一次只跑一个文件操作，保持用户点击顺序；完成由 try_finish 收割。
+        self.material.start_next_file_op();
     }
 
     /// 收割一轮结果并注入主窗。
@@ -38,6 +50,9 @@ impl RunnerInner {
         }
         if let Some(outcome) = results.import {
             ui.apply_material_import_outcome(outcome);
+        }
+        if let Some(outcome) = results.file_op {
+            ui.apply_material_file_outcome(outcome);
         }
     }
 }

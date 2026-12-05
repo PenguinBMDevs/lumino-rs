@@ -60,6 +60,15 @@ impl Host {
         invalidate(self);
     }
 
+    /// 注入素材文件操作结果（重命名 / 删除，Runner 后台线程完成后调用）。
+    pub fn apply_material_file_outcome(
+        &mut self,
+        outcome: crate::right_sidebar::MaterialFileOutcome,
+    ) {
+        self.root.apply_material_file_outcome(outcome);
+        invalidate(self);
+    }
+
     /// 注入图片转 MIDI 结果（Runner 后台转换完成后调用）。
     pub fn apply_i2m_result(
         &mut self,

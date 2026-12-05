@@ -31,11 +31,14 @@ const THREAD_SPAWN_BASELINE: &[(&str, usize)] = &[("host.rs", 1)];
 const ROOT_RECEIVER_BASELINE: usize = 0;
 
 /// 允许出现的阻塞文件 IO 站点（相对 `crates/editor/ui/src`，正斜杠）。
+///
+/// H-D1c2：素材重命名/删除从 `root/handlers/material/menu.rs`（2 处）移到
+/// `right_sidebar/material.rs`（3 → 5），总数不变；后者是 Runner 后台线程
+/// 调用的执行器，不在 UI 线程运行。
 const BLOCKING_FS_BASELINE: &[(&str, usize)] = &[
     ("right_sidebar/convert.rs", 5),
     ("right_sidebar/i2m_cache.rs", 9),
-    ("right_sidebar/material.rs", 3),
-    ("root/handlers/material/menu.rs", 2),
+    ("right_sidebar/material.rs", 5),
 ];
 
 fn collect_production_rs(dir: &Path, out: &mut Vec<PathBuf>) {
