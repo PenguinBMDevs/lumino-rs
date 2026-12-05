@@ -1,0 +1,137 @@
+//! H-D1 边界守卫：`ui` 生产代码不得新增线程与阻塞文件 IO。
+//!
+//! 基线来自 `docs/2026-12-05-UI-D1-App层职责边界.md` 的实测值（2026-12-05）：
+//!
+//! - Root 侧 `thread::spawn`：**7 处 / 5 文件**（D1a~D1d 迁移目标，只能减）；
+//! - Host 侧 `thread::Builder`：**1 处 / `host.rs`**（窗口壳层定时重绘，永久允许）；
+//! - `std::fs::`：**19 处 / 4 文件**（D1c~D1d 迁移目标，只能减）。
+//!
+//! 用守卫而不是 CI 规则的理由：基线写死在测试里，新增一行就红；迁移掉一片
+//! 也要同步下调基线，等于强制把进展写回设计稿。允许清单**只能减不能增**。
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// 允许出现的线程站点（相对 `crates/editor/ui/src`，正斜杠）。
+///
+/// `host.rs` 的 1 处是 `schedule_redraw_at` 的定时重绘线程，属窗口壳层职责。
+const THREAD_SPAWN_BASELINE: &[(&str, usize)] = &[
+    ("host.rs", 1),
+    ("root/editor_ops/midi.rs", 2),
+    ("root/file_dialog.rs", 2),
+    ("root/handlers/material/scan.rs", 1),
+    ("root/handlers/sidebar/i2m.rs", 1),
+    ("root/handlers/sidebar/right_sidebar.rs", 1),
+];
+
+/// 允许出现的阻塞文件 IO 站点（相对 `crates/editor/ui/src`，正斜杠）。
+const BLOCKING_FS_BASELINE: &[(&str, usize)] = &[
+    ("right_sidebar/convert.rs", 5),
+    ("right_sidebar/i2m_cache.rs", 9),
+    ("right_sidebar/material.rs", 3),
+    ("root/handlers/material/menu.rs", 2),
+];
+
+fn collect_production_rs(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|name| name == "tests") {
+                continue;
+            }
+            collect_production_rs(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let is_test_file =
+                name == "tests.rs" || name.ends_with("_tests.rs") || name.starts_with("tests_");
+            if !is_test_file {
+                out.push(path);
+            }
+        }
+    }
+}
+
+fn production_counts(needles: &[&str]) -> BTreeMap<String, usize> {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_production_rs(&src, &mut files);
+
+    let mut counts = BTreeMap::new();
+    for path in files {
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let total: usize = needles
+            .iter()
+            .map(|needle| text.match_indices(needle).count())
+            .sum();
+        if total > 0 {
+            let relative = path
+                .strip_prefix(&src)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            counts.insert(relative, total);
+        }
+    }
+    counts
+}
+
+fn assert_baseline(actual: &BTreeMap<String, usize>, baseline: &[(&str, usize)], kind: &str) {
+    let expected: BTreeMap<String, usize> = baseline
+        .iter()
+        .map(|(path, count)| ((*path).to_string(), *count))
+        .collect();
+
+    let mut problems = Vec::new();
+    for (path, count) in actual {
+        match expected.get(path) {
+            Some(allowed) if count <= allowed => {}
+            Some(allowed) => problems.push(format!(
+                "{path}: {count} 处（基线 {allowed}）—— {kind} 只能减不能增；\
+                 确需新增请先在 D1 设计稿登记 owner 与回滚点"
+            )),
+            None => problems.push(format!(
+                "{path}: {count} 处 —— 新 {kind} 站点；\
+                 D1 的目标是 Root 零线程/零阻塞 IO，请把工作交给 Runner 或 Host"
+            )),
+        }
+    }
+    for (path, allowed) in &expected {
+        match actual.get(path) {
+            None => problems.push(format!(
+                "{path}: 已无 {kind} 站点，但基线仍写着 {allowed}—— \
+                 迁移完成请同步下调基线（这是棘轮，不是白名单）"
+            )),
+            Some(count) if count < allowed => problems.push(format!(
+                "{path}: {count} 处，低于基线 {allowed}—— \
+                 迁移完成请同步下调基线（这是棘轮，不是白名单）"
+            )),
+            _ => {}
+        }
+    }
+
+    assert!(
+        problems.is_empty(),
+        "{kind} 边界检查失败：\n{}",
+        problems.join("\n")
+    );
+}
+
+/// Root 不得新增线程；Host 的定时重绘线程是唯一例外。
+#[test]
+fn thread_sites_do_not_grow() {
+    let actual = production_counts(&["thread::spawn", "thread::Builder"]);
+    assert_baseline(&actual, THREAD_SPAWN_BASELINE, "线程");
+}
+
+/// Root 不得新增阻塞文件 IO；迁移掉一处就同步下调基线。
+#[test]
+fn blocking_fs_sites_do_not_grow() {
+    let actual = production_counts(&["std::fs::"]);
+    assert_baseline(&actual, BLOCKING_FS_BASELINE, "文件 IO");
+}
