@@ -14,8 +14,6 @@ use crate::{Event, SettingsPanel};
 use lumino_core::storage::config::SynthBackend;
 use lumino_message::settings_event::OutputType;
 
-use super::file_pickers;
-
 /// 解析设置输入字符串并应用；解析失败记录 warn 并忽略（保持旧行为不变）。
 ///
 /// 收敛 `update()` 中大量 `if let Ok(v) = s.parse::<T>()` 样板。
@@ -65,7 +63,8 @@ impl SettingsPanel {
                 self.synth.soundfont_path = path;
             }
             Event::BrowseSoundfont => {
-                file_pickers::browse_soundfont(self);
+                // 文件对话框由 Host 在后台线程打开，结果通过事件写回；
+                // 面板层不再同步阻塞 UI 线程。
             }
             Event::NativeTitlebarChanged(enabled) => {
                 self.synth.use_native_titlebar = enabled;
@@ -177,7 +176,7 @@ impl SettingsPanel {
                 }
             }
             Event::BrowseProgramFont => {
-                file_pickers::browse_program_font(self);
+                // 同上：由 Host 后台打开，面板只接收结果。
             }
             _ => {}
         }

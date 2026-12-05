@@ -53,6 +53,7 @@ DEFAULT_MANIFEST = REPO_ROOT / "test-file" / "bench" / "multiport_manifest.json"
 WALL_RE = re.compile(r"wall=([0-9.]+)s audio=([0-9.]+)s realtime=([0-9.]+)x")
 HASH_RE = re.compile(r"samples=(\d+) fnv1a64=([0-9a-fA-F]{16})")
 PEAK_RE = re.compile(r"peak=([0-9.]+) rms=([0-9.]+)")
+PEAK_MEM_RE = re.compile(r"peak_working_set_bytes=(\d+)")
 PORT_RE = re.compile(r"midi_max_port=(\d+) midi_channels=(\d+) auto_channels=(\w+)")
 VOICE_RE = re.compile(
     r"voices_peak=(\d+) voice_frames=(\d+) voice_frames_per_s=([0-9.]+)"
@@ -151,6 +152,7 @@ class Run:
     voice_frames_per_s: float | None = None
     sample_gpu_bytes: int | None = None
     sample_cpu_bytes: int | None = None
+    peak_working_set_bytes: int | None = None
     phases: dict = field(default_factory=dict)
     gpu: dict = field(default_factory=dict)
     returncode: int = 0
@@ -201,6 +203,9 @@ def parse_stdout(stdout: str) -> dict | None:
     if sample:
         data["sample_gpu_bytes"] = int(sample.group(1))
         data["sample_cpu_bytes"] = int(sample.group(2))
+    peak_mem = PEAK_MEM_RE.search(stdout)
+    if peak_mem:
+        data["peak_working_set_bytes"] = int(peak_mem.group(1))
     return data
 
 
@@ -285,6 +290,7 @@ def run_once(
         voice_frames_per_s=data.get("voice_frames_per_s"),
         sample_gpu_bytes=data.get("sample_gpu_bytes"),
         sample_cpu_bytes=data.get("sample_cpu_bytes"),
+        peak_working_set_bytes=data.get("peak_working_set_bytes"),
         phases=parse_phases(proc.stderr),
         gpu=gpu_stamp(gpu),
         returncode=proc.returncode,
@@ -397,9 +403,15 @@ def run_case(
     bit_exact = len(hashes) == 1
     pair_deltas = [p["delta_pct"] for p in pairs]
     same_sign = all(d > 0 for d in pair_deltas) or all(d < 0 for d in pair_deltas)
+    after_peak = max((r["peak_working_set_bytes"] or 0) for r in after_runs)
+    peak_limit = args.max_peak_mib * 1024 * 1024 if args.max_peak_mib else 0
 
     if not bit_exact and not args.allow_hash_diff:
         verdict = "hash_mismatch"
+    elif peak_limit and after_peak == 0:
+        verdict = "peak_unavailable"
+    elif peak_limit and after_peak > peak_limit:
+        verdict = "peak_exceeded"
     elif delta_pct < -args.gate_pct:
         verdict = "regression"
     elif delta_pct > args.gate_pct:
@@ -419,6 +431,9 @@ def run_case(
             ),
             "sample_gpu_bytes_max": max((r["sample_gpu_bytes"] or 0) for r in runs),
             "sample_cpu_bytes_max": max((r["sample_cpu_bytes"] or 0) for r in runs),
+            "peak_working_set_bytes_max": max(
+                (r["peak_working_set_bytes"] or 0) for r in runs
+            ),
             "phases_us_median": {
                 k: median([r["phases"][k] for r in runs if k in r["phases"]])
                 for k in PHASES
@@ -442,6 +457,8 @@ def run_case(
         "delta_pct": delta_pct,
         "same_sign": same_sign,
         "bit_exact": bit_exact,
+        "peak_working_set_bytes_max": after_peak,
+        "peak_limit_bytes": peak_limit,
         "verdict": verdict,
     }
 
@@ -562,6 +579,7 @@ def write_csv(path: Path, case_reports: list[dict]) -> None:
         "voice_frames_per_s",
         "sample_gpu_bytes",
         "sample_cpu_bytes",
+        "peak_working_set_bytes",
         "gpu_sm_mhz",
         "gpu_temp_c",
         "gpu_power_w",
@@ -592,6 +610,7 @@ def write_csv(path: Path, case_reports: list[dict]) -> None:
                             ),
                             "sample_gpu_bytes": r["sample_gpu_bytes"] or "",
                             "sample_cpu_bytes": r["sample_cpu_bytes"] or "",
+                            "peak_working_set_bytes": r["peak_working_set_bytes"] or "",
                             "gpu_sm_mhz": r["gpu"].get("sm_mhz", ""),
                             "gpu_temp_c": r["gpu"].get("temp_c", ""),
                             "gpu_power_w": r["gpu"].get("power_w", ""),
@@ -657,6 +676,12 @@ def main() -> int:
         "--allow-hash-diff",
         action="store_true",
         help="允许两侧样本哈希不同（如 REF-LGS-007 量化）",
+    )
+    parser.add_argument(
+        "--max-peak-mib",
+        type=int,
+        default=0,
+        help="after 侧峰值 Working Set 上限（MiB，0 = 不检查；REF-LGS-020）",
     )
     parser.add_argument(
         "--gating",
@@ -773,6 +798,10 @@ def main() -> int:
         overall = "hash_mismatch"
     elif "gating_failed" in verdicts:
         overall = "gating_failed"
+    elif "peak_unavailable" in verdicts:
+        overall = "peak_unavailable"
+    elif "peak_exceeded" in verdicts:
+        overall = "peak_exceeded"
     elif "regression" in verdicts:
         overall = "regression"
     elif "improvement" in verdicts:
@@ -810,6 +839,7 @@ def main() -> int:
             "pairs": args.pairs,
             "warmup": args.warmup,
             "gate_pct": args.gate_pct,
+            "max_peak_mib": args.max_peak_mib,
             "profile": args.profile,
             "cases_file": str(Path(args.cases).resolve()),
         },

@@ -37,6 +37,10 @@ pub(crate) enum PathDialogTask {
     VideoExportOutput,
     /// 视频导出：MIDI 输入文件
     VideoExportMidi,
+    /// 设置页：音色库路径（后台对话框）
+    SettingsSoundfont,
+    /// 设置页：程序字体路径（后台对话框）
+    SettingsProgramFont,
 }
 
 /// 后台路径对话框结果接收端
@@ -130,6 +134,14 @@ impl Root {
             PathDialogTask::VideoExportMidi => {
                 self.state.video_export_dialog.basic.midi_path = path.to_string_lossy().to_string();
             }
+            PathDialogTask::SettingsSoundfont => {
+                self.settings.synth.soundfont_path = path.to_string_lossy().into_owned();
+            }
+            PathDialogTask::SettingsProgramFont => {
+                self.settings.editing.program_font_path = path.to_string_lossy().into_owned();
+                // UI-001：选择字体文件后清空系统字体名，保持互斥语义。
+                self.settings.editing.program_font_name.clear();
+            }
         }
     }
 
@@ -206,5 +218,28 @@ impl Root {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PathDialogTask;
+    use crate::root::Root;
+    use lumino_core::storage::config::UiConfig;
+    use std::path::PathBuf;
+
+    #[test]
+    fn settings_dialog_results_write_back() {
+        let mut root = Root::new(&UiConfig::default());
+        root.apply_path_dialog(PathDialogTask::SettingsSoundfont, PathBuf::from("x.sf2"));
+        assert_eq!(root.settings.synth.soundfont_path, "x.sf2");
+
+        root.settings.editing.program_font_name = "旧字体".to_string();
+        root.apply_path_dialog(PathDialogTask::SettingsProgramFont, PathBuf::from("f.ttf"));
+        assert_eq!(root.settings.editing.program_font_path, "f.ttf");
+        assert!(
+            root.settings.editing.program_font_name.is_empty(),
+            "选择字体文件后必须清空系统字体名（UI-001 互斥）"
+        );
     }
 }
