@@ -9,13 +9,20 @@ use crate::error::SynthError;
 /// 流式解析后的加载峰值约为最终 f32 采样的 1.1–1.2 倍，
 /// 而最终采样约为 SF2 文件大小的 2.2 倍（16-bit → f32 + 44.1k→48k）。
 /// 取 2.8 留安全边界；旧实现峰值约为 5.2 倍，已不再使用。
-const SF2_LOAD_PEAK_FACTOR: f64 = 2.8;
+///
+/// 系数按引擎采样率缩放：App 实时 LGS 默认 64 kHz（见
+/// `default_lgs_sample_rate`），采样数据是 48 kHz 的 4/3，不能再用 2.8
+/// 的 48 kHz 口径低估。
+const SF2_LOAD_PEAK_FACTOR_48K: f64 = 2.8;
 
-/// 加载前按文件大小预估峰值，超过可用内存上限时给出明确错误。
+/// 加载前按文件大小与引擎采样率预估峰值，超过可用内存上限时给出明确错误。
 ///
 /// 基准/测试可设 `LUMINO_SKIP_LOAD_MEMORY_GUARD=1` 跳过；SFZ 跳过
 /// （采样分散在多个文件，单个 `.sfz` 大小不能代表加载量）。
-pub(super) fn check_soundfont_memory(path: &std::path::Path) -> Result<(), SynthError> {
+pub(super) fn check_soundfont_memory(
+    path: &std::path::Path,
+    sample_rate: u32,
+) -> Result<(), SynthError> {
     if std::env::var_os("LUMINO_SKIP_LOAD_MEMORY_GUARD").is_some() {
         return Ok(());
     }
@@ -29,17 +36,21 @@ pub(super) fn check_soundfont_memory(path: &std::path::Path) -> Result<(), Synth
     let Ok(metadata) = std::fs::metadata(path) else {
         return Ok(());
     };
-    let estimate = (metadata.len() as f64 * SF2_LOAD_PEAK_FACTOR) as u64;
+    let rate_scale = (f64::from(sample_rate) / 48_000.0).max(0.75);
+    let peak_factor = SF2_LOAD_PEAK_FACTOR_48K * rate_scale;
+    let estimate = (metadata.len() as f64 * peak_factor) as u64;
     let monitor = lumino_diagnostics::MemoryMonitor::global();
     let limit = monitor.soft_limit();
     if limit > 0 && estimate > limit {
         const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
         return Err(SynthError::Config(format!(
-            "音源加载峰值预估 {:.1} GiB（文件 {:.2} GiB × {:.1}），超过可用内存上限 {:.1} GiB；\
-             请换用较小音源，或设置 LUMINO_SKIP_LOAD_MEMORY_GUARD=1 跳过检查",
+            "音源加载峰值预估 {:.1} GiB（文件 {:.2} GiB × {:.1}，采样率 {} Hz），\
+             超过可用内存上限 {:.1} GiB；请换用较小音源，或设置 \
+             LUMINO_SKIP_LOAD_MEMORY_GUARD=1 跳过检查",
             estimate as f64 / GIB,
             metadata.len() as f64 / GIB,
-            SF2_LOAD_PEAK_FACTOR,
+            peak_factor,
+            sample_rate,
             limit as f64 / GIB
         )));
     }
@@ -53,13 +64,13 @@ mod tests {
     #[test]
     fn missing_file_is_ignored() {
         // 文件不存在时交给后续加载报错，不在预算阶段提前失败。
-        check_soundfont_memory(std::path::Path::new("__missing__.sf2"))
+        check_soundfont_memory(std::path::Path::new("__missing__.sf2"), 48_000)
             .expect("missing file should not fail the budget check");
     }
 
     #[test]
     fn sfz_is_skipped() {
-        check_soundfont_memory(std::path::Path::new("__missing__.sfz"))
+        check_soundfont_memory(std::path::Path::new("__missing__.sfz"), 64_000)
             .expect("sfz should be skipped");
     }
 }
