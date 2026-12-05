@@ -231,6 +231,8 @@ D1a~D1e 按设计稿逐片执行。
 
 - **D1a 已完成**（2026-12-05）：MIDI / WinMM 设备枚举移交 Runner，Root 只留请求位；
   多窗口结果注入走 `DialogManager::apply_*_all`；提交 `6a992712`。
+- **D1b 已完成**（2026-12-05）：路径对话框任务改为 Root 队列 + Runner 起线程，
+  结果按发起窗口注入；提交 `e2f80e05`。
 - **D1e 已完成**（2026-12-05）：`host::invalidate` 成为「置脏 + 重绘」唯一入口，
   23 处两件套收敛，守卫测试 `invalidate_pairs_do_not_reappear` 冻结规则。
   提交 `87edd54a` / `689dd5ee` / `1617ef0e`。
