@@ -100,26 +100,7 @@ pub(super) fn build_midi_export_data_from_editor(
         .enumerate()
         .map(|(i, (_, notes))| {
             let track_id = i as u16;
-            let midi_notes: Vec<MidiNoteEvent> = notes
-                .iter()
-                .map(|&(tick, key, length, velocity, channel)| {
-                    let tick_u32 = tick as u32;
-                    // tick=0 与零长度音符按原样写出，不再钳制为 1
-                    // （钳制会挪动音符位置/拉长零长度音符，破坏往返等价）。
-                    let release_velocity = release_map
-                        .get_mut(&track_id)
-                        .and_then(|by_key| by_key.get_mut(&(tick_u32, key, channel))?.pop_front())
-                        .unwrap_or(0);
-                    MidiNoteEvent {
-                        tick: tick_u32,
-                        channel,
-                        key,
-                        velocity,
-                        release_velocity,
-                        duration: length as u32,
-                    }
-                })
-                .collect();
+            let midi_notes = midi_notes_for_track(track_id, notes, &mut release_map);
             let (program_changes, control_changes) = match &pc_cc {
                 Some((pc, cc)) => (
                     pc.get(&track_id).cloned().unwrap_or_default(),
@@ -175,6 +156,36 @@ pub(super) fn build_midi_export_data_from_editor(
         },
         tracks,
     })
+}
+
+/// 把一轨编辑器音符转成 MIDI 事件，并按 `(tick, key, channel)` 配对释放力度。
+///
+/// 释放力度只在文档里存在对应 NoteOff 时才有；取不到写 0（与旧行为一致）。
+/// tick=0 与零长度音符按原样写出，**不钳制**：钳制会挪动音符位置或拉长零长度
+/// 音符，破坏「保存 = 无损往返」。
+fn midi_notes_for_track(
+    track_id: u16,
+    notes: &[(f32, u8, f32, u8, u8)],
+    release_map: &mut ReleaseMap,
+) -> Vec<MidiNoteEvent> {
+    notes
+        .iter()
+        .map(|&(tick, key, length, velocity, channel)| {
+            let tick_u32 = tick as u32;
+            let release_velocity = release_map
+                .get_mut(&track_id)
+                .and_then(|by_key| by_key.get_mut(&(tick_u32, key, channel))?.pop_front())
+                .unwrap_or(0);
+            MidiNoteEvent {
+                tick: tick_u32,
+                channel,
+                key,
+                velocity,
+                release_velocity,
+                duration: length as u32,
+            }
+        })
+        .collect()
 }
 
 /// 读取编辑器中的拍号变化列表
