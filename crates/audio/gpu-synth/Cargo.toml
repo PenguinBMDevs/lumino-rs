@@ -21,6 +21,8 @@ gpu-reconnect-test = []
 
 [dependencies]
 lumino-core = { workspace = true }
+# REF-LGS-020：音源加载前的可用内存预检（MemoryMonitor，跨平台）。
+lumino-diagnostics = { workspace = true }
 wgpu = { workspace = true }
 # midly 以别名依赖（包名 `lumino-midly`，extern 名 `midly`）：与全仓其余 crate 同构。
 # 注：fork（`F:\midly-fork`）的 `[lib] name = "midly"`，crates.io 版的 lib 名是 `lumino_midly`；

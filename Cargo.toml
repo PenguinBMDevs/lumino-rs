@@ -25,7 +25,9 @@ resolver = "3"
 # - fork 含定制修改：音频设备拔出/更换后，在 stream owner 线程内原地重定向 cpal 流（合成管线不动）
 # - ⚠️ 必须三包一起 patch：fork 的 realtime/soundfonts 通过 workspace path 依赖 fork 内 core，
 #   若只 patch 单个包，会产生 crates.io 与 git 双实例类型分裂（E0308）
-# - rev 固定到 master 6335b113（含历史 ac53f16 及之后两笔：
+# - REF-LGS-020：在 6335b113 基础上新增 soundfonts 流式解析（404d318），
+#   SF2 加载峰值 16.7 → 7.0 GiB，输出逐位一致。
+# - rev 固定到 404d318（含历史 ac53f16 及之后两笔：
 #   1e0eb2c 缓冲等待改 native_sleep 粗睡（消除渲染线程常驻自旋，实测 4.7~5.7% → 0.0%）；
 #   0d21c17 热路径去掉逐块 env 查询与每块 Vec 分配；
 #   999ea7f 音频回调不再持有互斥量（播放消费端拆分为独占 reader）；
@@ -34,9 +36,9 @@ resolver = "3"
 #   6335b11 每键上限只回收释放中声部 + Kill 淡出 1ms→5ms）。
 #   显式 rev 防止 `cargo update` 静默漂移而丢失修复。
 [patch.crates-io]
-xsynth-core = { git = "https://github.com/PenguinBMDevs/xsynth-Lumino", rev = "3fd31db15c7dc7c996fb242a78fa77fd00300e26" }
-xsynth-realtime = { git = "https://github.com/PenguinBMDevs/xsynth-Lumino", rev = "3fd31db15c7dc7c996fb242a78fa77fd00300e26" }
-xsynth-soundfonts = { git = "https://github.com/PenguinBMDevs/xsynth-Lumino", rev = "3fd31db15c7dc7c996fb242a78fa77fd00300e26" }
+xsynth-core = { git = "https://github.com/PenguinBMDevs/xsynth-Lumino", rev = "404d318eefcbdad8ee0a4ce8a0117b70e253236a" }
+xsynth-realtime = { git = "https://github.com/PenguinBMDevs/xsynth-Lumino", rev = "404d318eefcbdad8ee0a4ce8a0117b70e253236a" }
+xsynth-soundfonts = { git = "https://github.com/PenguinBMDevs/xsynth-Lumino", rev = "404d318eefcbdad8ee0a4ce8a0117b70e253236a" }
 
 [workspace.package]
 version = "0.2.1"

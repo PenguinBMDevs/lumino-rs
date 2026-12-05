@@ -21,7 +21,56 @@
 use lumino_gpu_synth::{GpuSynth, InterpolationMode, MidiFile, SynthConfig};
 use std::fmt::Write as _;
 use std::io::Write;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+};
 use std::time::{Duration, Instant};
+
+/// 进程峰值内存采样器（REF-LGS-020）。
+///
+/// 采样器只在示例里使用；20 ms 采样足以捕捉持续数秒的加载峰值。
+/// 输出的是 Working Set 的采样峰值，不是内核精确 high-water mark。
+struct PeakRssSampler {
+    stop: Arc<AtomicBool>,
+    peak: Arc<AtomicU64>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl PeakRssSampler {
+    fn start() -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let peak = Arc::new(AtomicU64::new(0));
+        let handle = {
+            let stop = Arc::clone(&stop);
+            let peak = Arc::clone(&peak);
+            std::thread::spawn(move || {
+                let monitor = lumino_diagnostics::MemoryMonitor::global();
+                while !stop.load(Ordering::Relaxed) {
+                    peak.fetch_max(monitor.current_rss(), Ordering::Relaxed);
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            })
+        };
+        Self {
+            stop,
+            peak,
+            handle: Some(handle),
+        }
+    }
+
+    fn peak_bytes(&self) -> u64 {
+        self.peak.load(Ordering::Relaxed)
+    }
+
+    fn finish(&mut self) -> u64 {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+        self.peak_bytes()
+    }
+}
 
 fn fnv1a64(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -136,6 +185,7 @@ struct EngineMetrics {
     sample_gpu_bytes: u64,
     sample_cpu_bytes: u64,
     sample_resample_bytes: u64,
+    peak_working_set_bytes: u64,
 }
 
 /// 解析位置参数与选项；解析顺序与错误文案保持历史口径。
@@ -387,6 +437,7 @@ fn print_report(audio: &AudioMetrics, engine: &EngineMetrics) {
         "sample_gpu_bytes={} sample_cpu_bytes={} sample_resample_bytes={}",
         engine.sample_gpu_bytes, engine.sample_cpu_bytes, engine.sample_resample_bytes
     );
+    println!("peak_working_set_bytes={}", engine.peak_working_set_bytes);
 }
 
 /// 按选项落盘 raw / wav / json，并打印对应的 written 行。
@@ -436,6 +487,7 @@ fn write_outputs(
                 "  \"sample_gpu_bytes\": {},\n",
                 "  \"sample_cpu_bytes\": {},\n",
                 "  \"sample_resample_bytes\": {},\n",
+                "  \"peak_working_set_bytes\": {},\n",
                 "  \"no_limiter\": {}\n",
                 "}}\n"
             ),
@@ -464,6 +516,7 @@ fn write_outputs(
             engine.sample_gpu_bytes,
             engine.sample_cpu_bytes,
             engine.sample_resample_bytes,
+            engine.peak_working_set_bytes,
             no_limiter
         );
         std::fs::write(p, json).expect("write json");
@@ -475,9 +528,12 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let cli = parse_args(&args);
     let sample_rate = 48_000u32;
+    let mut rss = PeakRssSampler::start();
 
     if cli.sf_stats {
         print_sf_stats(cli.sf2, cli.no_effects, sample_rate);
+        let peak_working_set_bytes = rss.finish();
+        println!("peak_working_set_bytes={peak_working_set_bytes}");
         return;
     }
 
@@ -497,6 +553,7 @@ fn main() {
     let wall = t.elapsed();
 
     let (bytes, peak, rms) = analyze_samples(&res.samples);
+    let peak_working_set_bytes = rss.finish();
     let audio_secs = res.frames as f64 / res.sample_rate as f64;
     let wall_secs = wall.as_secs_f64();
     let realtime = audio_secs / wall_secs;
@@ -532,6 +589,7 @@ fn main() {
         sample_gpu_bytes,
         sample_cpu_bytes,
         sample_resample_bytes,
+        peak_working_set_bytes,
     };
     print_report(&audio, &engine);
     write_outputs(&cli, &res.samples, &bytes, &audio, &engine);

@@ -528,6 +528,9 @@ impl GpuSynth {
         bank: u16,
         preset: u16,
     ) -> Result<(), SynthError> {
+        // REF-LGS-020：加载前做一次粗粒度内存预算，避免 GB 级音源无提示 OOM。
+        let path = path.as_ref();
+        super::load_guard::check_soundfont_memory(path)?;
         // REF-LGS-014：走进程级缓存——实时/导出/端口重建共用同一份解析结果。
         // 先取到新句柄再替换 `self.sf`：替换前旧核心仍存活，重建路径必命中。
         let t = std::time::Instant::now();

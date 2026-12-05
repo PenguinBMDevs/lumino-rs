@@ -37,6 +37,7 @@ mod env_pool;
 mod events;
 mod init;
 mod limiter;
+mod load_guard;
 mod offline;
 mod pool;
 mod progress;
