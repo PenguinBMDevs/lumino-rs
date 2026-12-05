@@ -1,9 +1,9 @@
-//! 后台设备扫描的请求触发与结果注入（H-D1a）。
+//! 后台任务的请求触发与结果注入（H-D1a / H-D1b）。
 //!
-//! 枚举本身由 Runner 的后台线程执行：`Root` 只置请求位，Runner 每帧读取主窗与
-//! 所有对话框的请求，完成后调用 [`Host::apply_midi_devices`] /
-//! [`Host::apply_winmm_outputs`] 注入本窗口。这里只剩「什么时候请求」与
-//! 「结果写回后是否重绘」，不再持有线程与 `Receiver`。
+//! 枚举与原生对话框由 Runner 的后台线程执行：`Root` 只置请求位 / 排队任务，
+//! Runner 每帧读取主窗与所有对话框的请求，完成后调用本文件的 `apply_*` /
+//! `complete_*` 注入本窗口。这里只剩「什么时候请求」与「结果写回后是否重绘」，
+//! 不再持有线程与 `Receiver`。
 //!
 //! 事件循环是 `ControlFlow::Wait`：不安排定时重绘，扫描完成和 MIDI 输入都会停在
 //! 「状态已变、画面没变」。结果注入由 Runner 的 `request_redraw` 唤醒，本文件只保留
@@ -28,6 +28,19 @@ impl Host {
     /// 写入本窗口 `Root` 的播表快照；值变化才置脏并请求重绘。
     pub fn apply_winmm_outputs(&mut self, list: Vec<(u32, String)>) {
         if self.root.apply_winmm_outputs(list) {
+            invalidate(self);
+        }
+    }
+
+    /// 注入路径对话框结果（Runner 后台线程完成后调用）。
+    ///
+    /// `None` 表示用户取消或线程异常断开，保持原值；写回路径时置脏并请求重绘。
+    pub fn complete_path_dialog(
+        &mut self,
+        task: crate::root::PathDialogTask,
+        path: Option<std::path::PathBuf>,
+    ) {
+        if self.root.complete_path_dialog(task, path) {
             invalidate(self);
         }
     }

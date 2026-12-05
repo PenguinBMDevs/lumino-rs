@@ -45,6 +45,7 @@ pub use video_clip_math::ticks_to_seconds;
 mod view;
 
 pub use editor_ops::dialog::{ProjectSettingsDialogData, ProjectSettingsSnapshot};
+pub use file_dialog::{PathDialogJob, PathDialogTask};
 pub use midi_scan::MidiScanRequests;
 
 /// 应用程序根组件
@@ -96,8 +97,8 @@ pub struct Root {
         Option<std::sync::mpsc::Receiver<Vec<crate::right_sidebar::MaterialEntry>>>,
     /// 待执行的 MIDI 设备枚举请求（H-D1a：Root 只置位，Runner 后台枚举）
     pub(crate) midi_scan_requests: MidiScanRequests,
-    /// 后台文件对话框任务（路径选择类；独立线程打开，结果由 `poll_path_dialogs` 消费）
-    pub(crate) pending_path_dialogs: Vec<(file_dialog::PathDialogTask, file_dialog::DialogRx)>,
+    /// 后台文件对话框任务队列（H-D1b：Root 只排队，Runner 起线程并注入结果）
+    pub(crate) pending_path_dialog_jobs: Vec<file_dialog::PathDialogJob>,
     /// 素材导入后台任务结果接收端（对话框/校验/复制均在后台线程）
     pub(crate) pending_material_import:
         Option<std::sync::mpsc::Receiver<file_dialog::MaterialImportOutcome>>,
@@ -261,7 +262,7 @@ impl Root {
                 pending_i2m_key: None,
                 pending_material_scan: None,
                 midi_scan_requests: MidiScanRequests::default(),
-                pending_path_dialogs: Vec::new(),
+                pending_path_dialog_jobs: Vec::new(),
                 pending_material_import: None,
                 i2m_restore_tool: None,
                 cloud: crate::state::cloud_state::CloudUiState::default(),

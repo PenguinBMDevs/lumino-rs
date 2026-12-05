@@ -139,8 +139,8 @@ fn on_piano_waterfall_clicked(root: &mut Root) -> bool {
 fn on_select_image_file(root: &mut Root) -> bool {
     // 面板内文件选择按钮：对话框在后台线程打开（防 UI 冻结），
     // 让用户选择 i2m-rs 支持的图片文件（PNG/JPEG/BMP/GIF/WebP/SVG），
-    // 结果由 `Root::poll_path_dialogs` 写回并标注路径。
-    root.spawn_path_dialog(
+    // 结果由 Runner 注入（`Root::complete_path_dialog`）并标注路径。
+    root.request_path_dialog(
         crate::root::file_dialog::PathDialogTask::ImageToMidiSource,
         || {
             lumino_platform::dialog::FileDialog::new()

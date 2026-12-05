@@ -23,6 +23,7 @@ mod collab;
 mod crash_log;
 mod device_scan;
 mod lgs_reconnect;
+mod path_dialogs;
 mod pending_close;
 mod persist;
 mod reconnect;
@@ -136,6 +137,8 @@ pub(crate) struct CloudSource {
 pub(crate) struct FileState {
     pub(crate) file_handler: FileHandler,
     pub(crate) file_service: FileService,
+    /// 路径对话框在飞任务（H-D1b：Root 只排队，线程在本服务）
+    pub(crate) path_dialogs: crate::runner::path_dialog::PathDialogService,
     pub(crate) pending_load_path: Option<std::path::PathBuf>,
     /// 用户从「打开」对话框选中的原始路径（压缩包 = 压缩包本身，不是解压临时文件）。
     ///
@@ -338,6 +341,7 @@ impl Runner {
         let file_state = FileState {
             file_handler,
             file_service,
+            path_dialogs: crate::runner::path_dialog::PathDialogService::default(),
             pending_load_path: None,
             pending_open_path: None,
         };

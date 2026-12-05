@@ -17,6 +17,7 @@ mod menu;
 mod midi_handler;
 mod midi_manager;
 mod overlay_window;
+mod path_dialog;
 mod progress_manager;
 mod reconnect;
 mod user_event;

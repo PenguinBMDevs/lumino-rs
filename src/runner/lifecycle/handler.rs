@@ -496,6 +496,10 @@ fn about_to_wait_dialog_update_and_persist(this: &mut crate::runner::inner::Runn
     puffin::profile_scope!("runner_about_to_wait_device_scans");
     this.step_midi_device_scans();
 
+    // 路径对话框：主窗 / 导出 / 端口音色库的任务统一在这里起线程并注回发起窗口。
+    puffin::profile_scope!("runner_about_to_wait_path_dialogs");
+    this.step_path_dialogs();
+
     // 重新初始化 MIDI 或检查 XSynth 异步初始化
     puffin::profile_scope!("runner_about_to_wait_midi_reinit");
     this.handle_midi_reinit();
