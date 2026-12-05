@@ -25,7 +25,7 @@ pub(super) fn default_max_voices_per_key() -> Option<usize> {
     Some(4)
 }
 pub(super) fn default_lgs_sample_rate() -> u32 {
-    64_000
+    48_000
 }
 pub(super) fn default_lgs_block_size() -> usize {
     512

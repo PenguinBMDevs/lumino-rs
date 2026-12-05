@@ -38,6 +38,7 @@ impl SettingsPanel {
             | Event::XSynthVoiceTargetRatioChanged(_)
             | Event::XSynthSoftNpsGateChanged(_)
             | Event::LgsBlockSizeChanged(_)
+            | Event::LgsSampleRateChanged(_)
             | Event::LgsOfflineBlockSizeChanged(_)
             | Event::LgsMaxVoicesChanged(_)
             | Event::LgsGlobalVoiceLimitChanged(_)
