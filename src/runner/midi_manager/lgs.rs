@@ -3,7 +3,7 @@
 //! 从 `midi_manager.rs` 零逻辑变更拆分而来。
 
 use super::*;
-use lumino_core::storage::config::LGS_AUTO_MAX_VOICES;
+use lumino_core::storage::config::{LGS_AUTO_MAX_VOICES, LGS_SAMPLE_RATE_FOLLOW_DEVICE};
 use lumino_core::{tr, trf};
 
 impl MidiManager {
@@ -77,7 +77,7 @@ impl MidiManager {
         let path = PathBuf::from(&ui_config.soundfont_path);
         let api_kind = ApiKind::Lgs {
             soundfont_path: path,
-            sample_rate: ui_config.lgs_sample_rate,
+            sample_rate: resolve_lgs_sample_rate(ui_config),
             block_size: ui_config.lgs_block_size,
             max_voices_per_key: ui_config.lgs_max_voices_per_key,
             // REND-016 #139：全局复音上限透传（None = 自动 16384）
@@ -118,6 +118,28 @@ impl MidiManager {
     }
 }
 
+/// AUD-003：解析 LGS 内部渲染采样率。
+///
+/// `0` = 跟随输出设备的默认采样率；探测失败回退 48000。`SynthConfig::validate`
+/// 拒绝 0，因此必须在进入引擎前解析。
+fn resolve_lgs_sample_rate(ui_config: &UiConfig) -> u32 {
+    if ui_config.lgs_sample_rate != LGS_SAMPLE_RATE_FOLLOW_DEVICE {
+        return ui_config.lgs_sample_rate;
+    }
+    match lumino_midi_io::audio_devices::default_output_sample_rate(
+        ui_config.audio_output_device.as_deref(),
+    ) {
+        Some(rate) => {
+            tracing::info!("LGS (GPU): 跟随设备采样率 = {rate} Hz");
+            rate
+        }
+        None => {
+            tracing::warn!("LGS (GPU): 无法探测输出设备采样率，回退 48000 Hz");
+            48_000
+        }
+    }
+}
+
 /// REND-016 #139：解析 LGS 全局复音上限。
 ///
 /// 配置 `None` = 自动（[`LGS_AUTO_MAX_VOICES`] = 16384）；显式值夹紧到
@@ -148,5 +170,26 @@ mod tests {
             1_000_000,
             "上限对齐 SynthConfig::validate"
         );
+    }
+
+    /// AUD-003：显式档位原样透传，不被设备探测覆盖。
+    #[test]
+    fn test_resolve_lgs_sample_rate_passes_explicit_value() {
+        let config = UiConfig {
+            lgs_sample_rate: 96_000,
+            ..UiConfig::default()
+        };
+        assert_eq!(resolve_lgs_sample_rate(&config), 96_000);
+    }
+
+    /// AUD-003：跟随设备必须解析为合法采样率；无设备时回退 48000，绝不把 0 交给引擎。
+    #[test]
+    fn test_resolve_lgs_sample_rate_follow_device_is_non_zero() {
+        let config = UiConfig {
+            lgs_sample_rate: LGS_SAMPLE_RATE_FOLLOW_DEVICE,
+            ..UiConfig::default()
+        };
+        let rate = resolve_lgs_sample_rate(&config);
+        assert!(rate > 0, "跟随设备必须解析为合法采样率，实际 {rate}");
     }
 }

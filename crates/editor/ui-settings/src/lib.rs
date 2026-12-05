@@ -67,6 +67,10 @@ pub struct SynthSettings {
     pub xsynth_soft_nps_gate: bool,
     /// LGS (GPU) 缓冲区大小（GPU 块大小，2 的幂，默认 512）
     pub lgs_block_size: usize,
+    /// LGS (GPU) 内部渲染采样率（Hz；0 = 跟随输出设备；AUD-003）
+    pub lgs_sample_rate: u32,
+    /// 输出设备默认采样率（协商基准；None = 未探测到，仅用于显示）
+    pub device_sample_rate: Option<u32>,
     /// LGS (GPU) 离线导出块长（2 的幂，默认 2048；REF-LGS-009，只影响导出）
     pub lgs_offline_block_size: usize,
     /// LGS (GPU) 每个 (通道, 键) 最大同音数（0=不限制，默认 4）

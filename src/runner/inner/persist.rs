@@ -49,6 +49,7 @@ impl RunnerInner {
         // LGS (GPU) 专属参数变化需要重建 GPU 合成器后端：缓冲区大小、每键最大同音数，
         // 或（仅当当前/此前为 LGS 时）专属响度过滤阈值变化（与 XSynth 全局力度过滤相互独立）。
         let lgs_changed = new.synth.lgs_block_size != old.lgs_block_size
+            || new.synth.lgs_sample_rate != old.lgs_sample_rate
             || new.synth.lgs_max_voices_per_key != old.lgs_max_voices_per_key
             || new.synth.lgs_global_voice_limit != old.lgs_global_voice_limit
             || new.synth.lgs_soft_nps_gate != old.lgs_soft_nps_gate
@@ -212,7 +213,9 @@ impl RunnerInner {
     ) {
         if diff.lgs_changed {
             tracing::info!(
-                "LGS (GPU) 参数已改变: block_size {} -> {}, max_voices {} -> {}, 全局上限 {:?} -> {:?}, 防爆闸 {} -> {}, velocity_filter {} -> {}",
+                "LGS (GPU) 参数已改变: sample_rate {} -> {}, block_size {} -> {}, max_voices {} -> {}, 全局上限 {:?} -> {:?}, 防爆闸 {} -> {}, velocity_filter {} -> {}",
+                lgs_sample_rate_label(old.lgs_sample_rate),
+                lgs_sample_rate_label(new.synth.lgs_sample_rate),
                 old.lgs_block_size,
                 new.synth.lgs_block_size,
                 old.lgs_max_voices_per_key,
@@ -386,6 +389,7 @@ impl RunnerInner {
             config.ui.xsynth_voice_target_ratio = new.synth.xsynth_voice_target_ratio;
             config.ui.xsynth_soft_nps_gate = new.synth.xsynth_soft_nps_gate;
             config.ui.lgs_block_size = new.synth.lgs_block_size;
+            config.ui.lgs_sample_rate = new.synth.lgs_sample_rate;
             // REF-LGS-009：离线块长只影响导出，不触发实时管线重建（不进 lgs_changed）
             config.ui.lgs_offline_block_size = new.synth.lgs_offline_block_size;
             config.ui.lgs_max_voices_per_key = new.synth.lgs_max_voices_per_key;
@@ -509,6 +513,15 @@ impl RunnerInner {
         if let Err(e) = self.window_state.storage.ui_state.save() {
             tracing::warn!("保存UI状态失败: {e}");
         }
+    }
+}
+
+/// AUD-003：LGS 采样率日志文案（0 = 跟随输出设备）。
+fn lgs_sample_rate_label(rate: u32) -> String {
+    if rate == lumino_core::storage::config::LGS_SAMPLE_RATE_FOLLOW_DEVICE {
+        "跟随设备".to_string()
+    } else {
+        format!("{rate} Hz")
     }
 }
 

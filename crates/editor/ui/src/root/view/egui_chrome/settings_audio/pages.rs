@@ -14,6 +14,7 @@ pub(super) fn lgs_rows(
     rows: &mut Vec<AudioRowModel>,
 ) {
     lgs_source_rows(root, translations, rows);
+    lgs_sample_rate_rows(root, translations, rows);
     lgs_buffer_rows(root, translations, rows);
     lgs_voice_rows(root, translations, rows);
     lgs_gate_rows(root, translations, rows);
@@ -45,6 +46,62 @@ fn lgs_source_rows(
         String::new(),
         AudioControlModel::Button,
         0.0,
+    ));
+}
+
+/// 内部渲染采样率与输出设备协商率（AUD-003）。
+fn lgs_sample_rate_rows(
+    root: &Root,
+    translations: &lumino_core::i18n::SettingsTranslations,
+    rows: &mut Vec<AudioRowModel>,
+) {
+    const RATES: [u32; 6] = [44_100, 48_000, 64_000, 88_200, 96_000, 192_000];
+
+    let settings = &root.settings;
+    let synth = &settings.synth;
+
+    let current = if synth.lgs_sample_rate == 0 {
+        translations.lgs_sample_rate_follow_device.to_owned()
+    } else {
+        format!("{} Hz", synth.lgs_sample_rate)
+    };
+    let follow_label = match synth.device_sample_rate {
+        Some(rate) => format!("{} ({rate} Hz)", translations.lgs_sample_rate_follow_device),
+        None => translations.lgs_sample_rate_follow_device.to_owned(),
+    };
+    let mut options = Vec::with_capacity(RATES.len() + 1);
+    options.push(follow_label);
+    options.extend(RATES.iter().map(|rate| format!("{rate} Hz")));
+    let selected = if synth.lgs_sample_rate == 0 {
+        0
+    } else if let Some(index) = RATES.iter().position(|rate| *rate == synth.lgs_sample_rate) {
+        index + 1
+    } else {
+        // 手改配置的非标准档：追加为自定义项，保持显示与存储一致
+        options.push(format!("{} Hz", synth.lgs_sample_rate));
+        options.len() - 1
+    };
+    rows.push(row(
+        AudioField::LgsSampleRate,
+        format!("{} {current}", translations.lgs_sample_rate),
+        translations.lgs_sample_rate_hint.to_owned(),
+        combo(options, selected),
+        200.0,
+    ));
+
+    let device_rate = match synth.device_sample_rate {
+        Some(rate) => format!("{rate} Hz"),
+        None => translations.lgs_device_sample_rate_unknown.to_owned(),
+    };
+    rows.push(row(
+        AudioField::LgsDeviceRate,
+        translations.lgs_device_sample_rate.to_owned(),
+        translations.lgs_device_sample_rate_hint.to_owned(),
+        AudioControlModel::Static {
+            text: device_rate,
+            dim: true,
+        },
+        160.0,
     ));
 }
 

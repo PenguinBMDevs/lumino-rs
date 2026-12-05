@@ -87,6 +87,30 @@ pub(crate) fn find_output_device_name(
         .map(|n| n.as_ref().to_string())
 }
 
+/// 读取音频输出设备的默认采样率（Hz），即设备协商的基准率。
+///
+/// `name` 为 `None`/空串或设备名已失效时回退系统默认输出设备；无设备或读取
+/// 默认配置失败时返回 `None`（调用方据此回退 48000）。
+///
+/// 与 [`resolve_audio_output_device`] 的差别：本函数只查询、不打开音频流，供设置页
+/// 显示「输出设备采样率」以及 LGS「跟随设备」解析内部渲染率（AUD-003）。
+pub fn default_output_sample_rate(name: Option<&str>) -> Option<u32> {
+    let host = cpal::default_host();
+    let device = match name.filter(|target| !target.is_empty()) {
+        Some(target) => {
+            resolve_audio_output_device(Some(target)).or_else(|| host.default_output_device())?
+        }
+        None => host.default_output_device()?,
+    };
+    match device.default_output_config() {
+        Ok(config) => Some(config.sample_rate().0),
+        Err(e) => {
+            tracing::warn!("读取音频输出设备默认采样率失败，回退调用方默认值: {e}");
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,5 +191,12 @@ mod tests {
                 "按真实设备名 '{name}' 解析应命中"
             );
         }
+    }
+
+    #[test]
+    fn default_output_sample_rate_never_panics() {
+        // 探测结果依赖运行环境（可能无设备），只保证无设备/设备名失效时安全返回。
+        let _ = default_output_sample_rate(None);
+        let _ = default_output_sample_rate(Some("__lumino_no_such_audio_device__"));
     }
 }

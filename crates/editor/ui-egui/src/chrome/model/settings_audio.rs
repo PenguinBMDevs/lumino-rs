@@ -53,6 +53,8 @@ pub enum AudioField {
     BrowseSoundfont,
     /// XSynth 缓冲（毫秒）。
     XSynthBuffer,
+    /// XSynth 采样率（只读：跟随设备原生率）。
+    XSynthSampleRate,
     /// XSynth 每键最大同音数（滑杆）。
     XSynthMaxVoices,
     /// XSynth 每键最大同音数（自定义输入）。
@@ -67,6 +69,10 @@ pub enum AudioField {
     XSynthVelocity,
     /// LGS 块大小（2 的指数）。
     LgsBlock,
+    /// LGS 内部渲染采样率（AUD-003；含「跟随设备」）。
+    LgsSampleRate,
+    /// 输出设备默认采样率（只读显示）。
+    LgsDeviceRate,
     /// LGS 离线导出块长。
     LgsOfflineBlock,
     /// LGS 每键最大同音数。
