@@ -61,6 +61,21 @@ fn settings_labels(language: Language) -> SettingsLabels {
     }
 }
 
+/// 整窗 harness：1 px = 1 pt，生产主题与字体由 context 注入。
+fn bands_harness(model: ChromeModel, width: u32, height: u32) -> Harness<'static> {
+    let mut icons = IconCache::default();
+    Harness::builder()
+        .with_size(egui::vec2(width as f32, height as f32))
+        .with_pixels_per_point(1.0)
+        .with_render_cursor(false)
+        .with_accessibility_check(false)
+        .with_context_setup(|ctx| {
+            lumino_ui_egui::theme::apply(ctx);
+            lumino_ui_egui::fonts::install(ctx);
+        })
+        .build_ui(move |ui| chrome::show_bands(ui, &model, &mut icons))
+}
+
 /// 设置对话框「常规」页整窗：`show_bands` 的输出必须与 legacy 基线同几何。
 #[test]
 fn settings_dialog_bands_match_legacy_geometry() {
@@ -80,17 +95,7 @@ fn settings_dialog_bands_match_legacy_geometry() {
         }))),
         ..ChromeModel::default()
     };
-    let mut icons = IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(W as f32, H as f32))
-        .with_pixels_per_point(1.0)
-        .with_render_cursor(false)
-        .with_accessibility_check(false)
-        .with_context_setup(|ctx| {
-            lumino_ui_egui::theme::apply(ctx);
-            lumino_ui_egui::fonts::install(ctx);
-        })
-        .build_ui(move |ui| chrome::show_bands(ui, &model, &mut icons));
+    let mut harness = bands_harness(model, W, H);
     harness.run();
     let bands = harness.render().expect("设置对话框需要可用的渲染器");
 
@@ -128,12 +133,8 @@ fn settings_dialog_bands_match_legacy_geometry() {
     assert!(ratio < 0.05, "设置对话框整窗差异率过高：{:.4}", ratio);
 }
 
-/// 浅色主题：调色板由生产主题注入后，设置对话框的表面颜色必须与 legacy 基线一致。
-#[test]
-fn settings_dialog_light_theme_uses_injected_palette() {
-    let _guard = gpu_lock();
-    const W: u32 = 1200;
-    const H: u32 = 800;
+/// 浅色 legacy 基线 + 从基线采样的表面色板（标题栏/内容/容器/菜单/卡片）。
+fn light_theme_palette() -> (image::RgbaImage, SettingsPalette) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(3)
@@ -147,29 +148,28 @@ fn settings_dialog_light_theme_uses_injected_palette() {
         let p = baseline.get_pixel(x, y).0;
         egui::Color32::from_rgb(p[0], p[1], p[2])
     };
-    // 表面颜色直接取自浅色 legacy 基线（标题栏/内容/容器/菜单/卡片）。
-    let titlebar = sample(10, 15);
-    let background = sample(10, 40);
-    let panel = sample(20, 300);
-    let toolbar = sample(45, 300);
-    let card = sample(1000, 300);
+    let palette = SettingsPalette {
+        titlebar: sample(10, 15),
+        background: sample(10, 40),
+        panel: sample(20, 300),
+        toolbar: sample(45, 300),
+        card: sample(1000, 300),
+        ..SettingsPalette::DARK
+    };
     assert_ne!(
-        background,
+        palette.background,
         SettingsPalette::DARK.background,
         "浅色基线必须是浅色主题"
     );
+    (baseline, palette)
+}
 
-    let model = ChromeModel {
+/// 常规页浅色快照（中文文案，表面色板由基线注入）。
+fn light_snapshot(palette: SettingsPalette) -> ChromeModel {
+    ChromeModel {
         dialog: Some(DialogModel::Settings(Box::new(SettingsSnapshot {
             titlebar: true,
-            palette: SettingsPalette {
-                titlebar,
-                background,
-                panel,
-                toolbar,
-                card,
-                ..SettingsPalette::DARK
-            },
+            palette,
             labels: settings_labels(Language::ZhCn),
             selected: 0,
             eraser: "默认 (Shift+拖动框选)".to_owned(),
@@ -178,28 +178,17 @@ fn settings_dialog_light_theme_uses_injected_palette() {
             page: lumino_ui_egui::chrome::SettingsPageModel::General,
         }))),
         ..ChromeModel::default()
-    };
-    let mut icons = IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(W as f32, H as f32))
-        .with_pixels_per_point(1.0)
-        .with_render_cursor(false)
-        .with_accessibility_check(false)
-        .with_context_setup(|ctx| {
-            lumino_ui_egui::theme::apply(ctx);
-            lumino_ui_egui::fonts::install(ctx);
-        })
-        .build_ui(move |ui| chrome::show_bands(ui, &model, &mut icons));
-    harness.run();
-    let bands = harness.render().expect("浅色设置对话框需要可用的渲染器");
+    }
+}
 
-    // 表面颜色逐点一致：说明调色板注入链路正确。
+/// 表面颜色逐点一致：说明调色板注入链路正确。
+fn assert_surfaces_match(bands: &image::RgbaImage, palette: SettingsPalette) {
     for (label, x, y, expected) in [
-        ("标题栏", 10, 15, titlebar),
-        ("内容", 10, 40, background),
-        ("容器", 20, 300, panel),
-        ("菜单", 45, 300, toolbar),
-        ("卡片", 1000, 300, card),
+        ("标题栏", 10, 15, palette.titlebar),
+        ("内容", 10, 40, palette.background),
+        ("容器", 20, 300, palette.panel),
+        ("菜单", 45, 300, palette.toolbar),
+        ("卡片", 1000, 300, palette.card),
     ] {
         assert_eq!(
             &bands.get_pixel(x, y).0[..3],
@@ -207,13 +196,19 @@ fn settings_dialog_light_theme_uses_injected_palette() {
             "{label}底色与 legacy 浅色基线不一致"
         );
     }
+}
 
-    // 菜单文字几何与浅色基线一致（颜色差异不影响墨迹列区间）。
+/// 菜单首行几何与浅色基线一致（颜色差异不影响墨迹列区间）。
+fn assert_light_menu_runs(
+    bands: &image::RgbaImage,
+    baseline: &image::RgbaImage,
+    toolbar: egui::Color32,
+) {
     // CJK 标签按「文本块」比较：Noto 字间 AA 间隙会把单字切成多段，
     // merge_runs 合并后再比，组间距离远大于 6px 不会跨标签桥接。
     let bands_menu = merge_runs(
         &ink_runs(
-            &bands,
+            bands,
             84,
             104,
             60,
@@ -224,7 +219,7 @@ fn settings_dialog_light_theme_uses_injected_palette() {
     );
     let legacy = merge_runs(
         &ink_runs(
-            &baseline,
+            baseline,
             84,
             104,
             60,
@@ -234,6 +229,19 @@ fn settings_dialog_light_theme_uses_injected_palette() {
         6,
     );
     assert_runs_close(&bands_menu, &legacy, "浅色设置菜单首行");
+}
+
+/// 浅色主题：调色板由生产主题注入后，设置对话框的表面颜色必须与 legacy 基线一致。
+#[test]
+fn settings_dialog_light_theme_uses_injected_palette() {
+    let _guard = gpu_lock();
+    let (baseline, palette) = light_theme_palette();
+    let mut harness = bands_harness(light_snapshot(palette), 1200, 800);
+    harness.run();
+    let bands = harness.render().expect("浅色设置对话框需要可用的渲染器");
+
+    assert_surfaces_match(&bands, palette);
+    assert_light_menu_runs(&bands, &baseline, palette.toolbar);
 }
 
 /// 英文界面：文案全部来自生产 `settings_translations(EnUs)`，几何与英文 legacy 基线一致。
@@ -271,17 +279,7 @@ fn settings_dialog_english_labels_match_legacy_geometry() {
         }))),
         ..ChromeModel::default()
     };
-    let mut icons = IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(W as f32, H as f32))
-        .with_pixels_per_point(1.0)
-        .with_render_cursor(false)
-        .with_accessibility_check(false)
-        .with_context_setup(|ctx| {
-            lumino_ui_egui::theme::apply(ctx);
-            lumino_ui_egui::fonts::install(ctx);
-        })
-        .build_ui(move |ui| chrome::show_bands(ui, &model, &mut icons));
+    let mut harness = bands_harness(model, W, H);
     harness.run();
     let bands = harness.render().expect("英文设置对话框需要可用的渲染器");
 
@@ -329,17 +327,7 @@ fn settings_menu_scrolls_to_last_item_on_small_window() {
         }))),
         ..ChromeModel::default()
     };
-    let mut icons = IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(W as f32, H as f32))
-        .with_pixels_per_point(1.0)
-        .with_render_cursor(false)
-        .with_accessibility_check(false)
-        .with_context_setup(|ctx| {
-            lumino_ui_egui::theme::apply(ctx);
-            lumino_ui_egui::fonts::install(ctx);
-        })
-        .build_ui(move |ui| chrome::show_bands(ui, &model, &mut icons));
+    let mut harness = bands_harness(model, W, H);
     harness.run();
 
     // 菜单可视区 y = 66..454（30 标题栏 + 16 外边距 + 20 内边距起，扣确认按钮区）。
