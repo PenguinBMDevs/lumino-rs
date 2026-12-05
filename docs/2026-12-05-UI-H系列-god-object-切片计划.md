@@ -233,6 +233,8 @@ D1a~D1e 按设计稿逐片执行。
   多窗口结果注入走 `DialogManager::apply_*_all`；提交 `6a992712`。
 - **D1b 已完成**（2026-12-05）：路径对话框任务改为 Root 队列 + Runner 起线程，
   结果按发起窗口注入；提交 `e2f80e05`。
+- **D1c 已完成**（2026-12-05）：素材扫描 / 导入移交 Runner，`MaterialImportOutcome`
+  与导入流程移入 `right_sidebar::material`；素材重命名/删除登记为 D1c2。提交 `deed4e9d`。
 - **D1e 已完成**（2026-12-05）：`host::invalidate` 成为「置脏 + 重绘」唯一入口，
   23 处两件套收敛，守卫测试 `invalidate_pairs_do_not_reappear` 冻结规则。
   提交 `87edd54a` / `689dd5ee` / `1617ef0e`。
