@@ -69,21 +69,25 @@ impl EmbeddedLayout {
         self.drag_last = None;
     }
 
-    /// 在“原尺寸”和“铺满可用区”之间切换。
+    /// 在“原尺寸”和“铺满整个视口”之间切换。
+    ///
+    /// 最大化必须盖住主 UI 的标题栏与状态栏：内嵌面板是模态层，用户按最大化
+    /// 的意图就是“这一屏只留给对话框”。留 24px 边距会让主 UI 标题栏露在
+    /// 上面，视觉上像没最大化（2026-12-05 华为平板实测）。
     pub(crate) fn toggle_maximize(&mut self, viewport: Rect) {
         if let Some(restore) = self.restore_rect.take() {
             self.rect = clamp_inside(restore, viewport);
         } else {
             self.restore_rect = Some(self.rect);
-            self.rect = viewport.shrink(EMBEDDED_MARGIN);
+            self.rect = viewport;
         }
     }
 
-    /// 视口尺寸变化：最大化跟随可用区，普通面板保留用户拖到的位置，
+    /// 视口尺寸变化：最大化跟随整个视口，普通面板保留用户拖到的位置，
     /// 只收缩到可用区并夹紧（不能每次 resize 都回中，否则拖动白做）。
     pub(crate) fn fit_to_viewport(&mut self, viewport: Rect) {
         if self.restore_rect.is_some() {
-            self.rect = viewport.shrink(EMBEDDED_MARGIN);
+            self.rect = viewport;
             return;
         }
         let max_w = (viewport.width() - EMBEDDED_MARGIN * 2.0)
@@ -605,9 +609,19 @@ mod tests {
         let mut layout = EmbeddedLayout::centered(Vec2::new(400.0, 300.0), viewport());
         let original = layout.rect();
         layout.toggle_maximize(viewport());
-        assert_eq!(layout.rect(), viewport().shrink(EMBEDDED_MARGIN));
+        // 最大化覆盖整个视口：主 UI 标题栏/状态栏也必须被盖住。
+        assert_eq!(layout.rect(), viewport());
         layout.toggle_maximize(viewport());
         assert_eq!(layout.rect(), original);
+    }
+
+    #[test]
+    fn test_maximized_panel_follows_resized_viewport() {
+        let mut layout = EmbeddedLayout::centered(Vec2::new(400.0, 300.0), viewport());
+        layout.toggle_maximize(viewport());
+        let small = Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 400.0));
+        layout.fit_to_viewport(small);
+        assert_eq!(layout.rect(), small);
     }
 
     #[test]

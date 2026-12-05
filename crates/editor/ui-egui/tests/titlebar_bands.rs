@@ -216,6 +216,38 @@ fn popup_titlebar_show_in_pins_traffic_to_panel_top() {
     );
 }
 
+/// 内嵌面板双击标题栏空白区 = 最大化 / 还原（与独立窗口同一手势）。
+#[test]
+fn popup_titlebar_show_in_double_click_toggles_maximize() {
+    // 5ms 步长保证两次点击都落在 egui 的 300ms 双击窗口内。
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let actions_w = actions.clone();
+    let mut icons = lumino_ui_egui::icons::IconCache::default();
+    let panel = egui::Rect::from_min_size(egui::pos2(440.0, 180.0), egui::vec2(720.0, 540.0));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1600.0, 900.0))
+        .with_step_dt(0.005)
+        .with_accessibility_check(false)
+        .build_ui(move |ui| {
+            let model = lumino_ui_egui::chrome::PopupTitlebarModel { focused: true };
+            lumino_ui_egui::chrome::popup_titlebar::show_in(ui, &model, &mut icons, panel);
+            if let Some(action) = lumino_ui_egui::chrome::take_titlebar_action(ui.ctx()) {
+                actions_w.borrow_mut().push(action);
+            }
+        });
+    h.run();
+
+    let pos = egui::pos2(panel.center().x, panel.top() + 15.0);
+    click(&mut h, pos);
+    click(&mut h, pos);
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&TitlebarAction::ToggleMaximize),
+        "双击内嵌面板标题栏应回传最大化切换：{:?}",
+        actions.borrow()
+    );
+}
+
 #[test]
 fn hover_tooltip_does_not_break_traffic_click() {
     let (mut h, actions) = harness(main_model());
