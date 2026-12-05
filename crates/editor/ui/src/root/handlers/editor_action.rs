@@ -322,7 +322,8 @@ fn handle_menu_shape_state(root: &mut Root, item: PianoRollContextMenuItem) {
         PianoRollContextMenuItem::ShapeList => {
             // 没有可列出的已 Bake 形状时给出明确反馈：
             // 旧行为是静默失败，表现为「形状列表又没了」。
-            if !root.editor.open_shape_list() {
+            let opened = root.editor.open_shape_list();
+            if !opened {
                 root.toast.push(
                     crate::toast::ToastLevel::Warning,
                     tr!("当前音轨没有可列出的已 Bake 形状"),

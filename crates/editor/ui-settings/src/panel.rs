@@ -2,12 +2,11 @@
 //!
 //! 内含 `Event` 分发逻辑（`SettingsPanel::update`），从 `lib.rs` 拆分而来。
 //! - 构造器 `SettingsPanel::new` 见 `panel/new`（纯结构拆分，语义不变）；
-//! - 阻塞式文件选择器（音色库 / 程序字体）见 `panel/file_pickers`；
+//! - 文件选择器由 Host 在后台线程处理，面板只接收结果（避免阻塞 UI）；
 //! - `update` 的分组事件处理见 `panel/update_groups`（按 UI 区块拆分，臂序与语义不变）。
 
 use crate::{Event, SettingsPanel};
 
-mod file_pickers;
 mod new;
 mod update_groups;
 

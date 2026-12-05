@@ -34,6 +34,10 @@ pub enum PathDialogTask {
     VideoExportOutput,
     /// 视频导出：MIDI 输入文件
     VideoExportMidi,
+    /// 设置页：音色库路径（后台对话框）
+    SettingsSoundfont,
+    /// 设置页：程序字体路径（后台对话框）
+    SettingsProgramFont,
 }
 
 /// 路径对话框后台任务：Root 只排队，Runner 起线程执行 `open` 并把结果注入回来。
@@ -118,6 +122,14 @@ fn apply_path_dialog(root: &mut Root, task: PathDialogTask, path: PathBuf) {
         }
         PathDialogTask::VideoExportMidi => {
             root.state.video_export_dialog.basic.midi_path = path.to_string_lossy().to_string();
+        }
+        PathDialogTask::SettingsSoundfont => {
+            root.settings.synth.soundfont_path = path.to_string_lossy().into_owned();
+        }
+        PathDialogTask::SettingsProgramFont => {
+            root.settings.editing.program_font_path = path.to_string_lossy().into_owned();
+            // UI-001：选择字体文件后清空系统字体名，保持互斥语义。
+            root.settings.editing.program_font_name.clear();
         }
     }
 }

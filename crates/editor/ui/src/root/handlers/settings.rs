@@ -5,8 +5,10 @@
 
 use crate::message::Message;
 use crate::root::Root;
+use crate::root::file_dialog::PathDialogTask;
 use crate::root::handlers::MessageHandler;
 use lumino_core::storage::config::SynthBackend;
+use lumino_core::tr;
 use lumino_ui_core::settings_event::OutputType;
 use lumino_ui_core::state::GpuCheckUiState;
 use std::time::Instant;
@@ -27,6 +29,36 @@ impl MessageHandler for SettingsHandler {
         let Message::Settings(event) = msg else {
             return Some(msg);
         };
+
+        // 设置页的文件选择器也必须走后台线程：同步 pick_file 会打断
+        // winit/egui 的 repaint 节律，表现为对话框显示卡顿（右键强制重绘即恢复）。
+        match &event {
+            crate::settings::Event::BrowseSoundfont => {
+                root.request_path_dialog(PathDialogTask::SettingsSoundfont, || {
+                    lumino_platform::dialog::FileDialog::new()
+                        .set_title(tr!("选择音色库文件"))
+                        .add_filter(tr!("音色库文件"), &["sf2", "sfz"])
+                        .add_filter(tr!("SF2 文件"), &["sf2"])
+                        .add_filter(tr!("SFZ 文件"), &["sfz"])
+                        .add_filter(tr!("所有文件"), &["*"])
+                        .pick_file()
+                });
+                return None;
+            }
+            crate::settings::Event::BrowseProgramFont => {
+                root.request_path_dialog(PathDialogTask::SettingsProgramFont, || {
+                    lumino_platform::dialog::FileDialog::new()
+                        .set_title(tr!("选择程序字体文件"))
+                        .add_filter(tr!("字体文件"), &["ttf", "otf", "ttc", "woff", "woff2"])
+                        .add_filter(tr!("TrueType 字体"), &["ttf"])
+                        .add_filter(tr!("OpenType 字体"), &["otf"])
+                        .add_filter(tr!("所有文件"), &["*"])
+                        .pick_file()
+                });
+                return None;
+            }
+            _ => {}
+        }
 
         root.settings.update(event.clone());
 

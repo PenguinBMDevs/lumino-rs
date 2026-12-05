@@ -74,3 +74,26 @@ fn different_tasks_queue_independently() {
 
     assert_eq!(root.take_path_dialog_jobs().len(), 3);
 }
+
+/// 设置页后台文件选择器：结果写回 synth / editing，字体选择清空系统字体名（UI-001）。
+#[test]
+fn settings_dialog_results_write_back() {
+    let mut root = create_root();
+
+    assert!(root.complete_path_dialog(
+        PathDialogTask::SettingsSoundfont,
+        Some(PathBuf::from("x.sf2"))
+    ));
+    assert_eq!(root.settings.synth.soundfont_path, "x.sf2");
+
+    root.settings.editing.program_font_name = "旧字体".to_string();
+    assert!(root.complete_path_dialog(
+        PathDialogTask::SettingsProgramFont,
+        Some(PathBuf::from("f.ttf"))
+    ));
+    assert_eq!(root.settings.editing.program_font_path, "f.ttf");
+    assert!(
+        root.settings.editing.program_font_name.is_empty(),
+        "选择字体文件后必须清空系统字体名（UI-001 互斥）"
+    );
+}
