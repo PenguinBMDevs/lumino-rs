@@ -31,7 +31,6 @@ impl Editor {
                 spatial: SpatialIndexState::default(),
                 playback_position: 0.0,
                 playback_key_state: Default::default(),
-                domino_clipboard_enabled: false,
                 loop_range: Some(grid::LoopRange::new()),
                 notes_changed: false,
                 transient: crate::EditorTransient::default(),

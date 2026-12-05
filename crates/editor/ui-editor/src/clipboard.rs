@@ -169,7 +169,7 @@ impl Editor {
             }
             // Domino（TAKABO SOFT）互通：开关开启、且剪贴板存在 MidiPortalSequence 时，
             // 按 MIDI 标准音符解析。`&&` 短路保证关闭时**连格式探测都不发生**。
-            if self.domino_clipboard_enabled && self.try_paste_from_domino() {
+            if self.editor_state.domino_clipboard_enabled() && self.try_paste_from_domino() {
                 return;
             }
         }
@@ -207,7 +207,7 @@ pub(crate) fn read_clipboard_text() -> Result<String, lumino_platform::clipboard
 /// Domino 路径整体被裁掉，不得为此留下跨平台分支。
 #[cfg(windows)]
 fn domino_payload(editor: &Editor) -> Option<Vec<u8>> {
-    if editor.domino_clipboard_enabled {
+    if editor.editor_state.domino_clipboard_enabled() {
         editor.build_clipboard_domino()
     } else {
         None

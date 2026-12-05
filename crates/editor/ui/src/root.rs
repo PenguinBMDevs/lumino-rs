@@ -298,6 +298,7 @@ impl Root {
             .set_playback_key_colors_enabled(ui_config.playback_key_colors_enabled);
         // 同步 Domino 剪贴板互粘开关（默认关闭；防止重启后配置被默认值覆盖）
         root.editor
+            .editor_state
             .set_domino_clipboard_enabled(ui_config.domino_clipboard_enabled);
         // 同步自动化曲线连线粗细
         root.editor.velocity_panel.automation_line_thickness = ui_config.automation_line_thickness;

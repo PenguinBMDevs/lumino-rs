@@ -103,12 +103,6 @@ impl Editor {
         current == owner || current == Tool::ShapeSelect
     }
 
-    /// 设置颜料桶填充模式开关（曲线工具与形状工具共享同一开关）
-    pub fn set_fill_enabled(&mut self, enabled: bool) {
-        self.editor_state.line_tool.fill_enabled = enabled;
-        self.editor_state.shape_tool.fill_enabled = enabled;
-    }
-
     /// **全局绘制粗细**（层数，1-100；1 层 = 单 key 高的像素宽度）
     ///
     /// 单一权威：音符画悬浮工具条的「粗细」滑杆与画刷下拉展示/写入的都是它
@@ -179,20 +173,5 @@ impl Editor {
     /// 设置播放时键盘颜色指示是否启用
     pub fn set_playback_key_colors_enabled(&mut self, enabled: bool) {
         self.playback_key_state.set_enabled(enabled);
-    }
-
-    /// Domino（TAKABO SOFT）剪贴板互粘是否启用（默认关闭，仅 Windows 生效）
-    ///
-    /// 跨平台方法：非 Windows 下 Domino 路径整体被 `#[cfg(windows)]` 裁掉，该字段无处可读；
-    /// 保留跨平台读写是为了让 `Root` 的设置同步链路三平台一致，避免 cfg 分叉。
-    #[inline]
-    pub fn domino_clipboard_enabled(&self) -> bool {
-        self.domino_clipboard_enabled
-    }
-
-    /// 设置 Domino（TAKABO SOFT）剪贴板互粘是否启用（仅 Windows 生效）
-    #[inline]
-    pub fn set_domino_clipboard_enabled(&mut self, enabled: bool) {
-        self.domino_clipboard_enabled = enabled;
     }
 }

@@ -247,7 +247,7 @@ fn test_apply_settings_tempo_max_bpm_unchanged_keeps_default() {
 fn test_apply_settings_domino_clipboard_enabled_changed() {
     let mut root = create_test_root();
     assert!(
-        !root.editor.domino_clipboard_enabled(),
+        !root.editor.editor_state.domino_clipboard_enabled(),
         "默认应关闭（UiConfig 默认值）"
     );
 
@@ -257,7 +257,7 @@ fn test_apply_settings_domino_clipboard_enabled_changed() {
 
     assert!(root.settings.compat.domino_clipboard_enabled);
     assert!(
-        root.editor.domino_clipboard_enabled(),
+        root.editor.editor_state.domino_clipboard_enabled(),
         "开关应同步到 Editor 侧字段，否则复制/粘贴闸门不生效"
     );
 }
@@ -270,13 +270,16 @@ fn test_apply_settings_domino_clipboard_enabled_disabled() {
         ..UiConfig::default()
     };
     let mut root = Root::new(&ui_config);
-    assert!(root.editor.domino_clipboard_enabled(), "启动应注入配置值");
+    assert!(
+        root.editor.editor_state.domino_clipboard_enabled(),
+        "启动应注入配置值"
+    );
 
     let mut new_settings = root.settings.clone();
     new_settings.compat.domino_clipboard_enabled = false;
     root.apply_settings(new_settings);
 
-    assert!(!root.editor.domino_clipboard_enabled());
+    assert!(!root.editor.editor_state.domino_clipboard_enabled());
 }
 
 fn create_test_root() -> Root {
