@@ -16,7 +16,7 @@
 //! 新增一个容器等于把这三条各复制一遍。`ComposedKind::Insert` 只用于区分来源。
 
 use lumino_core::Tool;
-use lumino_core::shape::{DrawerInsert, ShapeModel, ShapeRect};
+use lumino_core::shape::{DrawerInsert, ShapeModel};
 use lumino_editor_state::{PendingComposed, ShapeNote};
 
 use crate::Editor;
@@ -68,11 +68,6 @@ impl Editor {
             .pending_composed
             .get(index)
             .and_then(|entry| entry.drawer.as_ref())
-    }
-
-    /// 该 pending 的落位矩形（抽屉插入才有；供测试/UI 复核）
-    pub fn pending_insert_rect(&self, index: usize) -> Option<ShapeRect> {
-        self.pending_drawer_source(index).map(|d| d.spec.rect)
     }
 }
 

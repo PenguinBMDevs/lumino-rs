@@ -415,11 +415,6 @@ impl Root {
         self.editor.resolve_selection(self.edit_view())
     }
 
-    /// 获取状态可变引用
-    pub fn state_mut(&mut self) -> &mut RootState {
-        &mut self.state
-    }
-
     /// 获取设置面板引用
     pub fn settings(&self) -> &settings::SettingsPanel {
         &self.settings

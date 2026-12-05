@@ -44,14 +44,6 @@ impl Root {
             .update_cursor_position(position.map(|p| (p.x, p.y)));
     }
 
-    /// 更新编辑器 Canvas 偏移量
-    pub fn set_editor_canvas_offset(&mut self, offset: lumino_ui_core::geom::Point) {
-        self.editor
-            .editor_state
-            .canvas
-            .set_offset(offset.x, offset.y);
-    }
-
     /// 获取并清空对话框结果
     pub fn take_dialog_result(&mut self) -> Option<crate::host::DialogResult> {
         self.state.dialog_result.take()

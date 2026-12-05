@@ -1,32 +1,9 @@
 //! Root 协作功能处理器子模块
 
-use lumino_core::tr;
-
 use crate::root::Root;
-use crate::state::root_state::{CollaborationViewState, DialogType};
+use crate::state::root_state::DialogType;
 
 impl Root {
-    /// 打开协作对话框并设置为连接中状态（用于调试模式自动连接）
-    pub fn open_collaboration_dialog_with_state(
-        &mut self,
-        host: String,
-        port: u16,
-        username: String,
-    ) {
-        // 设置对话框字段
-        self.state.collaboration_dialog.server_host = host.clone();
-        self.state.collaboration_dialog.server_port = port.to_string();
-        self.state.collaboration_dialog.username = username;
-        self.state.collaboration_dialog.is_open = true;
-        self.state.dialog_type = DialogType::Collaboration;
-
-        // 设置为正在连接状态
-        self.state.collaboration_dialog.view_state = CollaborationViewState::Connecting;
-        self.state.collaboration_dialog.connection_status = tr!("正在连接...").to_string();
-
-        tracing::info!("协作对话框已打开，正在连接服务器 {}:{}", host, port);
-    }
-
     /// 从另一个 Root 同步协作状态（用于对话框窗口同步主窗口状态）
     ///
     /// 仅同步视图状态与房间信息（view_state / connection_status / invite_code /

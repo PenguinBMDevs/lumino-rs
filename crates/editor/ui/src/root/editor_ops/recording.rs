@@ -5,7 +5,6 @@ use std::sync::Arc;
 use lumino_core::{tr, trf};
 
 use crate::editor::note::Note;
-use crate::editor::recording::RecordingState;
 use crate::root::Root;
 use crate::toast::ToastLevel;
 
@@ -228,16 +227,6 @@ impl Root {
     /// 开始时自愈（`start_recording` 内部自带枚举）。
     pub fn set_midi_api(&mut self, api: Box<dyn lumino_midi_io::Api>) {
         self.midi.api = Some(Arc::from(api));
-    }
-
-    /// 获取录制状态引用
-    pub fn recording_state(&self) -> &RecordingState {
-        &self.recording
-    }
-
-    /// 获取录制状态可变引用
-    pub fn recording_state_mut(&mut self) -> &mut RecordingState {
-        &mut self.recording
     }
 }
 

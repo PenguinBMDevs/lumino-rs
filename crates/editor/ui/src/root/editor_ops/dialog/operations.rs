@@ -49,16 +49,4 @@ impl Root {
         self.editor.set_default_note_length(ticks);
         tracing::info!("自定义吸附已应用：{:?} = {} ticks", spec, ticks);
     }
-
-    pub fn set_custom_precision(&mut self, ticks: f32) {
-        let spec = lumino_core::SnapSpec::Custom {
-            ticks: ticks.round().max(1.0) as u32,
-        };
-        self.editor.set_snap_spec(spec);
-        self.editor.set_default_note_length(ticks);
-        // 同步 UI 显示状态到 toolbar（status.rs 显示源），
-        // 确保自定义精度生效后下拉框显示"自定义"而非旧值
-        self.toolbar.snap_spec = spec;
-        tracing::info!("自定义精度已设置为 {} ticks", ticks);
-    }
 }
