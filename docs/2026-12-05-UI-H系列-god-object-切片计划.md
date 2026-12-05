@@ -204,13 +204,15 @@ transport / dialogs / panels / canvas 拆包会让每个 planner 同时持有多
 按 AGENTS 的「纯 DTO 必须注明为什么这么宽」例外处理：在结构体文档里写明
 「一字段一通道 / `take` 唯一构造点 / 消费按阶段 / 通道覆盖有守卫」。
 `RootState`（38 字段）同属状态快照 DTO，按同一口径处理，不再单开拆包。
+逐字段的消费者/生命周期归属见 `docs/2026-12-05-UI-C2-RootState归属表.md`；
+归属表同时约定了「新增字段先登记」与「不得回流 Root」。
 
 ### 阶段 C：宽状态收口
 
 | 片 | 范围 | 目标 |
 |---|---|---|
-| H-C1 | `ShellActions` 51 字段 | 按 transport / dialogs / panels / canvas 拆 4 个 bundle，构造点同步；ui + ui-egui 同片 |
-| H-C2 | `RootState` 38 字段 | 先出归属表，再按对话框 / 面板分组；不允许字段回流 `Root` |
+| H-C1 | `ShellActions` 51 字段 | **不拆**：按绘制阶段消费，拆 bundle 反而提高耦合；按 DTO 例外在结构体文档写明理由 |
+| H-C2 | `RootState` 38 字段 | ✅ 归属表完成，同样按 DTO 例外**不拆包**：`docs/2026-12-05-UI-C2-RootState归属表.md` |
 
 ### 阶段 D：App 层收口（F1）
 
