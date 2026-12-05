@@ -90,58 +90,60 @@ fn test_build_ghost_delta_positions_disabled_when_copy_pending() {
 // - Ctrl+拖动副本框 = 复制下一份：拖动中旧副本保持 + 新副本跟手（双副本），
 //   松手时新副本提交入内存（从副本位置继续偏移）
 
-/// 模拟完整交互序列：复制（松手即提交）→ Ctrl+拖动副本框 → 拖动 → 松手
-#[test]
-fn test_continuous_copy_from_copy_box_commits_old_and_accumulates() {
+/// 单音符编辑器：画布够大、吸附 10、选中唯一音符。
+fn new_editor_with_one_note() -> Editor {
     let mut editor = Editor::new();
     editor.editor_state.canvas.size_x = 2000.0;
     editor.editor_state.canvas.size_y = 4000.0;
     test_helpers::seed_notes(&mut editor, 1, 0, &[Note::new(0.0, 60, 480.0)]);
-    // 吸附精度设为 10：让测试坐标与吸附网格精确对齐（默认 PPQ=1920 会吞掉小位移）
+    // 吸附 10：让测试坐标与吸附网格精确对齐（默认 PPQ=1920 会吞掉小位移）
     editor.editor_state.view.set_snap_precision(10.0);
     editor.selection_insert(0);
+    editor
+}
 
-    // 第一次复制：delta=(100, 0) → 松手即提交，副本真实化（tick 100）
+fn copy_center_y(editor: &Editor) -> f32 {
+    editor.editor_state.view.key_to_y(60) + editor.editor_state.view.zoom_y / 2.0
+}
+
+fn tick_to_x(editor: &Editor, tick: f32) -> f32 {
+    editor.editor_state.view.tick_to_x(tick)
+}
+
+/// 第一次复制：delta=(100, 0) → 松手即提交，副本真实化（tick 100）。
+fn first_copy_and_assert(editor: &mut Editor) {
     let mut d1 = DragState::from_indices([0], 1, 0, 60);
     d1.set_delta(100, 0);
-    release_copy_drag(&mut editor, d1);
+    release_copy_drag(editor, d1);
     assert_eq!(
         editor.editor_state.data.current_track_note_count(),
         2,
         "第一次复制松手后副本应已写入内存"
     );
     assert!(editor.transient.pending_copy.is_none());
+}
 
-    // 保持 Ctrl，在副本框位置（tick 100 中心，音符长度 480 → 中心 340）再次按下
-    // 预计算所有屏幕坐标（避免借用跨越可变调用）
-    let copy_center_y =
-        editor.editor_state.view.key_to_y(60) + editor.editor_state.view.zoom_y / 2.0;
-    let copy_center_x = editor.editor_state.view.tick_to_x(340.0);
-    let moved_x = editor.editor_state.view.tick_to_x(390.0);
-    let copy2_center_x = editor.editor_state.view.tick_to_x(390.0);
-    let moved_x_alt = editor.editor_state.view.tick_to_x(440.0);
+/// Ctrl+在副本框内按下，必须进入 DraggingSelectionCopy（复制下一份）。
+fn press_copy_box(editor: &mut Editor, x: f32, y: f32, tick_center: f32) {
     editor.set_ctrl_pressed(true);
     editor.handle_tool_pressed(
-        lumino_ui_core::geom::Point::new(copy_center_x, copy_center_y),
+        lumino_ui_core::geom::Point::new(x, y),
         false,
-        340.0,
+        tick_center,
         60,
     );
-
-    match editor.editor_state.interaction.edit_state {
-        EditState::DraggingSelectionCopy { .. } => {}
-        other => panic!(
-            "Ctrl+拖动副本框应进入 DraggingSelectionCopy（复制下一份），实际 {:?}",
-            other
+    assert!(
+        matches!(
+            editor.editor_state.interaction.edit_state,
+            EditState::DraggingSelectionCopy { .. }
         ),
-    }
-    // 拖动中 document 未写入（ghost 方案：松手才提交）
-    assert_eq!(editor.editor_state.data.current_track_note_count(), 2);
+        "Ctrl+拖动副本框应进入 DraggingSelectionCopy，实际 {:?}",
+        editor.editor_state.interaction.edit_state
+    );
+}
 
-    // 拖动 +50 tick：340 → 390，副本2 从副本1 位置继续偏移
-    editor.handle_moved(lumino_ui_core::geom::Point::new(moved_x, copy_center_y));
-
-    // 渲染验证：原件(0) + 旧副本(100) + 新副本(150) 三份并存
+/// 拖动中渲染：原件(0) + 旧副本(100) + 新副本(150) 三份并存。
+fn assert_three_copies_during_drag(editor: &Editor) {
     let mut visible: Vec<(f32, u16, f32)> = Vec::new();
     editor.collect_visible_note_data(&mut visible, None, 0.0);
     let mut ticks: Vec<f32> = visible.iter().map(|(t, _, _)| *t).collect();
@@ -152,8 +154,10 @@ fn test_continuous_copy_from_copy_box_commits_old_and_accumulates() {
         "拖动中应显示 原件(0) + 旧副本(100) + 新副本(150)，实际 {:?}",
         ticks
     );
+}
 
-    // 松手：新副本提交入内存（count=3），选中副本2（tick 150）
+/// 松手：新副本提交（count=3），只保留最新件框选（[150, 630]），原件不再命中。
+fn release_and_assert_latest_selection(editor: &mut Editor) {
     editor.handle_released();
     assert!(editor.transient.pending_copy.is_none());
     assert_eq!(
@@ -161,7 +165,6 @@ fn test_continuous_copy_from_copy_box_commits_old_and_accumulates() {
         3,
         "松手即提交：内存 = 原件 + 副本1 + 副本2"
     );
-    // 只保留最新件框选：选择框应位于副本2（tick 150）位置，原件不再框选
     let rects = editor.get_selection_box_rects();
     assert_eq!(rects.len(), 1, "复制模式只显示一个副本框（最新件框选）");
     let v = &editor.editor_state.view;
@@ -172,7 +175,6 @@ fn test_continuous_copy_from_copy_box_commits_old_and_accumulates() {
         r_x1,
         r_x2
     );
-    // 原件位置不再命中任何框（原件不保留框选）；
     // 原件独有区域 tick 50（原件 [0,480]，副本 [150,630]，重叠区 150-480）
     assert_eq!(
         editor.hit_test_selection_box(lumino_ui_core::geom::Point::new(
@@ -182,23 +184,29 @@ fn test_continuous_copy_from_copy_box_commits_old_and_accumulates() {
         None,
         "原件独有区域不应命中选择框（原件不再框选）"
     );
+}
+
+/// 模拟完整交互序列：复制（松手即提交）→ Ctrl+拖动副本框 → 拖动 → 松手 → 再复制
+#[test]
+fn test_continuous_copy_from_copy_box_commits_old_and_accumulates() {
+    let mut editor = new_editor_with_one_note();
+    first_copy_and_assert(&mut editor);
+
+    let y = copy_center_y(&editor);
+    let copy_center_x = tick_to_x(&editor, 340.0);
+    let moved_x = tick_to_x(&editor, 390.0);
+    press_copy_box(&mut editor, copy_center_x, y, 340.0);
+    // 拖动中 document 未写入（ghost 方案：松手才提交）
+    assert_eq!(editor.editor_state.data.current_track_note_count(), 2);
+    editor.handle_moved(lumino_ui_core::geom::Point::new(moved_x, y));
+    assert_three_copies_during_drag(&editor);
+    release_and_assert_latest_selection(&mut editor);
 
     // 连续第三次：Ctrl+拖动副本2 框（tick 150 中心 → 390）→ 从副本2 继续复制
-    editor.handle_tool_pressed(
-        lumino_ui_core::geom::Point::new(copy2_center_x, copy_center_y),
-        false,
-        390.0,
-        60,
-    );
-    assert!(
-        matches!(
-            editor.editor_state.interaction.edit_state,
-            EditState::DraggingSelectionCopy { .. }
-        ),
-        "Ctrl+拖动副本2 框应继续复制下一份，实际 {:?}",
-        editor.editor_state.interaction.edit_state
-    );
-    editor.handle_moved(lumino_ui_core::geom::Point::new(moved_x_alt, copy_center_y));
+    let copy2_center_x = tick_to_x(&editor, 390.0);
+    let moved_x_alt = tick_to_x(&editor, 440.0);
+    press_copy_box(&mut editor, copy2_center_x, y, 390.0);
+    editor.handle_moved(lumino_ui_core::geom::Point::new(moved_x_alt, y));
     editor.handle_released();
     assert!(editor.transient.pending_copy.is_none());
     assert_eq!(
