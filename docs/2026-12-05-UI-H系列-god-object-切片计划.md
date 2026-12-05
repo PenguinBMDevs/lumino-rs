@@ -172,6 +172,11 @@
 > `Editor` 375 → **371**；`set_text_params` 因 ab_glyph 单位换算保留 facade。
 > 提交 `156353f4`。下一片 B2d2（`cancel_text_tool` / `confirm_text_tool`）先列字段清单。
 
+> **2026-12-05 H-B2 收口**：B2d2 / B2a / B2c 复核后否决——`cancel_text_tool` /
+> `confirm_text_tool` 跨 data/history/shape_store/渲染缓存；形状三件套调用图横跨 5~9 个
+> `Editor` helper 且无 >100 函数；剪贴板没有可抽的长期状态。B2b1 + B2d1 为实际执行片，
+> `Editor` 378 → **371**。逐条理由见 `docs/2026-12-05-UI-B2-跨域事务入参设计.md` §8.4–§8.7。
+
 ### 阶段 B 追加：函数长度硬限（DEBT-10）
 
 H-B1 审计顺带发现 runner 侧两个函数超过 100 行硬限，先修硬限再做下一片：
