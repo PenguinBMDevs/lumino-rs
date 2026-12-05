@@ -8,6 +8,9 @@
 //!
 //! 用守卫而不是 CI 规则的理由：基线写死在测试里，新增一行就红；迁移掉一片
 //! 也要同步下调基线，等于强制把进展写回设计稿。允许清单**只能减不能增**。
+//!
+//! H-D1e 追加：`ui_dirty = true` 后紧跟 `request_redraw` 的两件套也不得再出现，
+//! 统一走 `host::invalidate`；只置脏 / 条件置脏的直写保留，但必须自行安排重绘。
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -134,4 +137,58 @@ fn thread_sites_do_not_grow() {
 fn blocking_fs_sites_do_not_grow() {
     let actual = production_counts(&["std::fs::"]);
     assert_baseline(&actual, BLOCKING_FS_BASELINE, "文件 IO");
+}
+
+/// 「`ui_dirty = true` + `request_redraw`」两件套不得再出现。
+///
+/// H-D1e 之后唯一入口是 `host::invalidate`（`update_root*` 已内置）；直写
+/// `ui_dirty` 只允许「只置脏 / 条件置脏」且由同一函数稍后安排重绘。
+#[test]
+fn invalidate_pairs_do_not_reappear() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_production_rs(&src, &mut files);
+
+    let mut offenders = Vec::new();
+    for path in files {
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let lines: Vec<&str> = text.lines().collect();
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            if !trimmed.contains("ui_dirty = true;") || trimmed.starts_with("//") {
+                continue;
+            }
+            let next = lines[idx + 1..]
+                .iter()
+                .map(|line| line.trim())
+                .find(|line| !line.is_empty() && !line.starts_with("//"));
+            if !next.is_some_and(|next| next.ends_with("window_ctx.window.request_redraw();")) {
+                continue;
+            }
+            // `invalidate` 自身就是唯一的「置脏 + 重绘」实现，跳过它。
+            let previous = lines[..idx]
+                .iter()
+                .map(|line| line.trim())
+                .rev()
+                .find(|line| !line.is_empty());
+            if previous.is_some_and(|line| line.contains("fn invalidate")) {
+                continue;
+            }
+            let relative = path
+                .strip_prefix(&src)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            offenders.push(format!("{relative}:{}", idx + 1));
+        }
+    }
+
+    assert!(
+        offenders.is_empty(),
+        "发现直写两件套（ui_dirty = true + request_redraw）：{}；\
+         统一改用 host::invalidate（H-D1e）",
+        offenders.join(", ")
+    );
 }
