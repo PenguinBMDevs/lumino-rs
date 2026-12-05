@@ -96,7 +96,15 @@ pub struct Host {
     pub(crate) frame_count: u32,
     /// 跳过 上一代 UI 渲染（性能测试用）
     pub skip_ui_rendering: bool,
-    /// UI 脏标记
+    /// UI 内容脏标记：egui 树 / 画布内容需要重建，而**不是**「有待处理的重绘请求」。
+    ///
+    /// 与重绘请求分开的原因：`render_ui` 画完会清零 `ui_dirty`，而同帧稍晚到达的
+    /// 状态变更若只置脏、不重新请求重绘，就会停在「状态已变、画面没变」。
+    /// 因此写入本字段前先确认属于哪一类：
+    /// - 同时需要「重建 + 请求重绘」→ 走 [`invalidate`]（`update_root*` 已内置）；
+    /// - 只需重绘、不需重建（远端音符批次等高频率路径）→ `update_root_redraw`；
+    /// - 只置脏、由调用方随后统一请求重绘（`resize` / `mark_dirty` / 帧内动画）→
+    ///   直写本字段，并在注释里说明重绘由谁安排。
     pub(crate) ui_dirty: bool,
     /// 上一批事件里有控件「捕获」了输入：下一帧必须无条件重建一次。
     ///
@@ -263,7 +271,8 @@ impl Host {
 
     /// 标记 UI 脏，强制下一帧重绘时重建界面（而非使用渲染缓存）。
     ///
-    /// 主要用于内存监控等需要每帧重新捕获快照的对话框，在节流刷新前调用。
+    /// 只置脏、不请求重绘：调用方必须在同一逻辑路径里安排重绘（内存监控等
+    /// 对话框由节流刷新驱动）。需要「置脏 + 重绘」时用 [`invalidate`]。
     pub fn mark_dirty(&mut self) {
         self.ui_dirty = true;
     }
@@ -405,6 +414,11 @@ pub fn update_root_redraw<R>(host: &mut Host, update: impl FnOnce(&mut root::Roo
 }
 
 /// 置 UI 脏并请求重绘（不触碰 `Root`）。
+///
+/// 这是 UI 侧「失效」的唯一入口：新增代码若同时需要重建与重绘，调用本函数
+/// （或 `update_root*`），不要手写「`ui_dirty = true` + `request_redraw`」两件套。
+/// 只重绘不重建的路径用 `update_root_redraw`；只置脏、不立即重绘的路径
+/// （`resize` / `mark_dirty` / 帧内动画）必须注释说明重绘由谁安排。
 ///
 /// 供「`Root` 已改完、但要按结果决定是否失效」的路径使用，例如形状插入
 /// 失败时不刷新界面。

@@ -3,7 +3,7 @@
 //! 独立成文件：`host/dialog/state.rs` 已超过 600 行，新增的设备刷新逻辑
 //! 不应继续膨胀该文件。
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 
 impl Host {
     /// 主动刷新 MIDI 输入设备列表（设置窗重新获得焦点 / 点「刷新」）。
@@ -13,8 +13,7 @@ impl Host {
     pub fn refresh_midi_input_devices(&mut self) {
         self.root.scan_midi_input_devices();
         self.last_midi_devices_scan = Some(std::time::Instant::now());
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
+        invalidate(self);
         self.schedule_redraw_at(std::time::Instant::now() + std::time::Duration::from_millis(50));
     }
 }

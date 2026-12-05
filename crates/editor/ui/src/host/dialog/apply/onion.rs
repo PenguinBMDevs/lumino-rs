@@ -23,7 +23,7 @@
 use lumino_core::storage::config::OnionSkinBackend;
 use lumino_core::tr;
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 use crate::settings::SettingsPanel;
 use crate::titlebar::mode_toggle::AppMode;
 use crate::toast::ToastLevel;
@@ -110,8 +110,7 @@ impl Host {
     /// [`Host::apply_onion_backend_switch`]，第三道在 runner 的持久化守卫）。
     pub fn set_settings_onion_backend_locked(&mut self, locked: bool) {
         self.root.settings.onion_skin.backend_locked = locked;
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
+        invalidate(self);
     }
 
     /// 应用设置面板请求的洋葱皮后端（必须在 `root.apply_settings` **之前**调用）。

@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::Host;
+use super::{Host, invalidate};
 
 impl Host {
     /// 轮询用户主动触发的后台设备扫描。
@@ -16,8 +16,7 @@ impl Host {
         let winmm_changed = self.root.poll_winmm_scan();
         let midi_changed = self.root.poll_midi_devices_scan();
         if winmm_changed || midi_changed {
-            self.ui_dirty = true;
-            self.window_ctx.window.request_redraw();
+            invalidate(self);
         }
         if self.root.pending_winmm_scan.is_some() || self.root.pending_midi_devices_scan.is_some() {
             self.schedule_redraw_at(Instant::now() + Duration::from_millis(50));

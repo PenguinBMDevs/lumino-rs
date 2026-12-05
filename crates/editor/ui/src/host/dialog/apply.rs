@@ -1,6 +1,6 @@
 //! Host 对话框应用子模块 — apply_* 数据回写与应用
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 use crate::window;
 
 mod onion;
@@ -25,8 +25,7 @@ impl Host {
             &self.root.settings.editing.program_font_name,
             &self.root.settings.editing.program_font_path,
         );
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
+        invalidate(self);
     }
 
     /// 更新主题（对外入口，供 Runner / 对话框广播调用）
@@ -63,6 +62,5 @@ fn invalidate_theme_caches(root: &mut Host) {
     // 关键：主题 = 离屏内容，不是"视口变化"。纯视口变化可以落后一帧，
     // 主题变化落后一帧就表现为「网格慢一步、移动鼠标才恢复」。
     root.render_ctx.mark_render_content_dirty();
-    root.ui_dirty = true;
-    root.window_ctx.window.request_redraw();
+    invalidate(root);
 }

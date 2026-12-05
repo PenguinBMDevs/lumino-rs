@@ -6,7 +6,7 @@
 
 use lumino_ui_egui::mixer::MixerAction;
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 
 impl Host {
     /// 把对话框动作回放到主窗口（映射为 `SidebarEvent` 并更新状态）。
@@ -19,7 +19,6 @@ impl Host {
                 let _ = self.process_message(message);
             }
         }
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
+        invalidate(self);
     }
 }

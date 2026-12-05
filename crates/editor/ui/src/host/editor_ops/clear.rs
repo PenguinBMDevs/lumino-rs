@@ -1,6 +1,6 @@
 //! Host 编辑器清空与空白工程初始化
 
-use crate::host::{Host, update_root};
+use crate::host::{Host, invalidate, update_root};
 use lumino_midi_loader::MidiDocument;
 
 impl Host {
@@ -74,8 +74,7 @@ impl Host {
     /// 并把模式切回编辑器；是否绘制第一屏由 `Root::shows_first_screen` 统一判定。
     pub fn enter_first_screen(&mut self) {
         self.root.enter_first_screen();
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
+        invalidate(self);
     }
 
     /// 初始化空白工程（新建文件 / 关闭文件 / 应用启动后调用）。

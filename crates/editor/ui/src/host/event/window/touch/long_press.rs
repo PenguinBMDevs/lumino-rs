@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use lumino_ui_core::geom::mouse;
 use winit;
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 
 /// 长按判定时长：与 Android `ViewConfiguration` 的长按 500ms 对齐
 const LONG_PRESS_TIMEOUT: Duration = Duration::from_millis(500);
@@ -107,6 +107,5 @@ fn fire_long_press(root: &mut Host) {
 
     root.touch_long_press_fired = true;
     root.touch_long_press_deadline = None;
-    root.ui_dirty = true;
-    root.window_ctx.window.request_redraw();
+    invalidate(root);
 }

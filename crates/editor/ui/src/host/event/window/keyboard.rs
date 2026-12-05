@@ -5,7 +5,7 @@
 
 use winit;
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 use crate::message;
 
 impl Host {
@@ -71,8 +71,7 @@ impl Host {
             pinch_gesture_horizontal(self, factor, local_x, local_y);
         }
 
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
+        invalidate(self);
     }
 }
 
@@ -90,8 +89,7 @@ fn pinch_zoom_around_center(root: &mut Host, factor: f32) {
         zoom: new_y,
         fixed_ratio: center_ratio,
     });
-    root.ui_dirty = true;
-    root.window_ctx.window.request_redraw();
+    invalidate(root);
 }
 
 /// 纵向卷帘：底部键盘条只缩放音高轴，网格区双轴同时缩放。

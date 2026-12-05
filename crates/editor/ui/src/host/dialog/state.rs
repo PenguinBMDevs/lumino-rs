@@ -5,7 +5,7 @@
 //! - 设置对话框打开时的热插拔节流时刻（`last_midi_devices_scan` 是 Host 字段）；
 //! - BPM 上限 / 进度这类必须走消息路由的入口。
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 use crate::message;
 
 impl Host {
@@ -17,8 +17,7 @@ impl Host {
             // 打开时已主动扫描一次；从这一刻起算热插拔自动刷新的节流窗口。
             self.last_midi_devices_scan = Some(std::time::Instant::now());
         }
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
+        invalidate(self);
     }
 
     /// 应用自定义 BPM 上限（路由到设置处理器：更新面板生效值与 Tempo 面板上限）
@@ -26,14 +25,12 @@ impl Host {
         self.route_message(message::Message::Settings(
             crate::settings::Event::TempoMaxBpmChanged(bpm),
         ));
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
+        invalidate(self);
     }
 
     /// 更新进度
     pub fn update_progress(&mut self, progress: Option<(String, f64)>) {
         self.route_message(message::Message::Progress(progress));
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
+        invalidate(self);
     }
 }

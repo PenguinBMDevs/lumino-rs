@@ -33,7 +33,7 @@ use lumino_ui_egui::speed_change::SpeedChangeAction;
 use lumino_ui_egui::video_export::VideoExportAction;
 use lumino_ui_egui::video_export_overlay::VideoOverlayAction;
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 
 /// 一帧内 egui 各通道产生的动作集合。
 ///
@@ -181,8 +181,7 @@ impl Host {
             dispatch_shell_message(self, message);
         }
         if self.root.apply_egui_mutations(&mut plan) > 0 {
-            self.ui_dirty = true;
-            self.window_ctx.window.request_redraw();
+            invalidate(self);
         }
     }
 }
@@ -190,7 +189,6 @@ impl Host {
 /// 把动作应用后的消息投递到生产处理器（含窗口 / 主题路由）。
 fn dispatch_shell_message(root: &mut Host, message: crate::Message) {
     tracing::trace!(?message, "egui 动作 → 消息");
-    root.ui_dirty = true;
-    root.window_ctx.window.request_redraw();
+    invalidate(root);
     let _ = root.process_message(message);
 }

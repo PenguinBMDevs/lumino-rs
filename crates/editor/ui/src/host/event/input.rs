@@ -3,7 +3,7 @@
 use lumino_ui_core::geom::mouse;
 use winit;
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 
 impl Host {
     /// 处理光标移动
@@ -33,8 +33,7 @@ impl Host {
         // 如果正在调整工具栏高度，更新工具栏高度
         if self.window_ctx.is_toolbar_resizing {
             self.root.toolbar.update_resize_position(logical_pos.y);
-            self.ui_dirty = true;
-            self.window_ctx.window.request_redraw();
+            invalidate(self);
         }
 
         // 如果正在调整侧边栏宽度，更新侧边栏宽度
@@ -48,8 +47,7 @@ impl Host {
                 .editor_state
                 .canvas
                 .set_offset(sidebar_width, current_offset_y);
-            self.ui_dirty = true;
-            self.window_ctx.window.request_redraw();
+            invalidate(self);
         }
 
         // 如果正在调整右侧栏宽度，更新右侧栏宽度
@@ -59,8 +57,7 @@ impl Host {
             self.root
                 .right_sidebar
                 .update_resize_position(logical_pos.x);
-            self.ui_dirty = true;
-            self.window_ctx.window.request_redraw();
+            invalidate(self);
         }
 
         // 画布输入直连：跟手移动 / 悬停预览。
