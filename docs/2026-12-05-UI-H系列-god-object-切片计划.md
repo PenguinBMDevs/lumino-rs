@@ -148,6 +148,30 @@
 > 2026-12-05 本轮只完成盘点，不动 Editor 代码：Editor 被 `ui`、`runner` 与大量测试
 > 直接调用，盲目迁移会把「拆骨」和「改行为」混在一个提交里，回滚时无法区分。
 
+### 阶段 B 追加：函数长度硬限（DEBT-10）
+
+H-B1 审计顺带发现 runner 侧两个函数超过 100 行硬限，先修硬限再做下一片：
+
+| 片 | 提交 | 内容 | 结果 |
+|---|---|---|---|
+| H-B4 | `90ac9aa3` | `apply_dialog_result_to_ui` 104 → 分派 + 具名自由函数 | `functions_over_100` 10 → 9，RunnerInner 266 → 264 |
+| H-B5 | `6931ebe3` | 提取 `midi_notes_for_track`（释放力度配对） | `build_midi_export_data_from_editor` 105 → 86，9 → 8 |
+
+剩余 8 个 `>100` 函数全部超出可改范围：DSP 只读区 4 个（`limit_block` /
+`to_gpu_stages` / `spawn_voices` / `apply_cc`）、i18n 数据表 2 个、导出音频链路 1 个
+（`dispatch_event`）、midi-io 解码 1 个（`decode_mp3_bytes`）。按 AGENTS 规则
+「i18n 表是数据」且 DSP/导出音频为只读区，**不再动**。
+
+### H-B3b 决策：不做
+
+计划里列了「4 个数据类对话框注入方法 → Root −4」。实测后否决：
+`set_material_delete_dialog(index, name)` / `set_tempo_max_bpm_dialog(bpm)` /
+`set_port_soundfonts_dialog(map, max_port)` / `set_autosave_recover_dialog(path, modified_at)`
+都携带载荷。要删掉它们只能（a）把 `RootState` 升为 pub 让调用方直接写字段，
+或（b）做运行时分派的 `open_dialog_with(ty, payload)`。前者暴露 38 个字段，
+后者把类型检查换成运行期 panic。**4 个方法的收益不值得拿类型安全换**——记录在案，
+不再按原计划执行。
+
 ### 阶段 C：宽状态收口
 
 | 片 | 范围 | 目标 |
