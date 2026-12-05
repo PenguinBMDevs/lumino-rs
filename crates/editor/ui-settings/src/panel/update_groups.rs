@@ -116,6 +116,15 @@ impl SettingsPanel {
                 let clamped = size.clamp(64, 8192);
                 self.synth.lgs_block_size = clamped.next_power_of_two();
             }
+            Event::LgsSampleRateChanged(rate) => {
+                // AUD-003：0 = 跟随输出设备；其余只接受标准档，脏事件忽略并告警。
+                const ALLOWED: [u32; 7] = [0, 44_100, 48_000, 64_000, 88_200, 96_000, 192_000];
+                if ALLOWED.contains(&rate) {
+                    self.synth.lgs_sample_rate = rate;
+                } else {
+                    tracing::warn!("LGS 采样率非法，已忽略: {} Hz", rate);
+                }
+            }
             Event::LgsOfflineBlockSizeChanged(size) => {
                 // REF-LGS-009：离线导出块长只接受 [512, 8192] 的 2 的幂
                 // （GUI 是固定候选集，这里兜底防脏事件）。

@@ -360,6 +360,25 @@ fn lookup_legacy_3a(zh: &str) -> Option<&'static str> {
         "累计创作时间" => Some("Total Editing Time"),
         "缓冲区 (延迟)" => Some("Buffer (Latency)"),
         "缓冲区大小 (samples):" => Some("Buffer Size (samples):"),
+        "内部渲染采样率:" => Some("Internal Render Sample Rate:"),
+        "采样率:" => Some("Sample Rate:"),
+        "XSynth 按输出设备原生采样率渲染，不提供内部采样率选项；需要可调内部渲染率请使用 LGS (GPU)" => {
+            Some(
+                "XSynth renders at the output device's native sample rate and offers no internal rate option; use LGS (GPU) if you need an adjustable internal render rate.",
+            )
+        }
+        "GPU 合成管线的内部采样率；与输出设备不同时由高质量重采样器转换。跟随设备 = 使用设备默认率。保存后重建 LGS 并重新加载音源，大音源可能耗时数十秒" => {
+            Some(
+                "Internal sample rate of the GPU synthesis pipeline; converted by a high-quality resampler when it differs from the output device. Follow device = use the device default rate. Saving rebuilds LGS and reloads the soundfont, which can take tens of seconds for large soundfonts.",
+            )
+        }
+        "跟随设备" => Some("Follow Device"),
+        "输出设备采样率:" => Some("Output Device Sample Rate:"),
+        "系统协商使用的设备默认采样率（只读）；LGS 内部率与它不同时自动重采样输出" => {
+            Some(
+                "Device default sample rate used for negotiation (read-only); output is resampled when the LGS internal rate differs.",
+            )
+        }
         "编辑中触发 Undo/Redo/Save/Play/Export 时显示提示（关闭则静默处理）" => {
             Some(
                 "Show notification when Undo/Redo/Save/Play/Export is intercepted during editing (disable for silent handling)",

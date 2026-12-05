@@ -223,5 +223,14 @@ fn test_recent_files_roundtrip_and_legacy_default() {
     assert!(restored.recent_files.is_empty(), "旧配置应落为空列表");
 }
 
+/// AUD-003：LGS 默认采样率为 48 kHz 标准档；默认配置写入当前 schema 版本。
+#[test]
+fn test_lgs_sample_rate_default_is_standard_48k() {
+    assert_eq!(UiConfig::default().lgs_sample_rate, 48_000);
+    let config = Config::default();
+    assert_eq!(config.schema_version, CONFIG_SCHEMA_VERSION);
+    assert_eq!(config.ui.lgs_sample_rate, 48_000);
+}
+
 mod autosave;
 mod onion_backend;

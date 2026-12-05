@@ -369,13 +369,20 @@ impl Root {
 
     /// 创建设置对话框 Root（使用主窗口的配置）
     pub fn new_settings_dialog(theme: &str, ui_config: &UiConfig) -> Self {
-        Self::from_params(RootInitParams {
+        let mut root = Self::from_params(RootInitParams {
             theme: theme.to_string(),
             ui_config: ui_config.clone(),
             is_progress_window: false,
             dialog_type: Some(crate::state::root_state::DialogType::Settings),
             device_warning_detail: None,
-        })
+        });
+        // AUD-003：设置窗打开时探测一次输出设备默认率。用户未点「刷新」时，
+        // 「跟随设备」标签与只读行也有值；探测失败保持 None（显示「未知」）。
+        root.settings.synth.device_sample_rate =
+            lumino_midi_io::audio_devices::default_output_sample_rate(
+                root.settings.synth.selected_audio_output_device.as_deref(),
+            );
+        root
     }
 
     /// 获取当前主题

@@ -185,6 +185,8 @@ fn apply_device_settings(root: &mut Root, event: crate::settings::Event) {
         }
         crate::settings::Event::AudioOutputSelected(_name) => {
             tracing::debug!("Root: 已选择音频播放输出设备");
+            // AUD-003：选择变化后重新探测设备默认率，让「跟随设备」与只读行立即同步。
+            root.scan_audio_outputs();
         }
         crate::settings::Event::OutputTypeChanged(OutputType::System)
         | crate::settings::Event::SynthBackendChanged(SynthBackend::System) => {

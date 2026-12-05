@@ -3,7 +3,7 @@
 use super::*;
 use lumino_core::storage::config::SynthBackend;
 use lumino_ui_core::settings_event::OutputType;
-use lumino_ui_egui::chrome::{AudioField, DialogModel, SettingsPageModel};
+use lumino_ui_egui::chrome::{AudioControlModel, AudioField, DialogModel, SettingsPageModel};
 use lumino_ui_egui::settings::SettingsAction;
 
 use crate::Message;
@@ -191,4 +191,68 @@ fn assert_audio_actions(root: &mut Root) {
             crate::settings::Event::SoundfontPathChanged(path)
         )) if path == "C:/sf2/demo.sf2"
     ));
+}
+
+/// AUD-003：LGS 页展示内部渲染率下拉与设备协商率只读行。
+#[test]
+fn lgs_page_shows_sample_rate_and_device_rate_rows() {
+    let mut root = settings_root();
+    root.settings.selected_menu_index = 1;
+    root.settings.synth.backend = SynthBackend::Lgs;
+    root.settings.synth.lgs_sample_rate = 48_000;
+    root.settings.synth.device_sample_rate = Some(44_100);
+
+    let values = settings_model(&mut root);
+    let SettingsPageModel::Audio(page) = values.page else {
+        panic!("第 1 页应为音频");
+    };
+
+    let sample_rate = page
+        .rows
+        .iter()
+        .find(|row| row.field == AudioField::LgsSampleRate)
+        .expect("LGS 页应有内部渲染采样率行");
+    assert!(
+        sample_rate.label.contains("48000 Hz"),
+        "标签应回显当前内部率: {}",
+        sample_rate.label
+    );
+
+    let device_rate = page
+        .rows
+        .iter()
+        .find(|row| row.field == AudioField::LgsDeviceRate)
+        .expect("LGS 页应有设备协商率只读行");
+    match &device_rate.control {
+        AudioControlModel::Static { text, .. } => assert_eq!(text, "44100 Hz"),
+        other => panic!("设备率应为只读静态行: {other:?}"),
+    }
+}
+
+/// AUD-003：下拉下标 → 采样率事件（0 = 跟随设备，其余为标准档）。
+#[test]
+fn lgs_sample_rate_combo_maps_standard_rates() {
+    let root = settings_root();
+    for (index, expected) in [
+        (0usize, 0u32),
+        (1, 44_100),
+        (2, 48_000),
+        (3, 64_000),
+        (4, 88_200),
+        (5, 96_000),
+        (6, 192_000),
+    ] {
+        assert!(
+            matches!(
+                root.settings_action_message(&SettingsAction::AudioCombo {
+                    field: AudioField::LgsSampleRate,
+                    index,
+                }),
+                Some(Message::Settings(
+                    crate::settings::Event::LgsSampleRateChanged(rate)
+                )) if rate == expected
+            ),
+            "下标 {index} 应映射为 {expected} Hz"
+        );
+    }
 }

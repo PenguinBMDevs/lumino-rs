@@ -87,6 +87,13 @@ impl Root {
         {
             self.settings.synth.selected_audio_output_device = None;
         }
+
+        // AUD-003：设备默认采样率是 LGS「跟随设备」与设置页只读显示的协商基准。
+        // 探测失败保持 None，UI 显示「未知」并回退 48000。
+        self.settings.synth.device_sample_rate =
+            lumino_midi_io::audio_devices::default_output_sample_rate(
+                self.settings.synth.selected_audio_output_device.as_deref(),
+            );
     }
 }
 
