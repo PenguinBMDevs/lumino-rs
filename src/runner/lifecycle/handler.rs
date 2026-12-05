@@ -500,6 +500,10 @@ fn about_to_wait_dialog_update_and_persist(this: &mut crate::runner::inner::Runn
     puffin::profile_scope!("runner_about_to_wait_path_dialogs");
     this.step_path_dialogs();
 
+    // 素材扫描 / 导入：Root 只置请求位，线程在 Runner（H-D1c）。
+    puffin::profile_scope!("runner_about_to_wait_material");
+    this.step_material_tasks();
+
     // 重新初始化 MIDI 或检查 XSynth 异步初始化
     puffin::profile_scope!("runner_about_to_wait_midi_reinit");
     this.handle_midi_reinit();

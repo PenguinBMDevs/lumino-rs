@@ -13,6 +13,7 @@ mod file_handler;
 mod gpu_check;
 mod inner;
 mod lifecycle;
+mod material;
 mod menu;
 mod midi_handler;
 mod midi_manager;

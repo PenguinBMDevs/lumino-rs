@@ -280,6 +280,56 @@ pub fn user_materials_dir() -> PathBuf {
     base.join(project_path).join("Materials")
 }
 
+/// 素材导入后台任务的回传结果
+///
+/// 对话框、校验与复制都在 Runner 的后台线程完成（H-D1c），主线程只负责
+/// 根据结果弹 toast 与请求重扫；因此本类型必须是 `Send`。
+#[derive(Debug)]
+pub enum MaterialImportOutcome {
+    /// 用户取消选择
+    Cancelled,
+    /// 所选文件不是有效素材
+    Invalid,
+    /// 已复制到用户素材目录
+    Imported,
+    /// 复制失败（附错误描述）
+    CopyFailed(String),
+}
+
+/// 后台导入素材：原生对话框 → 格式校验 → 复制到用户素材目录。
+///
+/// **必须在非 UI 线程调用**（对话框会阻塞调用线程；校验与复制是阻塞文件 IO）。
+/// 迁移前该流程写在 `Root::spawn_material_import` 的线程闭包里（H-D1c）。
+pub fn import_material_from_dialog(user_dir: &Path) -> MaterialImportOutcome {
+    let selected = lumino_platform::dialog::FileDialog::new()
+        .set_title(tr!("选择要导入的素材文件"))
+        .add_filter(tr!("Lumino 素材"), &["lmmaterial"])
+        .add_filter(tr!("所有文件"), &["*"])
+        .pick_file();
+    let Some(path) = selected else {
+        return MaterialImportOutcome::Cancelled;
+    };
+
+    // 校验素材格式（从 metadata 判断是否为素材文件）
+    let valid_material = lumino_project::project::load::load_project(&path)
+        .map(|p| p.metadata.is_material_file())
+        .unwrap_or(false);
+    if !valid_material {
+        return MaterialImportOutcome::Invalid;
+    }
+
+    match copy_material_to_user_dir(&path, user_dir) {
+        Ok(dest) => {
+            tracing::info!("素材已导入并复制到用户素材目录: {dest:?}");
+            MaterialImportOutcome::Imported
+        }
+        Err(e) => {
+            tracing::error!("素材复制失败: {e}");
+            MaterialImportOutcome::CopyFailed(e.to_string())
+        }
+    }
+}
+
 /// 将素材归档复制到用户素材目录（导入后保存）
 pub fn copy_material_to_user_dir(source: &Path, user_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(user_dir)?;

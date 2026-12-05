@@ -1,7 +1,7 @@
 //! Root 状态同步方法
 //!
-//! 云存储 UI 状态同步（主窗口 ↔ 对话框）、素材扫描请求、
-//! 编辑器引用获取与非阻塞播放帧拉取。
+//! 云存储 UI 状态同步（主窗口 ↔ 对话框）、编辑器引用获取与非阻塞播放帧拉取。
+//! 素材扫描请求已迁到 `root/material_tasks.rs`（H-D1c）。
 
 use crate::editor;
 use crate::root::Root;
@@ -52,11 +52,6 @@ impl Root {
         self.settings.midi.selected_device = other.settings.midi.selected_device;
         self.settings.midi.winmm_outputs = other.settings.midi.winmm_outputs.clone();
         self.settings.midi.selected_winmm_output = other.settings.midi.selected_winmm_output;
-    }
-
-    /// 请求重新扫描素材库（云下载素材后由 runner 调用）
-    pub fn request_material_scan(&mut self) {
-        self.start_material_scan();
     }
 
     /// 获取编辑器引用

@@ -88,7 +88,7 @@ fn on_material_library_clicked(root: &mut Root) -> bool {
             .switch_panel(RightSidebarPanel::Materials);
         // 首次打开：惰性扫描素材列表（内置 + 用户配置目录）
         if !root.right_sidebar.materials.is_initialized() {
-            root.start_material_scan();
+            root.request_material_scan();
         }
     }
     tracing::info!(

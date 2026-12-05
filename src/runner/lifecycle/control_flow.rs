@@ -51,6 +51,8 @@ impl RunnerInner {
             self.startup_prompt_at,
             // MIDI 设备枚举在飞：50ms 轮询一次结果（替代迁移前 Host 的定时重绘）。
             self.midi_state.device_scan.next_wake(now),
+            // 素材扫描 / 导入在飞：同样 50ms 轮询（H-D1c）。
+            self.material.next_wake(now),
         ]);
 
         event_loop.set_control_flow(control_flow_for_wake(next_wake));

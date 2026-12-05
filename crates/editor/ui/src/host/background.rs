@@ -45,6 +45,21 @@ impl Host {
         }
     }
 
+    /// 注入素材扫描结果（Runner 后台扫描完成后调用）。
+    pub fn apply_material_entries(&mut self, entries: Vec<crate::right_sidebar::MaterialEntry>) {
+        self.root.apply_material_entries(entries);
+        invalidate(self);
+    }
+
+    /// 注入素材导入结果（Runner 后台流程完成后调用）。
+    pub fn apply_material_import_outcome(
+        &mut self,
+        outcome: crate::right_sidebar::MaterialImportOutcome,
+    ) {
+        self.root.apply_material_import_outcome(outcome);
+        invalidate(self);
+    }
+
     /// 录制期主动消费 MIDI 输入并驱动重绘。
     ///
     /// 输入来自 midir 回调线程，不会产生窗口事件；不在这里持续调度，

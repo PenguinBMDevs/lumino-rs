@@ -141,7 +141,7 @@ impl Root {
                 } else {
                     self.toast.push(ToastLevel::Success, tr!("素材已重命名"));
                 }
-                self.start_material_scan();
+                self.request_material_scan();
             }
             Err(e) => {
                 self.toast.push(
@@ -185,7 +185,7 @@ impl Root {
             Ok(()) => {
                 tracing::info!("素材已删除: {}", path.display());
                 self.toast.push(ToastLevel::Success, tr!("素材已删除"));
-                self.start_material_scan();
+                self.request_material_scan();
             }
             Err(e) => {
                 tracing::error!("素材删除失败: {e}");

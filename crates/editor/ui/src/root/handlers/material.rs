@@ -7,7 +7,6 @@
 //! - 右键菜单（重命名 / 删除 / 上传到云）。
 //!
 //! 2026-08-18 拆分（原文件 803 行 → 按职责分模块）：
-//! - `scan`：素材列表后台扫描与本地导入
 //! - `placement`：放置确认写入（逐轨写入 / 自动建轨 / CreateOp 历史）
 //! - `menu`：右键菜单 / 重命名 / 删除确认
 //! - `cloud`：素材上传到云
@@ -18,7 +17,6 @@
 mod cloud;
 mod menu;
 mod placement;
-mod scan;
 #[cfg(test)]
 mod tests;
 

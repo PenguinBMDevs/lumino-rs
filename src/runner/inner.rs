@@ -23,6 +23,7 @@ mod collab;
 mod crash_log;
 mod device_scan;
 mod lgs_reconnect;
+mod material;
 mod path_dialogs;
 mod pending_close;
 mod persist;
@@ -191,6 +192,8 @@ pub(crate) struct RunnerInner {
     pub(crate) window_state: WindowState,
     pub(crate) midi_state: MidiState,
     pub(crate) file_state: FileState,
+    /// 素材扫描 / 导入在飞任务（H-D1c）
+    pub(crate) material: crate::runner::material::MaterialService,
     pub(crate) collab_state: CollabState,
     pub(crate) test_state: TestState,
     pub(crate) session_tracker: SessionTracker,
@@ -508,6 +511,7 @@ impl Runner {
             window_state,
             midi_state,
             file_state,
+            material: crate::runner::material::MaterialService::default(),
             collab_state,
             test_state,
             session_tracker: SessionTracker::new(),

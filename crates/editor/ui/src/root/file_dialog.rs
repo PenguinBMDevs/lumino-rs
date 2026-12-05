@@ -5,12 +5,9 @@
 //! [`PathDialogJob`] 队列，Runner 每帧取走、起线程，完成后调用
 //! [`Root::complete_path_dialog`] 注入结果（回传发起窗口）。
 //!
-//! 素材导入较特殊：对话框、格式校验与复制全部在后台线程完成，
-//! 回传 [`MaterialImportOutcome`] 由主线程决定 toast 与重扫（D1c 迁移）。
+//! 素材扫描 / 导入已迁到 Runner（H-D1c），本文件只保留路径选择类任务。
 
 use std::path::PathBuf;
-
-use lumino_core::tr;
 
 use super::Root;
 
@@ -50,19 +47,6 @@ pub struct PathDialogJob {
     pub open: Box<dyn FnOnce() -> Option<PathBuf> + Send>,
 }
 
-/// 素材导入后台任务的回传结果
-#[derive(Debug)]
-pub(crate) enum MaterialImportOutcome {
-    /// 用户取消选择
-    Cancelled,
-    /// 所选文件不是有效素材
-    Invalid,
-    /// 已复制到用户素材目录
-    Imported,
-    /// 复制失败（附错误描述）
-    CopyFailed(String),
-}
-
 impl Root {
     /// 请求打开后台文件对话框（同一任务重复触发时丢弃旧任务）。
     ///
@@ -95,81 +79,6 @@ impl Root {
         };
         apply_path_dialog(self, task, path);
         true
-    }
-
-    /// 启动素材导入后台任务（对话框、校验与复制均在后台线程完成）
-    pub(crate) fn spawn_material_import(&mut self) {
-        // 重复触发时丢弃旧任务（用户重新打开对话框）
-        self.pending_material_import = None;
-        let user_dir = crate::right_sidebar::user_materials_dir();
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let outcome = match lumino_platform::dialog::FileDialog::new()
-                .set_title(tr!("选择要导入的素材文件"))
-                .add_filter(tr!("Lumino 素材"), &["lmmaterial"])
-                .add_filter(tr!("所有文件"), &["*"])
-                .pick_file()
-            {
-                Some(path) => {
-                    // 校验素材格式（从 metadata 判断是否为素材文件）
-                    let valid_material = lumino_project::project::load::load_project(&path)
-                        .map(|p| p.metadata.is_material_file())
-                        .unwrap_or(false);
-                    if !valid_material {
-                        MaterialImportOutcome::Invalid
-                    } else {
-                        match crate::right_sidebar::copy_material_to_user_dir(&path, &user_dir) {
-                            Ok(dest) => {
-                                tracing::info!("素材已导入并复制到用户素材目录: {dest:?}");
-                                MaterialImportOutcome::Imported
-                            }
-                            Err(e) => {
-                                tracing::error!("素材复制失败: {e}");
-                                MaterialImportOutcome::CopyFailed(e.to_string())
-                            }
-                        }
-                    }
-                }
-                None => MaterialImportOutcome::Cancelled,
-            };
-            let _ = tx.send(outcome);
-        });
-        self.pending_material_import = Some(rx);
-    }
-
-    /// 轮询素材导入结果（每帧消息路由时调用）
-    pub(crate) fn poll_material_import(&mut self) {
-        let Some(rx) = self.pending_material_import.as_ref() else {
-            return;
-        };
-        let outcome = match rx.try_recv() {
-            Ok(outcome) => outcome,
-            Err(_) => return, // Empty / Disconnected
-        };
-        self.pending_material_import = None;
-        match outcome {
-            MaterialImportOutcome::Cancelled => {}
-            MaterialImportOutcome::Invalid => {
-                tracing::error!("导入失败：所选文件不是素材文件（.lmmaterial）");
-                self.toast.push(
-                    crate::toast::ToastLevel::Error,
-                    tr!("素材导入失败：不是有效的素材文件"),
-                );
-            }
-            MaterialImportOutcome::Imported => {
-                self.toast
-                    .push(crate::toast::ToastLevel::Success, tr!("素材已导入"));
-                // 重新扫描列表
-                self.start_material_scan();
-            }
-            MaterialImportOutcome::CopyFailed(e) => {
-                tracing::error!("素材导入失败：{e}");
-                self.toast.push(
-                    crate::toast::ToastLevel::Error,
-                    tr!("素材导入失败：复制文件出错"),
-                );
-            }
-        }
     }
 }
 
