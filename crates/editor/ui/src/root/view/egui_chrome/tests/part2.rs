@@ -78,29 +78,35 @@ fn recent_files_config() -> lumino_core::storage::config::UiConfig {
     }
 }
 
-#[test]
-fn file_menu_recent_submenu_tracks_recent_files() {
-    let config = recent_files_config();
-    let first = std::path::Path::new("Music").join("a.mid");
-    let root = Root::new(&config);
-    let model = root.egui_chrome_model();
-    let bar = model
+/// 标题栏模型里的菜单树。
+fn menu_bar(root: &Root) -> lumino_ui_egui::chrome::MenuBarModel {
+    root.egui_chrome_model()
         .titlebar
         .expect("自绘标题栏应有模型")
         .menu
-        .expect("应带可交互菜单树");
-    let translations = lumino_core::i18n::main_translations(Language::ZhCn);
+        .expect("应带可交互菜单树")
+}
 
-    let recent = bar.menus[0]
+/// 「最近打开」子菜单条目（有历史与空态都必须存在）。
+fn recent_entries<'a>(bar: &'a MenuBarModel, label: &str, missing: &str) -> &'a [MenuEntry] {
+    bar.menus[0]
         .entries
         .iter()
         .find_map(|entry| match entry {
-            MenuEntry::Submenu { label, entries } if *label == translations.file_recent => {
-                Some(entries)
-            }
+            MenuEntry::Submenu { label: l, entries } if *l == label => Some(entries.as_slice()),
             _ => None,
         })
-        .expect("有历史时应出现「最近打开」子菜单");
+        .expect(missing)
+}
+
+/// 有历史：2 条 + 分隔线 + 清除项；条目解析为 OpenRecent，清除项为 ClearRecent。
+fn assert_recent_with_history(root: &Root, bar: &MenuBarModel, first: &std::path::Path) {
+    let translations = lumino_core::i18n::main_translations(Language::ZhCn);
+    let recent = recent_entries(
+        bar,
+        translations.file_recent,
+        "有历史时应出现「最近打开」子菜单",
+    );
     assert_eq!(recent.len(), 4, "2 个历史条目 + 分隔线 + 1 个清除项");
     assert!(
         matches!(recent[2], MenuEntry::Separator),
@@ -131,31 +137,22 @@ fn file_menu_recent_submenu_tracks_recent_files() {
         ),
         "清除项必须解析为 ClearRecent"
     );
+}
 
-    // 空历史：入口仍可见，子菜单里只有一个禁用的占位项。
-    let empty = Root::new(&lumino_core::storage::config::UiConfig::default());
-    let empty_model = empty.egui_chrome_model();
-    let empty_bar = empty_model
-        .titlebar
-        .expect("自绘标题栏应有模型")
-        .menu
-        .expect("应带可交互菜单树");
-    let empty_recent = empty_bar.menus[0]
-        .entries
-        .iter()
-        .find_map(|entry| match entry {
-            MenuEntry::Submenu { label, entries } if *label == translations.file_recent => {
-                Some(entries)
-            }
-            _ => None,
-        })
-        .expect("无历史时也应保留「最近打开」入口");
-    assert_eq!(empty_recent.len(), 1, "空态只有占位项");
+/// 空历史：入口仍可见，子菜单只有一个禁用占位项，整树动作仍全部可解析。
+fn assert_recent_empty_state(root: &Root, bar: &MenuBarModel) {
+    let translations = lumino_core::i18n::main_translations(Language::ZhCn);
+    let recent = recent_entries(
+        bar,
+        translations.file_recent,
+        "无历史时也应保留「最近打开」入口",
+    );
+    assert_eq!(recent.len(), 1, "空态只有占位项");
     let MenuEntry::Action {
         label,
         enabled,
         action,
-    } = &empty_recent[0]
+    } = &recent[0]
     else {
         panic!("空态占位项应为禁用动作");
     };
@@ -163,22 +160,34 @@ fn file_menu_recent_submenu_tracks_recent_files() {
     assert!(!*enabled, "空态占位项必须禁用");
     assert!(
         matches!(
-            empty.menu_action_message(*action),
+            root.menu_action_message(*action),
             Some(Message::Core(crate::event::Event::Menu(
                 crate::event::menu::Event::File(crate::event::menu::file::Event::NoRecentFiles)
             )))
         ),
         "空态占位项必须解析为 NoRecentFiles"
     );
-    let empty_actions: usize = empty_bar
+
+    let empty_actions: usize = bar
         .menus
         .iter()
-        .map(|menu| check_entries(&empty, &menu.entries))
+        .map(|menu| check_entries(root, &menu.entries))
         .sum();
     assert_eq!(
         empty_actions, 26,
         "空态占位不改变「每个动作都可解析」的契约"
     );
+}
+
+#[test]
+fn file_menu_recent_submenu_tracks_recent_files() {
+    let config = recent_files_config();
+    let first = std::path::Path::new("Music").join("a.mid");
+    let root = Root::new(&config);
+    assert_recent_with_history(&root, &menu_bar(&root), &first);
+
+    let empty = Root::new(&lumino_core::storage::config::UiConfig::default());
+    assert_recent_empty_state(&empty, &menu_bar(&empty));
 }
 
 #[test]
