@@ -222,18 +222,29 @@ transport / dialogs / panels / canvas 拆包会让每个 planner 同时持有多
 
 | 片 | 范围 | 目标 | 状态 |
 |---|---|---|---|
-| H-E1 | 12 个 `>100` 测试函数 | 按 T-41 拆到单测试 ≤40 行，不动生产代码 | 3/12：`midi_output/cc.rs` 128/105→27/26（`aa018bc6`）、`pending_copy/copy_flow.rs` 115→27（`4477e4d6`） |
+| H-E1 | 13 个 `>100` 测试函数 | 按 T-41 拆到单测试 ≤40 行，不动生产代码 | ✅ 指标 `test_functions_over_100` 13 → 0 |
 | H-E2 | `dialog` 的 `unreachable!` | 改为显式错误路径 + 回归测试 | ✅ `c7842d54`（metadata 返回 Option，2 条回归测试） |
 | H-E3 | 平台 SAFETY 注释缺口 | 逐条补「为什么安全」的说明 | ✅ `e1a5d66d`（32 处 unsafe，检查器 missing=0） |
 
-剩余 9 个 `>100` 测试函数（按行数）：
-`ui-egui/tests/chrome_bands.rs`（113）、`ui-egui/tests/first_screen_bands.rs`（109）、
-`ui/root/view/egui_chrome/tests/settings_page.rs`（109）、`ui-editor/tests/flow/batch.rs`（106）、
-`gfx/miditrail_renderer/tests/preview.rs`（106）、`ui-egui/tests/settings_bands.rs`（105）、
-`gfx/note_renderer/tests/depth/gpu.rs`（103）、`ui/root/view/egui_chrome/tests/tool_panel.rs`（101）、
-`ui/root/view/egui_chrome/tests/part2.rs`（101）。
-其中 gfx 两个是 GPU 渲染断言，拆分前需确认设备可用性；其余为 band/面板测试，按
-「夹具 + 分阶段断言」拆分即可。
+E1 逐片（全部 ≤40 行，断言与日志逐条保留）：
+
+| 文件 | 原行数 | 拆后主测试 | 提交 |
+|---|---:|---:|---|
+| `ui/.../midi_output/cc.rs` | 128 / 105 | 27 / 26 | `aa018bc6` |
+| `ui-editor/.../pending_copy/copy_flow.rs` | 115 | 27 | `4477e4d6` |
+| `ui-egui/tests/chrome_bands.rs` | 113 | 10 | `9b00a744` |
+| `ui-egui/tests/first_screen_bands.rs` | 109 | 11 | `7226d279` |
+| `ui/.../egui_chrome/tests/settings_page.rs` | 109 | 8 | `55c9ac31` |
+| `ui-editor/tests/flow/batch.rs` | 106 | 23 | `5bed13ed` |
+| `gfx/miditrail_renderer/tests/preview.rs` | 106 | 21 | `202fdbab` |
+| `ui-egui/tests/settings_bands.rs` | 105 | 10 | `f78482df` |
+| `gfx/note_renderer/tests/depth/gpu.rs` | 103 | 30 | `cc958ce4` |
+| `ui/.../egui_chrome/tests/tool_panel.rs` | 101 | 12 | `c5b597a2` |
+| `ui/.../egui_chrome/tests/part2.rs` | 101 | 9 | `a9857bb5` |
+| `ui/tests/midi_input_manual.rs` | 104 | 45 | `c3f081a8` |
+
+`midi_input_manual.rs` 是 `#[ignore]` 的真实硬件脚本，本次只做编译与 `nextest list` 验证；
+两个 gfx 用例为 GPU 渲染断言，已在可用适配器上跑通。
 
 ## 4. 执行顺序与门禁
 
