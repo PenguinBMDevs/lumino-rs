@@ -88,21 +88,19 @@ impl Toolbar {
                 // 松手即尝试吸附回默认位（接近默认点才吸，见方法注释）
                 self.snap_tool_panel_if_near_default();
             }
-            Event::ToolPanelDragged(px, py) => {
+            Event::ToolPanelDragged(px, py) if self.tool_panel_dragging => {
                 // px/py 为全窗口覆盖层给出的绝对光标位置；以增量方式跟随，
                 // 使面板在光标离开面板/窗口范围时仍持续移动。
-                if self.tool_panel_dragging {
-                    match self.tool_panel_last_cursor {
-                        None => self.tool_panel_last_cursor = Some((px, py)),
-                        Some((lx, ly)) => {
-                            let (dx, dy) = self.tool_panel_offset;
-                            // 向右拖 → dx 增大；向上拖（py 减小）→ 距底内缩 dy 增大
-                            self.tool_panel_offset = (
-                                (dx + (px - lx)).clamp(-4000.0, 4000.0),
-                                (dy - (py - ly)).clamp(0.0, 4000.0),
-                            );
-                            self.tool_panel_last_cursor = Some((px, py));
-                        }
+                match self.tool_panel_last_cursor {
+                    None => self.tool_panel_last_cursor = Some((px, py)),
+                    Some((lx, ly)) => {
+                        let (dx, dy) = self.tool_panel_offset;
+                        // 向右拖 → dx 增大；向上拖（py 减小）→ 距底内缩 dy 增大
+                        self.tool_panel_offset = (
+                            (dx + (px - lx)).clamp(-4000.0, 4000.0),
+                            (dy - (py - ly)).clamp(0.0, 4000.0),
+                        );
+                        self.tool_panel_last_cursor = Some((px, py));
                     }
                 }
             }
