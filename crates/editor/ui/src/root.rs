@@ -31,6 +31,7 @@ mod document;
 mod editor_ops;
 mod file_dialog;
 pub mod handlers;
+mod i2m_task;
 mod mask_panel;
 mod material_tasks;
 mod memory;
@@ -47,6 +48,7 @@ mod view;
 
 pub use editor_ops::dialog::{ProjectSettingsDialogData, ProjectSettingsSnapshot};
 pub use file_dialog::{PathDialogJob, PathDialogTask};
+pub use i2m_task::I2mConversionJob;
 pub use material_tasks::MaterialRequests;
 pub use midi_scan::MidiScanRequests;
 
@@ -90,10 +92,8 @@ pub struct Root {
     pub(crate) mask_panel: crate::root::mask_panel::MaskPanelState,
     /// 窗口最大化/还原保护标志，阻止路由意外切换
     pub window_resize_guard: bool,
-    /// 图片转 MIDI 后台转换结果接收端（`right_sidebar::ConvertResult`）
-    pub(crate) pending_i2m: Option<std::sync::mpsc::Receiver<crate::right_sidebar::ConvertResult>>,
-    /// 本次后台转换对应的缓存键（完成后写入 `right_sidebar.i2m_cache`）
-    pub(crate) pending_i2m_key: Option<crate::right_sidebar::I2mCacheKey>,
+    /// 待执行的图片转 MIDI 转换（H-D1d：Root 只排队，Runner 起线程）
+    pub(crate) i2m_request: Option<I2mConversionJob>,
     /// 待执行的素材后台任务（H-D1c：Root 只置位，Runner 后台扫描/导入）
     pub(crate) material_requests: MaterialRequests,
     /// 待执行的 MIDI 设备枚举请求（H-D1a：Root 只置位，Runner 后台枚举）
@@ -256,8 +256,7 @@ impl Root {
                 mixer_dialog: crate::root::mixer_dialog::MixerDialogState::default(),
                 mask_panel: crate::root::mask_panel::MaskPanelState::default(),
                 window_resize_guard: false,
-                pending_i2m: None,
-                pending_i2m_key: None,
+                i2m_request: None,
                 material_requests: MaterialRequests::default(),
                 midi_scan_requests: MidiScanRequests::default(),
                 pending_path_dialog_jobs: Vec::new(),

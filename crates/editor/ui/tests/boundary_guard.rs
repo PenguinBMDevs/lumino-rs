@@ -2,12 +2,12 @@
 //!
 //! 基线来自 `docs/2026-12-05-UI-D1-App层职责边界.md` 的实测值（2026-12-05）：
 //!
-//! - Root 侧 `thread::spawn`：**2 处 / 2 文件**（H-D1a 迁移设备枚举、H-D1b 迁移
-//!   路径对话框、H-D1c 迁移素材扫描/导入；D1d 剩余迁移目标，只能减）；
+//! - Root 侧 `thread::spawn`：**0 处**（H-D1a~D1d 已把设备枚举、路径对话框、
+//!   素材任务、图片转 MIDI 全部交还 Runner，只能减）；
 //! - Host 侧 `thread::Builder`：**1 处 / `host.rs`**（窗口壳层定时重绘，永久允许）；
-//! - `std::fs::`：**19 处 / 4 文件**（D1c~D1d 迁移目标，只能减）；
-//! - Root 持有的后台接收端：**1 处 / `root.rs`**（D1a 删 2 个设备扫描、D1b 删
-//!   路径对话框、D1c 删素材扫描/导入通道；D1d 迁移目标，只能减）。
+//! - `std::fs::`：**19 处 / 4 文件**（其中 convert/i2m_cache 多为内联测试；
+//!   生产侧剩 i2m 缓存键的 `metadata` 与素材重命名/删除（D1c2），只能减）；
+//! - Root 持有的后台接收端：**0 处**（D1a~D1d 删除全部 6 个 Receiver）。
 //!
 //! 用守卫而不是 CI 规则的理由：基线写死在测试里，新增一行就红；迁移掉一片
 //! 也要同步下调基线，等于强制把进展写回设计稿。允许清单**只能减不能增**。
@@ -22,18 +22,13 @@ use std::path::{Path, PathBuf};
 /// 允许出现的线程站点（相对 `crates/editor/ui/src`，正斜杠）。
 ///
 /// `host.rs` 的 1 处是 `schedule_redraw_at` 的定时重绘线程，属窗口壳层职责。
-const THREAD_SPAWN_BASELINE: &[(&str, usize)] = &[
-    ("host.rs", 1),
-    ("root/handlers/sidebar/i2m.rs", 1),
-    ("root/handlers/sidebar/right_sidebar.rs", 1),
-];
+const THREAD_SPAWN_BASELINE: &[(&str, usize)] = &[("host.rs", 1)];
 
-/// Root 允许持有的后台接收端数量（D1 目标：6 → 0；D1a~D1c 已删 5 个，只剩
-/// 图片转 MIDI 结果通道待 D1d）。
+/// Root 允许持有的后台接收端数量（D1 目标已达成：6 → 0）。
 ///
 /// 统计口径：`root.rs` 中 `Option<std::sync::mpsc::Receiver` 的出现次数
 /// （都只出现在字段声明上）。
-const ROOT_RECEIVER_BASELINE: usize = 1;
+const ROOT_RECEIVER_BASELINE: usize = 0;
 
 /// 允许出现的阻塞文件 IO 站点（相对 `crates/editor/ui/src`，正斜杠）。
 const BLOCKING_FS_BASELINE: &[(&str, usize)] = &[

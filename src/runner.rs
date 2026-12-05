@@ -11,6 +11,7 @@ mod device_warning;
 mod dialog_manager;
 mod file_handler;
 mod gpu_check;
+mod i2m;
 mod inner;
 mod lifecycle;
 mod material;

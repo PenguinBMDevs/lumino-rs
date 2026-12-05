@@ -22,6 +22,7 @@ pub use lumino_midi_loader::ParsedMidi;
 mod collab;
 mod crash_log;
 mod device_scan;
+mod i2m;
 mod lgs_reconnect;
 mod material;
 mod path_dialogs;
@@ -194,6 +195,8 @@ pub(crate) struct RunnerInner {
     pub(crate) file_state: FileState,
     /// 素材扫描 / 导入在飞任务（H-D1c）
     pub(crate) material: crate::runner::material::MaterialService,
+    /// 图片转 MIDI 在飞任务（H-D1d）
+    pub(crate) i2m: crate::runner::i2m::I2mService,
     pub(crate) collab_state: CollabState,
     pub(crate) test_state: TestState,
     pub(crate) session_tracker: SessionTracker,
@@ -512,6 +515,7 @@ impl Runner {
             midi_state,
             file_state,
             material: crate::runner::material::MaterialService::default(),
+            i2m: crate::runner::i2m::I2mService::default(),
             collab_state,
             test_state,
             session_tracker: SessionTracker::new(),

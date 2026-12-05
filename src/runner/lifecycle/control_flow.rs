@@ -53,6 +53,8 @@ impl RunnerInner {
             self.midi_state.device_scan.next_wake(now),
             // 素材扫描 / 导入在飞：同样 50ms 轮询（H-D1c）。
             self.material.next_wake(now),
+            // 图片转 MIDI 在飞：同样 50ms 轮询（H-D1d）。
+            self.i2m.next_wake(now),
         ]);
 
         event_loop.set_control_flow(control_flow_for_wake(next_wake));

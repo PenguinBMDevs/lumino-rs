@@ -60,6 +60,16 @@ impl Host {
         invalidate(self);
     }
 
+    /// 注入图片转 MIDI 结果（Runner 后台转换完成后调用）。
+    pub fn apply_i2m_result(
+        &mut self,
+        cache_key: Option<crate::right_sidebar::I2mCacheKey>,
+        result: crate::right_sidebar::ConvertResult,
+    ) {
+        self.root.apply_i2m_result(cache_key, result);
+        invalidate(self);
+    }
+
     /// 录制期主动消费 MIDI 输入并驱动重绘。
     ///
     /// 输入来自 midir 回调线程，不会产生窗口事件；不在这里持续调度，

@@ -504,6 +504,10 @@ fn about_to_wait_dialog_update_and_persist(this: &mut crate::runner::inner::Runn
     puffin::profile_scope!("runner_about_to_wait_material");
     this.step_material_tasks();
 
+    // 图片转 MIDI：转换线程在 Runner，结果注入主窗（H-D1d）。
+    puffin::profile_scope!("runner_about_to_wait_i2m");
+    this.step_i2m_conversion();
+
     // 重新初始化 MIDI 或检查 XSynth 异步初始化
     puffin::profile_scope!("runner_about_to_wait_midi_reinit");
     this.handle_midi_reinit();

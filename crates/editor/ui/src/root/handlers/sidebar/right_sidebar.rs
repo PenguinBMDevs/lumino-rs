@@ -180,8 +180,8 @@ fn on_resize_drag_ended(root: &mut Root) -> bool {
 }
 
 fn on_convert_clicked(root: &mut Root) -> bool {
-    // 面板内转换按钮：后台线程执行 i2m-rs 转换，
-    // 完成后由 poll_pending_i2m 轮询接收并强制切换到 Y 向选择工具。
+    // 面板内转换按钮：只排队请求，转换线程由 Runner 执行（H-D1d），
+    // 结果回来后进入框选阶段并强制切换到 Y 向选择工具。
     let Some(path) = root.right_sidebar.selected_image_path.clone() else {
         return true;
     };
@@ -201,17 +201,12 @@ fn on_convert_clicked(root: &mut Root) -> bool {
     // 记录转换前的工具，√ 写入成功后还原
     root.i2m_restore_tool = Some(root.toolbar.current_tool);
     root.editor.editor_state.image_to_midi.begin_converting();
-    // 后台线程执行转换，结果通过 channel 回传
-    let thread_path = path.clone();
-    let thread_config = root.right_sidebar.config.clone();
-    let (tx, rx) = std::sync::mpsc::channel();
-    root.pending_i2m_key = cache_key;
-    std::thread::spawn(move || {
-        let result = crate::right_sidebar::convert::run_conversion(&thread_path, &thread_config);
-        let _ = tx.send(result);
+    root.i2m_request = Some(crate::root::I2mConversionJob {
+        path: path.clone(),
+        config: root.right_sidebar.config.clone(),
+        cache_key,
     });
-    root.pending_i2m = Some(rx);
-    tracing::info!("已启动图片转 MIDI 后台转换: {}", path.display());
+    tracing::info!("已请求图片转 MIDI 后台转换: {}", path.display());
     true
 }
 

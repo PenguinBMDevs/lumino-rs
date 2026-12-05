@@ -52,16 +52,15 @@ fn debt19_cost_baseline() {
         started.elapsed() / ITERS
     );
 
-    // ② route_message 的 2 个 poll（空闲工程：应全部早退）
-    //    设备枚举 / 路径对话框 / 素材任务已移交 Runner（D1a~D1c），
-    //    只剩录制输入与图片转 MIDI 结果（D1d 迁移目标）。
+    // ② route_message 的 1 个 poll（空闲工程：应早退）
+    //    设备枚举 / 路径对话框 / 素材任务 / 图片转 MIDI 已全部移交 Runner
+    //    （D1a~D1d），只剩录制输入（回调线程写入，UI 侧只读缓冲区）。
     let started = Instant::now();
     for _ in 0..ITERS {
         root.poll_midi_input();
-        root.poll_pending_i2m();
     }
     println!(
-        "[DEBT-19] route_message 的 2 个 poll：{:?}/轮（空闲）",
+        "[DEBT-19] route_message 的 1 个 poll：{:?}/轮（空闲）",
         started.elapsed() / ITERS
     );
 

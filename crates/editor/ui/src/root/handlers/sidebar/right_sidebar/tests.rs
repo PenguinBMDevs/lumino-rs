@@ -45,7 +45,7 @@ fn test_convert_click_reuses_cache_without_spawning() {
 
     let handled = root.handle_right_sidebar_action(RightSidebarAction::ConvertClicked);
     assert!(handled);
-    assert!(root.pending_i2m.is_none(), "命中缓存不应启动后台转换线程");
+    assert!(root.i2m_request.is_none(), "命中缓存不应请求后台转换");
     assert!(!root.right_sidebar.converting);
     assert_eq!(
         root.editor.editor_state.image_to_midi.mode,
@@ -85,9 +85,9 @@ fn test_convert_click_reconverts_when_settings_change() {
     let handled = root.handle_right_sidebar_action(RightSidebarAction::ConvertClicked);
     assert!(handled);
     assert!(root.right_sidebar.converting, "参数变化应重新转换");
-    assert!(root.pending_i2m.is_some(), "应启动后台转换线程");
+    assert!(root.i2m_request.is_some(), "应请求后台转换");
 
-    // 丢弃接收端，后台线程的失败结果不会影响测试
-    root.pending_i2m = None;
+    // 丢弃请求，后台线程的失败结果不会影响测试
+    root.i2m_request = None;
     let _ = std::fs::remove_file(&path);
 }
