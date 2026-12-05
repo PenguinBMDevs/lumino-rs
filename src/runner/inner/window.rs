@@ -46,20 +46,12 @@ impl RunnerInner {
     }
 
     /// 将对话框结果应用到主窗口 UI
+    ///
+    /// 只做分派：每个结果的副作用在文件末尾的具名自由函数里（DEBT-10：
+    /// 本函数保持 ≤100 行，新增 `DialogResult` 变体时在这里加一行）。
     pub(crate) fn apply_dialog_result_to_ui(ui: &mut lumino_ui::Host, result: DialogResult) {
         match result {
-            DialogResult::CustomPrecision(spec) => {
-                tracing::info!("应用自定义吸附: {:?}", spec);
-                ui.set_custom_snap(spec);
-            }
-            DialogResult::LoadConfirm => {
-                // LoadConfirm 由 lifecycle.rs 处理，这里不应到达
-                tracing::warn!("LoadConfirm 结果不应通过 apply_dialog_result_to_ui 处理");
-            }
-            DialogResult::AutosaveRecover(_) => {
-                // DEBT-12：恢复语义在 Runner 的 auto_save/recovery.rs 处理
-                tracing::warn!("AutosaveRecover 结果不应通过 apply_dialog_result_to_ui 处理");
-            }
+            DialogResult::CustomPrecision(spec) => apply_custom_precision(ui, spec),
             DialogResult::ProjectSettings {
                 title,
                 tempo,
@@ -67,150 +59,40 @@ impl RunnerInner {
                 author,
                 time_signatures,
                 use10,
-            } => {
-                tracing::info!(
-                    "应用工程设置: 标题={}, BPM={}, 版权={}, 作者={}, 拍号变化数={}",
-                    title,
-                    tempo,
-                    copyright,
-                    author,
-                    time_signatures.len()
-                );
-                lumino_ui::host::update_root(ui, |root| {
-                    root.apply_project_settings(
-                        title,
-                        tempo,
-                        copyright,
-                        author,
-                        time_signatures,
-                        use10,
-                    );
-                });
-            }
+            } => apply_project_settings_result(
+                ui,
+                title,
+                tempo,
+                copyright,
+                author,
+                time_signatures,
+                use10,
+            ),
             DialogResult::Settings { settings, theme } => {
                 tracing::info!("应用设置面板配置，主题: {}", theme);
                 ui.apply_settings(*settings, theme);
             }
-            DialogResult::SpeedChange { factor } => {
-                tracing::info!("应用音符变速: 倍率={}", factor);
-                lumino_ui::host::update_root(ui, |root| root.apply_speed_change(factor));
-            }
+            DialogResult::SpeedChange { factor } => apply_speed_change_result(ui, factor),
             DialogResult::BatchEdit {
                 velocity,
                 gate,
                 key,
                 tick,
-            } => {
-                tracing::info!("应用批量编辑");
-                lumino_ui::host::update_root(ui, |root| {
-                    root.apply_batch_edit(&velocity, &gate, &key, &tick);
-                });
-            }
-            DialogResult::BrushSettings(config) => {
-                tracing::info!("应用画刷绘制行为配置: 粗细度={}", config.thickness);
-                lumino_ui::host::update_root(ui, |root| root.apply_brush_settings(config));
-            }
+            } => apply_batch_edit_result(ui, &velocity, &gate, &key, &tick),
+            DialogResult::BrushSettings(config) => apply_brush_settings_result(ui, config),
             DialogResult::InsertShapeDrawing { drawing, options } => {
-                tracing::info!("形状抽屉：插入工程 {}", drawing.name);
-                if let Err(error) = ui.root_mut().insert_shape_drawing(&drawing, options) {
-                    tracing::warn!("形状抽屉插入失败: {error}");
-                } else {
-                    lumino_ui::host::invalidate(ui);
-                }
+                apply_insert_shape_drawing(ui, &drawing, options);
             }
-            DialogResult::HistoryJump(target) => {
-                tracing::info!("撤销历史：跳到游标 {target}");
-                if !lumino_ui::host::update_root_if_changed(ui, |root| root.history_jump_to(target))
-                {
-                    tracing::warn!("撤销历史跳转被拒绝（可能正在编辑 / 有待确认笔画）");
-                }
-            }
-            DialogResult::MaterialDeleteConfirm { .. } | DialogResult::TempoMaxBpm { .. } => {
-                // DRAW-045：两个结果都需要「哪个对话框」的上下文（取消语义 /
-                // 设置窗口同步），由 `lifecycle/dialog.rs` 直接分派。
-                tracing::warn!("素材删除 / BPM 上限结果不应通过 apply_dialog_result_to_ui 处理");
-            }
-            DialogResult::PortSoundfonts(_) => {
-                // REND-005：需要同时更新 MidiManager，由 `lifecycle/dialog.rs` 直接分派。
-                tracing::warn!("端口音色库结果不应通过 apply_dialog_result_to_ui 处理");
-            }
-            DialogResult::Cancel => {
-                tracing::debug!("取消操作，无需处理");
-            }
-            DialogResult::SaveConfirm(_) => {
-                // SaveConfirm 由 lifecycle.rs 处理，这里不应到达
-                tracing::warn!("SaveConfirm 结果不应通过 apply_dialog_result_to_ui 处理");
-            }
+            DialogResult::HistoryJump(target) => apply_history_jump(ui, target),
             DialogResult::RecoverTrackRestore {
                 path,
                 original_index,
-            } => Self::apply_track_restore(ui, path, original_index),
+            } => apply_track_restore(ui, path, original_index),
             DialogResult::RecoverTrackPermanentlyDelete { path, track_id } => {
-                Self::apply_track_permanent_delete(ui, path, track_id)
+                apply_track_permanent_delete(ui, path, track_id);
             }
+            other => warn_misrouted_result(&other),
         }
-    }
-
-    /// 找回删除音轨：从缓存文件恢复一条音轨并交回主窗口侧边栏。
-    fn apply_track_restore(
-        ui: &mut lumino_ui::Host,
-        path: std::path::PathBuf,
-        original_index: usize,
-    ) {
-        tracing::info!(
-            "找回删除音轨：恢复 path={:?} original_index={}",
-            path,
-            original_index
-        );
-        match lumino_project::load_deleted_track(&path) {
-            Ok((meta, data)) => {
-                let notes = data
-                    .notes
-                    .into_iter()
-                    .map(|n| lumino_ui::event::window::track::TrackDeletionNote {
-                        start_tick: n.start_tick,
-                        end_tick: n.end_tick,
-                        key: n.key,
-                        velocity: n.velocity,
-                        channel: n.channel,
-                        port: n.port,
-                    })
-                    .collect();
-                let payload = lumino_ui::event::window::track::TrackDeletionPayload {
-                    track_id: meta.track_id,
-                    track_name: meta.track_name,
-                    port: meta.port,
-                    channel: meta.channel,
-                    is_drum: meta.is_drum,
-                    max_tick: meta.max_tick,
-                    original_index,
-                    notes,
-                };
-                lumino_ui::host::update_root(ui, |root| root.apply_track_restored(payload));
-            }
-            Err(e) => {
-                tracing::error!("找回删除音轨：加载缓存失败 path={:?} err={}", path, e);
-            }
-        }
-    }
-
-    /// 找回删除音轨：永久删除缓存文件，并始终释放该条轨道占用的 reserved track_id。
-    fn apply_track_permanent_delete(
-        ui: &mut lumino_ui::Host,
-        path: std::path::PathBuf,
-        track_id: u16,
-    ) {
-        tracing::info!(
-            "找回删除音轨：永久删除 path={:?} track_id={}",
-            path,
-            track_id
-        );
-        if let Err(e) = lumino_project::delete_permanently(&path) {
-            tracing::error!("找回删除音轨：永久删除缓存失败 path={:?} err={}", path, e);
-        }
-        // 无论磁盘删除是否成功，都释放 reserved track_id
-        // （文件不存在时 delete_permanently 静默返回 Ok，此处总能到达）
-        lumino_ui::host::update_root(ui, |root| root.apply_track_permanently_deleted(track_id));
     }
 
     /// 重启窗口（标题栏设置变更后）
@@ -244,6 +126,168 @@ impl RunnerInner {
             Err(e) => {
                 tracing::error!("重启窗口失败: {}", e);
             }
+        }
+    }
+}
+
+/// 应用自定义吸附设置。
+fn apply_custom_precision(ui: &mut lumino_ui::Host, spec: lumino_core::SnapSpec) {
+    tracing::info!("应用自定义吸附: {:?}", spec);
+    ui.set_custom_snap(spec);
+}
+
+/// 应用工程设置（标题 / BPM / 版权 / 作者 / 拍号 / 通道 10）。
+fn apply_project_settings_result(
+    ui: &mut lumino_ui::Host,
+    title: String,
+    tempo: f64,
+    copyright: String,
+    author: String,
+    time_signatures: Vec<(u32, u8, u8)>,
+    use10: bool,
+) {
+    tracing::info!(
+        "应用工程设置: 标题={}, BPM={}, 版权={}, 作者={}, 拍号变化数={}",
+        title,
+        tempo,
+        copyright,
+        author,
+        time_signatures.len()
+    );
+    lumino_ui::host::update_root(ui, |root| {
+        root.apply_project_settings(title, tempo, copyright, author, time_signatures, use10);
+    });
+}
+
+/// 应用音符变速。
+fn apply_speed_change_result(ui: &mut lumino_ui::Host, factor: f32) {
+    tracing::info!("应用音符变速: 倍率={}", factor);
+    lumino_ui::host::update_root(ui, |root| root.apply_speed_change(factor));
+}
+
+/// 应用批量编辑。
+fn apply_batch_edit_result(
+    ui: &mut lumino_ui::Host,
+    velocity: &str,
+    gate: &str,
+    key: &str,
+    tick: &str,
+) {
+    tracing::info!("应用批量编辑");
+    lumino_ui::host::update_root(ui, |root| root.apply_batch_edit(velocity, gate, key, tick));
+}
+
+/// 应用画刷「绘制行为」配置。
+fn apply_brush_settings_result(ui: &mut lumino_ui::Host, config: lumino_core::BrushConfig) {
+    tracing::info!("应用画刷绘制行为配置: 粗细度={}", config.thickness);
+    lumino_ui::host::update_root(ui, |root| root.apply_brush_settings(config));
+}
+
+/// 形状抽屉：把当前图形插入工程（只在成功时失效界面）。
+fn apply_insert_shape_drawing(
+    ui: &mut lumino_ui::Host,
+    drawing: &lumino_core::shape::ShapeDrawing,
+    options: lumino_ui::host::ShapeInsertOptions,
+) {
+    tracing::info!("形状抽屉：插入工程 {}", drawing.name);
+    if let Err(error) = ui.root_mut().insert_shape_drawing(drawing, options) {
+        tracing::warn!("形状抽屉插入失败: {error}");
+    } else {
+        lumino_ui::host::invalidate(ui);
+    }
+}
+
+/// 撤销历史：跳到指定游标（被拒绝时只告警，不刷新界面）。
+fn apply_history_jump(ui: &mut lumino_ui::Host, target: usize) {
+    tracing::info!("撤销历史：跳到游标 {target}");
+    if !lumino_ui::host::update_root_if_changed(ui, |root| root.history_jump_to(target)) {
+        tracing::warn!("撤销历史跳转被拒绝（可能正在编辑 / 有待确认笔画）");
+    }
+}
+
+/// 找回删除音轨：从缓存文件恢复一条音轨并交回主窗口侧边栏。
+fn apply_track_restore(ui: &mut lumino_ui::Host, path: std::path::PathBuf, original_index: usize) {
+    tracing::info!(
+        "找回删除音轨：恢复 path={:?} original_index={}",
+        path,
+        original_index
+    );
+    match lumino_project::load_deleted_track(&path) {
+        Ok((meta, data)) => {
+            let notes = data
+                .notes
+                .into_iter()
+                .map(|n| lumino_ui::event::window::track::TrackDeletionNote {
+                    start_tick: n.start_tick,
+                    end_tick: n.end_tick,
+                    key: n.key,
+                    velocity: n.velocity,
+                    channel: n.channel,
+                    port: n.port,
+                })
+                .collect();
+            let payload = lumino_ui::event::window::track::TrackDeletionPayload {
+                track_id: meta.track_id,
+                track_name: meta.track_name,
+                port: meta.port,
+                channel: meta.channel,
+                is_drum: meta.is_drum,
+                max_tick: meta.max_tick,
+                original_index,
+                notes,
+            };
+            lumino_ui::host::update_root(ui, |root| root.apply_track_restored(payload));
+        }
+        Err(e) => {
+            tracing::error!("找回删除音轨：加载缓存失败 path={:?} err={}", path, e);
+        }
+    }
+}
+
+/// 找回删除音轨：永久删除缓存文件，并始终释放该条轨道占用的 reserved track_id。
+fn apply_track_permanent_delete(ui: &mut lumino_ui::Host, path: std::path::PathBuf, track_id: u16) {
+    tracing::info!(
+        "找回删除音轨：永久删除 path={:?} track_id={}",
+        path,
+        track_id
+    );
+    if let Err(e) = lumino_project::delete_permanently(&path) {
+        tracing::error!("找回删除音轨：永久删除缓存失败 path={:?} err={}", path, e);
+    }
+    // 无论磁盘删除是否成功，都释放 reserved track_id
+    // （文件不存在时 delete_permanently 静默返回 Ok，此处总能到达）
+    lumino_ui::host::update_root(ui, |root| root.apply_track_permanently_deleted(track_id));
+}
+
+/// 记录「走错入口」的结果：这些变体由 lifecycle / 专项通道处理。
+///
+/// 保留告警而不是静默忽略：分派回退时能立刻在日志里看到是哪个结果走错了入口。
+fn warn_misrouted_result(result: &DialogResult) {
+    match result {
+        DialogResult::LoadConfirm => {
+            tracing::warn!("LoadConfirm 结果不应通过 apply_dialog_result_to_ui 处理");
+        }
+        DialogResult::AutosaveRecover(_) => {
+            tracing::warn!("AutosaveRecover 结果不应通过 apply_dialog_result_to_ui 处理");
+        }
+        DialogResult::MaterialDeleteConfirm { .. } | DialogResult::TempoMaxBpm { .. } => {
+            tracing::warn!("素材删除 / BPM 上限结果不应通过 apply_dialog_result_to_ui 处理");
+        }
+        DialogResult::PortSoundfonts(_) => {
+            tracing::warn!("端口音色库结果不应通过 apply_dialog_result_to_ui 处理");
+        }
+        DialogResult::SaveConfirm(_) => {
+            tracing::warn!("SaveConfirm 结果不应通过 apply_dialog_result_to_ui 处理");
+        }
+        DialogResult::Cancel => {
+            tracing::debug!("取消操作，无需处理");
+        }
+        // 编辑器类变体都应被上方具名分派接走；出现即分派漏了一臂
+        other => {
+            tracing::warn!(
+                "对话框结果未经具名处理: {:?}",
+                std::mem::discriminant(other)
+            );
         }
     }
 }
