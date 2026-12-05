@@ -172,6 +172,39 @@ H-B1 审计顺带发现 runner 侧两个函数超过 100 行硬限，先修硬�
 后者把类型检查换成运行期 panic。**4 个方法的收益不值得拿类型安全换**——记录在案，
 不再按原计划执行。
 
+### H-B6：零调用点公开方法（已执行）
+
+逐方法核对全仓引用（含宏、测试、runner）后删除 **17 个死 API**：
+
+| 类型 | 删除 | 计数 |
+|---|---|---:|
+| `Host` | `clear_playback_midi_output` / `has_playback_manager` / `separate_render_stats` / `has_notes_changed` | 160 → 156 |
+| `Root` | `state_mut` / `open_collaboration_dialog_with_state` / `set_editor_canvas_offset` / `recording_state(_mut)` / `set_collaboration_dialog_open` / `update_remote_note` / `set_custom_precision` / `apply_egui_menu_action` | 336 → 327 |
+| `Editor` | `cycle_auto_scroll_mode` / `auto_scroll_mode` / `selection_assign` / `pending_insert_rect` | 382 → 378 |
+
+- 误报排除：`velocity_panel_message` / `editor_button_message` / `text_tool_message` /
+  `piano_roll_context_menu_message` 等 mapper 由 `push_always!` 宏以 ident 调用，
+  文本扫描看不到调用点，**未删**。
+- 停放特性保留：`waterfall.rs` 的 `generate_texture_waterfall` / `force_waterfall_regen`
+  / 三个 getter 无调用方，但文件内已注明「该叠加层尚未接线 / 供未来按需重生成」，
+  属有意的停放 API，不在死代码清理范围。
+- 删除后由编译器复核宏与关联调用；`cargo clippy --workspace --all-targets` 通过。
+
+### H-C1 决策：不拆 `ShellActions`（T-30 例外）
+
+实测 `ShellActions` 51 个字段的消费方式：`plan_egui_blurs`（3 通道）、
+`plan_egui_before_canvas`（**17** 通道）、`plan_egui_after_canvas_chrome`（7）、
+`_dialogs`（6）、`_prefs`（10）、`_timeline`（6）、`_toolbar`（3）。
+消费端按**绘制阶段**分组，不是按域；`before_canvas` 一帧同时跨
+titlebar / menu / dialog / project / 编辑按钮 / 力度面板。按
+transport / dialogs / panels / canvas 拆包会让每个 planner 同时持有多个 bundle，
+并把 `push_*!` 宏的 `$actions:ident` 改造成 `$bundle:ident + $field:ident`——
+消费者变复杂、宏变复杂、收益只有字段计数。
+
+按 AGENTS 的「纯 DTO 必须注明为什么这么宽」例外处理：在结构体文档里写明
+「一字段一通道 / `take` 唯一构造点 / 消费按阶段 / 通道覆盖有守卫」。
+`RootState`（38 字段）同属状态快照 DTO，按同一口径处理，不再单开拆包。
+
 ### 阶段 C：宽状态收口
 
 | 片 | 范围 | 目标 |

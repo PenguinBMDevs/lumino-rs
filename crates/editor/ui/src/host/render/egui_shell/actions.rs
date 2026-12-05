@@ -39,6 +39,16 @@ use crate::host::Host;
 ///
 /// 生产 `Host` 与原生运行时（`lumino-ui-runtime`）共用这张表；
 /// 新增通道只需在 [`Self::take`] 里加一行。
+///
+/// # 为什么字段这么多（DEBT-10 纯 DTO 例外）
+///
+/// 一个字段对应一个 egui 通道，`take` 是唯一构造点，消费端
+/// `Root::plan_egui_actions` 按**绘制阶段**（blurs → before_canvas →
+/// after_canvas_*）而非按域消费：`plan_egui_before_canvas` 一帧就跨
+/// titlebar / menu / dialog / project 等 17 个通道。按 transport / dialogs /
+/// panels / canvas 拆包会迫使每个 planner 同时持有多个 bundle，
+/// 把消费者改复杂而不是改简单；通道覆盖由
+/// `every_shell_channel_is_consumed` 守卫，漏接会红。
 #[derive(Default)]
 pub struct ShellActions {
     pub menu: Option<usize>,
