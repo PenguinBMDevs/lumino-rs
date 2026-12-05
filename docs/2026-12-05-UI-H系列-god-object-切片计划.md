@@ -220,11 +220,20 @@ transport / dialogs / panels / canvas 拆包会让每个 planner 同时持有多
 
 ### 阶段 E：长尾 L1
 
-| 片 | 范围 | 目标 |
-|---|---|---|
-| H-E1 | 13 个 `>100` 测试函数 | 按 T-41 拆到单测试 ≤40 行，不动生产代码 |
-| H-E2 | `dialog` 的 `unreachable!` | 改为显式错误路径 + 回归测试 |
-| H-E3 | 平台 SAFETY 注释缺口 | 逐条补「为什么安全」的说明 |
+| 片 | 范围 | 目标 | 状态 |
+|---|---|---|---|
+| H-E1 | 12 个 `>100` 测试函数 | 按 T-41 拆到单测试 ≤40 行，不动生产代码 | 3/12：`midi_output/cc.rs` 128/105→27/26（`aa018bc6`）、`pending_copy/copy_flow.rs` 115→27（`4477e4d6`） |
+| H-E2 | `dialog` 的 `unreachable!` | 改为显式错误路径 + 回归测试 | ✅ `c7842d54`（metadata 返回 Option，2 条回归测试） |
+| H-E3 | 平台 SAFETY 注释缺口 | 逐条补「为什么安全」的说明 | ✅ `e1a5d66d`（32 处 unsafe，检查器 missing=0） |
+
+剩余 9 个 `>100` 测试函数（按行数）：
+`ui-egui/tests/chrome_bands.rs`（113）、`ui-egui/tests/first_screen_bands.rs`（109）、
+`ui/root/view/egui_chrome/tests/settings_page.rs`（109）、`ui-editor/tests/flow/batch.rs`（106）、
+`gfx/miditrail_renderer/tests/preview.rs`（106）、`ui-egui/tests/settings_bands.rs`（105）、
+`gfx/note_renderer/tests/depth/gpu.rs`（103）、`ui/root/view/egui_chrome/tests/tool_panel.rs`（101）、
+`ui/root/view/egui_chrome/tests/part2.rs`（101）。
+其中 gfx 两个是 GPU 渲染断言，拆分前需确认设备可用性；其余为 band/面板测试，按
+「夹具 + 分阶段断言」拆分即可。
 
 ## 4. 执行顺序与门禁
 
