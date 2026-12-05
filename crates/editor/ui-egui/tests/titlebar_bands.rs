@@ -175,6 +175,47 @@ fn logo_single_click_does_nothing() {
     );
 }
 
+/// 内嵌面板把整块面板矩形交给 `show_in` 时，红绿灯必须留在顶部 30px，
+/// 不能按面板高度垂直居中（2026-12-05 华为平板实测回归）。
+#[test]
+fn popup_titlebar_show_in_pins_traffic_to_panel_top() {
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let actions_w = actions.clone();
+    let mut icons = lumino_ui_egui::icons::IconCache::default();
+    let panel = egui::Rect::from_min_size(egui::pos2(440.0, 180.0), egui::vec2(720.0, 540.0));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1600.0, 900.0))
+        .with_step_dt(0.25)
+        .with_accessibility_check(false)
+        .build_ui(move |ui| {
+            let model = lumino_ui_egui::chrome::PopupTitlebarModel { focused: true };
+            lumino_ui_egui::chrome::popup_titlebar::show_in(ui, &model, &mut icons, panel);
+            if let Some(action) = lumino_ui_egui::chrome::take_titlebar_action(ui.ctx()) {
+                actions_w.borrow_mut().push(action);
+            }
+        });
+    h.run();
+
+    // 关闭按钮在面板右上角：x = right - 22.5，y = top + 15。
+    click(&mut h, egui::pos2(panel.right() - 22.0, panel.top() + 15.0));
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&TitlebarAction::Close),
+        "内嵌面板的关闭按钮必须落在顶部 30px 内：{:?}",
+        actions.borrow()
+    );
+
+    // 旧 bug 会把按钮垂直居中到面板一半高度；该位置不能再命中关闭。
+    let hits = actions.borrow().len();
+    click(&mut h, egui::pos2(panel.right() - 22.0, panel.center().y));
+    assert_eq!(
+        actions.borrow().len(),
+        hits,
+        "标题栏按钮不应出现在面板垂直中心：{:?}",
+        actions.borrow()
+    );
+}
+
 #[test]
 fn hover_tooltip_does_not_break_traffic_click() {
     let (mut h, actions) = harness(main_model());

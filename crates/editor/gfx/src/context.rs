@@ -65,14 +65,20 @@ static SHARED_GPU: RwLock<Option<std::result::Result<SharedGpuState, String>>> =
 /// Debug 构建保留校验层便于排错；Release 构建关闭所有校验，
 /// 避免 device 创建和运行时产生额外开销。
 pub(crate) fn instance_flags() -> wgpu::InstanceFlags {
-    #[cfg(debug_assertions)]
+    // Android debug 构建不得启用 `DEBUG`：它让 wgpu-hal 走
+    // `vkSetDebugUtilsObjectNameEXT` 给每个 Vulkan 对象起名，而部分驱动
+    // （2026-12-05 华为 BTK-W00 / Adreno 644 / Android 12，驱动 0615.60）
+    // 没有该入口。ash 0.38 的 `DeviceFn::load_erased` 在加载失败时直接 panic，
+    // android-activity 的 `abort_on_panic` 随即 SIGABRT——表现为启动即闪退，
+    // 且 panic 文本不落 logcat。桌面 debug 构建保留校验；发布构建两平台都关闭。
+    #[cfg(all(debug_assertions, not(target_os = "android")))]
     {
         wgpu::InstanceFlags::DEBUG
             | wgpu::InstanceFlags::VALIDATION
             | wgpu::InstanceFlags::GPU_BASED_VALIDATION
     }
 
-    #[cfg(not(debug_assertions))]
+    #[cfg(any(not(debug_assertions), target_os = "android"))]
     {
         wgpu::InstanceFlags::empty()
     }

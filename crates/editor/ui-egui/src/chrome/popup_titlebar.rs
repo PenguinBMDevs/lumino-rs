@@ -34,6 +34,10 @@ pub fn show_in(ui: &mut egui::Ui, model: &PopupTitlebarModel, icons: &mut IconCa
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
+    // 标题栏只占传入矩形顶部 30px：独立窗口传整窗、内嵌传整个面板矩形，
+    // 这里统一收窄。若直接拿 `rect.height()` 当按钮行高，红绿灯会垂直居中
+    // 到面板一半高度（2026-12-05 华为平板实测）。
+    let rect = Rect::from_min_size(rect.min, egui::vec2(rect.width(), layout::TITLEBAR_H));
     ui.painter().rect_filled(
         rect,
         0,

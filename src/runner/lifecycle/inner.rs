@@ -33,6 +33,10 @@ impl crate::runner::inner::RunnerInner {
     /// 避免在 `about_to_wait` 中单帧阻塞 900ms+。
     /// 调试钩子：`LUMINO_TEST_DIALOG=Settings` 启动后自动打开一个弹窗。
     ///
+    /// Android 无法向 app 注入环境变量，改用系统属性
+    /// `debug.lumino.test_dialog`（`adb shell setprop debug.lumino.test_dialog ShapeDrawer`）。
+    /// 名称只解析一次：每帧 fork `getprop` 会拖垮首帧。
+    ///
     /// 与现有 `LUMINO_MIXER_OPEN` 同一类用途，方便桌面/Android 自动化验证
     /// 各 DialogType 的内嵌渲染与关闭路径；只执行一次。
     pub(super) fn debug_open_env_dialog(&mut self) {
@@ -41,7 +45,7 @@ impl crate::runner::inner::RunnerInner {
         if OPENED.load(Ordering::Relaxed) {
             return;
         }
-        let Ok(name) = std::env::var("LUMINO_TEST_DIALOG") else {
+        let Some(name) = debug_dialog_name() else {
             return;
         };
         OPENED.store(true, Ordering::Relaxed);
@@ -207,4 +211,34 @@ impl crate::runner::inner::RunnerInner {
             }
         }
     }
+}
+
+/// 解析调试弹窗名称：桌面读环境变量，Android 读系统属性。
+///
+/// 结果含 `None` 也缓存：`getprop` 是 fork + exec，每帧解析会让首帧抖动。
+fn debug_dialog_name() -> Option<String> {
+    use std::sync::OnceLock;
+    static NAME: OnceLock<Option<String>> = OnceLock::new();
+    NAME.get_or_init(|| {
+        if let Ok(name) = std::env::var("LUMINO_TEST_DIALOG") {
+            return Some(name);
+        }
+        #[cfg(target_os = "android")]
+        {
+            let output = std::process::Command::new("getprop")
+                .arg("debug.lumino.test_dialog")
+                .output()
+                .ok()?;
+            if !output.status.success() {
+                return None;
+            }
+            let name = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            (!name.is_empty()).then_some(name)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            None
+        }
+    })
+    .clone()
 }
