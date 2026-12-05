@@ -261,6 +261,8 @@ impl Host {
 
         // 置脏：`render_ui` 在 `ui_dirty == false` 时走「仅 present 缓存帧」的
         // 早退路径（`host/render/ui.rs`），不置脏会出现"视口换了但界面还是旧布局"。
+        // 只置脏、不请求重绘：本函数由 `handle_redraw` 在帧内调用，同一帧随后就会
+        // 走 `redraw_requested`，不需要额外安排。
         self.ui_dirty = true;
     }
 

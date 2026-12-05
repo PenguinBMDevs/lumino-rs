@@ -19,7 +19,8 @@ impl Host {
     /// 重连：把本窗口重绑到新 device（见 `RenderContext::rebind_gpu`）。
     pub fn rebind_gpu(&mut self, epoch: GpuEpoch, gpu: &SharedGpu) {
         self.render_ctx.rebind_gpu(epoch, gpu);
-        // REND-019：重绑后强制下一帧全量重建（GPU 缓存均已换代）
+        // REND-019：重绑后强制下一帧全量重建（GPU 缓存均已换代）。
+        // 只置脏：重绘由 Runner 重连流水线的 `request_redraw` 安排。
         self.ui_dirty = true;
     }
 

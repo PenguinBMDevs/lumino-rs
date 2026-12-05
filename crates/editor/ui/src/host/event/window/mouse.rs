@@ -74,6 +74,7 @@ impl Host {
             && self.editor_has_incomplete_pointer_edit()
         {
             self.handle_action(crate::message::EditorAction::Released);
+            // 只置脏：重绘已由 `handle_action` 末尾的 `request_redraw` 安排。
             self.ui_dirty = true;
         }
     }
