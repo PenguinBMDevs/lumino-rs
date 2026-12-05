@@ -37,7 +37,7 @@ mod tests;
 use lumino_ui_core::geom::{Point, mouse};
 use winit;
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 
 /// 双指平移转滚动的死区（逻辑像素）：低于此值视为手指抖动，不产生滚动
 const PAN_DEADZONE: f32 = 1.5;
@@ -299,8 +299,7 @@ fn apply_multi_touch_gesture(root: &mut Host) {
             root.dispatch_canvas_wheel(dx, dy, true);
         }
         root.prev_pan_center = Some(center);
-        root.ui_dirty = true;
-        root.window_ctx.window.request_redraw();
+        invalidate(root);
     } else if root.prev_pan_center.is_none() {
         root.prev_pan_center = Some(center);
     }

@@ -114,7 +114,7 @@ fn test_gear_does_not_disturb_tool_state() {
     let mut root = setup_toolbar_open();
     root.editor.set_tool(Tool::Brush);
     root.toolbar.current_tool = Tool::Brush;
-    root.editor.set_fill_enabled(true);
+    root.editor.editor_state.set_fill_enabled(true);
     root.toolbar.fill_enabled = true;
 
     root.update(Event::open_draw_settings_dialog());
@@ -175,7 +175,7 @@ fn test_gear_closes_in_window_panels_like_any_other_action() {
 fn test_draw_settings_dialog_root_renders() {
     let _guard = crate::test_helpers::event_queue_lock();
     let mut root = Root::new_dialog("dark", DialogType::DrawSettings);
-    root.set_draw_settings_dialog_open(true);
+    root.set_dialog_open(crate::state::root_state::DialogType::DrawSettings, true);
     assert_eq!(
         root.state.dialog_type,
         DialogType::DrawSettings,

@@ -141,7 +141,7 @@ fn abort_audio_export(root: &mut Root) {
     }
 }
 
-/// 浏览输出路径：对话框在后台线程打开，结果回写由 poll_path_dialogs 负责。
+/// 浏览输出路径：对话框由 Runner 后台线程打开，结果回写由 `complete_path_dialog` 负责。
 fn browse_audio_export_output(root: &mut Root) {
     let st = &root.state.audio_export_dialog;
     let current = st.output_path.clone();
@@ -157,8 +157,8 @@ fn browse_audio_export_output(root: &mut Root) {
         .and_then(|p| p.to_str())
         .unwrap_or(".")
         .to_string();
-    // 对话框在后台线程打开（防 UI 冻结），结果由 poll_path_dialogs 写回
-    root.spawn_path_dialog(PathDialogTask::AudioExportOutput, move || {
+    // 对话框由 Runner 后台线程打开（防 UI 冻结），结果由 `complete_path_dialog` 写回
+    root.request_path_dialog(PathDialogTask::AudioExportOutput, move || {
         lumino_platform::dialog::FileDialog::new()
             .set_file_name(
                 default_name
@@ -174,7 +174,7 @@ fn browse_audio_export_output(root: &mut Root) {
 
 /// 浏览 MIDI 文件。
 fn browse_audio_export_midi(root: &mut Root) {
-    root.spawn_path_dialog(PathDialogTask::AudioExportMidi, || {
+    root.request_path_dialog(PathDialogTask::AudioExportMidi, || {
         lumino_platform::dialog::FileDialog::new()
             .add_filter(tr!("音乐文件"), &["mid", "midi", "lmpj"])
             .add_filter(tr!("MIDI 文件"), &["mid", "midi"])
@@ -186,7 +186,7 @@ fn browse_audio_export_midi(root: &mut Root) {
 
 /// 浏览音色库文件。
 fn browse_audio_export_soundfont(root: &mut Root) {
-    root.spawn_path_dialog(PathDialogTask::AudioExportSoundfont, || {
+    root.request_path_dialog(PathDialogTask::AudioExportSoundfont, || {
         lumino_platform::dialog::FileDialog::new()
             .add_filter(tr!("音色库文件"), &["sf2", "sfz"])
             .add_filter(tr!("SF2 文件"), &["sf2"])

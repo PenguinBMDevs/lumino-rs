@@ -76,7 +76,8 @@ impl DialogWindow {
         ui_config: &UiConfig,
     ) -> Result<Self, String> {
         puffin::profile_scope!("dialog_init_phase_window");
-        let (title, resizable) = dialog_chrome_metadata(dialog_type);
+        let (title, resizable) = dialog_chrome_metadata(dialog_type)
+            .ok_or_else(|| format!("不能创建 {dialog_type:?} 类型的对话框窗口"))?;
         let attributes = build_dialog_attributes(title, resizable, dialog_type, ui_config);
 
         let window = Arc::new(
@@ -107,9 +108,13 @@ impl DialogWindow {
 /// 窗口创建期的 per-type 元数据：标题与可缩放性
 ///
 /// REF-001 之后只保留这两项（尺寸改为统一的 [`SEED_DIALOG_SIZE`] 种子 + 内容测量）。
-fn dialog_chrome_metadata(dialog_type: DialogType) -> (&'static str, bool) {
-    match dialog_type {
-        DialogType::None => unreachable!("不会创建 None 类型的对话框"),
+///
+/// `DialogType::None` 不是可创建的对话框：返回 `None`，由 [`DialogWindow::new`]
+/// 转成显式错误。这里不用 `unreachable!`——调用方来自 Runner 的待开队列，
+/// 一旦状态错位，让窗口创建失败并记录原因，比在 UI 线程 panic 安全。
+fn dialog_chrome_metadata(dialog_type: DialogType) -> Option<(&'static str, bool)> {
+    Some(match dialog_type {
+        DialogType::None => return None,
         DialogType::CustomPrecision => (tr!("自定义贴合"), false),
         DialogType::Collaboration => (tr!("多人协作"), false),
         DialogType::LoadConfirm => (tr!("加载大文件"), false),
@@ -137,7 +142,7 @@ fn dialog_chrome_metadata(dialog_type: DialogType) -> (&'static str, bool) {
         DialogType::PortSoundfonts => (tr!("端口音色库"), false),
         DialogType::PortSoundfontsUnsupported => (tr!("端口音色库未生效"), false),
         DialogType::Mixer => (tr!("混音台"), true),
-    }
+    })
 }
 
 /// 组装 winit 窗口属性：种子尺寸、标题、隐藏启动、可缩放性与按钮掩码，
@@ -189,4 +194,27 @@ fn build_dialog_attributes(
     }
 
     attributes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// H-E2：`None` 不是可创建的对话框，必须走显式错误路径而不是 panic。
+    #[test]
+    fn dialog_chrome_metadata_rejects_none() {
+        assert!(
+            dialog_chrome_metadata(DialogType::None).is_none(),
+            "None 必须返回 None，由 DialogWindow::new 转成 Err"
+        );
+    }
+
+    /// 代表性类型仍返回标题与可缩放性（防止整个函数被误改成恒 None）。
+    #[test]
+    fn dialog_chrome_metadata_returns_metadata_for_real_dialogs() {
+        let (title, resizable) =
+            dialog_chrome_metadata(DialogType::Settings).expect("Settings 必须可创建");
+        assert!(!title.is_empty(), "标题不得为空");
+        assert!(resizable, "设置窗口应可缩放");
+    }
 }

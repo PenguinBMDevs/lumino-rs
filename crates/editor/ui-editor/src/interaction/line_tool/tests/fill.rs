@@ -166,10 +166,10 @@ fn test_fill_mode_press_does_not_create_path() {
 
 #[test]
 fn test_fill_enabled_state_lives_on_line_tool() {
-    // 开关状态持久于 line_tool（Editor::set_fill_enabled 读写）
+    // 开关状态持久于 line_tool（EditorState::set_fill_enabled 读写）
     let mut editor = Editor::new();
     assert!(!editor.editor_state.line_tool.fill_enabled);
-    editor.set_fill_enabled(true);
+    editor.editor_state.set_fill_enabled(true);
     assert!(editor.editor_state.line_tool.fill_enabled);
     // 切到非曲线工具自动关闭
     editor.editor_state.tool = Tool::Curve;
@@ -206,7 +206,7 @@ fn test_fill_full_ui_flow_default_snap() {
     }
     seed_notes(&mut editor, 2, 1, &[]);
     // 工具栏开启颜料桶（FillToggled → set_fill_enabled）
-    editor.set_fill_enabled(true);
+    editor.editor_state.set_fill_enabled(true);
     assert!(editor.editor_state.line_tool.fill_enabled);
     // 画布点击矩形内部格点 (1920,61)（handle_pressed 完整入口：snap_tick floor）
     let p = editor.line_pos_screen_pos((1920.0, 61.0));

@@ -226,6 +226,33 @@ impl Root {
         self.load_tempo_changes(tempo_micros);
     }
 
+    /// 当前工程级图片转 MIDI 参数（保存 `.lmpj` / 云保存时写入 metadata）
+    pub fn get_project_i2m_config(&self) -> lumino_core::I2mSettings {
+        self.right_sidebar.config.to_settings()
+    }
+
+    /// 已保存的项目标题（不含「无标题」回退，用于对话框窗口标题）
+    pub fn get_project_settings_title(&self) -> String {
+        self.state.project_settings_dialog.title.clone()
+    }
+
+    /// 当前工程的作者（工程设置对话框填写，保存 LMPJ/素材时写入 metadata）
+    pub fn get_project_author(&self) -> String {
+        self.state.project_settings_dialog.author.clone()
+    }
+
+    /// 当前工程的版权信息（工程设置对话框填写）
+    pub fn get_project_copyright(&self) -> String {
+        self.state.project_settings_dialog.copyright.clone()
+    }
+
+    /// 工程级「启用通道 10」（DRAW-032）
+    ///
+    /// 以编辑器状态为唯一权威源（生成侧实时读取同一字段）。
+    pub fn get_project_use10(&self) -> bool {
+        self.editor.editor_state.use10
+    }
+
     /// 获取当前项目设置数据（用于填充工程设置对话框）
     pub fn get_project_settings_data(&self) -> ProjectSettingsSnapshot {
         let dialog = &self.state.project_settings_dialog;

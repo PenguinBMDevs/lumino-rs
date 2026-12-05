@@ -31,8 +31,11 @@ mod document;
 mod editor_ops;
 mod file_dialog;
 pub mod handlers;
+mod i2m_task;
 mod mask_panel;
+mod material_tasks;
 mod memory;
+mod midi_scan;
 mod mixer_dialog;
 mod mixer_panel;
 mod state;
@@ -44,6 +47,10 @@ pub use video_clip_math::ticks_to_seconds;
 mod view;
 
 pub use editor_ops::dialog::{ProjectSettingsDialogData, ProjectSettingsSnapshot};
+pub use file_dialog::{PathDialogJob, PathDialogTask};
+pub use i2m_task::I2mConversionJob;
+pub use material_tasks::MaterialRequests;
+pub use midi_scan::MidiScanRequests;
 
 /// 应用程序根组件
 pub struct Root {
@@ -85,22 +92,16 @@ pub struct Root {
     pub(crate) mask_panel: crate::root::mask_panel::MaskPanelState,
     /// 窗口最大化/还原保护标志，阻止路由意外切换
     pub window_resize_guard: bool,
-    /// 图片转 MIDI 后台转换结果接收端（`right_sidebar::ConvertResult`）
-    pub(crate) pending_i2m: Option<std::sync::mpsc::Receiver<crate::right_sidebar::ConvertResult>>,
-    /// 本次后台转换对应的缓存键（完成后写入 `right_sidebar.i2m_cache`）
-    pub(crate) pending_i2m_key: Option<crate::right_sidebar::I2mCacheKey>,
-    /// 素材扫描结果接收端（后台扫描完成后的素材列表）
-    pub(crate) pending_material_scan:
-        Option<std::sync::mpsc::Receiver<Vec<crate::right_sidebar::MaterialEntry>>>,
-    /// WinMM 播表（输出设备）后台扫描结果接收端（#149：midir 调用移出 UI 线程）
-    pub(crate) pending_winmm_scan: Option<std::sync::mpsc::Receiver<Vec<(u32, String)>>>,
-    /// MIDI 输入设备后台扫描结果接收端（#149：midir 调用移出 UI 线程）
-    pub(crate) pending_midi_devices_scan: Option<std::sync::mpsc::Receiver<Vec<(u32, String)>>>,
-    /// 后台文件对话框任务（路径选择类；独立线程打开，结果由 `poll_path_dialogs` 消费）
-    pub(crate) pending_path_dialogs: Vec<(file_dialog::PathDialogTask, file_dialog::DialogRx)>,
-    /// 素材导入后台任务结果接收端（对话框/校验/复制均在后台线程）
-    pub(crate) pending_material_import:
-        Option<std::sync::mpsc::Receiver<file_dialog::MaterialImportOutcome>>,
+    /// 待执行的图片转 MIDI 转换（H-D1d：Root 只排队，Runner 起线程）
+    pub(crate) i2m_request: Option<I2mConversionJob>,
+    /// 待执行的素材后台任务（H-D1c：Root 只置位，Runner 后台扫描/导入）
+    pub(crate) material_requests: MaterialRequests,
+    /// 待执行的素材文件操作队列（H-D1c2：重命名/删除，Runner 后台线程执行）
+    pub(crate) material_file_ops: Vec<crate::right_sidebar::MaterialFileOp>,
+    /// 待执行的 MIDI 设备枚举请求（H-D1a：Root 只置位，Runner 后台枚举）
+    pub(crate) midi_scan_requests: MidiScanRequests,
+    /// 后台文件对话框任务队列（H-D1b：Root 只排队，Runner 起线程并注入结果）
+    pub(crate) pending_path_dialog_jobs: Vec<file_dialog::PathDialogJob>,
     /// 图片转 MIDI 转换前的工具，√ 写入成功后还原
     pub(crate) i2m_restore_tool: Option<lumino_message::Tool>,
     /// 云存储 UI 状态（连接表单 / 文件浏览）
@@ -150,6 +151,20 @@ impl Root {
     /// Runner 侧的命令入口：把工程标记为已修改（自动保存恢复等场景）。
     pub fn mark_project_modified(&mut self) {
         self.editor.editor_state.data.modified = true;
+    }
+
+    /// 当前工程是否存在未保存的更改。
+    ///
+    /// 关闭工程 / 打开另一个工程 / 退出软件前据此决定是否弹保存确认。
+    pub fn is_project_modified(&self) -> bool {
+        self.editor.editor_state.data.modified
+    }
+
+    /// 把工程标记为「已保存」（清零未保存更改标记）。
+    ///
+    /// 保存完成 / 加载新文件 / 新建 / 关闭工程后调用，避免误弹保存确认。
+    pub fn mark_project_clean(&mut self) {
+        self.editor.editor_state.data.modified = false;
     }
 
     /// Runner 侧的命令入口：放大视图（锚定中心）。
@@ -243,13 +258,11 @@ impl Root {
                 mixer_dialog: crate::root::mixer_dialog::MixerDialogState::default(),
                 mask_panel: crate::root::mask_panel::MaskPanelState::default(),
                 window_resize_guard: false,
-                pending_i2m: None,
-                pending_i2m_key: None,
-                pending_material_scan: None,
-                pending_winmm_scan: None,
-                pending_midi_devices_scan: None,
-                pending_path_dialogs: Vec::new(),
-                pending_material_import: None,
+                i2m_request: None,
+                material_requests: MaterialRequests::default(),
+                material_file_ops: Vec::new(),
+                midi_scan_requests: MidiScanRequests::default(),
+                pending_path_dialog_jobs: Vec::new(),
                 i2m_restore_tool: None,
                 cloud: crate::state::cloud_state::CloudUiState::default(),
                 deferred_remote_ops: Vec::new(),
@@ -285,6 +298,7 @@ impl Root {
             .set_playback_key_colors_enabled(ui_config.playback_key_colors_enabled);
         // 同步 Domino 剪贴板互粘开关（默认关闭；防止重启后配置被默认值覆盖）
         root.editor
+            .editor_state
             .set_domino_clipboard_enabled(ui_config.domino_clipboard_enabled);
         // 同步自动化曲线连线粗细
         root.editor.velocity_panel.automation_line_thickness = ui_config.automation_line_thickness;
@@ -401,11 +415,6 @@ impl Root {
         self.editor.resolve_selection(self.edit_view())
     }
 
-    /// 获取状态可变引用
-    pub fn state_mut(&mut self) -> &mut RootState {
-        &mut self.state
-    }
-
     /// 获取设置面板引用
     pub fn settings(&self) -> &settings::SettingsPanel {
         &self.settings
@@ -424,6 +433,18 @@ impl Root {
     /// 当前工程的「端口 → 音色库」映射（REND-005）。
     pub fn port_soundfonts(&self) -> &PortSoundfontMap {
         &self.port_soundfonts
+    }
+
+    /// 当前文档使用到的最大 MIDI 端口（0 = 单端口；无文档时 0）。
+    ///
+    /// 端口音色库窗口据此决定展示到第几个端口。
+    pub fn document_max_port(&self) -> u8 {
+        self.editor
+            .editor_state
+            .data
+            .document
+            .as_ref()
+            .map_or(0, lumino_midi_model::MidiDocument::max_port)
     }
 
     /// 替换工程的端口音色库映射（加载工程 / 端口音色库窗口确认）。

@@ -21,7 +21,11 @@ pub use lumino_midi_loader::ParsedMidi;
 
 mod collab;
 mod crash_log;
+mod device_scan;
+mod i2m;
 mod lgs_reconnect;
+mod material;
+mod path_dialogs;
 mod pending_close;
 mod persist;
 mod reconnect;
@@ -110,6 +114,8 @@ pub(crate) struct WindowState {
 /// MIDI 相关状态
 pub(crate) struct MidiState {
     pub(crate) midi: MidiManager,
+    /// 设备枚举的请求-注入服务（H-D1a：Root 只置请求位，枚举在本服务执行）
+    pub(crate) device_scan: crate::runner::device_scan::DeviceScanService,
     pub(crate) current_midi: Option<Arc<ParsedMidi>>,
     pub(crate) current_midi_source: Option<std::path::PathBuf>,
     pub(crate) midi_handler: MidiHandler,
@@ -133,6 +139,8 @@ pub(crate) struct CloudSource {
 pub(crate) struct FileState {
     pub(crate) file_handler: FileHandler,
     pub(crate) file_service: FileService,
+    /// 路径对话框在飞任务（H-D1b：Root 只排队，线程在本服务）
+    pub(crate) path_dialogs: crate::runner::path_dialog::PathDialogService,
     pub(crate) pending_load_path: Option<std::path::PathBuf>,
     /// 用户从「打开」对话框选中的原始路径（压缩包 = 压缩包本身，不是解压临时文件）。
     ///
@@ -185,6 +193,10 @@ pub(crate) struct RunnerInner {
     pub(crate) window_state: WindowState,
     pub(crate) midi_state: MidiState,
     pub(crate) file_state: FileState,
+    /// 素材扫描 / 导入在飞任务（H-D1c）
+    pub(crate) material: crate::runner::material::MaterialService,
+    /// 图片转 MIDI 在飞任务（H-D1d）
+    pub(crate) i2m: crate::runner::i2m::I2mService,
     pub(crate) collab_state: CollabState,
     pub(crate) test_state: TestState,
     pub(crate) session_tracker: SessionTracker,
@@ -325,6 +337,7 @@ impl Runner {
 
         let midi_state = MidiState {
             midi,
+            device_scan: crate::runner::device_scan::DeviceScanService::default(),
             current_midi: None,
             current_midi_source: None,
             midi_handler,
@@ -334,6 +347,7 @@ impl Runner {
         let file_state = FileState {
             file_handler,
             file_service,
+            path_dialogs: crate::runner::path_dialog::PathDialogService::default(),
             pending_load_path: None,
             pending_open_path: None,
         };
@@ -500,6 +514,8 @@ impl Runner {
             window_state,
             midi_state,
             file_state,
+            material: crate::runner::material::MaterialService::default(),
+            i2m: crate::runner::i2m::I2mService::default(),
             collab_state,
             test_state,
             session_tracker: SessionTracker::new(),

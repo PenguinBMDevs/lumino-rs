@@ -3,7 +3,7 @@
 //! 2026-08-18 拆分：原 `root/handlers/material.rs`（803 行）按职责拆分，
 //! 本模块承载素材右键菜单及其重命名 / 删除确认流程。
 
-use lumino_core::{tr, trf};
+use lumino_core::tr;
 use lumino_message::MaterialContextMenuItem;
 
 use crate::root::Root;
@@ -93,10 +93,11 @@ impl Root {
         self.right_sidebar.materials.renaming_material = None;
     }
 
-    /// 处理确认素材重命名
+    /// 处理确认素材重命名（H-D1c2：只排队，不在 UI 线程做文件 IO）
     ///
-    /// 流程：加载工程 → 写入新名称（文件 + metadata 同步）→ 删除旧文件 → 重新扫描。
-    /// 与素材显示名规则一致：`metadata.project.name` 优先，故必须双改。
+    /// 名称校验与内置素材守卫留在 UI；加载工程 → 新名称保存 → 删除旧文件由
+    /// Runner 后台线程执行，结果经 `Root::apply_material_file_outcome` 弹 toast
+    /// 并重新扫描。
     pub(crate) fn confirm_material_rename(&mut self) {
         let Some((index, buffer)) = self.right_sidebar.materials.renaming_material.take() else {
             return;
@@ -114,42 +115,12 @@ impl Root {
                 .push(ToastLevel::Error, tr!("内置素材不可重命名"));
             return;
         };
-        // 新路径 = 用户素材目录 / 新名称.lmmaterial（与导入落点一致）
-        let user_dir = crate::right_sidebar::user_materials_dir();
-        let new_path = user_dir.join(format!("{new_name}.lmmaterial"));
-        if new_path.exists() {
-            self.toast.push(ToastLevel::Error, tr!("已存在同名素材"));
-            return;
-        }
-        // 加载工程 → 以新名称重新保存（同步 metadata.project.name）→ 删除旧文件
-        match lumino_project::project::load::load_project(old_path) {
-            Ok(project) => {
-                if let Err(e) =
-                    lumino_project::project::material::save_material(&project, &new_name, &new_path)
-                {
-                    self.toast
-                        .push(ToastLevel::Error, trf!("素材重命名失败：{e}", e = e));
-                    return;
-                }
-                if let Err(e) = std::fs::remove_file(old_path) {
-                    // 新文件已保存；旧文件删除失败会导致列表出现两份，提示用户处理
-                    tracing::warn!("素材重命名后旧文件删除失败: {e}");
-                    self.toast.push(
-                        ToastLevel::Error,
-                        trf!("素材已保存为新名称，但旧文件删除失败：{e}", e = e),
-                    );
-                } else {
-                    self.toast.push(ToastLevel::Success, tr!("素材已重命名"));
-                }
-                self.start_material_scan();
-            }
-            Err(e) => {
-                self.toast.push(
-                    ToastLevel::Error,
-                    trf!("素材重命名失败：无法读取原文件 {e}", e = e),
-                );
-            }
-        }
+        self.material_file_ops
+            .push(crate::right_sidebar::MaterialFileOp::Rename {
+                old_path: old_path.clone(),
+                new_name,
+                user_dir: crate::right_sidebar::user_materials_dir(),
+            });
     }
 
     // ── 素材删除确认 ──
@@ -157,16 +128,17 @@ impl Root {
     /// 处理取消素材删除确认
     ///
     /// 独立删除确认窗口的「取消」/ 窗口 X 关闭都会走到这里，清除主窗口的待确认态。
-    pub(crate) fn cancel_material_delete(&mut self) {
+    /// 跨 crate 入口：Runner 经 `host::update_root` 调用（H-B1）。
+    pub fn cancel_material_delete(&mut self) {
         self.right_sidebar.materials.pending_delete = None;
         self.right_sidebar.materials.pending_delete_name = None;
     }
 
-    /// 处理确认素材删除（删除本地文件并重新扫描）
+    /// 处理确认素材删除（H-D1c2：只排队，文件删除由 Runner 后台线程执行）
     ///
     /// `index` 必须与当前待确认索引一致（防御：只允许确认与请求配对的素材项）。
     /// 独立删除确认窗口的「删除」按钮经 Runner 分派后调用。
-    pub(crate) fn confirm_material_delete(&mut self, index: usize) {
+    pub fn confirm_material_delete(&mut self, index: usize) {
         if self.right_sidebar.materials.pending_delete != Some(index) {
             return;
         }
@@ -179,17 +151,7 @@ impl Root {
             self.toast.push(ToastLevel::Error, tr!("内置素材不可删除"));
             return;
         };
-        match std::fs::remove_file(path) {
-            Ok(()) => {
-                tracing::info!("素材已删除: {}", path.display());
-                self.toast.push(ToastLevel::Success, tr!("素材已删除"));
-                self.start_material_scan();
-            }
-            Err(e) => {
-                tracing::error!("素材删除失败: {e}");
-                self.toast
-                    .push(ToastLevel::Error, trf!("素材删除失败：{e}", e = e));
-            }
-        }
+        self.material_file_ops
+            .push(crate::right_sidebar::MaterialFileOp::Delete { path: path.clone() });
     }
 }

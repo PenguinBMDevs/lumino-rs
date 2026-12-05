@@ -491,6 +491,23 @@ fn about_to_wait_dialog_update_and_persist(this: &mut crate::runner::inner::Runn
     puffin::profile_scope!("runner_about_to_wait_memory_logging");
     this.handle_memory_logging();
 
+    // MIDI 设备枚举：请求来自主窗 / 设置对话框，枚举在后台线程执行（H-D1a）。
+    // 必须在对话框 update 之后：设置窗刚打开时的请求由 Root 初始化产生。
+    puffin::profile_scope!("runner_about_to_wait_device_scans");
+    this.step_midi_device_scans();
+
+    // 路径对话框：主窗 / 导出 / 端口音色库的任务统一在这里起线程并注回发起窗口。
+    puffin::profile_scope!("runner_about_to_wait_path_dialogs");
+    this.step_path_dialogs();
+
+    // 素材扫描 / 导入：Root 只置请求位，线程在 Runner（H-D1c）。
+    puffin::profile_scope!("runner_about_to_wait_material");
+    this.step_material_tasks();
+
+    // 图片转 MIDI：转换线程在 Runner，结果注入主窗（H-D1d）。
+    puffin::profile_scope!("runner_about_to_wait_i2m");
+    this.step_i2m_conversion();
+
     // 重新初始化 MIDI 或检查 XSynth 异步初始化
     puffin::profile_scope!("runner_about_to_wait_midi_reinit");
     this.handle_midi_reinit();

@@ -297,21 +297,22 @@ impl RunnerInner {
         // 从 .lmpj 工程文件恢复历史累计创作时间（metadata.stats.working_time_seconds），
         // 常规 MIDI 文件加载时该值为 0——跨会话累计的关键一环。
         self.session_tracker.accumulated_editing_secs = meta.accumulated_editing_secs;
-        self.window_state.window.ui_mut().reset_project_settings();
+        let ui = self.window_state.window.ui_mut();
+        lumino_ui::host::update_root(ui, |root| root.reset_project_settings());
 
         // 回填 .lmpj 携带的作者/版权到工程设置对话框状态
         // （reset 已清空，此处重新写入，关闭工程后重开面板显示正确值）
-        self.window_state
-            .window
-            .ui_mut()
-            .set_project_author_and_copyright(meta.author, meta.copyright, meta.use10, meta.i2m);
+        let ui = self.window_state.window.ui_mut();
+        lumino_ui::host::update_root(ui, |root| {
+            root.apply_loaded_project_metadata(meta.author, meta.copyright, meta.use10, meta.i2m);
+        });
 
         // REND-005：端口音色库映射随工程恢复；UI 作为保存/导出的权威源，
         // 实时合成器走后台延迟应用（播放中自动延后到停播）。
-        self.window_state
-            .window
-            .ui_mut()
-            .apply_project_port_soundfonts(meta.port_soundfonts.clone());
+        let ui = self.window_state.window.ui_mut();
+        lumino_ui::host::update_root(ui, |root| {
+            root.set_port_soundfonts(meta.port_soundfonts.clone());
+        });
         self.midi_state
             .midi
             .apply_port_soundfonts_deferred(meta.port_soundfonts);
@@ -338,7 +339,8 @@ impl RunnerInner {
 
         // 加载完成后工程处于干净状态（无相对磁盘文件的未保存更改），
         // 标记清零避免误弹保存确认对话框。
-        self.window_state.window.ui_mut().mark_project_clean();
+        let ui = self.window_state.window.ui_mut();
+        lumino_ui::host::update_root(ui, |root| root.mark_project_clean());
 
         // 自动保存恢复必须覆盖上面的 clean：恢复内容不是用户主动
         // 保存的源文件，必须按未保存工程处理并建立 backup 快照。
@@ -384,7 +386,12 @@ impl RunnerInner {
 
     /// 打开工程设置对话框：装配标题 / 时间 / BPM / 拍号 / 版权等快照。
     fn handle_project_settings_menu(&mut self) {
-        let saved_title = self.window_state.window.ui().get_project_settings_title();
+        let saved_title = self
+            .window_state
+            .window
+            .ui()
+            .root()
+            .get_project_settings_title();
         let display_title = if saved_title.is_empty() {
             self.midi_state
                 .current_midi_source
@@ -416,8 +423,8 @@ impl RunnerInner {
             let time_signatures = root.editor.editor_state.data.time_signatures.clone();
             // 版权/作者来自对话框状态：同一工程内多次打开保留已填写的值；
             // 跨工程（关闭/新建/加载新文件）时状态已重置为空，不会残留。
-            let copyright = ui.get_project_copyright();
-            let author = ui.get_project_author();
+            let copyright = root.get_project_copyright();
+            let author = root.get_project_author();
             (tempo, time_signatures, copyright, author)
         };
 
@@ -425,24 +432,30 @@ impl RunnerInner {
         let note_count = self.window_state.window.ui().get_editor_note_count();
         let note_count_display = self.window_state.window.ui().note_count_display();
         // DRAW-032：勾选状态随对话框数据快照带过去（独立窗口只有自己的 Root）
-        let use10 = self.window_state.window.ui().get_project_use10();
+        let use10 = self.window_state.window.ui().root().get_project_use10();
         // REND-005：端口音色库快照（对话框内展示摘要 + 入口）
-        let port_soundfonts = self.window_state.window.ui().get_project_port_soundfonts();
-        self.window_state.window.ui_mut().set_project_settings_data(
-            lumino_ui::root::ProjectSettingsDialogData {
-                title: display_title.clone(),
-                tempo,
-                copyright,
-                author,
-                created_display,
-                total_editing_time_seconds,
-                note_count,
-                note_count_display,
-                time_signatures,
-                use10,
-                port_soundfonts,
-            },
-        );
+        let port_soundfonts = self
+            .window_state
+            .window
+            .ui()
+            .root()
+            .port_soundfonts()
+            .clone();
+        let data = lumino_ui::root::ProjectSettingsDialogData {
+            title: display_title.clone(),
+            tempo,
+            copyright,
+            author,
+            created_display,
+            total_editing_time_seconds,
+            note_count,
+            note_count_display,
+            time_signatures,
+            use10,
+            port_soundfonts,
+        };
+        let ui = self.window_state.window.ui_mut();
+        lumino_ui::host::update_root(ui, |root| root.set_project_settings_data(data));
 
         self.window_state
             .dialog_manager

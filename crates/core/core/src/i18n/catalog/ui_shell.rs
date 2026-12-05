@@ -170,6 +170,8 @@ fn lookup_shell_2(zh: &str) -> Option<&'static str> {
 
         "素材已重命名" => Some("Material renamed"),
 
+        "素材操作失败：{e}" => Some("Material operation failed: {e}"),
+
         "素材重命名失败：{e}" => Some("Failed to rename material: {e}"),
         _ => None,
     }

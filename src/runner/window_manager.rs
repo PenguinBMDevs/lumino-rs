@@ -271,7 +271,7 @@ impl WindowManager {
         }
 
         // 工程存在未保存更改：交给 Runner 弹出保存确认对话框，暂不关闭窗口
-        if self.ui.is_project_modified() {
+        if self.ui.root().is_project_modified() {
             tracing::debug!("窗口关闭：工程存在未保存更改，挂起保存确认对话框");
             self.deferred_save_confirm_close = true;
             self.close_requested = false;

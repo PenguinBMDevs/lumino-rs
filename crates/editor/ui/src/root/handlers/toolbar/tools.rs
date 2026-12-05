@@ -28,7 +28,9 @@ impl ToolbarHandler {
         match event {
             crate::toolbar::Event::ToolPanelItemSelected(_) => {
                 root.editor.set_tool(root.toolbar.current_tool);
-                root.editor.set_fill_enabled(root.toolbar.fill_enabled);
+                root.editor
+                    .editor_state
+                    .set_fill_enabled(root.toolbar.fill_enabled);
                 root.editor
                     .editor_state
                     .line_tool
@@ -38,14 +40,18 @@ impl ToolbarHandler {
             crate::toolbar::Event::ToolPanelItemSettingsRequested(item) => match item {
                 crate::toolbar::ToolPanelItem::FillBucket => {
                     // 颜料桶的设置 = 「分音符填充」面板（工具栏侧已确保填充开启）。
-                    root.editor.set_fill_enabled(root.toolbar.fill_enabled);
+                    root.editor
+                        .editor_state
+                        .set_fill_enabled(root.toolbar.fill_enabled);
                     root.open_fill_division_dialog();
                     tracing::info!("Root: 打开分音符填充面板（悬浮条再次点击颜料桶）");
                 }
                 _ => {
                     // 画刷 / 形状等：镜像工具与填充状态；设置下拉的开关由工具栏侧处理。
                     root.editor.set_tool(root.toolbar.current_tool);
-                    root.editor.set_fill_enabled(root.toolbar.fill_enabled);
+                    root.editor
+                        .editor_state
+                        .set_fill_enabled(root.toolbar.fill_enabled);
                     root.editor
                         .editor_state
                         .line_tool
@@ -56,7 +62,7 @@ impl ToolbarHandler {
         }
         // 颜料桶填充模式开关（仅曲线工具激活时可操作，非 Curve 时按钮禁用）
         if let crate::toolbar::Event::FillToggled(enabled) = event {
-            root.editor.set_fill_enabled(*enabled);
+            root.editor.editor_state.set_fill_enabled(*enabled);
             tracing::info!("Root: 颜料桶填充模式切换为 {}", enabled);
         }
         // 形状工具类型切换（矩形/圆/三角）：把工具栏 current_shape 同步到编辑器

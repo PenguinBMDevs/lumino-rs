@@ -4,7 +4,9 @@ use std::path::PathBuf;
 
 use lumino_message::MaterialContextMenuItem;
 
-use crate::right_sidebar::MaterialSource;
+use crate::right_sidebar::{
+    MaterialFileOp, MaterialFileOutcome, MaterialSource, execute_material_file_op,
+};
 use crate::root::Root;
 use lumino_core::storage::config::UiConfig;
 
@@ -133,6 +135,30 @@ fn test_confirm_rename_missing_entry_noop() {
 }
 
 #[test]
+fn test_confirm_rename_queues_without_touching_files() {
+    let dir = make_tmp_dir();
+    let file = dir.join("a.lmmaterial");
+    std::fs::write(&file, b"lmpj").expect("写入临时素材失败");
+
+    let mut root = create_root();
+    root.right_sidebar
+        .materials
+        .entries
+        .push(user_entry(Some(file.clone())));
+    root.right_sidebar.materials.renaming_material = Some((0, "新名称".into()));
+
+    root.confirm_material_rename();
+
+    assert!(file.exists(), "UI 线程不得移动/删除素材文件");
+    let ops = root.take_material_file_ops();
+    assert_eq!(ops.len(), 1);
+    assert!(
+        matches!(&ops[0], MaterialFileOp::Rename { new_name, .. } if new_name == "新名称"),
+        "应排队重命名操作并携带新名称"
+    );
+}
+
+#[test]
 fn test_context_menu_delete_enters_confirm_state() {
     let mut root = create_root();
     root.right_sidebar
@@ -196,8 +222,24 @@ fn test_confirm_delete_removes_file() {
     root.right_sidebar.materials.pending_delete = Some(0);
 
     root.confirm_material_delete(0);
-    assert!(!file.exists(), "素材文件应被删除");
     assert!(root.right_sidebar.materials.pending_delete.is_none());
+
+    // H-D1c2：UI 线程只排队，文件删除由 Runner 执行
+    let ops = root.take_material_file_ops();
+    assert_eq!(ops.len(), 1);
+    let outcome = ops
+        .into_iter()
+        .map(execute_material_file_op)
+        .next()
+        .expect("应有一个删除操作");
+    assert!(matches!(outcome, MaterialFileOutcome::Deleted));
+    assert!(!file.exists(), "素材文件应被删除");
+
+    root.apply_material_file_outcome(outcome);
+    assert!(
+        root.material_requests.scan,
+        "删除成功后应请求重新扫描素材列表"
+    );
 }
 
 #[test]
@@ -213,8 +255,9 @@ fn test_confirm_delete_wrong_index_ignored() {
         .push(user_entry(Some(file.clone())));
     root.right_sidebar.materials.pending_delete = Some(0);
 
-    // 索引不匹配：防御性忽略（不删除）
+    // 索引不匹配：防御性忽略（不排队）
     root.confirm_material_delete(1);
+    assert!(root.material_file_ops.is_empty(), "索引不匹配不应排队删除");
     assert!(file.exists(), "索引不匹配时不应删除文件");
     assert_eq!(root.right_sidebar.materials.pending_delete, Some(0));
 }

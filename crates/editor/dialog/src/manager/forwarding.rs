@@ -2,6 +2,7 @@
 //!
 //! 自 `manager.rs` 拆分而来（零逻辑变更）。
 
+use lumino_ui::host::{update_root, update_root_if_changed};
 use lumino_ui::state::root_state::DialogType;
 
 use super::DialogManager;
@@ -23,7 +24,13 @@ impl DialogManager {
             if dialog.dialog_type == DialogType::Collaboration
                 && let Some(ui) = dialog.ui_mut()
             {
-                ui.set_collaboration_view_state(state, invite_code.clone(), room_name.clone());
+                update_root(ui, |root| {
+                    root.set_collaboration_view_state(
+                        state,
+                        invite_code.clone(),
+                        room_name.clone(),
+                    );
+                });
                 dialog.request_redraw();
             }
         }
@@ -66,7 +73,7 @@ impl DialogManager {
         for dialog in self.dialogs.values_mut() {
             if dialog.dialog_type == DialogType::ProjectSettings
                 && let Some(ui) = dialog.ui_mut()
-                && ui.set_project_settings_note_count(count)
+                && update_root_if_changed(ui, |root| root.set_project_settings_note_count(count))
             {
                 dialog.request_redraw();
             }
@@ -85,13 +92,15 @@ impl DialogManager {
             if dialog.dialog_type == DialogType::VideoExport
                 && let Some(ui) = dialog.ui_mut()
             {
-                ui.update_video_export_progress(
-                    message.clone(),
-                    progress,
-                    total_frames,
-                    render_fps,
-                    elapsed_secs,
-                );
+                update_root(ui, |root| {
+                    root.update_video_export_progress(
+                        message.clone(),
+                        progress,
+                        total_frames,
+                        render_fps,
+                        elapsed_secs,
+                    );
+                });
                 dialog.request_redraw();
             }
         }
@@ -103,7 +112,9 @@ impl DialogManager {
             if dialog.dialog_type == DialogType::VideoExport
                 && let Some(ui) = dialog.ui_mut()
             {
-                ui.update_video_export_preview_frame(data.clone(), w, h);
+                update_root(ui, |root| {
+                    root.update_video_export_preview_frame(data.clone(), w, h)
+                });
                 dialog.request_redraw();
             }
         }
@@ -115,7 +126,7 @@ impl DialogManager {
             if dialog.dialog_type == DialogType::VideoExport
                 && let Some(ui) = dialog.ui_mut()
             {
-                ui.set_video_export_completed(elapsed_secs);
+                update_root(ui, |root| root.set_video_export_completed(elapsed_secs));
                 dialog.request_redraw();
             }
         }
@@ -127,7 +138,7 @@ impl DialogManager {
             if dialog.dialog_type == DialogType::VideoExport
                 && let Some(ui) = dialog.ui_mut()
             {
-                ui.set_video_export_failed(error.clone());
+                update_root(ui, |root| root.set_video_export_failed(error.clone()));
                 dialog.request_redraw();
             }
         }

@@ -14,7 +14,7 @@ impl RunnerInner {
     /// Root 不能创建 OS 窗口；Runner 以主窗口镜像为唯一意图源，每帧对账，
     /// 同时覆盖 `LUMINO_MIXER_OPEN` 调试开关与「用户点 X 关闭窗口」两条路径。
     pub(crate) fn sync_mixer_dialog(&mut self) {
-        let desired = self.window_state.window.ui().mixer_open();
+        let desired = self.window_state.window.ui().root().mixer_open();
         let pending = self
             .window_state
             .dialog_manager
@@ -47,7 +47,7 @@ impl RunnerInner {
             return;
         }
 
-        let Some(snapshot) = self.window_state.window.ui().mixer_dialog_snapshot() else {
+        let Some(snapshot) = self.window_state.window.ui().root().mixer_snapshot() else {
             return;
         };
         let Some(id) = self
@@ -61,7 +61,9 @@ impl RunnerInner {
             return;
         };
         if let Some(ui) = dialog.ui_mut()
-            && ui.set_mixer_dialog_model(snapshot)
+            && lumino_ui::host::update_root_if_changed(ui, |root| {
+                root.set_mixer_dialog_model(snapshot)
+            })
         {
             dialog.request_redraw();
         }
@@ -84,7 +86,7 @@ impl RunnerInner {
             .get_dialog_mut(id)
             .and_then(|dialog| dialog.ui_mut())
         {
-            Some(ui) => ui.take_mixer_dialog_actions(),
+            Some(ui) => ui.root_mut().take_mixer_dialog_actions(),
             None => return,
         };
         if actions.is_empty() {

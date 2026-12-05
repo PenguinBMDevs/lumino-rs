@@ -6,16 +6,22 @@
 //! - `project_settings`: 工程设置对话框数据管理
 //! - `export`: 导出对话框和加载确认对话框管理
 //! - `operations`: 音符变速、批量编辑和自定义精度操作
+//! - `brush_settings`: 画刷「绘制行为」对话框的本地草稿与音轨候选
+//! - `shape_drawer`: 形状抽屉的本地状态与插入工程
+//! - `video_export`: 视频导出对话框的进度/预览/完成/失败
 
 use crate::root::Root;
 
 pub mod autosave_recover;
+pub mod brush_settings;
 pub mod dialog_toggles;
 pub mod export;
 pub mod operations;
 pub mod project_settings;
 pub mod save_confirm;
 pub mod settings;
+pub mod shape_drawer;
+pub mod video_export;
 
 pub use project_settings::{ProjectSettingsDialogData, ProjectSettingsSnapshot};
 
@@ -36,14 +42,6 @@ impl Root {
             .editor_state
             .canvas
             .update_cursor_position(position.map(|p| (p.x, p.y)));
-    }
-
-    /// 更新编辑器 Canvas 偏移量
-    pub fn set_editor_canvas_offset(&mut self, offset: lumino_ui_core::geom::Point) {
-        self.editor
-            .editor_state
-            .canvas
-            .set_offset(offset.x, offset.y);
     }
 
     /// 获取并清空对话框结果

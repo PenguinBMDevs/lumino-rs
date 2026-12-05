@@ -98,6 +98,7 @@ fn sync_editor_interaction_settings(root: &mut Root, old: &SettingsPanel, new: &
             new.compat.domino_clipboard_enabled
         );
         root.editor
+            .editor_state
             .set_domino_clipboard_enabled(new.compat.domino_clipboard_enabled);
     }
 

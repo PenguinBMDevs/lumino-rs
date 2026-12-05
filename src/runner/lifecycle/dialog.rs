@@ -30,8 +30,8 @@ impl RunnerInner {
             let main_ui = self.window_state.window.ui_mut();
             // 历史窗口打开时，拖动松手产生的 pending 移动/复制必须先落盘，
             // 否则面板看不到这一步，用户会误以为移动操作不可撤销。
-            main_ui.flush_history_pending();
-            main_ui.history_view()
+            lumino_ui::host::update_root(main_ui, |root| root.flush_history_pending());
+            main_ui.root().history_view()
         };
         let Some(id) = self
             .window_state
@@ -44,7 +44,9 @@ impl RunnerInner {
             return;
         };
         if let Some(ui) = dialog.ui_mut() {
-            ui.set_history_view(steps, current);
+            lumino_ui::host::update_root_if_changed(ui, |root| {
+                root.set_history_view(steps, current)
+            });
         }
     }
 
@@ -73,7 +75,7 @@ impl RunnerInner {
             && let Some(dialog) = self.window_state.dialog_manager.get_dialog_mut(id)
             && let Some(ui) = dialog.ui_mut()
         {
-            ui.set_shape_drawer_returned(payload);
+            lumino_ui::host::update_root(ui, |root| root.set_shape_drawer_returned(payload));
             return;
         }
 
@@ -109,7 +111,8 @@ impl RunnerInner {
             // 混音台窗口被 X 关闭 / 被 Runner 请求关闭：主窗口镜像同步落回 false，
             // 否则路由栏灯条会一直亮着，下一帧 `sync_mixer_dialog` 还会把它再开回来。
             if dialog_type == Some(DialogType::Mixer) {
-                self.window_state.window.ui_mut().set_mixer_open(false);
+                let ui = self.window_state.window.ui_mut();
+                lumino_ui::host::update_root_if_changed(ui, |root| root.set_mixer_open(false));
                 // 允许用户关掉后立刻再点开：不复位会让 `sync_mixer_dialog` 误以为
                 // 本轮请求已发出而拒绝重建窗口。
                 self.mixer_open_requested = false;
@@ -138,7 +141,8 @@ impl RunnerInner {
             && dialog_type == Some(DialogType::MaterialDelete)
         {
             tracing::debug!("素材删除确认被窗口 X 关闭，视为取消");
-            self.window_state.window.ui_mut().cancel_material_delete();
+            let ui = self.window_state.window.ui_mut();
+            lumino_ui::host::update_root(ui, |root| root.cancel_material_delete());
         }
 
         // 处理对话框返回的结果
@@ -230,10 +234,8 @@ impl RunnerInner {
             DialogResult::MaterialDeleteConfirm { index } => {
                 // DRAW-045：对话框只回传下标；删除文件与列表刷新在主窗口完成。
                 tracing::info!("素材删除确认：删除下标 {index}");
-                self.window_state
-                    .window
-                    .ui_mut()
-                    .apply_material_delete(*index);
+                let ui = self.window_state.window.ui_mut();
+                lumino_ui::host::update_root(ui, |root| root.confirm_material_delete(*index));
             }
             DialogResult::TempoMaxBpm { bpm } => self.apply_tempo_max_bpm_result(bpm),
             DialogResult::Cancel => self.apply_dialog_cancel(dialog_type),
@@ -264,14 +266,16 @@ impl RunnerInner {
                     time_signatures.len()
                 );
                 let main_ui = self.window_state.window.ui_mut();
-                main_ui.apply_project_settings(
-                    title.clone(),
-                    *tempo,
-                    copyright.clone(),
-                    author.clone(),
-                    time_signatures.clone(),
-                    *use10,
-                );
+                lumino_ui::host::update_root(main_ui, |root| {
+                    root.apply_project_settings(
+                        title.clone(),
+                        *tempo,
+                        copyright.clone(),
+                        author.clone(),
+                        time_signatures.clone(),
+                        *use10,
+                    );
+                });
                 // 更新主窗口标题
                 self.window_state
                     .window
@@ -288,10 +292,10 @@ impl RunnerInner {
             DialogResult::PortSoundfonts(map) => {
                 let map = (**map).clone();
                 tracing::info!("应用端口音色库映射（{} 个端口）", map.len());
-                self.window_state
-                    .window
-                    .ui_mut()
-                    .apply_project_port_soundfonts(map.clone());
+                let ui = self.window_state.window.ui_mut();
+                lumino_ui::host::update_root(ui, |root| {
+                    root.set_port_soundfonts(map.clone());
+                });
                 // 实时合成器：空闲立即应用，播放中延后到停播（P2 状态机）。
                 self.midi_state
                     .midi
@@ -324,7 +328,8 @@ impl RunnerInner {
     fn apply_dialog_cancel(&mut self, dialog_type: Option<DialogType>) {
         tracing::info!("对话框: 取消");
         if dialog_type == Some(DialogType::MaterialDelete) {
-            self.window_state.window.ui_mut().cancel_material_delete();
+            let ui = self.window_state.window.ui_mut();
+            lumino_ui::host::update_root(ui, |root| root.cancel_material_delete());
         }
     }
 
@@ -349,7 +354,7 @@ impl RunnerInner {
             && let Some(dialog) = self.window_state.dialog_manager.get_dialog_mut(id)
         {
             if let Some(ui) = dialog.ui_mut() {
-                ui.apply_project_port_soundfonts(map);
+                lumino_ui::host::update_root(ui, |root| root.set_port_soundfonts(map));
             }
             dialog.request_redraw();
         }

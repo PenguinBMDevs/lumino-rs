@@ -18,10 +18,10 @@ impl RunnerInner {
             };
 
         // 应用到编辑器
-        self.window_state
-            .window
-            .ui_mut()
-            .apply_remote_note_operation(&operation);
+        let ui = self.window_state.window.ui_mut();
+        lumino_ui::host::update_root_redraw(ui, |root| {
+            root.apply_remote_note_operation(&operation);
+        });
     }
 
     /// 处理远程工程更新（来自其他用户，如音轨变更）
@@ -49,10 +49,10 @@ impl RunnerInner {
                         .unwrap_or(0) as usize;
                     tracing::info!("协作: 远程添加音轨 - track_index={}", track_idx);
 
-                    self.window_state
-                        .window
-                        .ui_mut()
-                        .add_remote_track(track_idx);
+                    let ui = self.window_state.window.ui_mut();
+                    lumino_ui::host::update_root_redraw(ui, |root| {
+                        root.add_remote_track(track_idx)
+                    });
                     self.window_state.window.window().request_redraw();
                 }
             }

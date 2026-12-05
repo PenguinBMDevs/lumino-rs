@@ -3,16 +3,9 @@
 use super::super::*;
 use wgpu::util::DeviceExt;
 
-/// 在可用 GPU/软件适配器上渲染一帧 Miditrail，并断言输出不为全黑。
-///
-/// 该测试用于验证：键盘与音符实例确实写入离屏纹理，且相机/投影可见。
-#[test]
-fn test_frame_renders_visible_content() {
-    let (device, queue) = crate::test_gpu::shared_device();
-
-    let mut renderer = MiditrailRenderer::new(&device);
-
-    let uniform = MiditrailUniformGpu {
+/// 可见性测试的固定 uniform：320×180、tick=0、Normal 视图。
+fn visibility_uniform() -> MiditrailUniformGpu {
+    MiditrailUniformGpu {
         tick: 0,
         ppq: 480,
         key_count: 128,
@@ -28,8 +21,12 @@ fn test_frame_renders_visible_content() {
         view_mode: MiditrailViewMode::Normal,
         ticks_per_second: 960.0,
         _padding1: 0,
-    };
-    let notes = vec![MiditrailNoteGpu {
+    }
+}
+
+/// 单个红色 C4 长音符（半拍）。
+fn visibility_notes() -> Vec<MiditrailNoteGpu> {
+    vec![MiditrailNoteGpu {
         key: 60,
         start_tick: 0,
         end_tick: 480,
@@ -38,79 +35,41 @@ fn test_frame_renders_visible_content() {
         velocity: 100,
         channel: 0,
         _padding: 0,
-    }];
+    }]
+}
 
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("miditrail_test_encoder"),
-    });
-    renderer.render(&device, &queue, &mut encoder, &uniform, &notes);
+/// 统计 RGBA 里的非黑像素数（任一颜色通道非零即算）。
+fn count_non_black_pixels(rgba: &[u8]) -> usize {
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| pixel[0] != 0 || pixel[1] != 0 || pixel[2] != 0)
+        .count()
+}
 
-    let texture = renderer.output_texture().expect("渲染后应存在输出纹理");
+/// 在可用 GPU/软件适配器上渲染一帧 Miditrail，并断言输出不为全黑。
+///
+/// 该测试用于验证：键盘与音符实例确实写入离屏纹理，且相机/投影可见。
+#[test]
+fn test_frame_renders_visible_content() {
+    let (device, queue) = crate::test_gpu::shared_device();
+    let mut renderer = MiditrailRenderer::new(&device);
+    let uniform = visibility_uniform();
+    let notes = visibility_notes();
 
-    let bytes_per_pixel = 4u32;
-    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let padded_bytes_per_row = (320 * bytes_per_pixel).next_multiple_of(align);
-    let buffer_size = (padded_bytes_per_row * 180) as u64;
-    let staging = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("miditrail_test_staging"),
-        contents: &vec![0u8; buffer_size as usize],
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-    });
-
-    encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &staging,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded_bytes_per_row),
-                rows_per_image: Some(180),
-            },
-        },
-        wgpu::Extent3d {
-            width: 320,
-            height: 180,
-            depth_or_array_layers: 1,
-        },
+    let pixels = render_frame_pixels(
+        &device,
+        &queue,
+        &mut renderer,
+        &uniform,
+        &notes,
+        "miditrail_test_encoder",
     );
-    queue.submit(std::iter::once(encoder.finish()));
 
-    let slice = staging.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |r| {
-        tx.send(r).expect("map_async 回调发送失败");
-    });
-    // 有界等待（禁止 timeout: None 无限阻塞）：超时由 recv_timeout 明确失败
-    let _ = device.poll(wgpu::PollType::Wait {
-        submission_index: None,
-        timeout: Some(std::time::Duration::from_secs(30)),
-    });
-    rx.recv_timeout(std::time::Duration::from_secs(30))
-        .expect("map_async 回调未收到")
-        .expect("map_async 失败");
-
-    let data = slice.get_mapped_range().expect("映射范围应有效");
-    let mut non_black_pixels = 0usize;
-    for row in 0..180 {
-        let row_start = (row * padded_bytes_per_row) as usize;
-        for col in 0..320 {
-            let idx = row_start + (col * 4) as usize;
-            if data[idx] != 0 || data[idx + 1] != 0 || data[idx + 2] != 0 {
-                non_black_pixels += 1;
-            }
-        }
-    }
-    drop(data);
-    staging.unmap();
-
+    let non_black = count_non_black_pixels(&pixels);
     assert!(
-        non_black_pixels > 100,
-        "渲染结果应包含可见像素，但仅 {non_black_pixels} 个非黑像素"
+        non_black > 100,
+        "渲染结果应包含可见像素，但仅 {non_black} 个非黑像素"
     );
 }
 

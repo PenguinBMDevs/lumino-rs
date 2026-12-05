@@ -1,7 +1,7 @@
 //! Root 状态同步方法
 //!
-//! 云存储 UI 状态同步（主窗口 ↔ 对话框）、素材扫描请求、
-//! 编辑器引用获取与非阻塞播放帧拉取。
+//! 云存储 UI 状态同步（主窗口 ↔ 对话框）、编辑器引用获取与非阻塞播放帧拉取。
+//! 素材扫描请求已迁到 `root/material_tasks.rs`（H-D1c）。
 
 use crate::editor;
 use crate::root::Root;
@@ -41,9 +41,17 @@ impl Root {
         self.settings.cloud.alert = other.settings.cloud.alert.clone();
     }
 
-    /// 请求重新扫描素材库（云下载素材后由 runner 调用）
-    pub fn request_material_scan(&mut self) {
-        self.start_material_scan();
+    /// 从主窗口同步 MIDI 设备状态（设置对话框独立 Root 的输入 API 注入）。
+    ///
+    /// 设置窗没有自己的 `MidiManager`：不注入输入 API 就无法枚举设备，页面
+    /// 永远显示「无可用设备」；不复制已扫描列表则主窗刚录过音的设备选择也会丢。
+    /// 只同步设备相关字段，不覆盖对话框内其它正在编辑的设置。
+    pub fn sync_midi_state_from(&mut self, other: &Root) {
+        self.midi.api = other.midi.api.clone();
+        self.settings.midi.devices = other.settings.midi.devices.clone();
+        self.settings.midi.selected_device = other.settings.midi.selected_device;
+        self.settings.midi.winmm_outputs = other.settings.midi.winmm_outputs.clone();
+        self.settings.midi.selected_winmm_output = other.settings.midi.selected_winmm_output;
     }
 
     /// 获取编辑器引用

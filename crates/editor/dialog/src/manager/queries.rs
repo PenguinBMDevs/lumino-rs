@@ -76,7 +76,9 @@ impl DialogManager {
                     | DialogType::CloudNotice
             );
             if relevant && let Some(ui) = dialog.ui_mut() {
-                ui.sync_cloud_snapshot_from(main_ui);
+                lumino_ui::host::update_root(ui, |root| {
+                    root.sync_cloud_snapshot_from(main_ui.root());
+                });
             }
         }
     }

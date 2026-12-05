@@ -43,7 +43,8 @@ impl RunnerInner {
         ) {
             // 历史窗口打开前先落盘 pending 批量移动/复制，避免用户
             // 刚松开拖动时面板看不到这一步。
-            self.window_state.window.ui_mut().flush_history_pending();
+            let ui = self.window_state.window.ui_mut();
+            lumino_ui::host::update_root(ui, |root| root.flush_history_pending());
             self.open_dialog_traced(DialogType::History, "撤销历史");
         }
     }
@@ -67,7 +68,12 @@ impl RunnerInner {
     pub(super) fn on_open_project_settings(&mut self) {
         tracing::info!("请求打开工程设置对话框");
         // 优先使用已保存的项目标题，回退到文件名
-        let saved_title = self.window_state.window.ui().get_project_settings_title();
+        let saved_title = self
+            .window_state
+            .window
+            .ui()
+            .root()
+            .get_project_settings_title();
         let display_title = if saved_title.is_empty() {
             self.midi_state
                 .current_midi_source

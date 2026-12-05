@@ -5,7 +5,6 @@ use std::sync::Arc;
 use lumino_core::{tr, trf};
 
 use crate::editor::note::Note;
-use crate::editor::recording::RecordingState;
 use crate::root::Root;
 use crate::toast::ToastLevel;
 
@@ -224,20 +223,10 @@ impl Root {
     /// **不枚举设备**（返工 #149）：输入设备枚举会创建 midir/WinMM 客户端，
     /// 而 omv2 等环境下 WinMM 接口可能在原生层崩溃（AV——后台线程同样杀进程），
     /// 启动路径必须零触碰。设备枚举只走用户主动路径：设置窗打开 / 获得焦点 /
-    /// 点击「刷新」（`scan_midi_input_devices` 后台枚举 + 轮询回写），以及录制
-    /// 开始时自愈（`start_recording` 内部自带枚举）。
+    /// 点击「刷新」（`request_midi_devices_scan` 置位、Runner 后台枚举后注入），
+    /// 以及录制开始时自愈（`start_recording` 内部自带枚举）。
     pub fn set_midi_api(&mut self, api: Box<dyn lumino_midi_io::Api>) {
         self.midi.api = Some(Arc::from(api));
-    }
-
-    /// 获取录制状态引用
-    pub fn recording_state(&self) -> &RecordingState {
-        &self.recording
-    }
-
-    /// 获取录制状态可变引用
-    pub fn recording_state_mut(&mut self) -> &mut RecordingState {
-        &mut self.recording
     }
 }
 

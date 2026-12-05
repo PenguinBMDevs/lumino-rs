@@ -2,7 +2,7 @@
 
 use winit;
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 
 impl Host {
     pub(super) fn handle_mouse_input_event(
@@ -37,8 +37,7 @@ impl Host {
         {
             self.window_ctx.is_toolbar_resizing = false;
             self.root.toolbar.end_resize();
-            self.ui_dirty = true;
-            self.window_ctx.window.request_redraw();
+            invalidate(self);
         }
 
         // 全局监听鼠标释放事件，结束侧边栏拖拽状态
@@ -47,8 +46,7 @@ impl Host {
             && self.root.sidebar.is_resizing()
         {
             self.root.sidebar.end_resize();
-            self.ui_dirty = true;
-            self.window_ctx.window.request_redraw();
+            invalidate(self);
         }
 
         // 全局监听鼠标释放事件，结束右侧栏拖拽状态
@@ -59,8 +57,7 @@ impl Host {
             && self.root.right_sidebar.is_resizing
         {
             self.root.right_sidebar.end_resize();
-            self.ui_dirty = true;
-            self.window_ctx.window.request_redraw();
+            invalidate(self);
         }
 
         // 全局兜底：画布内按下、画布外释放（力度面板/滚动条/窗口外）时，
@@ -77,6 +74,7 @@ impl Host {
             && self.editor_has_incomplete_pointer_edit()
         {
             self.handle_action(crate::message::EditorAction::Released);
+            // 只置脏：重绘已由 `handle_action` 末尾的 `request_redraw` 安排。
             self.ui_dirty = true;
         }
     }

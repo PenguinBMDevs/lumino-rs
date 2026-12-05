@@ -21,7 +21,7 @@ fn setup_paint_bucket() -> Root {
     let mut root = Root::new_dialog("dark", DialogType::None);
     root.editor.set_tool(Tool::Curve);
     root.toolbar.current_tool = Tool::Curve;
-    root.editor.set_fill_enabled(false);
+    root.editor.editor_state.set_fill_enabled(false);
     // 避开 Conductor 音轨（track 0）的曲线工具拦截，模拟用户在普通音轨上操作
     root.editor.editor_state.data.current_track = 1;
     let mut handler = handlers::ToolbarHandler::new();
@@ -106,7 +106,7 @@ fn test_panel_settings_requested_curve_degrades_without_dialog() {
     let mut root = Root::new_dialog("dark", DialogType::None);
     root.editor.set_tool(Tool::Curve);
     root.toolbar.current_tool = Tool::Curve;
-    root.editor.set_fill_enabled(false);
+    root.editor.editor_state.set_fill_enabled(false);
     root.toolbar.tool_panel_open = true;
 
     root.update(Event::tool_panel_item_settings_requested(

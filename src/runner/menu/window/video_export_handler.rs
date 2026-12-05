@@ -325,7 +325,9 @@ impl RunnerInner {
         let Some(cmd_sender) = cmd_sender else {
             tracing::error!("视频导出失败：渲染线程未启动");
             let main_ui = self.window_state.window.ui_mut();
-            main_ui.set_video_export_failed(tr!("渲染线程未启动").to_string());
+            lumino_ui::host::update_root(main_ui, |root| {
+                root.set_video_export_failed(tr!("渲染线程未启动").to_string());
+            });
             return None;
         };
         Some((cmd_sender, surface_pix_fmt))

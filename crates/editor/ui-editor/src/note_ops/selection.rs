@@ -3,9 +3,7 @@
 //! `selected_bounds` 缓存随选中集合变更增量维护，避免后续
 //! `get_selection_box_bounds()` 走 O(N) 全量扫描。
 
-use lumino_editor_state::SelectionSet;
-
-use super::{Bounds, Editor};
+use super::Editor;
 use crate::Note;
 
 impl Editor {
@@ -58,39 +56,6 @@ impl Editor {
     pub fn selection_clear(&mut self) {
         self.editor_state.interaction.selected_notes.clear();
         self.selection_ui.set_bounds(None);
-    }
-
-    /// 替换选中集合，并重建选择框边界缓存。
-    ///
-    /// 性能优化：直接扫描新集合重建 selected_bounds，避免首次调用
-    /// `get_selection_box_bounds()` 时做 O(N) 兜底扫描。
-    /// 对超大选中集（1600W）的首次调用，将 O(N) 从 `get_selection_box_bounds`
-    /// 和 `selection_box::draw` 各一次合并为一次，消除双重扫描。
-    pub fn selection_assign(&mut self, new_set: SelectionSet) {
-        let data = &self.editor_state.data;
-        let mut bounds = Bounds::default();
-        let track = data.current_track_notes();
-        // 大选中集（≥ 轨道 1/8）：顺序扫描轨道 + 集合命中，避免逐元素随机
-        // `get_note_view` 在百万级选中集下的缓存未命中；小集合仍逐元素扫描
-        // （避免为少量选中全轨扫描）。
-        if !new_set.is_empty() && new_set.len() * 8 > track.len() {
-            for (i, n) in track.iter().enumerate() {
-                if !new_set.contains(&i) {
-                    continue;
-                }
-                let tick = n.start_tick as f32;
-                let length = (n.end_tick - n.start_tick) as f32;
-                bounds.add(tick, tick + length, n.key as u16);
-            }
-        } else {
-            for i in new_set.iter() {
-                if let Some(n) = data.get_note_view(i) {
-                    bounds.add(n.tick, n.tick + n.length, n.key);
-                }
-            }
-        }
-        self.editor_state.interaction.selected_notes = new_set;
-        self.selection_ui.set_bounds(bounds.get());
     }
 
     /// 按参数全等（tick/key/length/velocity/channel）匹配并选中音符

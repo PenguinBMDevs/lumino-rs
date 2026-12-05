@@ -14,7 +14,7 @@
 
 use wgpu;
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 
 // 子模块声明
 pub(crate) mod arrangement_geometry;
@@ -51,9 +51,8 @@ impl Host {
 
         puffin::profile_function!();
 
-        // 后台设备扫描结果 / 录制输入轮询必须在帧准备之前落盘：
-        // 设备列表决定设置页模型，录制 NoteOn 决定本帧音符与播放头位置。
-        self.poll_background_scans();
+        // 录制输入轮询必须在帧准备之前落盘：录制 NoteOn 决定本帧音符与播放头位置。
+        // 设备枚举结果由 Runner 注入（H-D1a），本窗口不再轮询扫描。
         self.poll_recording_input();
         self.maintain_settings_device_scan();
 
@@ -88,8 +87,7 @@ impl Host {
     /// 请求下一帧重绘（原「清除 上一代 UI 缓存」入口；egui 侧无缓存树）。
     #[inline]
     pub(crate) fn clear_cache(&mut self) {
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
+        invalidate(self);
     }
 
     /// 按需离屏渲染钢琴瀑布流面板键盘（真·裸 wgpu）

@@ -296,7 +296,7 @@ fn handle_tool_action(root: &mut Editor, action: EditorAction) {
             }
         }
         EditorAction::TextToolTextChanged(s) => {
-            root.set_text_tool_text(s);
+            root.editor_state.text_tool.set_text(s);
         }
         EditorAction::TextToolConfirm => {
             root.confirm_text_tool();
@@ -305,16 +305,16 @@ fn handle_tool_action(root: &mut Editor, action: EditorAction) {
             root.cancel_text_tool();
         }
         EditorAction::TextToolModeToggle => {
-            root.toggle_text_tool_mode();
+            root.editor_state.text_tool.toggle_mode();
         }
         EditorAction::TextParamsChanged(params) => {
             root.set_text_params(params);
         }
         EditorAction::TextLayoutModeChanged(mode) => {
-            root.set_text_layout_mode(mode);
+            root.editor_state.text_tool.set_layout_mode(mode);
         }
         EditorAction::TextParamsReset => {
-            root.reset_text_params();
+            root.editor_state.text_tool.reset_params();
         }
         _ => {}
     }

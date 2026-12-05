@@ -117,7 +117,7 @@ fn test_thickness_entry_does_not_disturb_tool_state() {
     let mut root = setup_toolbar_open();
     root.editor.set_tool(Tool::Brush);
     root.toolbar.current_tool = Tool::Brush;
-    root.editor.set_fill_enabled(true);
+    root.editor.editor_state.set_fill_enabled(true);
     root.toolbar.fill_enabled = true;
     let offset_before = root.toolbar.tool_panel_offset;
 

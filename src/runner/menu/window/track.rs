@@ -114,7 +114,7 @@ impl RunnerInner {
             Ok((meta, data)) => {
                 let payload = build_payload_from_deleted(meta, data, original_index);
                 let main_ui = self.window_state.window.ui_mut();
-                main_ui.apply_track_restored(payload);
+                lumino_ui::host::update_root(main_ui, |root| root.apply_track_restored(payload));
                 tracing::info!("Runner: 已从缓存恢复音轨 path={}", path.display());
             }
             Err(e) => {
@@ -135,7 +135,9 @@ impl RunnerInner {
         match lumino_project::delete_permanently(&path) {
             Ok(()) => {
                 let main_ui = self.window_state.window.ui_mut();
-                main_ui.apply_track_permanently_deleted(track_id);
+                lumino_ui::host::update_root(main_ui, |root| {
+                    root.apply_track_permanently_deleted(track_id);
+                });
                 tracing::info!(
                     "Runner: 已永久销毁音轨缓存 path={} track_id={}",
                     path.display(),
@@ -220,7 +222,9 @@ impl RunnerInner {
                 if let Some(dialog) = self.window_state.dialog_manager.get_dialog_mut(id)
                     && let Some(ui) = dialog.ui_mut()
                 {
-                    ui.apply_recover_track_entries(entries.clone());
+                    lumino_ui::host::update_root(ui, |root| {
+                        root.apply_recover_track_entries(entries.clone());
+                    });
                     dialog.request_redraw();
                     tracing::debug!(
                         "Runner: 已填充找回删除音轨对话框条目 count={}",

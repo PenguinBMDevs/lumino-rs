@@ -5,7 +5,7 @@ use super::*;
 /// 构造已打开的找回删除音轨对话框（含 2 个缓存条目，默认选中第一个）
 fn setup_recover_track_dialog() -> Root {
     let mut root = create_root();
-    root.set_recover_track_dialog_open(true);
+    root.set_dialog_open(crate::state::root_state::DialogType::RecoverTrack, true);
     root.set_recover_track_dialog_entries(vec![
         crate::state::root_state::RecoverTrackEntry {
             path: "C:\\cache\\a.lmdeltrack".into(),

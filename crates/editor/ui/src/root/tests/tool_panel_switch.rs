@@ -113,7 +113,7 @@ fn test_panel_fill_bucket_from_curve_toggles_fill() {
     let mut root = Root::new_dialog("dark", DialogType::None);
     root.editor.set_tool(Tool::Curve);
     root.toolbar.current_tool = Tool::Curve;
-    root.editor.set_fill_enabled(false);
+    root.editor.editor_state.set_fill_enabled(false);
     let mut handler = handlers::ToolbarHandler::new();
 
     handler.handle(

@@ -3,20 +3,9 @@
 use lumino_core::{tr, trf};
 
 use crate::root::Root;
-use crate::state::root_state::{CollaborationViewState, DialogType};
+use crate::state::root_state::CollaborationViewState;
 
 impl Root {
-    /// 设置协作对话框是否打开
-    pub fn set_collaboration_dialog_open(&mut self, open: bool) {
-        self.state.collaboration_dialog.is_open = open;
-        if open {
-            self.state.dialog_type = DialogType::Collaboration;
-            self.state.collaboration_dialog.view_state = CollaborationViewState::Connect;
-            self.state.collaboration_dialog.connection_status = tr!("未连接").to_string();
-        }
-        tracing::info!("协作对话框状态: {}", open);
-    }
-
     /// 设置协作视图状态
     ///
     /// 返回视图状态是否发生变更（供 runner 决定是否广播），避免无谓的对话框刷新。
@@ -81,16 +70,6 @@ impl Root {
             position.y,
             color_str.into(),
             username.into(),
-        );
-    }
-
-    /// 更新远程音符
-    pub fn update_remote_note(&mut self, user_id: u64, operation: String) {
-        // 这里将来可以解析 JSON 并应用到编辑器
-        tracing::info!(
-            "协作: 处理远端音符更新 - 用户: {}, 操作: {}",
-            user_id,
-            operation
         );
     }
 

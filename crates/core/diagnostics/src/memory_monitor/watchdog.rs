@@ -57,6 +57,10 @@ fn watchdog_get_process_rss(pid: u32) -> u64 {
 
 #[cfg(target_os = "windows")]
 fn watchdog_get_process_rss(pid: u32) -> u64 {
+    // SAFETY: `pid` 是启动时捕获的本进程 PID。句柄判空后才使用；
+    // `PROCESS_MEMORY_COUNTERS` 全零是合法的 POD 初始态（`cb` 随后按结构体大小
+    // 写入）；`GetProcessMemoryInfo` 只按 `cb` 写入该结构体；句柄在所有路径上
+    // 恰好关闭一次，不存在并发别名。
     unsafe {
         let handle = winapi::um::processthreadsapi::OpenProcess(
             winapi::um::winnt::PROCESS_QUERY_INFORMATION | winapi::um::winnt::PROCESS_VM_READ,
@@ -101,6 +105,8 @@ fn watchdog_get_available_memory() -> u64 {
 
 #[cfg(target_os = "windows")]
 fn watchdog_get_available_memory() -> u64 {
+    // SAFETY: `MEMORYSTATUSEX` 全零是合法的 POD 初始态，`dwLength` 按结构体
+    // 实际大小写入——这是 `GlobalMemoryStatusEx` 的前置条件；函数只写该结构体。
     unsafe {
         let mut statex: winapi::um::sysinfoapi::MEMORYSTATUSEX = std::mem::zeroed();
         statex.dwLength = std::mem::size_of::<winapi::um::sysinfoapi::MEMORYSTATUSEX>() as u32;
@@ -117,6 +123,8 @@ fn watchdog_get_available_memory() -> u64 {
 // macOS 也是 unix，但 macOS 上整个看门狗被禁用（无调用者），需显式排除以免 dead-code
 #[cfg(all(unix, not(target_os = "macos")))]
 fn watchdog_force_kill(pid: u32) {
+    // SAFETY: `kill` 对任意 pid 都是安全的 FFI 调用（非法 pid 返回错误码，不解引用
+    // 指针）；这里传本进程 PID 与不可捕获的 SIGKILL，返回码已检查。
     let kill_result = unsafe { libc::kill(pid as i32, libc::SIGKILL) };
     if kill_result != 0 {
         std::process::abort();
@@ -125,6 +133,8 @@ fn watchdog_force_kill(pid: u32) {
 
 #[cfg(windows)]
 fn watchdog_force_kill(pid: u32) {
+    // SAFETY: `pid` 为本进程；句柄判空后才调用 `TerminateProcess`；句柄在所有
+    // 路径上关闭（判空前 abort，不泄漏）。
     unsafe {
         let handle = winapi::um::processthreadsapi::OpenProcess(
             winapi::um::winnt::PROCESS_TERMINATE,
