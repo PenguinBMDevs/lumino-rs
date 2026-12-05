@@ -221,30 +221,115 @@ mod imp {
     }
 }
 
-// ── Android 占位实现 ─────────────────────────────────────────
+// ── Android：系统文件管理器（SAF）──────────────────────────────
 //
-// 不静默失败：每次都记 warn，方便在 logcat 里直接看出「这个功能还没接」，
-// 而不是让用户以为是权限/路径问题。
+// 目标：文件选择走 Android 原生界面，同时保持 `PathBuf` 语义，让现有
+// `std::fs` / Ctrl+S / 音色库扫描不改一行。做法：
+// 1. `MainActivity` 申请 `MANAGE_EXTERNAL_STORAGE`（所有文件访问）；
+// 2. `FilePicker.pick` 在 Rust native 线程阻塞等待 SAF 结果；
+// 3. `FilePicker` 把 `content://` 解析成 `/storage/emulated/0/...` 真实路径。
+//
+// 未授权 / 用户取消 / URI 来自第三方云盘时返回 `None`（按取消处理），
+// 并在 logcat 留下明确原因，避免静默失败。
 
 #[cfg(target_os = "android")]
 mod imp {
     use std::path::PathBuf;
 
+    use jni::objects::{JObject, JString, JValue};
+    use jni::{JavaVM, jni_sig, jni_str};
+
     use super::{FileDialog, MessageDialog, MessageDialogResult};
 
+    /// Java 侧系统文件管理器桥（`android/app/src/main/java/dev/penguinbm/lumino/FilePicker.java`）。
+    const MODE_OPEN: i32 = 0;
+    const MODE_SAVE: i32 = 1;
+    const MODE_DIR: i32 = 2;
+
     pub(super) fn pick_file(dialog: &FileDialog) -> Option<PathBuf> {
-        warn_unsupported("选择文件", dialog.title.as_deref());
-        None
+        pick(dialog, MODE_OPEN)
     }
 
     pub(super) fn save_file(dialog: &FileDialog) -> Option<PathBuf> {
-        warn_unsupported("选择保存路径", dialog.title.as_deref());
-        None
+        pick(dialog, MODE_SAVE)
     }
 
     pub(super) fn pick_folder(dialog: &FileDialog) -> Option<PathBuf> {
-        warn_unsupported("选择目录", dialog.title.as_deref());
-        None
+        pick(dialog, MODE_DIR)
+    }
+
+    fn pick(dialog: &FileDialog, mode: i32) -> Option<PathBuf> {
+        let mime = dialog
+            .filters
+            .first()
+            .and_then(|(_, extensions)| extensions.first())
+            .map(|extension| mime_for(extension))
+            .unwrap_or("*/*");
+        let suggested = dialog.file_name.clone().unwrap_or_default();
+        tracing::debug!("Android 文件选择器: mode={mode} mime={mime} 建议名={suggested:?}");
+
+        let context = ndk_context::android_context();
+        // SAFETY: `android-activity` 启动时把 JavaVM 与 Activity 写入 ndk-context，
+        // 二者生命周期覆盖整个进程；本函数在 native 线程调用，指针有效。
+        let vm = unsafe { JavaVM::from_raw(context.vm().cast()) };
+        // `ndk-context` 的 context 是 Application；SAF 必须用 `android_main` 注入的 Activity。
+        let Some(activity_ptr) = crate::android_activity() else {
+            tracing::warn!("Android 文件选择器不可用：Activity 尚未注册");
+            return None;
+        };
+        let result = vm.attach_current_thread(
+            |env| -> std::result::Result<Option<PathBuf>, jni::errors::Error> {
+                let activity = unsafe { JObject::from_raw(env, activity_ptr.cast()) };
+                let mime = env.new_string(mime)?;
+                let suggested = env.new_string(&suggested)?;
+                // 走 MainActivity 的实例方法：native 线程 `FindClass` 找不到 app 类，
+                // 实例方法按运行时类解析，绕开 PathClassLoader 的类加载器问题。
+                let result = env.call_method(
+                    &activity,
+                    jni_str!("pickFile"),
+                    jni_sig!("(Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;"),
+                    &[
+                        JValue::Object(&mime),
+                        JValue::Object(&suggested),
+                        JValue::Int(mode),
+                    ],
+                )?;
+                let value = result.l()?;
+                if value.is_null() {
+                    return Ok(None);
+                }
+                let value = unsafe { JString::from_raw(env, value.into_raw().cast()) };
+                let path = value.try_to_string(env)?;
+                Ok((!path.is_empty()).then(|| PathBuf::from(path)))
+            },
+        );
+        match result {
+            Ok(path) => {
+                tracing::info!("Android 文件选择器返回: {path:?}");
+                path
+            }
+            Err(error) => {
+                tracing::warn!("Android 文件选择器调用失败: {error}");
+                None
+            }
+        }
+    }
+
+    /// 扩展名 → MIME，供系统文件管理器做过滤。
+    fn mime_for(extension: &str) -> &'static str {
+        match extension.to_ascii_lowercase().as_str() {
+            "mid" | "midi" => "audio/midi",
+            "wav" => "audio/wav",
+            "mp3" => "audio/mpeg",
+            "ogg" => "audio/ogg",
+            "flac" => "audio/flac",
+            "mp4" => "video/mp4",
+            "mkv" => "video/x-matroska",
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "json" | "lum" => "application/json",
+            _ => "*/*",
+        }
     }
 
     pub(super) fn show_message(dialog: &MessageDialog) -> MessageDialogResult {
@@ -256,13 +341,5 @@ mod imp {
         // 一律返回「确定」：对「警告后继续」「信息提示」是安全默认；
         // 对 OkCancel 型确认（如设备门控）Android 侧本来就走不到该分支。
         MessageDialogResult::Ok
-    }
-
-    fn warn_unsupported(action: &str, title: Option<&str>) {
-        tracing::warn!(
-            "平台能力未接入（Android）：{action}（标题「{}」）→ 按「用户取消」处理。\
-             待 L3/L4 接 Storage Access Framework。",
-            title.unwrap_or("<无标题>")
-        );
     }
 }

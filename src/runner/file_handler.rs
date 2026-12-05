@@ -58,7 +58,9 @@ impl FileHandler {
         &self,
         selected_event: fn(PathBuf) -> lumino_ui::event::menu::file::Event,
     ) {
+        tracing::debug!("pick_file_async: 尝试获取对话框闸门");
         let Some(guard) = self.try_acquire_dialog() else {
+            tracing::warn!("pick_file_async: 已有文件对话框未关闭，忽略本次请求");
             return;
         };
         let dialog = self.dialog();

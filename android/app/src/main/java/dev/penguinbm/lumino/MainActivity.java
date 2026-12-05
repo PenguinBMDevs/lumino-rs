@@ -3,6 +3,7 @@ package dev.penguinbm.lumino;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Build;
 import android.util.Log;
 import android.view.View;
@@ -42,7 +43,17 @@ public class MainActivity extends GameActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        // 从「所有文件访问」设置页返回时唤醒 FilePicker 的权限等待。
+        FilePicker.onResume();
         hideSystemUI();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        // 系统文件管理器（SAF）的结果先交给 FilePicker；未消费再回退父类。
+        if (!FilePicker.onActivityResult(this, requestCode, resultCode, data)) {
+            super.onActivityResult(requestCode, resultCode, data);
+        }
     }
 
     private void hideSystemUI() {
@@ -100,5 +111,15 @@ public class MainActivity extends GameActivity {
         if (manager != null) {
             manager.setPrimaryClip(ClipData.newPlainText("Lumino", value));
         }
+    }
+
+    /**
+     * JNI：系统文件管理器入口。
+     *
+     * <p>必须是实例方法：Rust 在 native 线程上通过 `FindClass` 找不到 app 类
+     * （系统类加载器不包含 PathClassLoader），`call_method` 按运行时类解析则不受影响。
+     */
+    public String pickFile(String mime, String suggestedName, int mode) {
+        return FilePicker.pick(this, mime, suggestedName, mode);
     }
 }

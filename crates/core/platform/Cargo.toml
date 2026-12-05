@@ -11,7 +11,6 @@ description = "Lumino 平台能力门面：文件对话框 / 消息框 / 剪贴�
 workspace = true
 
 [dependencies]
-tracing = { workspace = true }
 thiserror = { workspace = true }
 
 # 桌面实现依赖 rfd / arboard。它们都没有 Android 后端（rfd 的 backend 模块与 arboard
@@ -20,3 +19,10 @@ thiserror = { workspace = true }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rfd = { workspace = true }
 arboard = { workspace = true }
+
+# Android：文件对话框走系统文件管理器（SAF）+ ndk-context 提供的 JavaVM/Activity。
+# `jni` 版本与 `android-activity 0.6.1` 保持一致，避免重复编译两套 JNI 绑定。
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
+ndk-context = "0.1"
+tracing = { workspace = true }

@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- 「所有文件访问」：文件选择器返回真实路径后，存储层 / Ctrl+S 直接走 std::fs。
+         Android 11+ 需要用户在系统设置里手动授予；侧载包可用，商店上架需单独申报。 -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- Android 10 及以下的旧存储模型。 -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+
     <!-- 探针不联网；正式版加 INTERNET 时在此声明。 -->
     <application
         android:allowBackup="false"
@@ -11,6 +22,7 @@
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|locale|keyboardHidden|density|smallestScreenSize|uiMode"
+            android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="stateVisible|adjustResize"
             android:exported="true">
 

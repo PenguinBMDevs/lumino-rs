@@ -261,6 +261,10 @@ pub fn android_main(app: PlatformApp) {
     // 下面「数据目录」这类启动诊断全部丢失。`run()` 之后还会调用一次，init 幂等。
     logging::init();
 
+    // 文件选择器（SAF）必须由 Activity 发起：`ndk-context` 存的是 Application，
+    // 这里把 `AndroidApp` 的 Activity 全局引用交给 `lumino-platform`。
+    lumino_platform::set_android_activity(app.activity_as_ptr());
+
     // android-activity 在 Activity 被系统销毁并重建时，会**再次**调用 `android_main`。
     // 而 winit 的 `EventLoop` 每进程只能创建一个（`EventLoopError::RecreationAttempt`），
     // 第二次调用一旦 `return`，胶水就会 `finishAndRemoveTask()` —— 用户看到的现象是
