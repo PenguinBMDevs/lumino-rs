@@ -25,11 +25,11 @@ impl Root {
         if !open {
             return;
         }
-        // 打开副作用：设置页立刻发起设备扫描；找回音轨清空上次选中项。
+        // 打开副作用：设置页立刻置设备枚举请求位；找回音轨清空上次选中项。
         match ty {
             DialogType::Settings => {
-                self.scan_winmm_outputs();
-                self.scan_midi_input_devices();
+                self.request_winmm_outputs_scan();
+                self.request_midi_devices_scan();
             }
             DialogType::RecoverTrack => self.state.recover_track_dialog.selected_index = None,
             _ => {}

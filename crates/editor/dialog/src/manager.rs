@@ -19,6 +19,7 @@ use crate::window::DialogWindow;
 mod cancel;
 mod forwarding;
 mod lifecycle;
+mod midi_devices;
 mod queries;
 mod reconnect;
 

@@ -21,6 +21,7 @@ pub use lumino_midi_loader::ParsedMidi;
 
 mod collab;
 mod crash_log;
+mod device_scan;
 mod lgs_reconnect;
 mod pending_close;
 mod persist;
@@ -110,6 +111,8 @@ pub(crate) struct WindowState {
 /// MIDI 相关状态
 pub(crate) struct MidiState {
     pub(crate) midi: MidiManager,
+    /// 设备枚举的请求-注入服务（H-D1a：Root 只置请求位，枚举在本服务执行）
+    pub(crate) device_scan: crate::runner::device_scan::DeviceScanService,
     pub(crate) current_midi: Option<Arc<ParsedMidi>>,
     pub(crate) current_midi_source: Option<std::path::PathBuf>,
     pub(crate) midi_handler: MidiHandler,
@@ -325,6 +328,7 @@ impl Runner {
 
         let midi_state = MidiState {
             midi,
+            device_scan: crate::runner::device_scan::DeviceScanService::default(),
             current_midi: None,
             current_midi_source: None,
             midi_handler,

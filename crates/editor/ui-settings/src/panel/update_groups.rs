@@ -224,7 +224,7 @@ impl SettingsPanel {
                 tracing::debug!("设置: MIDI 输入设备选择为 #{}", id);
             }
             Event::ScanMidiDevices => {
-                // 实际扫描由 editor/ui 的 Root::scan_midi_input_devices 执行并写回设置面板
+                // 实际枚举由 Runner 执行并注入设置面板（H-D1a：Root 只置请求位）
                 tracing::debug!("设置: 收到 MIDI 输入设备扫描请求");
             }
             Event::WinmmOutputSelected(id) => {
@@ -232,7 +232,7 @@ impl SettingsPanel {
                 tracing::debug!("设置: WinMM 输出设备(播表)选择为 #{}", id);
             }
             Event::ScanWinmmOutputs => {
-                // 实际扫描由 editor/ui 的 Root::scan_winmm_outputs 执行并写回设置面板
+                // 实际枚举由 Runner 执行并注入设置面板（H-D1a：Root 只置请求位）
                 tracing::debug!("设置: 收到 WinMM 播表扫描请求");
             }
             Event::AudioOutputSelected(name) => {

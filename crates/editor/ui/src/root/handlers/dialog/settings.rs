@@ -15,9 +15,9 @@ impl DialogHandler {
         match action {
             SettingsDialogAction::OpenDialog => {
                 root.state.dialog_type = crate::state::root_state::DialogType::Settings;
-                // 打开设置面板时自动扫描播表（输出设备）：后端守卫与后台化
-                // 均在 `scan_winmm_outputs` 内部处理（#149），调用侧不再重复判断。
-                root.scan_winmm_outputs();
+                // 打开设置面板时请求播表（输出设备）枚举：后端守卫与在途去重
+                // 均在 `request_winmm_outputs_scan` 内部处理，扫描由 Runner 后台执行。
+                root.request_winmm_outputs_scan();
             }
             SettingsDialogAction::CloseDialog => {
                 // 返回设置结果，将设置同步到主窗口

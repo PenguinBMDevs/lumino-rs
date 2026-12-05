@@ -51,9 +51,8 @@ impl Host {
 
         puffin::profile_function!();
 
-        // 后台设备扫描结果 / 录制输入轮询必须在帧准备之前落盘：
-        // 设备列表决定设置页模型，录制 NoteOn 决定本帧音符与播放头位置。
-        self.poll_background_scans();
+        // 录制输入轮询必须在帧准备之前落盘：录制 NoteOn 决定本帧音符与播放头位置。
+        // 设备枚举结果由 Runner 注入（H-D1a），本窗口不再轮询扫描。
         self.poll_recording_input();
         self.maintain_settings_device_scan();
 

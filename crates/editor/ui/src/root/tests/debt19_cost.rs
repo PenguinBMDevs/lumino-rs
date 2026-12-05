@@ -52,19 +52,18 @@ fn debt19_cost_baseline() {
         started.elapsed() / ITERS
     );
 
-    // ② route_message 的 7 个 poll（空闲工程：应全部早退）
+    // ② route_message 的 5 个 poll（空闲工程：应全部早退）
+    //    设备枚举已移交 Runner（H-D1a），不再出现在 UI 轮询里。
     let started = Instant::now();
     for _ in 0..ITERS {
         root.poll_midi_input();
         root.poll_pending_i2m();
         root.poll_material_scan();
         root.poll_material_import();
-        root.poll_winmm_scan();
-        root.poll_midi_devices_scan();
         root.poll_path_dialogs();
     }
     println!(
-        "[DEBT-19] route_message 的 7 个 poll：{:?}/轮（空闲）",
+        "[DEBT-19] route_message 的 5 个 poll：{:?}/轮（空闲）",
         started.elapsed() / ITERS
     );
 

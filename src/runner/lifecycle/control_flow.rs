@@ -49,6 +49,8 @@ impl RunnerInner {
             // 未启用时 `autosave_next` 为 None，不产生任何额外唤醒。
             self.autosave_next,
             self.startup_prompt_at,
+            // MIDI 设备枚举在飞：50ms 轮询一次结果（替代迁移前 Host 的定时重绘）。
+            self.midi_state.device_scan.next_wake(now),
         ]);
 
         event_loop.set_control_flow(control_flow_for_wake(next_wake));
@@ -59,7 +61,9 @@ impl RunnerInner {
 ///
 /// `Instant::min` 与比较顺序无关，故数组顺序只影响求值时机、不影响结果；
 /// 抽成纯函数以便覆盖空/单/乱序/相同/已过期五种边界。
-fn earliest_deadline(candidates: [Option<std::time::Instant>; 5]) -> Option<std::time::Instant> {
+fn earliest_deadline<const N: usize>(
+    candidates: [Option<std::time::Instant>; N],
+) -> Option<std::time::Instant> {
     candidates.into_iter().flatten().min()
 }
 
@@ -115,6 +119,24 @@ mod tests {
         assert_eq!(
             earliest_deadline([None, None, None, Some(past), None]),
             Some(past)
+        );
+    }
+
+    #[test]
+    fn six_candidates_pick_earliest() {
+        let base = Instant::now();
+        let earliest = base + Duration::from_millis(5);
+        let later = base + Duration::from_millis(60);
+        assert_eq!(
+            earliest_deadline([
+                Some(later),
+                None,
+                Some(later),
+                Some(earliest),
+                None,
+                Some(later)
+            ]),
+            Some(earliest)
         );
     }
 

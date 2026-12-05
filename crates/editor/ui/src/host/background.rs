@@ -1,25 +1,34 @@
-//! 用户主动触发的后台任务轮询（设备扫描 / 录制输入）。
+//! 后台设备扫描的请求触发与结果注入（H-D1a）。
 //!
-//! 这些任务的结果不会产生窗口事件，而事件循环是 `ControlFlow::Wait`：
-//! 不在这里安排定时重绘，扫描完成和 MIDI 输入都会停在「状态已变、画面没变」。
+//! 枚举本身由 Runner 的后台线程执行：`Root` 只置请求位，Runner 每帧读取主窗与
+//! 所有对话框的请求，完成后调用 [`Host::apply_midi_devices`] /
+//! [`Host::apply_winmm_outputs`] 注入本窗口。这里只剩「什么时候请求」与
+//! 「结果写回后是否重绘」，不再持有线程与 `Receiver`。
+//!
+//! 事件循环是 `ControlFlow::Wait`：不安排定时重绘，扫描完成和 MIDI 输入都会停在
+//! 「状态已变、画面没变」。结果注入由 Runner 的 `request_redraw` 唤醒，本文件只保留
+//! 录制输入的轮询与设置页热插拔节流。
 
 use std::time::{Duration, Instant};
 
 use super::{Host, invalidate};
 
 impl Host {
-    /// 轮询用户主动触发的后台设备扫描。
+    /// 注入 MIDI 输入设备枚举结果（Runner 扫描完成后调用）。
     ///
-    /// 结果写回时置脏并请求重绘；扫描在途时安排短延迟重绘继续驱动轮询
-    /// （`ControlFlow::Wait` 下没有鼠标事件就永远不会再进 `route_message`）。
-    pub(super) fn poll_background_scans(&mut self) {
-        let winmm_changed = self.root.poll_winmm_scan();
-        let midi_changed = self.root.poll_midi_devices_scan();
-        if winmm_changed || midi_changed {
+    /// 写入本窗口 `Root` 的设备快照；值变化才置脏并请求重绘。
+    pub fn apply_midi_devices(&mut self, devices: Vec<(u32, String)>) {
+        if self.root.apply_midi_devices(devices) {
             invalidate(self);
         }
-        if self.root.pending_winmm_scan.is_some() || self.root.pending_midi_devices_scan.is_some() {
-            self.schedule_redraw_at(Instant::now() + Duration::from_millis(50));
+    }
+
+    /// 注入 WinMM 播表（输出设备）枚举结果（Runner 扫描完成后调用）。
+    ///
+    /// 写入本窗口 `Root` 的播表快照；值变化才置脏并请求重绘。
+    pub fn apply_winmm_outputs(&mut self, list: Vec<(u32, String)>) {
+        if self.root.apply_winmm_outputs(list) {
+            invalidate(self);
         }
     }
 
@@ -36,8 +45,9 @@ impl Host {
 
     /// 设置窗音频页的热插拔自动刷新（3 秒节流，仅设置窗口生效）。
     ///
-    /// 用户插拔 MIDI 键盘不会产生窗口事件；这里在音频页可见期间周期扫描，
-    /// 让「无可用设备」自动变成新设备。扫描仍在后台线程，且只在该页可见时运行。
+    /// 用户插拔 MIDI 键盘不会产生窗口事件；这里在音频页可见期间周期发起枚举请求，
+    /// 让「无可用设备」自动变成新设备。枚举由 Runner 在后台线程执行，本函数只置位；
+    /// 只在该页可见时运行。
     pub(super) fn maintain_settings_device_scan(&mut self) {
         if self.root.state.dialog_type != crate::state::root_state::DialogType::Settings
             || self.root.settings.selected_menu_index != crate::settings::MENU_INDEX_AUDIO
@@ -47,7 +57,7 @@ impl Host {
         }
         const INTERVAL: Duration = Duration::from_secs(3);
         let now = Instant::now();
-        if self.root.pending_midi_devices_scan.is_some() {
+        if self.root.midi_scan_requests().inputs {
             self.last_midi_devices_scan = Some(now);
             self.schedule_redraw_at(now + Duration::from_millis(50));
             return;
@@ -57,7 +67,7 @@ impl Host {
             .is_none_or(|last| now.duration_since(last) >= INTERVAL);
         if due {
             self.last_midi_devices_scan = Some(now);
-            self.root.scan_midi_input_devices();
+            self.root.request_midi_devices_scan();
             self.schedule_redraw_at(now + Duration::from_millis(100));
         } else if let Some(last) = self.last_midi_devices_scan {
             self.schedule_redraw_at(last + INTERVAL);
