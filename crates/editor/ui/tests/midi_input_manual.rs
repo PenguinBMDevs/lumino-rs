@@ -185,15 +185,10 @@ fn monitor_messages(
     (total_messages, note_on_count, note_off_count)
 }
 
-/// 主测试流程
-fn run_manual_test() {
-    println!("\n{}", "═".repeat(60));
-    println!("  Lumino MIDI 输入手动测试");
-    println!("{}", "═".repeat(60));
-
-    // 步骤 1：创建 MIDI API
+/// 初始化 System MIDI API；失败直接退出（手动测试脚本）。
+fn init_system_api() -> Box<dyn lumino_midi_io::SynthControl> {
     info!("步骤 1/5: 初始化 MIDI API...");
-    let api = match lumino_midi_io::new_api(&lumino_midi_io::ApiKind::System) {
+    match lumino_midi_io::new_api(&lumino_midi_io::ApiKind::System) {
         Ok(api) => {
             success!("System MIDI API 初始化成功");
             api
@@ -202,11 +197,13 @@ fn run_manual_test() {
             error!("System MIDI API 初始化失败: {:?}", e);
             std::process::exit(1);
         }
-    };
+    }
+}
 
-    // 步骤 2：枚举输入设备
+/// 枚举输入设备；一个都没有时退出并提示创建虚拟端口。
+fn enumerate_inputs(api: &dyn lumino_midi_io::SynthControl) -> Vec<lumino_midi_io::InputInfo> {
     info!("步骤 2/5: 枚举 MIDI 输入设备...");
-    let inputs = match api.inputs() {
+    match api.inputs() {
         Ok(devices) => {
             if devices.is_empty() {
                 error!("未找到任何 MIDI 输入设备");
@@ -223,9 +220,11 @@ fn run_manual_test() {
             error!("获取输入设备列表失败: {:?}", e);
             std::process::exit(1);
         }
-    };
+    }
+}
 
-    // 步骤 3：选择设备
+/// 选择设备：只有一个时自动选，否则读一行编号（越界回落到最后一个）。
+fn choose_device(inputs: &[lumino_midi_io::InputInfo]) -> &lumino_midi_io::InputInfo {
     info!("步骤 3/5: 选择输入设备...");
     let device = if inputs.len() == 1 {
         info!("只有一个设备，自动选择: {}", inputs[0].name);
@@ -239,14 +238,19 @@ fn run_manual_test() {
         &inputs[idx.min(inputs.len() - 1)]
     };
     success!("已选择设备: {} (ID: {})", device.name, device.id);
+    device
+}
 
-    // 步骤 4：打开输入连接
+/// 打开输入连接，并把收到的字节追加到共享缓冲。
+fn open_input_buffer(
+    api: &dyn lumino_midi_io::SynthControl,
+    device_id: u32,
+    buffer: &Arc<Mutex<Vec<Vec<u8>>>>,
+) -> Box<dyn lumino_midi_io::InputConnection> {
     info!("步骤 4/5: 打开 MIDI 输入连接...");
-    let buffer: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::new()));
-    let buffer_clone = Arc::clone(&buffer);
-
-    let conn = match api.open_input(
-        device.id,
+    let buffer_clone = Arc::clone(buffer);
+    match api.open_input(
+        device_id,
         Box::new(move |_timestamp: u64, data: &[u8]| {
             if let Ok(mut buf) = buffer_clone.lock() {
                 buf.push(data.to_vec());
@@ -261,7 +265,20 @@ fn run_manual_test() {
             error!("打开输入连接失败: {:?}", e);
             std::process::exit(1);
         }
-    };
+    }
+}
+
+/// 主测试流程
+fn run_manual_test() {
+    println!("\n{}", "═".repeat(60));
+    println!("  Lumino MIDI 输入手动测试");
+    println!("{}", "═".repeat(60));
+
+    let api = init_system_api();
+    let inputs = enumerate_inputs(api.as_ref());
+    let device = choose_device(&inputs);
+    let buffer: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::new()));
+    let conn = open_input_buffer(api.as_ref(), device.id, &buffer);
 
     // 步骤 5：监听并显示 MIDI 消息
     println!("\n{}", "─".repeat(60));
@@ -275,7 +292,6 @@ fn run_manual_test() {
     // 使用非阻塞方式读取用户输入
     let running = Arc::new(Mutex::new(true));
     let running_clone = Arc::clone(&running);
-
     std::thread::spawn(move || {
         let mut input = String::new();
         io::stdin().read_line(&mut input).ok();
