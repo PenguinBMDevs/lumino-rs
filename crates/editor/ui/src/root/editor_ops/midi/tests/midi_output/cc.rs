@@ -6,13 +6,14 @@
 use crate::editor::note::Note;
 use crate::message::Message;
 use crate::root::Root;
-use crate::root::editor_ops::midi::tests::common::{MockOutput, create_root};
+use crate::root::editor_ops::midi::tests::common::{MockOutput, create_root, wait_until};
 use crate::toolbar;
 use lumino_note_core::automation::{
     AutomationEvent, AutomationLane, AutomationTarget, SegmentShape,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 /// 模拟输出里四个计数器（播放线程写入，测试线程读取）。
 struct OutputCounters {
@@ -22,9 +23,11 @@ struct OutputCounters {
     note_off: Arc<AtomicU32>,
 }
 
-/// 装一个带全量计数器的模拟输出，开始播放并跑 200 帧。
-fn play_and_collect(root: &mut Root) -> OutputCounters {
-    const FRAMES: usize = 200;
+/// 装一个带全量计数器的模拟输出，起播后按 `ready` 条件有界等待。
+fn play_and_collect(
+    root: &mut Root,
+    mut ready: impl FnMut(&OutputCounters) -> bool,
+) -> OutputCounters {
     let counters = OutputCounters {
         cc: Arc::new(AtomicU32::new(0)),
         pb: Arc::new(AtomicU32::new(0)),
@@ -42,11 +45,24 @@ fn play_and_collect(root: &mut Root) -> OutputCounters {
     root.update(Message::Toolbar(toolbar::Event::Play));
     assert!(root.playback.manager.is_some());
 
-    // 等待引擎处理（模拟多帧播放）
-    for _ in 0..FRAMES {
-        root.update_playback();
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+    // 起播命令屏障：确认输出安装与 Play 已被引擎线程处理。
+    assert!(
+        root.playback
+            .manager
+            .as_mut()
+            .is_some_and(|manager| manager.flush_commands()),
+        "播放线程应在超时内处理完起播命令"
+    );
+    assert!(
+        wait_until(Duration::from_secs(2), || {
+            root.update_playback();
+            ready(&counters)
+        }),
+        "输出计数器就绪条件应在 2 秒内满足（cc={}, pb={}, note_on={}）",
+        counters.cc.load(Ordering::Relaxed),
+        counters.pb.load(Ordering::Relaxed),
+        counters.note_on.load(Ordering::Relaxed)
+    );
     counters
 }
 
@@ -153,7 +169,10 @@ fn document_with_cc_events() -> lumino_midi_loader::MidiDocument {
 fn test_cc_events_reach_midi_output() {
     let mut root = prepare_root_with_note();
     insert_cc_and_pb_lanes(&mut root);
-    let counters = play_and_collect(&mut root);
+    // 就绪条件与最终断言一致：CC 与 PitchBend 都至少到达一次。
+    let counters = play_and_collect(&mut root, |counters| {
+        counters.cc.load(Ordering::Relaxed) >= 1 && counters.pb.load(Ordering::Relaxed) >= 1
+    });
 
     let actual_cc = counters.cc.load(Ordering::Relaxed);
     let actual_pb = counters.pb.load(Ordering::Relaxed);
@@ -207,7 +226,10 @@ fn test_cc_via_set_midi_document() {
     let mut root = create_root();
     load_document_and_assert_lanes(&mut root);
 
-    let counters = play_and_collect(&mut root);
+    // 就绪条件与最终断言一致：音符与 CC 都至少到达一次。
+    let counters = play_and_collect(&mut root, |counters| {
+        counters.note_on.load(Ordering::Relaxed) >= 1 && counters.cc.load(Ordering::Relaxed) >= 1
+    });
     let actual_cc = counters.cc.load(Ordering::Relaxed);
     let actual_note_on = counters.note_on.load(Ordering::Relaxed);
     tracing::info!(

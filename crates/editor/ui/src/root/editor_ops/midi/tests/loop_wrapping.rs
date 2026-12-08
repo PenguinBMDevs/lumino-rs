@@ -1,19 +1,19 @@
 use crate::editor::Editor;
 use crate::playback::PlaybackManager;
+use crate::root::editor_ops::midi::tests::common::wait_until;
 use lumino_core::storage::config::{AutoScrollConfig, AutoScrollMode};
 use std::time::{Duration, Instant};
 
-fn wait_for_engine_start(manager: &PlaybackManager) {
-    let deadline = Instant::now() + Duration::from_millis(200);
+/// 有界等待引擎起播：tick 相对上次采样前进即视为启动完成。
+fn wait_for_engine_start(manager: &PlaybackManager) -> bool {
     let mut tick_before = manager.current_tick();
-    while Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
+    wait_until(Duration::from_millis(200), || {
+        // 1ms 只是轮询节拍，不是固定等待；tick 一前进就立即返回。
         let tick_now = manager.current_tick();
-        if tick_now > tick_before {
-            break;
-        }
+        let advanced = tick_now > tick_before;
         tick_before = tick_now;
-    }
+        advanced
+    })
 }
 
 /// 测试循环回绕全链路：引擎回绕 → playback_position → auto_scroll → 指示线位置
@@ -32,7 +32,11 @@ fn test_loop_wrapping_full_pipeline_position_verification() {
     manager.set_loop_range(100.0, 500.0);
 
     manager.play();
-    wait_for_engine_start(&manager);
+    assert!(
+        wait_for_engine_start(&manager),
+        "引擎 tick 前进的条件应在 200ms 内满足，实际 tick={}",
+        manager.current_tick()
+    );
 
     let tick_running = manager.current_tick();
     eprintln!("[DEBUG] tick after engine started: {:.1}", tick_running);
@@ -45,6 +49,7 @@ fn test_loop_wrapping_full_pipeline_position_verification() {
     // seek 到循环终点之后（600 > 500），触发回绕
     manager.seek(600.0);
 
+    // 截止时间 + 回绕条件的有界轮询，5ms 只是轮询节拍，不是固定等待。
     let deadline = Instant::now() + Duration::from_millis(200);
     let mut wrapped_tick = manager.current_tick();
     while Instant::now() < deadline {
@@ -228,11 +233,16 @@ fn test_loop_synced_to_new_playback_manager() {
     }
 
     manager.play();
-    wait_for_engine_start(&manager);
+    assert!(
+        wait_for_engine_start(&manager),
+        "引擎 tick 前进的条件应在 200ms 内满足，实际 tick={}",
+        manager.current_tick()
+    );
     assert!(manager.current_tick() > 0.0, "引擎应已开始播放");
 
     // seek 到循环终点后 → 应触发回绕
     manager.seek(600.0);
+    // 截止时间 + 回绕条件的有界轮询，5ms 只是轮询节拍，不是固定等待。
     let deadline = Instant::now() + Duration::from_millis(200);
     let mut wrapped_tick = manager.current_tick();
     while Instant::now() < deadline {
@@ -258,10 +268,19 @@ fn test_loop_not_synced_no_wrap() {
     manager.rebuild_current_track_queue();
 
     manager.play();
-    wait_for_engine_start(&manager);
+    assert!(
+        wait_for_engine_start(&manager),
+        "引擎 tick 前进的条件应在 200ms 内满足，实际 tick={}",
+        manager.current_tick()
+    );
 
     manager.seek(600.0);
-    std::thread::sleep(Duration::from_millis(30));
+    // seek 是异步命令：命令屏障确认播放线程已执行后，再读取 tick，
+    // 取代原来固定 30ms 的墙钟等待。
+    assert!(
+        manager.flush_commands(),
+        "播放线程应在超时内处理完 seek 命令"
+    );
     let tick_after = manager.current_tick();
 
     assert!(

@@ -68,7 +68,8 @@ fn test_update_playback_bpm_caches_when_no_manager() {
         "播放后 tempo changes 应被消费"
     );
 
-    // 播放线程异步处理 SetTempoChanges 命令，轮询等待 timeline 生效
+    // 播放线程异步处理 SetTempoChanges 命令：按 BPM 状态有界轮询（100 次、每次上限 2ms），
+    // 2ms 只是轮询节拍，不是固定等待。
     if let Some(manager) = &root.playback.manager {
         let mut got = 0.0f64;
         for _ in 0..100 {
@@ -121,6 +122,7 @@ fn test_update_playback_bpm_overwrites_stale_cache() {
     assert!(root.playback.pending_tempo_changes.is_none());
 
     if let Some(manager) = &root.playback.manager {
+        // 按 BPM 状态有界轮询（100 次、每次上限 2ms），非固定等待；2ms 仅为轮询节拍。
         let mut got = 0.0f64;
         for _ in 0..100 {
             let bpm = manager.current_bpm();
