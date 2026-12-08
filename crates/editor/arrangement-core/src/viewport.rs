@@ -150,3 +150,133 @@ impl ArrangementView {
         Self::default()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// tick ↔ x 往返在默认缩放与自定义缩放下都应保持精度。
+    #[test]
+    fn tick_x_roundtrip() {
+        let custom = ArrangementViewport {
+            zoom_x: 0.25,
+            ..Default::default()
+        };
+
+        for viewport in [ArrangementViewport::default(), custom] {
+            for tick in [0.0_f64, 480.0, 1920.0, 1_000_000.0] {
+                let x = viewport.tick_to_x(tick);
+                let restored = viewport.x_to_tick(x);
+                assert!(
+                    (restored - tick).abs() < 0.01,
+                    "tick {tick} 在 zoom_x={} 下往返误差过大: {restored}",
+                    viewport.zoom_x
+                );
+            }
+        }
+    }
+
+    /// 泳道高度与第 N 轨的局部 y 由缩放直接决定。
+    #[test]
+    fn lane_height_and_lane_y() {
+        let viewport = ArrangementViewport {
+            track_height: 48.0,
+            zoom_y: 1.5,
+            ..Default::default()
+        };
+
+        let lane_height = viewport.lane_height();
+        assert!((lane_height - viewport.track_height * viewport.zoom_y).abs() < 1e-6);
+        assert!((viewport.lane_y(3) - 3.0 * lane_height).abs() < 1e-6);
+    }
+
+    /// 可见轨道范围对零轨道与滚动越界都要收敛到合法区间。
+    #[test]
+    fn visible_track_range_clamps() {
+        let viewport = ArrangementViewport::default();
+        assert_eq!(
+            viewport.visible_track_range(0),
+            (0, 0),
+            "零轨道不应 panic，也不应返回越界区间"
+        );
+
+        let (first, last) = viewport.visible_track_range(4);
+        assert!(first <= 3, "first={first} 越界");
+        assert!(last <= 4, "last={last} 越界");
+        assert!(first <= last);
+
+        let scrolled = ArrangementViewport {
+            scroll_y: 200.0,
+            ..Default::default()
+        };
+        let (first, last) = scrolled.visible_track_range(4);
+        assert!(first <= 3, "滚动后 first={first} 越界");
+        assert!(last <= 4, "滚动后 last={last} 越界");
+    }
+
+    /// 滚动钳制：负值归零、超大值压到上限，且缓存的 tick 终点参与横向上限。
+    #[test]
+    fn clamp_scroll_keeps_bounds() {
+        let mut viewport = ArrangementViewport {
+            scroll_x: -100.0,
+            scroll_y: -50.0,
+            ..Default::default()
+        };
+        viewport.clamp_scroll(4);
+        assert_eq!(viewport.scroll_x, 0.0, "负横向滚动应归零");
+        assert_eq!(viewport.scroll_y, 0.0, "负纵向滚动应归零");
+
+        viewport.scroll_x = 1.0e9;
+        viewport.scroll_y = 1.0e9;
+        viewport.clamp_scroll(4);
+        assert_eq!(viewport.scroll_y, 0.0, "四轨总高不足画布，纵向上限为 0");
+        let max_x = viewport.total_ticks as f32 * viewport.zoom_x - viewport.canvas_size.x;
+        assert!(
+            (viewport.scroll_x - max_x).abs() < 0.01,
+            "横向上限应来自总 tick"
+        );
+
+        // 缓存的音符终点大于总 tick 时，应改由它决定横向上限
+        viewport.total_ticks = 0;
+        viewport.zoom_x = 1.0;
+        viewport.cached_max_tick_end = 2_000_000.0;
+        viewport.scroll_x = 3_000_000.0;
+        viewport.clamp_scroll(4);
+        assert!(
+            (viewport.scroll_x - (2_000_000.0 - 800.0)).abs() < 0.01,
+            "cached_max_tick_end 应参与横向上限"
+        );
+    }
+
+    /// 水平缩放后指针下的 tick 不应漂移。
+    #[test]
+    fn zoom_around_x_keeps_pointer_tick() {
+        let mut viewport = ArrangementViewport::default();
+        let pointer_x = 200.0_f32;
+        let before = viewport.x_to_tick(viewport.scroll_x + pointer_x);
+
+        viewport.zoom_around_x(pointer_x, 2.0);
+
+        let after = viewport.x_to_tick(viewport.scroll_x + pointer_x);
+        assert!(
+            (after - before).abs() < 0.01,
+            "指针下的 tick 应保持: {before} -> {after}"
+        );
+    }
+
+    /// 垂直缩放后指针处的轨道小数位置不应漂移。
+    #[test]
+    fn zoom_lane_height_keeps_track_fraction() {
+        let mut viewport = ArrangementViewport::default();
+        let pointer_y = 100.0_f32;
+        let before = (viewport.scroll_y + pointer_y) / viewport.lane_height();
+
+        viewport.zoom_lane_height(pointer_y, 2.0);
+
+        let after = (viewport.scroll_y + pointer_y) / viewport.lane_height();
+        assert!(
+            (after - before).abs() < 0.01,
+            "指针处的轨道小数应保持: {before} -> {after}"
+        );
+    }
+}

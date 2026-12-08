@@ -130,3 +130,91 @@ fn snap_interval(spec: SnapSpec, ppq: u16, time_signatures: &[(u32, u8, u8)]) ->
     };
     spec.ticks_in_measure(ppq, numerator, denominator) as f64
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 局部坐标减去偏移；越界点被钳到最近的边。
+    #[test]
+    fn local_and_clamped_pos() {
+        let bounds = Rect2::new(10.0, 20.0, 100.0, 80.0);
+
+        let local = local_pos(Point2::new(30.0, 50.0), bounds);
+        assert!((local.x - 20.0).abs() < 1e-6);
+        assert!((local.y - 30.0).abs() < 1e-6);
+
+        let left_bottom = clamped_local(Point2::new(-5.0, 200.0), bounds);
+        assert!(left_bottom.x.abs() < 1e-6, "左越界应钳到 0");
+        assert!((left_bottom.y - 80.0).abs() < 1e-6, "下越界应钳到高度");
+
+        let right = clamped_local(Point2::new(500.0, 50.0), bounds);
+        assert!((right.x - 100.0).abs() < 1e-6, "右越界应钳到宽度");
+
+        let top = clamped_local(Point2::new(50.0, -10.0), bounds);
+        assert!(top.y.abs() < 1e-6, "上越界应钳到 0");
+    }
+
+    /// 选区内部命中，右侧外部不命中，无选区恒不命中。
+    #[test]
+    fn inside_selection_rect_edges() {
+        let viewport = ArrangementViewport {
+            zoom_x: 1.0,
+            track_height: 48.0,
+            ..Default::default()
+        };
+        let rect = Some((0.0_f64, 100.0_f64, 0_usize, 1_usize));
+
+        assert!(inside_selection_rect(
+            Point2::new(50.0, 50.0),
+            rect,
+            &viewport
+        ));
+        assert!(!inside_selection_rect(
+            Point2::new(150.0, 50.0),
+            rect,
+            &viewport
+        ));
+        assert!(!inside_selection_rect(
+            Point2::new(50.0, 50.0),
+            None,
+            &viewport
+        ));
+    }
+
+    /// 四分音符吸附按最近的 480 tick 网格取整。
+    #[test]
+    fn snap_tick_quarters() {
+        // 4/4、ppq=480 下 QUARTER 的间隔是 480（见 snap.rs::ticks_in_measure）
+        let no_ts: &[(u32, u8, u8)] = &[];
+        assert!((snap_tick(470.0, SnapSpec::QUARTER, 480, no_ts) - 480.0).abs() < 1e-6);
+        // 700 / 480 = 1.458，round 后为 1，实际落回 480（而非 960）
+        assert!((snap_tick(700.0, SnapSpec::QUARTER, 480, no_ts) - 480.0).abs() < 1e-6);
+        // 720 / 480 = 1.5，round 远离零得 2，落到 960
+        assert!((snap_tick(720.0, SnapSpec::QUARTER, 480, no_ts) - 960.0).abs() < 1e-6);
+    }
+
+    /// 反向拖拽被归一化为正向区间。
+    #[test]
+    fn arrange_snapped_bounds_normalizes_reverse_drag() {
+        let viewport = ArrangementViewport {
+            zoom_x: 1.0,
+            track_height: 48.0,
+            ..Default::default()
+        };
+        let no_ts: &[(u32, u8, u8)] = &[];
+
+        let (_, _, _, _, t_start, t_end, track_lo, track_hi) = arrange_snapped_bounds(
+            Point2::new(1000.0, 150.0),
+            Point2::new(50.0, 20.0),
+            &viewport,
+            SnapSpec::QUARTER,
+            480,
+            no_ts,
+        );
+
+        assert!(t_start < t_end, "反向拖拽必须归一化: {t_start} .. {t_end}");
+        assert!(t_end > t_start, "区间不能为空");
+        assert!(track_lo <= track_hi, "反向拖拽的轨道必须归一化");
+    }
+}
