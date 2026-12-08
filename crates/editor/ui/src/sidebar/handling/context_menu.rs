@@ -72,10 +72,7 @@ impl Sidebar {
                 self.channel_picking_track = None;
             }
             TrackContextMenuItem::SetColor => {
-                self.color_picking_track = Some(id);
-                self.renaming_track = None;
-                self.port_picking_track = None;
-                self.channel_picking_track = None;
+                self.handle_track_color_picker_opened(id);
             }
             TrackContextMenuItem::SetChannel => {
                 // 打开通道选择器（内部 0..=15，UI 显示 1..=16）

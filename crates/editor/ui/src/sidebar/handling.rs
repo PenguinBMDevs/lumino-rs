@@ -115,7 +115,6 @@ impl Sidebar {
             TrackRenameConfirmed(id) => self.handle_track_rename_confirmed(id),
             TrackRenameCancelled(id) => self.handle_track_rename_cancelled(id),
             // ── 音轨颜色选择 ──
-            TrackColorPickerOpened(id) => self.handle_track_color_picker_opened(id),
             TrackColorSelected(id, color) => self.handle_track_color_selected(id, color),
             TrackColorReset(id) => self.handle_track_color_reset(id),
             TrackColorPickerClosed(id) => self.handle_track_color_picker_closed(id),

@@ -94,8 +94,6 @@ pub enum Event {
     TrackRenameConfirmed(usize),
     /// 取消重命名
     TrackRenameCancelled(usize),
-    /// 打开颜色选择器
-    TrackColorPickerOpened(usize),
     /// 选择音轨颜色
     TrackColorSelected(usize, Color),
     /// 重置音轨颜色为默认

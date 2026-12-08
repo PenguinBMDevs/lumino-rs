@@ -172,11 +172,6 @@ impl Event {
         Message::Sidebar(Self::TrackRenameCancelled(track_id))
     }
 
-    /// 构造"打开音轨颜色选择器"的侧边栏消息
-    pub fn track_color_picker_opened(track_id: usize) -> Message {
-        Message::Sidebar(Self::TrackColorPickerOpened(track_id))
-    }
-
     /// 构造"选择音轨颜色"的侧边栏消息
     pub fn track_color_selected(track_id: usize, color: Color) -> Message {
         Message::Sidebar(Self::TrackColorSelected(track_id, color))
