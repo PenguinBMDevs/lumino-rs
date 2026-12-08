@@ -313,4 +313,38 @@ mod tests {
             other => panic!("应把像素增量按 DPI 转成逻辑点，实际 {other:?}"),
         }
     }
+
+    #[test]
+    fn mouse_wheel_pixel_delta_keeps_point_unit() {
+        let mut app = NativeApp::default();
+        app.on_mouse_wheel(
+            MouseScrollDelta::PixelDelta(PhysicalPosition::new(12.0, -8.0)),
+            2.0,
+        );
+        match app.events.last() {
+            Some(EguiEvent::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta,
+                ..
+            }) => {
+                // 物理像素按 DPI 换算成逻辑点：12/2=6、-8/2=-4。
+                assert_eq!(*delta, Vec2::new(6.0, -4.0));
+            }
+            other => panic!("应记录 Point 滚轮事件，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn egui_owns_pointer_boundary_is_inclusive() {
+        let app = NativeApp {
+            blocked: vec![egui::Rect::from_min_size(
+                Pos2::new(10.0, 10.0),
+                Vec2::new(20.0, 20.0),
+            )],
+            ..NativeApp::default()
+        };
+        assert!(app.egui_owns_pointer(Pos2::new(10.0, 10.0)));
+        assert!(app.egui_owns_pointer(Pos2::new(30.0, 30.0)));
+        assert!(!app.egui_owns_pointer(Pos2::new(30.1, 30.0)));
+    }
 }

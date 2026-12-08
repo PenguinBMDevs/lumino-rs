@@ -189,4 +189,68 @@ mod tests {
             Some((12.5, 7.5))
         );
     }
+
+    #[test]
+    fn canvas_size_falls_back_on_nan_ppp() {
+        let (width, height) = canvas_size_for((800, 600), f32::NAN, 0.0, 0.0, 0.0);
+        assert!(width >= 1.0 && height >= 1.0, "NaN 的 ppp 必须回退到 1.0");
+        assert!(
+            (width - 800.0).abs() < 0.01 && (height - 600.0).abs() < 0.01,
+            "回退后应按 1.0 比例换算，实际 ({width}, {height})"
+        );
+    }
+
+    #[test]
+    fn canvas_size_clamps_huge_chrome() {
+        assert_eq!(
+            canvas_size_for((100, 100), 1.0, 500.0, 500.0, 500.0),
+            (1.0, 1.0),
+            "chrome 尺寸超过窗口时必须夹到 1×1"
+        );
+    }
+
+    #[test]
+    fn text_event_keeps_alt_text() {
+        assert_eq!(
+            text_event(Some("a"), &ModifiersState::ALT),
+            Some(EguiEvent::Text("a".to_owned()))
+        );
+        let alt_ctrl = ModifiersState::ALT | ModifiersState::CONTROL;
+        assert_eq!(
+            text_event(Some("a"), &alt_ctrl),
+            None,
+            "含 Ctrl 时仍须让位给快捷键"
+        );
+    }
+
+    #[test]
+    fn editor_local_accepts_exact_right_bottom() {
+        assert_eq!(
+            editor_local(Pos2::new(1040.0, 702.0), 240.0, 102.0),
+            Some((800.0, 600.0))
+        );
+        let (width, height) = editor_local(Pos2::new(1039.9, 701.9), 240.0, 102.0)
+            .expect("右下角略内的点仍应落在画布内");
+        assert!(
+            (width - 799.9).abs() < 0.001 && (height - 599.9).abs() < 0.001,
+            "局部坐标应略小于精确右下角，实际 ({width}, {height})"
+        );
+    }
+
+    #[test]
+    fn egui_key_maps_space_tab_backspace() {
+        assert_eq!(
+            egui_key(&Key::Named(NamedKey::Space)),
+            Some(egui::Key::Space)
+        );
+        assert_eq!(egui_key(&Key::Named(NamedKey::Tab)), Some(egui::Key::Tab));
+        assert_eq!(
+            egui_key(&Key::Named(NamedKey::Backspace)),
+            Some(egui::Key::Backspace)
+        );
+        assert_eq!(
+            egui_key(&Key::Named(NamedKey::ArrowDown)),
+            Some(egui::Key::ArrowDown)
+        );
+    }
 }
