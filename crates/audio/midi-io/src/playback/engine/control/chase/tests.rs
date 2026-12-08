@@ -203,9 +203,10 @@ fn loop_wrap_appends_state_chase() {
     engine.set_looping(true);
     engine.set_loop_range(50.0, 100.0);
 
-    // 建立播放时间基线后跳到 loop_end 之后，再播放触发回绕。
+    // 建立 Playing→Paused 状态后跳到 loop_end 之后，再播放触发回绕。
+    // 无需固定 sleep：seek 在 Paused 态会写入 paused_microseconds 与 current_tick，
+    // 基线由后续 seek(120.0) 决定，不依赖墙钟等待。
     playback.lock().play();
-    std::thread::sleep(std::time::Duration::from_millis(1));
     playback.lock().pause();
     engine.seek(120.0);
     let _ = engine.take_pending_chase();
