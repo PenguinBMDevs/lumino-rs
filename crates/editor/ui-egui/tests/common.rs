@@ -1,7 +1,10 @@
 //! `dialog_bands` / `settings_bands` 共用的像素断言工具。
 
+// 本文件会被 Cargo 当作独立集成测试 target 编译一次；共享支撑项在该
+// target 中没有调用方，允许 dead_code，避免 `-D warnings` 误报。
 #![allow(dead_code)]
 
+#[path = "common/toolbar_harness.rs"]
 pub mod toolbar_harness;
 
 use image::RgbaImage;

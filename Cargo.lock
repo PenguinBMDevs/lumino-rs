@@ -4541,7 +4541,6 @@ dependencies = [
  "lumino-core",
  "lumino-extras",
  "lumino-message",
- "lumino-platform",
  "tracing",
 ]
 
