@@ -8,7 +8,7 @@ use crate::right_sidebar::I2mConfig;
 use lumino_core::trf;
 use lumino_editor_state::{ImageToMidiPreview, PreviewNote};
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// 后台转换结果（`Err` 携带可展示的错误信息）
 pub type ConvertResult = Result<ImageToMidiPreview, String>;
@@ -44,7 +44,29 @@ fn clamp_long_side(image: i2m_rs::RgbaImage) -> Result<i2m_rs::RgbaImage, String
 /// `PaletteSource` 的抖动变体，`generate_palette` 返回的抖动图像必须喂给
 /// `convert`（否则抖动只是生成了调色板，观感不变）。
 pub fn run_conversion(path: &Path, ui_config: &I2mConfig) -> ConvertResult {
+    let cancel = AtomicBool::new(false);
+    run_conversion_cancellable(path, ui_config, &cancel)
+}
+
+/// 执行可取消的图片转 MIDI 转换（后台线程调用，取消位由调用方持有）。
+///
+/// 管线与 [`run_conversion`] 一致，在入口与 `convert` 返回后各检查一次取消位，
+/// 使 UI 侧的取消请求能尽快终止本次转换，并阻止过期结果被写回。
+///
+/// # 参数
+/// * `path` — 源图片路径
+/// * `ui_config` — 面板参数快照
+/// * `cancel` — 与 UI 共享的取消位，置 `true` 后尽快返回错误
+pub fn run_conversion_cancellable(
+    path: &Path,
+    ui_config: &I2mConfig,
+    cancel: &AtomicBool,
+) -> ConvertResult {
     use i2m_rs::cluster::generate_palette;
+
+    if cancel.load(Ordering::Relaxed) {
+        return Err("转换已取消".to_string());
+    }
 
     // 1. 加载图片（PNG/JPEG/BMP/GIF/WebP/SVG）
     let image = i2m_rs::load_image(path).map_err(|e| trf!("图片解码失败: {e}", e = e))?;
@@ -69,9 +91,11 @@ pub fn run_conversion(path: &Path, ui_config: &I2mConfig) -> ConvertResult {
     // 抖动算法额外返回「已量化到调色板」的图像，必须用它做转换；
     // 其余算法返回 None，仍用原图（convert 内部自行做最近色匹配）。
     let source = dithered.as_ref().unwrap_or(&image);
-    let cancel = AtomicBool::new(false);
-    let result = i2m_rs::convert(source, &palette, &config, None, &cancel)
+    let result = i2m_rs::convert(source, &palette, &config, None, cancel)
         .map_err(|e| trf!("转换失败: {e}", e = e))?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err("转换已取消".to_string());
+    }
 
     // 5. 解析 NoteOn/NoteOff 事件流为音符（pixel-tick × ticks_per_pixel → MIDI tick）
     // i2m-rs 的事件按"列"集中输出：同 tick 内先推全部列的 NoteOn（再于尾部集中 NoteOff），
@@ -307,5 +331,17 @@ mod tests {
             i2m_rs::cluster::generate_palette(&img, &i2m_rs::PaletteSource::KMeansPlusPlus, 2)
                 .expect("调色板生成应成功");
         assert!(dithered2.is_none(), "非抖动算法不返回抖动图像");
+    }
+
+    /// 入口处已取消：不触碰文件系统，直接返回可展示的取消错误。
+    #[test]
+    fn precancelled_conversion_returns_error() {
+        let cancel = AtomicBool::new(true);
+        let result = run_conversion_cancellable(
+            std::path::Path::new("not-used.png"),
+            &I2mConfig::default(),
+            &cancel,
+        );
+        assert!(matches!(result, Err(ref message) if message.contains("取消")));
     }
 }

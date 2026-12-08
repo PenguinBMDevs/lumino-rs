@@ -91,6 +91,8 @@ fn apply_path_dialog(root: &mut Root, task: PathDialogTask, path: PathBuf) {
     match task {
         PathDialogTask::ImageToMidiSource => {
             tracing::info!("已选择图片转 MIDI 源文件: {}", path.display());
+            // 换图即作废旧任务，避免旧结果写进新图对应的编辑状态。
+            root.cancel_i2m_conversion();
             root.right_sidebar.set_selected_image_path(path);
         }
         PathDialogTask::AudioExportOutput => {

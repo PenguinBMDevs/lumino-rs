@@ -59,6 +59,7 @@ fn on_image_to_midi_clicked(root: &mut Root) -> bool {
         .right_sidebar
         .is_panel_active(RightSidebarPanel::ImageToMidi)
     {
+        root.cancel_i2m_conversion();
         root.right_sidebar.panel_visible = false;
     } else {
         root.right_sidebar
@@ -84,6 +85,7 @@ fn on_material_library_clicked(root: &mut Root) -> bool {
     {
         root.right_sidebar.panel_visible = false;
     } else {
+        root.cancel_i2m_conversion();
         root.right_sidebar
             .switch_panel(RightSidebarPanel::Materials);
         // 首次打开：惰性扫描素材列表（内置 + 用户配置目录）
@@ -120,6 +122,7 @@ fn on_piano_waterfall_clicked(root: &mut Root) -> bool {
     if already_active {
         root.right_sidebar.panel_visible = false;
     } else {
+        root.cancel_i2m_conversion();
         root.right_sidebar
             .switch_panel(RightSidebarPanel::PianoWaterfall);
     }
@@ -201,10 +204,13 @@ fn on_convert_clicked(root: &mut Root) -> bool {
     // 记录转换前的工具，√ 写入成功后还原
     root.i2m_restore_tool = Some(root.toolbar.current_tool);
     root.editor.editor_state.image_to_midi.begin_converting();
+    // 每次新任务换一块取消位，避免上一次的取消请求误伤本次转换。
+    let cancel = root.right_sidebar.begin_i2m_conversion();
     root.i2m_request = Some(crate::root::I2mConversionJob {
         path: path.clone(),
         config: root.right_sidebar.config.clone(),
         cache_key,
+        cancel,
     });
     tracing::info!("已请求图片转 MIDI 后台转换: {}", path.display());
     true
@@ -243,6 +249,8 @@ fn on_i2m_config_text_changed(
     field: lumino_message::I2mConfigField,
     text: String,
 ) -> bool {
+    // 转换中改参数会让结果与参数快照不一致，先取消在飞任务（helper 自带 guard）
+    root.cancel_i2m_conversion();
     // 面板参数输入：仅接受数字（含负号），apply_text 内部 clamp 并同步文本缓冲
     root.right_sidebar.config.apply_text(field, &text);
     true
@@ -253,6 +261,8 @@ fn on_i2m_selection_changed(
     field: lumino_message::I2mSelectField,
     index: usize,
 ) -> bool {
+    // 转换中改参数会让结果与参数快照不一致，先取消在飞任务（helper 自带 guard）
+    root.cancel_i2m_conversion();
     // 面板下拉切换（索引指向对应算法表；越界由配置层忽略）
     root.right_sidebar.config.set_selection(field, index);
     true

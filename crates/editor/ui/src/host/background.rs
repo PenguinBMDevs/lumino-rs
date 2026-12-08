@@ -79,6 +79,18 @@ impl Host {
         invalidate(self);
     }
 
+    /// 注入图片转 MIDI 结果；任务已取消时由 Root 丢弃。
+    pub fn apply_i2m_result_if_current(
+        &mut self,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        cache_key: Option<crate::right_sidebar::I2mCacheKey>,
+        result: crate::right_sidebar::ConvertResult,
+    ) {
+        self.root
+            .apply_i2m_result_if_current(cancel, cache_key, result);
+        invalidate(self);
+    }
+
     /// 录制期主动消费 MIDI 输入并驱动重绘。
     ///
     /// 输入来自 midir 回调线程，不会产生窗口事件；不在这里持续调度，

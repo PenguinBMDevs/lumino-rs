@@ -1,5 +1,8 @@
 //! H-D1d：图片转 MIDI 请求槽与结果注入（Root 侧纯状态行为）。
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::right_sidebar::I2mCacheKey;
 use crate::root::Root;
 use lumino_core::storage::config::UiConfig;
@@ -30,6 +33,7 @@ fn request_slot_takes_once() {
         path: std::path::PathBuf::from("image.png"),
         config: root.right_sidebar.config.clone(),
         cache_key: None,
+        cancel: Arc::new(AtomicBool::new(false)),
     });
 
     assert!(root.take_i2m_request().is_some());
@@ -81,5 +85,24 @@ fn failure_cancels_conversion_state() {
     assert_eq!(
         root.editor.editor_state.image_to_midi.mode,
         ImageToMidiMode::Inactive
+    );
+}
+
+/// 取消后置位的任务：迟到的成功结果必须被丢弃，不写缓存也不进入框选阶段。
+#[test]
+fn cancel_discards_late_result() {
+    let mut root = create_root();
+    root.right_sidebar.converting = true;
+    root.i2m_restore_tool = Some(crate::toolbar::Tool::Pencil);
+    root.cancel_i2m_conversion();
+    assert!(!root.right_sidebar.converting);
+    assert!(root.right_sidebar.i2m_cancel.load(Ordering::Relaxed));
+    let cancel = Arc::clone(&root.right_sidebar.i2m_cancel);
+    root.apply_i2m_result_if_current(cancel, None, Ok(sample_preview()));
+    assert!(root.right_sidebar.i2m_cache.is_none(), "取消后不得写缓存");
+    assert_eq!(
+        root.editor.editor_state.image_to_midi.mode,
+        ImageToMidiMode::Inactive,
+        "取消后不得进入选择阶段"
     );
 }
