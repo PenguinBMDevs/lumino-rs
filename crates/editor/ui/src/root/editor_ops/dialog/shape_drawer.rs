@@ -33,7 +33,7 @@ impl Root {
     pub fn set_shape_drawer_use10(&mut self, use10: bool) {
         let max = lumino_core::shape::most_colours(use10);
         self.state.shape_drawer.max_colour = max;
-        self.state.shape_drawer.doc.borrow_mut().set_max_colour(max);
+        self.state.shape_drawer.doc.set_max_colour(max);
     }
 
     /// 把「退回抽屉」的原图与插入参数回填到抽屉（DEBT-14）
@@ -41,7 +41,7 @@ impl Root {
     /// 只在抽屉窗口自己的 Host 上调用：Runner 从主窗口取走 payload 后推过来。
     pub fn set_shape_drawer_returned(&mut self, payload: lumino_core::shape::DrawerInsert) {
         let state = &mut self.state.shape_drawer;
-        state.doc.borrow_mut().load_drawing(&payload.drawing);
+        state.doc.load_drawing(&payload.drawing);
         state.selected = Some(payload.drawing.id.clone());
         state.name_input = payload.drawing.name.clone();
         state.insert_beats_text = format_number(payload.spec.beats);

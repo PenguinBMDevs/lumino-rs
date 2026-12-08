@@ -15,7 +15,7 @@ impl crate::root::Root {
     /// 形状抽屉面板模型（`rect` 由宿主按 `panel_width` 计算）。
     pub(crate) fn shape_drawer_model(&self, rect: egui::Rect) -> ShapeDrawerModel {
         let state = &self.state.shape_drawer;
-        let doc = state.doc.borrow();
+        let doc = &state.doc;
 
         let rows = self.shape_drawer_rows();
         let bend = self.shape_drawer_bend();
@@ -98,7 +98,7 @@ impl crate::root::Root {
 
     /// 当前可编辑的锚点弯折档位。
     fn shape_drawer_bend(&self) -> Option<AnchorBend> {
-        let doc = self.state.shape_drawer.doc.borrow();
+        let doc = &self.state.shape_drawer.doc;
 
         // 锚点弯折：仅当选中曲线描边上的锚点时出现。
         doc.selected_anchor.and_then(|(stroke, anchor)| {
@@ -133,7 +133,7 @@ impl crate::root::Root {
 
     /// 面积填充提示：可填充时显示当前色号。
     fn shape_drawer_area_hint(&self) -> String {
-        let doc = self.state.shape_drawer.doc.borrow();
+        let doc = &self.state.shape_drawer.doc;
         if doc.can_area_paint() {
             format!("current colour: {}", doc.area_colour)
         } else {
@@ -143,7 +143,7 @@ impl crate::root::Root {
 
     /// 色块列表（含最大色号）。
     fn shape_drawer_swatches(&self) -> Vec<ShapeSwatchModel> {
-        let doc = self.state.shape_drawer.doc.borrow();
+        let doc = &self.state.shape_drawer.doc;
         (0..=16u8)
             .map(|colour| ShapeSwatchModel {
                 colour,
@@ -155,7 +155,7 @@ impl crate::root::Root {
 
     /// 填充档位三按钮（填充 / 落位 / 末端）。
     fn shape_drawer_fill_actions(&self) -> Vec<ShapeActionButton> {
-        let doc = self.state.shape_drawer.doc.borrow();
+        let doc = &self.state.shape_drawer.doc;
         let fill_label = match doc.fill {
             ShapeFill::Empty => "Fill: Empty",
             ShapeFill::Fill => "Fill: Fill",
@@ -184,7 +184,7 @@ impl crate::root::Root {
 
     /// 三个开关按钮（重叠填充 / 通道分离 / 颜色交界描边）。
     fn shape_drawer_switch_actions(&self) -> Vec<ShapeActionButton> {
-        let doc = self.state.shape_drawer.doc.borrow();
+        let doc = &self.state.shape_drawer.doc;
         vec![
             action(
                 &format!("Union: {}", if doc.union { "On" } else { "Off" }),

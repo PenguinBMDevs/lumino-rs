@@ -1,9 +1,9 @@
 //! 抽屉画布的事件逻辑（与绘制后端无关）。
 //!
 //! egui 画布把输入事件归一化成「局部坐标 + 画布边界」后，调用这里的命中/草稿/拖动逻辑。坐标均为「画布局部坐标」（画布左上角为原点）。
-
-use std::cell::RefCell;
-use std::rc::Rc;
+//!
+//! 文档与交互按 `&mut` 传入：调用方（`Root::apply_shape_canvas_action`）持有
+//! 状态独占权，这里不再做 `Rc<RefCell<..>>` 的运行时借用。
 
 use lumino_ui_core::geom::{Point, Rectangle};
 
@@ -70,8 +70,8 @@ pub(crate) fn hit_anchor(
 
 /// 左键按下（`local` = 画布局部坐标；`bounds` = 画布矩形）。
 pub(crate) fn press(
-    doc: &Rc<RefCell<DrawerDoc>>,
-    interaction: &Rc<RefCell<DrawerInteraction>>,
+    doc: &mut DrawerDoc,
+    interaction: &mut DrawerInteraction,
     bounds: Rectangle,
     local: Point,
 ) {
@@ -79,116 +79,106 @@ pub(crate) fn press(
         toolbar_press(doc, interaction, local);
         return;
     }
-    let view = doc.borrow().view;
+    let view = doc.view;
     let unit = local_to_unit(local, bounds, view);
-    {
-        let mut doc_ref = doc.borrow_mut();
-        if doc_ref.area_mode {
-            let colour = doc_ref.area_colour;
-            doc_ref.paint_area(unit.0, unit.1, colour);
-            return;
-        }
+    if doc.area_mode {
+        let colour = doc.area_colour;
+        doc.paint_area(unit.0, unit.1, colour);
+        return;
     }
-    let tool = doc.borrow().tool;
+    let tool = doc.tool;
     if tool == DrawerTool::Select {
-        let mut doc_ref = doc.borrow_mut();
         let tolerance = 0.035 / view.zoom.max(0.25);
-        let hit = hit_anchor(&doc_ref, local, bounds, view);
+        let hit = hit_anchor(doc, local, bounds, view);
         if let Some((stroke, anchor, part)) = hit {
-            doc_ref.selected_anchor = Some((stroke, anchor));
-            interaction.borrow_mut().anchor_drag = Some(AnchorDrag {
+            doc.selected_anchor = Some((stroke, anchor));
+            interaction.anchor_drag = Some(AnchorDrag {
                 stroke,
                 anchor,
                 part,
                 started: false,
             });
         } else {
-            doc_ref.select_at(unit, tolerance);
-            interaction.borrow_mut().anchor_drag = None;
+            doc.select_at(unit, tolerance);
+            interaction.anchor_drag = None;
         }
     } else if matches!(tool, DrawerTool::Curve | DrawerTool::Arc) {
-        let mut inter = interaction.borrow_mut();
-        let committed = match inter.draft.as_mut() {
+        let committed = match interaction.draft.as_mut() {
             Some(draft) => draft.click(unit),
             None => {
-                inter.draft = Draft::begin(tool, unit);
+                interaction.draft = Draft::begin(tool, unit);
                 None
             }
         };
-        drop(inter);
         if let Some(stroke) = committed {
-            interaction.borrow_mut().draft = None;
-            doc.borrow_mut().commit_draft(Some(stroke));
+            interaction.draft = None;
+            doc.commit_draft(Some(stroke));
         }
     } else if let Some(draft) = Draft::begin(tool, unit) {
-        interaction.borrow_mut().draft = Some(draft);
+        interaction.draft = Some(draft);
     }
 }
 
 /// 指针移动。
 pub(crate) fn moved(
-    doc: &Rc<RefCell<DrawerDoc>>,
-    interaction: &Rc<RefCell<DrawerInteraction>>,
+    doc: &mut DrawerDoc,
+    interaction: &mut DrawerInteraction,
     bounds: Rectangle,
     local: Point,
     shift: bool,
 ) {
-    let mut inter = interaction.borrow_mut();
-    if let Some(mut drag) = inter.anchor_drag {
-        let view = doc.borrow().view;
+    if let Some(mut drag) = interaction.anchor_drag {
+        let view = doc.view;
         let unit = local_to_unit(local, bounds, view);
-        let changed = {
-            let mut doc_ref = doc.borrow_mut();
-            doc_ref.drag_anchor(&mut drag, unit, shift)
-        };
-        inter.anchor_drag = Some(drag);
+        let changed = doc.drag_anchor(&mut drag, unit, shift);
+        interaction.anchor_drag = Some(drag);
         if changed {
             return;
         }
     }
-    if let Some(draft) = inter.draft.as_mut() {
-        let view = doc.borrow().view;
+    if let Some(draft) = interaction.draft.as_mut() {
+        let view = doc.view;
         let unit = local_to_unit(local, bounds, view);
         draft.update_with_shift(unit, shift);
         return;
     }
-    if let Some(start) = inter.pan_start {
-        let mut doc_ref = doc.borrow_mut();
-        let side = unit_side(bounds, doc_ref.view);
-        doc_ref.view.pan.0 += (local.x - start.0) / side;
-        doc_ref.view.pan.1 += (local.y - start.1) / side;
-        inter.pan_start = Some((local.x, local.y));
+    if let Some(start) = interaction.pan_start {
+        let side = unit_side(bounds, doc.view);
+        doc.view.pan.0 += (local.x - start.0) / side;
+        doc.view.pan.1 += (local.y - start.1) / side;
+        interaction.pan_start = Some((local.x, local.y));
     }
 }
 
 /// 中键按下（开始平移）。
-pub(crate) fn middle_press(interaction: &Rc<RefCell<DrawerInteraction>>, local: Point) {
-    interaction.borrow_mut().pan_start = Some((local.x, local.y));
+pub(crate) fn middle_press(interaction: &mut DrawerInteraction, local: Point) {
+    interaction.pan_start = Some((local.x, local.y));
 }
 
 /// 中键松开（结束平移）。
-pub(crate) fn middle_release(interaction: &Rc<RefCell<DrawerInteraction>>) {
-    interaction.borrow_mut().pan_start = None;
+pub(crate) fn middle_release(interaction: &mut DrawerInteraction) {
+    interaction.pan_start = None;
 }
 
 /// 左键松开（提交草稿）。
-pub(crate) fn release(doc: &Rc<RefCell<DrawerDoc>>, interaction: &Rc<RefCell<DrawerInteraction>>) {
-    let mut inter = interaction.borrow_mut();
-    if inter.anchor_drag.take().is_some() {
+pub(crate) fn release(doc: &mut DrawerDoc, interaction: &mut DrawerInteraction) {
+    if interaction.anchor_drag.take().is_some() {
         return;
     }
-    if inter.draft.as_ref().is_some_and(Draft::is_multi_stage) {
+    if interaction
+        .draft
+        .as_ref()
+        .is_some_and(Draft::is_multi_stage)
+    {
         return;
     }
-    if let Some(draft) = inter.draft.take() {
-        let stroke = draft.to_stroke();
-        drop(inter);
-        doc.borrow_mut().commit_draft(stroke);
+    if let Some(draft) = interaction.draft.take() {
+        doc.commit_draft(draft.to_stroke());
     }
 }
 
 /// 滚轮缩放（`lines` = 行模式滚轮）。
-pub(crate) fn scroll(doc: &Rc<RefCell<DrawerDoc>>, lines: bool, up: bool) {
+pub(crate) fn scroll(doc: &mut DrawerDoc, lines: bool, up: bool) {
     let factor = if lines {
         if up { 1.1 } else { 1.0 / 1.1 }
     } else if up {
@@ -196,73 +186,67 @@ pub(crate) fn scroll(doc: &Rc<RefCell<DrawerDoc>>, lines: bool, up: bool) {
     } else {
         1.0 / 1.05
     };
-    doc.borrow_mut().view.zoom_by(factor);
+    doc.view.zoom_by(factor);
 }
 
 /// 工具栏点击（按命中结果分发）。
-fn toolbar_press(
-    doc: &Rc<RefCell<DrawerDoc>>,
-    interaction: &Rc<RefCell<DrawerInteraction>>,
-    local: Point,
-) {
+fn toolbar_press(doc: &mut DrawerDoc, interaction: &mut DrawerInteraction, local: Point) {
     let Some(action) = toolbar_hit(local) else {
         return;
     };
     if matches!(action, ToolbarAction::Tool(_)) {
-        interaction.borrow_mut().draft = None;
+        interaction.draft = None;
     }
-    let mut doc_ref = doc.borrow_mut();
     match action {
-        ToolbarAction::Tool(tool) => doc_ref.set_tool(tool),
+        ToolbarAction::Tool(tool) => doc.set_tool(tool),
         ToolbarAction::Undo => {
-            doc_ref.undo();
+            doc.undo();
         }
         ToolbarAction::Redo => {
-            doc_ref.redo();
+            doc.redo();
         }
         ToolbarAction::Delete => {
-            doc_ref.delete_selected();
+            doc.delete_selected();
         }
     }
 }
 
 /// 工具栏按「条目下标」触发（egui 侧直接点名，无需模拟命中盒）。
 pub(crate) fn toolbar_index(
-    doc: &Rc<RefCell<DrawerDoc>>,
-    interaction: &Rc<RefCell<DrawerInteraction>>,
+    doc: &mut DrawerDoc,
+    interaction: &mut DrawerInteraction,
     index: usize,
 ) {
     let tools = DrawerTool::ALL.len();
     if index < tools {
-        interaction.borrow_mut().draft = None;
-        doc.borrow_mut().set_tool(DrawerTool::ALL[index]);
+        interaction.draft = None;
+        doc.set_tool(DrawerTool::ALL[index]);
         return;
     }
-    let mut doc_ref = doc.borrow_mut();
     match index - tools {
         0 => {
-            doc_ref.undo();
+            doc.undo();
         }
         1 => {
-            doc_ref.redo();
+            doc.redo();
         }
         _ => {
-            doc_ref.delete_selected();
+            doc.delete_selected();
         }
     }
 }
 
 /// 删除选中（Delete 键）。
-pub(crate) fn delete(doc: &Rc<RefCell<DrawerDoc>>) {
-    doc.borrow_mut().delete_selected();
+pub(crate) fn delete(doc: &mut DrawerDoc) {
+    doc.delete_selected();
 }
 
 /// 撤销 / 重做（Ctrl+Z / Ctrl+Y）。
-pub(crate) fn undo(doc: &Rc<RefCell<DrawerDoc>>) {
-    doc.borrow_mut().undo();
+pub(crate) fn undo(doc: &mut DrawerDoc) {
+    doc.undo();
 }
 
 /// 重做。
-pub(crate) fn redo(doc: &Rc<RefCell<DrawerDoc>>) {
-    doc.borrow_mut().redo();
+pub(crate) fn redo(doc: &mut DrawerDoc) {
+    doc.redo();
 }

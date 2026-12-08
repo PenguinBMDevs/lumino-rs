@@ -71,13 +71,9 @@ fn panel_model_mirrors_state() {
 
 #[test]
 fn area_mode_reflects_doc() {
-    let root = dialog_root();
-    {
-        let doc = root.state.shape_drawer.doc.clone();
-        let mut doc = doc.borrow_mut();
-        doc.area_mode = true;
-        doc.area_colour = 5;
-    }
+    let mut root = dialog_root();
+    root.state.shape_drawer.doc.area_mode = true;
+    root.state.shape_drawer.doc.area_colour = 5;
     let model = root.shape_drawer_model(rect());
     assert!(model.area_mode);
     assert_eq!(model.area_toggle_label, "Area: on");

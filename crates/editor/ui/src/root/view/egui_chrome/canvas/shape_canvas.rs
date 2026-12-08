@@ -53,7 +53,7 @@ pub(crate) fn canvas_model(
     palette: &Palette,
     rect: egui::Rect,
 ) -> ShapeCanvasModel {
-    let doc = state.doc.borrow();
+    let doc = &state.doc;
     let bounds = Rectangle::new(
         Point::new(0.0, 0.0),
         lumino_ui_core::geom::Size::new(rect.width(), rect.height()),
@@ -70,7 +70,7 @@ pub(crate) fn canvas_model(
     };
 
     // 工具栏按钮。
-    push_toolbar_buttons(&mut model, &doc, palette);
+    push_toolbar_buttons(&mut model, doc, palette);
 
     // 网格 + 单位框。
     let unit = unit_rect(bounds, doc.view);
@@ -97,14 +97,14 @@ pub(crate) fn canvas_model(
 
     // 锚点（仅 Select 工具）。
     if doc.tool == DrawerTool::Select {
-        push_anchors(&mut model, &doc, bounds, text, selected_color);
+        push_anchors(&mut model, doc, bounds, text, selected_color);
     }
 
     // 提示与库路径。
-    push_hints(&mut model, &doc, state, rect, unit, palette);
+    push_hints(&mut model, doc, state, rect, unit, palette);
 
     // 草稿预览。
-    if let Some(draft) = state.interaction.borrow().draft.as_ref()
+    if let Some(draft) = state.interaction.draft.as_ref()
         && let Some(stroke) = draft.to_stroke()
     {
         push_stroke(&mut model, &stroke, bounds, doc.view, text, 2.0);
@@ -414,40 +414,44 @@ impl crate::root::Root {
         action: &ShapeCanvasAction,
         rect: egui::Rect,
     ) {
-        let state = &self.state.shape_drawer;
-        let doc = state.doc.clone();
-        let interaction = state.interaction.clone();
         let bounds = Rectangle::new(
             Point::new(0.0, 0.0),
             lumino_ui_core::geom::Size::new(rect.width(), rect.height()),
         );
+        // 文档与交互取 `&mut` 后互不重叠，直接用字段借用，不再克隆共享句柄。
+        let state = &mut self.state.shape_drawer;
         match action {
             ShapeCanvasAction::Press { local } => {
-                input::press(&doc, &interaction, bounds, Point::new(local.x, local.y));
+                input::press(
+                    &mut state.doc,
+                    &mut state.interaction,
+                    bounds,
+                    Point::new(local.x, local.y),
+                );
             }
             ShapeCanvasAction::Moved { local, shift } => {
                 input::moved(
-                    &doc,
-                    &interaction,
+                    &mut state.doc,
+                    &mut state.interaction,
                     bounds,
                     Point::new(local.x, local.y),
                     *shift,
                 );
             }
-            ShapeCanvasAction::Release => input::release(&doc, &interaction),
+            ShapeCanvasAction::Release => input::release(&mut state.doc, &mut state.interaction),
             ShapeCanvasAction::MiddlePress { local } => {
-                input::middle_press(&interaction, Point::new(local.x, local.y));
+                input::middle_press(&mut state.interaction, Point::new(local.x, local.y));
             }
-            ShapeCanvasAction::MiddleRelease => input::middle_release(&interaction),
-            ShapeCanvasAction::Scroll { lines, up } => input::scroll(&doc, *lines, *up),
+            ShapeCanvasAction::MiddleRelease => input::middle_release(&mut state.interaction),
+            ShapeCanvasAction::Scroll { lines, up } => input::scroll(&mut state.doc, *lines, *up),
             ShapeCanvasAction::Toolbar { index } => {
-                input::toolbar_index(&doc, &interaction, *index)
+                input::toolbar_index(&mut state.doc, &mut state.interaction, *index)
             }
-            ShapeCanvasAction::Delete => input::delete(&doc),
-            ShapeCanvasAction::Undo => input::undo(&doc),
-            ShapeCanvasAction::Redo => input::redo(&doc),
+            ShapeCanvasAction::Delete => input::delete(&mut state.doc),
+            ShapeCanvasAction::Undo => input::undo(&mut state.doc),
+            ShapeCanvasAction::Redo => input::redo(&mut state.doc),
             ShapeCanvasAction::Splitter(x) => {
-                self.state.shape_drawer.panel_width = x.clamp(160.0, 420.0);
+                state.panel_width = x.clamp(160.0, 420.0);
             }
         }
     }

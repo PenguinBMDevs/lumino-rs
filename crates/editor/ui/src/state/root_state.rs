@@ -16,9 +16,7 @@ pub use lumino_ui_core::state::{
     VideoExportDialogState, VideoExportOverlayState,
 };
 
-use std::cell::RefCell;
 use std::path::PathBuf;
-use std::rc::Rc;
 
 use crate::app_mode::AppMode;
 use crate::shape_drawer::doc::{DrawerDoc, DrawerInteraction};
@@ -31,16 +29,20 @@ use lumino_ui_core::help::{HelpDialogState, HelpTipsState};
 
 /// 形状抽屉窗口状态（DRAW-033B0/B1）。
 ///
-/// B0 承载目录注入；B1 增加共享文档与画布交互。窗口关闭重开会得到新的
+/// B0 承载目录注入；B1 增加画布文档与交互。窗口关闭重开会得到新的
 /// 空文档；库加载与持久化由 B2 接管。
-#[derive(Debug, Clone)]
+///
+/// 文档与交互由状态独占（不再用 `Rc<RefCell<..>>` 共享）：画布模型只读
+/// `&self`，所有变更都经 `&mut self` 的动作入口，借用边界由编译器保证。
+/// 不再派生 `Clone`——克隆整份状态会静默复制 undo/redo 历史且无任何调用方。
+#[derive(Debug)]
 pub struct ShapeDrawerState {
     /// 用户形状库目录（由 Runner 注入；空表示尚未注入）
     pub shapes_dir: PathBuf,
-    /// 画布文档（窗口内共享；工具/undo/选择都写这里）
-    pub doc: Rc<RefCell<DrawerDoc>>,
+    /// 画布文档（工具/undo/选择都写这里）
+    pub doc: DrawerDoc,
     /// 拖拽草稿与中键平移
-    pub interaction: Rc<RefCell<DrawerInteraction>>,
+    pub interaction: DrawerInteraction,
     /// 库（内置 + 用户）
     pub library: ShapeLibrary,
     /// 当前选中的库图形 id
@@ -75,8 +77,8 @@ impl Default for ShapeDrawerState {
     fn default() -> Self {
         Self {
             shapes_dir: PathBuf::new(),
-            doc: Rc::new(RefCell::new(DrawerDoc::default())),
-            interaction: Rc::new(RefCell::new(DrawerInteraction::default())),
+            doc: DrawerDoc::default(),
+            interaction: DrawerInteraction::default(),
             library: ShapeLibrary::with_builtins(),
             selected: None,
             name_input: "New Shape".to_string(),

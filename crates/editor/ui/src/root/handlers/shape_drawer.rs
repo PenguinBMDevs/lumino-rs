@@ -3,6 +3,7 @@
 use crate::host::{DialogResult, ShapeInsertOptions};
 use crate::message::ShapeDrawerAction;
 use crate::root::Root;
+use crate::shape_drawer::doc::DrawerDoc;
 use crate::state::root_state::ShapeDrawerState;
 use lumino_core::shape::{ShapeDrawing, ShapeLibrary, delete_drawing, save_drawing};
 use lumino_core::{tr, trf};
@@ -12,11 +13,7 @@ impl Root {
     pub(crate) fn handle_shape_drawer_action(&mut self, action: ShapeDrawerAction) {
         // DRAW-032：区域色号上限由主窗口注入（抽屉是独立窗口，自己那份 editor_state 不参与生成）
         let max_colour = self.state.shape_drawer.max_colour;
-        self.state
-            .shape_drawer
-            .doc
-            .borrow_mut()
-            .set_max_colour(max_colour);
+        self.state.shape_drawer.doc.set_max_colour(max_colour);
         let state = &mut self.state.shape_drawer;
         match action {
             ShapeDrawerAction::SetName(name) => {
@@ -45,27 +42,27 @@ impl Root {
             ShapeDrawerAction::SetAreaColour(colour) => apply_area_colour(state, colour),
             ShapeDrawerAction::ClearAreas => clear_drawing_areas(state),
             ShapeDrawerAction::CycleFill => {
-                let fill = state.doc.borrow_mut().cycle_fill();
+                let fill = state.doc.cycle_fill();
                 state.status = Some(trf!("填充：{fill}", fill = format!("{fill:?}")));
             }
             ShapeDrawerAction::CycleAlign => {
-                let align = state.doc.borrow_mut().cycle_align();
+                let align = state.doc.cycle_align();
                 state.status = Some(trf!("落位：{align}", align = format!("{align:?}")));
             }
             ShapeDrawerAction::CycleEnds => {
-                let ends = state.doc.borrow_mut().cycle_ends();
+                let ends = state.doc.cycle_ends();
                 state.status = Some(trf!("末端：{ends}", ends = format!("{ends:?}")));
             }
             ShapeDrawerAction::ToggleUnion => {
-                let on = state.doc.borrow_mut().toggle_union();
+                let on = state.doc.toggle_union();
                 state.status = Some(trf!("重叠填充：{state}", state = switch_label(on)));
             }
             ShapeDrawerAction::ToggleApart => {
-                let on = state.doc.borrow_mut().toggle_apart();
+                let on = state.doc.toggle_apart();
                 state.status = Some(trf!("描边独立通道：{state}", state = switch_label(on)));
             }
             ShapeDrawerAction::ToggleBorders => {
-                let on = state.doc.borrow_mut().toggle_borders();
+                let on = state.doc.toggle_borders();
                 state.status = Some(trf!("交界描边：{state}", state = switch_label(on)));
             }
             ShapeDrawerAction::SetGateBeats(beats) => apply_gate_beats(state, beats),
@@ -88,7 +85,7 @@ fn switch_label(on: bool) -> &'static str {
 
 /// 新建空画板：清空文档、选中与状态栏
 fn reset_drawing_document(state: &mut ShapeDrawerState) {
-    *state.doc.borrow_mut() = Default::default();
+    state.doc = DrawerDoc::default();
     state.selected = None;
     state.name_input = "New Shape".to_string();
     state.status = None;
@@ -96,7 +93,7 @@ fn reset_drawing_document(state: &mut ShapeDrawerState) {
 
 /// 复制当前图形 stroke 到抽屉剪贴板
 fn copy_selection(state: &mut ShapeDrawerState) {
-    state.clipboard = state.doc.borrow().strokes.clone();
+    state.clipboard = state.doc.strokes.clone();
     state.status = Some(trf!(
         "已复制 {count} 条 stroke",
         count = state.clipboard.len()
@@ -106,7 +103,7 @@ fn copy_selection(state: &mut ShapeDrawerState) {
 /// 粘贴抽屉剪贴板
 fn paste_clipboard(state: &mut ShapeDrawerState) {
     let clipboard = state.clipboard.clone();
-    if state.doc.borrow_mut().paste_strokes(&clipboard) {
+    if state.doc.paste_strokes(&clipboard) {
         state.status = Some(tr!("已粘贴").to_string());
     } else {
         state.status = Some(tr!("剪贴板为空").to_string());
@@ -115,21 +112,21 @@ fn paste_clipboard(state: &mut ShapeDrawerState) {
 
 /// 水平翻转当前图形
 fn flip_drawing_horizontal(state: &mut ShapeDrawerState) {
-    if state.doc.borrow_mut().flip_horizontal() {
+    if state.doc.flip_horizontal() {
         state.status = Some(tr!("已水平翻转").to_string());
     }
 }
 
 /// 垂直翻转当前图形
 fn flip_drawing_vertical(state: &mut ShapeDrawerState) {
-    if state.doc.borrow_mut().flip_vertical() {
+    if state.doc.flip_vertical() {
         state.status = Some(tr!("已垂直翻转").to_string());
     }
 }
 
 /// 顺时针旋转当前图形 90°
 fn rotate_drawing90(state: &mut ShapeDrawerState) {
-    if state.doc.borrow_mut().rotate90() {
+    if state.doc.rotate90() {
         state.status = Some(tr!("已旋转 90°").to_string());
     }
 }
@@ -160,8 +157,8 @@ fn set_panel_width(state: &mut ShapeDrawerState, width: f32) {
 
 /// 切换区域着色模式，并说明不支持的情形
 fn toggle_area_mode(state: &mut ShapeDrawerState) {
-    let enabled = !state.doc.borrow().area_mode;
-    if state.doc.borrow_mut().set_area_mode(enabled) {
+    let enabled = !state.doc.area_mode;
+    if state.doc.set_area_mode(enabled) {
         state.status = Some(if enabled {
             tr!("区域着色：点击闭合图形内部").to_string()
         } else {
@@ -174,9 +171,9 @@ fn toggle_area_mode(state: &mut ShapeDrawerState) {
 
 /// 设置区域色号；通道 10 需工程级开关，不静默失败
 fn apply_area_colour(state: &mut ShapeDrawerState, colour: u8) {
-    if state.doc.borrow_mut().set_area_colour(colour) {
+    if state.doc.set_area_colour(colour) {
         state.status = Some(trf!("区域色：{colour}", colour = colour));
-    } else if colour > state.doc.borrow().max_colour {
+    } else if colour > state.doc.max_colour {
         // DRAW-032：16 = GM 通道 10，需工程级开关；不静默失败
         state.status =
             Some(tr!("16 仅用于通道 10：请先在「工程设置 → 启用通道 10」中开启").to_string());
@@ -185,14 +182,14 @@ fn apply_area_colour(state: &mut ShapeDrawerState, colour: u8) {
 
 /// 清空当前图形的区域点
 fn clear_drawing_areas(state: &mut ShapeDrawerState) {
-    if state.doc.borrow_mut().clear_areas() {
+    if state.doc.clear_areas() {
         state.status = Some(tr!("已清空区域色").to_string());
     }
 }
 
 /// 设置 Spam 门长，越界时回显允许区间
 fn apply_gate_beats(state: &mut ShapeDrawerState, beats: f32) {
-    if state.doc.borrow_mut().set_gate_beats(beats) {
+    if state.doc.set_gate_beats(beats) {
         state.status = Some(trf!("门长：{beats} 拍", beats = format!("{beats:.4}")));
     } else {
         state.status = Some(tr!("门长需在 0.001..=8 拍之间").to_string());
@@ -204,7 +201,7 @@ fn apply_scale(state: &mut ShapeDrawerState) {
     let percent = state.scale_percent_text.trim().parse::<f32>().ok();
     match percent {
         Some(percent) if (25.0..=200.0).contains(&percent) => {
-            if state.doc.borrow_mut().scale_selection(percent / 100.0) {
+            if state.doc.scale_selection(percent / 100.0) {
                 state.status = Some(trf!("已缩放 {percent}%", percent = percent));
             } else {
                 state.status = Some(tr!("没有可缩放的 stroke").to_string());
@@ -216,7 +213,7 @@ fn apply_scale(state: &mut ShapeDrawerState) {
 
 /// 切换选中锚点的 Smooth/Corner，未选中时提示操作入口
 fn toggle_anchor_bend(state: &mut ShapeDrawerState) {
-    if state.doc.borrow_mut().toggle_selected_anchor_bend() {
+    if state.doc.toggle_selected_anchor_bend() {
         state.status = Some(tr!("已切换锚点弯折").to_string());
     } else {
         state.status = Some(tr!("请先在 Select 工具下选中曲线锚点").to_string());
@@ -228,7 +225,7 @@ fn select_drawing(state: &mut ShapeDrawerState, id: &str) {
         state.status = Some(trf!("找不到图形 {id}", id = id));
         return;
     };
-    state.doc.borrow_mut().load_drawing(&drawing);
+    state.doc.load_drawing(&drawing);
     state.selected = Some(drawing.id.clone());
     state.name_input = drawing.name;
     state.status = None;
@@ -246,7 +243,7 @@ fn current_drawing(state: &ShapeDrawerState) -> Result<ShapeDrawing, String> {
     let base = selected_user.unwrap_or(name);
     let keep_selected = selected_user.is_some();
     let id = unique_user_id(state, base, keep_selected);
-    Ok(state.doc.borrow().to_drawing(id, name.to_string()))
+    Ok(state.doc.to_drawing(id, name.to_string()))
 }
 
 /// 解析抽屉插入参数（与主窗 `insert_shape_drawing` 使用同一套校验）
@@ -334,7 +331,7 @@ fn delete_current(state: &mut ShapeDrawerState) {
         Ok(true) => {
             reload_library(state);
             state.selected = None;
-            *state.doc.borrow_mut() = Default::default();
+            state.doc = DrawerDoc::default();
             state.name_input = "New Shape".to_string();
             state.status = Some(trf!("已删除 {id}", id = id));
         }
