@@ -8,6 +8,7 @@
 
 use egui::{Align2, Color32, FontId, Id, Layout, Pos2, Rect, Sense, Stroke, Vec2};
 
+use crate::action_slot;
 use crate::chrome::{MenuEntry, TitlebarModel};
 use crate::layout;
 use crate::theme;
@@ -59,7 +60,7 @@ fn write_state(ctx: &egui::Context, state: &MenuState) {
 
 /// 取走本帧点击产生的动作序号。
 pub fn take_action(ctx: &egui::Context) -> Option<usize> {
-    ctx.data_mut(|d| d.remove_temp::<usize>(Id::unique(ACTION_ID)))
+    action_slot::Slot::new(Id::unique(ACTION_ID)).take(ctx)
 }
 
 /// 取走本帧菜单占用的屏幕矩形（逻辑点），用于把 egui 已占用的点击从画布输入里剔除。
@@ -293,8 +294,7 @@ fn draw_entry_row(
                 color,
             );
             if response.clicked() && *enabled {
-                ui.ctx()
-                    .data_mut(|d| d.insert_temp(Id::unique(ACTION_ID), *action));
+                action_slot::Slot::new(Id::unique(ACTION_ID)).push(ui.ctx(), *action);
                 state.open = None;
                 state.hover_opened = false;
                 state.submenu = None;

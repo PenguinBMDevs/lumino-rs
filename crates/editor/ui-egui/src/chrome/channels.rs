@@ -4,6 +4,8 @@
 //! （`*_model` / `take_*`）。写读分离是为了让「数据搬运」与「绘制编排」解耦：
 //! 通道集中在本文件，`bands` / `overlays` 只关心绘制顺序与几何。
 
+use crate::action_slot::{Queue, Slot};
+
 use super::egg::EggModel;
 use super::first_screen::FirstScreenModel;
 use super::model::{ArrangementModel, HelpTipModel, TexturePreviewModel, ToastModel};
@@ -149,27 +151,14 @@ pub(crate) fn push_video_timeline_action(
     ctx: &egui::Context,
     action: crate::video_clip_timeline::VideoTimelineAction,
 ) {
-    let mut actions = ctx
-        .data(|d| {
-            d.get_temp::<Vec<crate::video_clip_timeline::VideoTimelineAction>>(egui::Id::unique(
-                VIDEO_TIMELINE_ACTION_ID,
-            ))
-        })
-        .unwrap_or_default();
-    actions.push(action);
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(VIDEO_TIMELINE_ACTION_ID), actions));
+    Queue::new(egui::Id::unique(VIDEO_TIMELINE_ACTION_ID)).push(ctx, action);
 }
 
 /// 取走本帧时间轴动作。
 pub fn take_video_timeline_actions(
     ctx: &egui::Context,
 ) -> Vec<crate::video_clip_timeline::VideoTimelineAction> {
-    ctx.data_mut(|d| {
-        d.remove_temp::<Vec<crate::video_clip_timeline::VideoTimelineAction>>(egui::Id::unique(
-            VIDEO_TIMELINE_ACTION_ID,
-        ))
-    })
-    .unwrap_or_default()
+    Queue::new(egui::Id::unique(VIDEO_TIMELINE_ACTION_ID)).take(ctx)
 }
 
 /// 遮罩面板动作通道。
@@ -179,20 +168,12 @@ pub(super) fn push_mask_panel_action(
     ctx: &egui::Context,
     action: crate::mask_panel::MaskPanelAction,
 ) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(MASK_PANEL_ACTION_ID), action));
+    Slot::new(egui::Id::unique(MASK_PANEL_ACTION_ID)).push(ctx, action);
 }
 
 /// 取走本帧遮罩面板动作。
 pub fn take_mask_panel_action(ctx: &egui::Context) -> Option<crate::mask_panel::MaskPanelAction> {
-    let action = ctx.data(|d| {
-        d.get_temp::<crate::mask_panel::MaskPanelAction>(egui::Id::unique(MASK_PANEL_ACTION_ID))
-    });
-    if action.is_some() {
-        ctx.data_mut(|d| {
-            d.remove::<crate::mask_panel::MaskPanelAction>(egui::Id::unique(MASK_PANEL_ACTION_ID))
-        });
-    }
-    action
+    Slot::new(egui::Id::unique(MASK_PANEL_ACTION_ID)).take(ctx)
 }
 
 /// 帮助提示动作通道。
@@ -202,20 +183,12 @@ pub(super) fn push_help_tip_action(
     ctx: &egui::Context,
     action: crate::chrome::toast::HelpTipAction,
 ) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(HELP_TIP_ACTION_ID), action));
+    Slot::new(egui::Id::unique(HELP_TIP_ACTION_ID)).push(ctx, action);
 }
 
 /// 取走本帧帮助提示动作。
 pub fn take_help_tip_action(ctx: &egui::Context) -> Option<crate::chrome::toast::HelpTipAction> {
-    let action = ctx.data(|d| {
-        d.get_temp::<crate::chrome::toast::HelpTipAction>(egui::Id::unique(HELP_TIP_ACTION_ID))
-    });
-    if action.is_some() {
-        ctx.data_mut(|d| {
-            d.remove::<crate::chrome::toast::HelpTipAction>(egui::Id::unique(HELP_TIP_ACTION_ID))
-        });
-    }
-    action
+    Slot::new(egui::Id::unique(HELP_TIP_ACTION_ID)).take(ctx)
 }
 
 /// 记录本帧 Toast 卡片（None = 不显示）。

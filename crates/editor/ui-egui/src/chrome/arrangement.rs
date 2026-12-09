@@ -17,6 +17,7 @@ mod wheel;
 use egui::{Align2, FontId, Rect};
 use lumino_message::arrangement_action::ArrangementAction as LaneAction;
 
+use crate::action_slot;
 use crate::theme;
 
 use super::{ArrangementModel, ArrangementRulerModel};
@@ -184,27 +185,14 @@ fn push_lane_action(
     ctx: &egui::Context,
     action: lumino_message::arrangement_action::ArrangementAction,
 ) {
-    let mut actions = ctx
-        .data(|d| {
-            d.get_temp::<Vec<lumino_message::arrangement_action::ArrangementAction>>(
-                egui::Id::unique(LANE_ACTION_ID),
-            )
-        })
-        .unwrap_or_default();
-    actions.push(action);
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(LANE_ACTION_ID), actions));
+    action_slot::Queue::new(egui::Id::unique(LANE_ACTION_ID)).push(ctx, action);
 }
 
 /// 取走本帧泳道动作。
 pub fn take_lane_actions(
     ctx: &egui::Context,
 ) -> Vec<lumino_message::arrangement_action::ArrangementAction> {
-    ctx.data_mut(|d| {
-        d.remove_temp::<Vec<lumino_message::arrangement_action::ArrangementAction>>(
-            egui::Id::unique(LANE_ACTION_ID),
-        )
-    })
-    .unwrap_or_default()
+    action_slot::Queue::new(egui::Id::unique(LANE_ACTION_ID)).take(ctx)
 }
 
 /// 计算某 tick 对应的屏幕 x（`rect` 左缘 = 走带区左缘）。

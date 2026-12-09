@@ -11,6 +11,7 @@
 
 use egui::{Align2, CornerRadius, FontId, Rect, Sense, Stroke, StrokeKind, Vec2};
 
+use crate::action_slot;
 use crate::chrome::{HelpTipModel, ToastCardModel, ToastModel};
 
 /// Toast 卡片内边距。
@@ -51,16 +52,12 @@ pub enum ToastAction {
 }
 
 fn push_toast_action(ctx: &egui::Context, action: ToastAction) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(TOAST_ACTION_ID), action));
+    action_slot::Slot::new(egui::Id::unique(TOAST_ACTION_ID)).push(ctx, action);
 }
 
 /// 取走本帧 Toast 动作（只返回一次）。
 pub fn take_toast_action(ctx: &egui::Context) -> Option<ToastAction> {
-    let action = ctx.data(|d| d.get_temp::<ToastAction>(egui::Id::unique(TOAST_ACTION_ID)));
-    if action.is_some() {
-        ctx.data_mut(|d| d.remove::<ToastAction>(egui::Id::unique(TOAST_ACTION_ID)));
-    }
-    action
+    action_slot::Slot::new(egui::Id::unique(TOAST_ACTION_ID)).take(ctx)
 }
 
 /// 帮助提示宽度。

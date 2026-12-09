@@ -24,6 +24,7 @@ use lumino_core::Tool;
 
 use super::toolbar_popup::{self, ToolbarAction};
 use super::{ChromeState, ToolbarModel};
+use crate::action_slot;
 use crate::icons::Icon;
 use crate::layout;
 use crate::theme;
@@ -295,13 +296,12 @@ const DASHBOARD_BLUR_ID: &str = "lumino.toolbar.dashboard-blur";
 
 /// 记录本帧仪表盘输入框失焦。
 pub(super) fn push_dashboard_blur(ctx: &egui::Context, blur: DashboardBlur) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(DASHBOARD_BLUR_ID), Some(blur)));
+    action_slot::Slot::new(egui::Id::unique(DASHBOARD_BLUR_ID)).push(ctx, blur);
 }
 
 /// 取走本帧仪表盘失焦信号（宿主每帧调用一次，取走即清）。
 pub fn take_dashboard_blur(ctx: &egui::Context) -> Option<DashboardBlur> {
-    ctx.data_mut(|d| d.remove_temp::<Option<DashboardBlur>>(egui::Id::unique(DASHBOARD_BLUR_ID)))
-        .flatten()
+    action_slot::Slot::new(egui::Id::unique(DASHBOARD_BLUR_ID)).take(ctx)
 }
 
 /// 字段编辑会话「已抢过焦点」标记的 id。

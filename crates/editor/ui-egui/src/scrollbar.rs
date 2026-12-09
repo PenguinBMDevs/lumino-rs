@@ -6,6 +6,7 @@
 
 use egui::{CursorIcon, Rect, Vec2};
 
+use crate::action_slot;
 use crate::theme;
 
 /// 边缘检测宽度（与 `scrollbar::EDGE_WIDTH_PX` 一致）。
@@ -83,23 +84,18 @@ enum DragState {
 
 /// 记录本帧动作（一帧一条）。
 pub fn push_action(ctx: &egui::Context, vertical: bool, action: ScrollbarAction) {
-    ctx.data_mut(|d| {
-        d.insert_temp(
-            egui::Id::unique(ACTION_ID),
-            Some(DirectedAction { vertical, action }),
-        )
-    });
+    action_slot::Slot::new(egui::Id::unique(ACTION_ID))
+        .push(ctx, DirectedAction { vertical, action });
 }
 
 /// 直接写入带方向的滚动条动作（纵向卷帘的时间轴需要先取反再上报）。
 pub fn push_directed(ctx: &egui::Context, directed: DirectedAction) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(ACTION_ID), Some(directed)));
+    action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push(ctx, directed);
 }
 
 /// 取走本帧动作。
 pub fn take_action(ctx: &egui::Context) -> Option<DirectedAction> {
-    ctx.data_mut(|d| d.remove_temp::<Option<DirectedAction>>(egui::Id::unique(ACTION_ID)))
-        .flatten()
+    action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
 }
 
 impl ScrollbarModel {

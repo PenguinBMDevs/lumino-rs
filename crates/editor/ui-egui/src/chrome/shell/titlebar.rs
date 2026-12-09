@@ -8,6 +8,7 @@ use egui::{Align, Layout};
 
 use egui_extras::{Size, StripBuilder};
 
+use crate::action_slot;
 use crate::chrome::{ChromeState, TitlebarModel, menu as menu_panel};
 use crate::icons::{Icon, IconCache};
 use crate::layout;
@@ -35,20 +36,12 @@ const LOGO_ID: &str = "lumino.titlebar.logo";
 
 /// 记录本帧标题栏动作（一帧一条）。
 pub fn push_titlebar_action(ctx: &egui::Context, action: TitlebarAction) {
-    if ctx
-        .data(|d| d.get_temp::<Option<TitlebarAction>>(egui::Id::unique(ACTION_ID)))
-        .flatten()
-        .is_some()
-    {
-        return;
-    }
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(ACTION_ID), Some(action)));
+    action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
 }
 
 /// 取走本帧标题栏动作。
 pub fn take_titlebar_action(ctx: &egui::Context) -> Option<TitlebarAction> {
-    ctx.data_mut(|d| d.remove_temp::<Option<TitlebarAction>>(egui::Id::unique(ACTION_ID)))
-        .flatten()
+    action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
 }
 
 /// logo 区宽度（生产 `logo::view` 固定 48）。
