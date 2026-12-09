@@ -234,7 +234,7 @@ fn shape_overlay_panels(
     Option<lumino_ui_egui::shape_canvas::ShapeCanvasModel>,
 ) {
     // 形状抽屉：面板 + 画布都由 egui 绘制（上一代 只保留标题栏）。
-    let shape_panel_rect = (root.root.state.dialog_type
+    let shape_panel_rect = (root.root.state.dialogs.dialog_type
         == crate::state::root_state::DialogType::ShapeDrawer)
         .then(|| {
             let width = root.root.state.shape_drawer.panel_width;

@@ -30,10 +30,10 @@ impl DialogHandler {
                 });
             }
             PortSoundfontsAction::Clear(port) => {
-                root.state.port_soundfonts_dialog.clear(port);
+                root.state.dialogs.port_soundfonts_dialog.clear(port);
             }
             PortSoundfontsAction::Confirm => {
-                let map = root.state.port_soundfonts_dialog.to_map();
+                let map = root.state.dialogs.port_soundfonts_dialog.to_map();
                 root.state.dialog_result = Some(DialogResult::PortSoundfonts(Box::new(map)));
             }
             PortSoundfontsAction::Cancel => {

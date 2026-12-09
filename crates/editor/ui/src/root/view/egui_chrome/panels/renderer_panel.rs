@@ -38,7 +38,7 @@ impl Root {
             ),
         };
 
-        let export = &self.state.video_export_dialog;
+        let export = &self.state.dialogs.video_export_dialog;
         let settings_lines = vec![
             RendererSettingLine {
                 text: tr!("导出设置（复用）").to_string(),

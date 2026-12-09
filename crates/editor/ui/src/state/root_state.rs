@@ -3,6 +3,9 @@
 // 保持路径不变：crate::state::root_state::Xxx 通过 core 重导出
 pub use crate::state::dialog_type::DialogType;
 
+mod dialogs;
+pub use dialogs::RootDialogs;
+
 pub use lumino_ui_core::state::{
     AboutEggState, AudioExportDialogState, AutosaveRecoverDialogState, BatchEditDialogState,
     COUNTER_DEFAULT_CSV_FORMAT, COUNTER_DEFAULT_TEXT, COUNTER_FULL_TEXT, CollaborationDialogState,
@@ -104,44 +107,8 @@ pub struct RootState {
     pub dialog_result: Option<crate::host::DialogResult>,
     /// 是否是对话框窗口（用于自定义精度对话框等）
     pub is_dialog_window: bool,
-    /// 对话框类型
-    pub dialog_type: DialogType,
-    /// 自定义精度对话框状态
-    pub custom_precision_dialog: CustomPrecisionDialogState,
-    /// 颜料桶「分音符填充」对话框状态（主窗口覆盖层）
-    pub fill_division_dialog: FillDivisionDialogState,
-    /// 加载确认对话框状态
-    pub load_confirm_dialog: LoadConfirmDialogState,
-    /// 协作对话框状态
-    pub collaboration_dialog: CollaborationDialogState,
-    /// 工程设置对话框状态
-    pub project_settings_dialog: ProjectSettingsDialogState,
-    /// 端口音色库对话框状态（REND-005，独立窗口）
-    pub port_soundfonts_dialog: PortSoundfontsDialogState,
-    /// 「端口音色库未生效」提示窗状态（REND-005，独立窗口）
-    pub port_soundfonts_unsupported_dialog: PortSoundfontsUnsupportedDialogState,
-    /// 音频导出对话框状态
-    pub audio_export_dialog: AudioExportDialogState,
-    /// 视频导出对话框状态
-    pub video_export_dialog: VideoExportDialogState,
-    /// 音频导出进度对话框状态
-    pub export_progress_dialog: ExportProgressDialogState,
-    /// 音符变速对话框状态
-    pub speed_change_dialog: SpeedChangeDialogState,
-    /// 素材删除确认对话框状态（DRAW-045，独立窗口）
-    pub material_delete_dialog: MaterialDeleteDialogState,
-    /// 自定义 Tempo BPM 上限对话框状态（DRAW-045，独立窗口）
-    pub tempo_max_bpm_dialog: TempoMaxBpmDialogState,
-    /// 批量编辑对话框状态
-    pub batch_edit_dialog: BatchEditDialogState,
-    /// 内存监控对话框状态
-    pub memory_monitor_dialog: MemoryMonitorDialogState,
-    /// 找回删除音轨对话框状态
-    pub recover_track_dialog: RecoverTrackDialogState,
-    /// 保存确认对话框状态
-    pub save_confirm_dialog: SaveConfirmDialogState,
-    /// 自动保存恢复对话框状态（DEBT-12）
-    pub autosave_recover_dialog: AutosaveRecoverDialogState,
+    /// 对话框状态集合（含当前对话框类型；T-30b 有界切片）
+    pub dialogs: RootDialogs,
     /// 视频剪辑面板状态（瀑布流预览 zoom/pan）
     pub video_clip: VideoClipState,
     /// 当前应用模式（编辑器/瀑布流）
@@ -199,70 +166,9 @@ impl Default for RootState {
 }
 
 impl RootState {
-    /// 纯开关类对话框：按类型切换 `is_open` 位并同步 `dialog_type`。
-    ///
-    /// 返回 `false` 表示 `ty` 不是纯开关类型（携带数据的对话框由各自的
-    /// 注入方法打开），调用方不得继续执行打开副作用。
-    ///
-    /// 关闭语义：`is_open` 总是清零，但 `dialog_type` **只在当前就是 `ty` 时**
-    /// 才归零——避免关闭 A 时抹掉刚打开的 B。
+    /// 对话框开关（委托 `RootDialogs`；语义见该类型的 `apply_dialog_toggle` 文档）。
     pub(crate) fn apply_dialog_toggle(&mut self, ty: DialogType, open: bool) -> bool {
-        let toggleable = match ty {
-            DialogType::CustomPrecision => {
-                self.custom_precision_dialog.is_open = open;
-                true
-            }
-            DialogType::ProjectSettings => {
-                self.project_settings_dialog.is_open = open;
-                true
-            }
-            // 设置面板无独立 `is_open` 位：`dialog_type` 本身就是开/关来源
-            DialogType::Settings => true,
-            DialogType::SpeedChange => {
-                self.speed_change_dialog.is_open = open;
-                true
-            }
-            DialogType::BatchEdit => {
-                self.batch_edit_dialog.is_open = open;
-                true
-            }
-            DialogType::ExportProgress => {
-                self.export_progress_dialog.is_open = open;
-                true
-            }
-            DialogType::MemoryMonitor => {
-                self.memory_monitor_dialog.is_open = open;
-                true
-            }
-            DialogType::RecoverTrack => {
-                self.recover_track_dialog.is_open = open;
-                true
-            }
-            DialogType::SaveConfirm => {
-                self.save_confirm_dialog.is_open = open;
-                true
-            }
-            DialogType::AutosaveRecover => {
-                self.autosave_recover_dialog.is_open = open;
-                true
-            }
-            // 以下类型无独立状态位，`dialog_type` 是唯一来源
-            DialogType::DrawSettings
-            | DialogType::Help
-            | DialogType::ShapeDrawer
-            | DialogType::Mixer
-            | DialogType::History => true,
-            _ => false,
-        };
-        if !toggleable {
-            return false;
-        }
-        if open {
-            self.dialog_type = ty;
-        } else if self.dialog_type == ty {
-            self.dialog_type = DialogType::None;
-        }
-        true
+        self.dialogs.apply_dialog_toggle(ty, open)
     }
 
     /// 创建一个默认的根组件状态
@@ -272,25 +178,7 @@ impl RootState {
             is_menu_open: false,
             dialog_result: None,
             is_dialog_window: false,
-            dialog_type: DialogType::None,
-            custom_precision_dialog: CustomPrecisionDialogState::new(),
-            fill_division_dialog: FillDivisionDialogState::new(),
-            load_confirm_dialog: LoadConfirmDialogState::default(),
-            collaboration_dialog: CollaborationDialogState::new(),
-            project_settings_dialog: ProjectSettingsDialogState::new(),
-            port_soundfonts_dialog: PortSoundfontsDialogState::new(),
-            port_soundfonts_unsupported_dialog: PortSoundfontsUnsupportedDialogState::default(),
-            audio_export_dialog: AudioExportDialogState::new(),
-            video_export_dialog: VideoExportDialogState::new(),
-            export_progress_dialog: ExportProgressDialogState::new(),
-            speed_change_dialog: SpeedChangeDialogState::new(),
-            material_delete_dialog: MaterialDeleteDialogState::new(),
-            tempo_max_bpm_dialog: TempoMaxBpmDialogState::new(),
-            batch_edit_dialog: BatchEditDialogState::new(),
-            memory_monitor_dialog: MemoryMonitorDialogState::new(),
-            recover_track_dialog: RecoverTrackDialogState::default(),
-            save_confirm_dialog: SaveConfirmDialogState::default(),
-            autosave_recover_dialog: AutosaveRecoverDialogState::default(),
+            dialogs: RootDialogs::default(),
             video_clip: VideoClipState::new(),
             current_mode: AppMode::default(),
             toggle_animation: ToggleAnimationState::new(),
@@ -432,39 +320,6 @@ mod tests {
         let state = RootState::new();
         assert!(!state.is_menu_open);
         assert!(!state.is_dialog_window);
-        assert_eq!(state.dialog_type, DialogType::None);
-    }
-
-    /// 关闭 A 时不得抹掉刚打开的 B；`is_open` 位与 `dialog_type` 必须同源。
-    #[test]
-    fn test_apply_dialog_toggle_close_keeps_other_dialog() {
-        let mut state = RootState::new();
-        assert!(state.apply_dialog_toggle(DialogType::SpeedChange, true));
-        assert!(state.speed_change_dialog.is_open);
-        assert_eq!(state.dialog_type, DialogType::SpeedChange);
-
-        // 打开 B 后关闭 A：A 的状态位清零，但 dialog_type 属于 B
-        assert!(state.apply_dialog_toggle(DialogType::Help, true));
-        assert!(state.apply_dialog_toggle(DialogType::SpeedChange, false));
-        assert!(!state.speed_change_dialog.is_open);
-        assert_eq!(
-            state.dialog_type,
-            DialogType::Help,
-            "关闭 A 不得把 B 的 dialog_type 抹成 None"
-        );
-
-        // 关闭当前类型才归零
-        assert!(state.apply_dialog_toggle(DialogType::Help, false));
-        assert_eq!(state.dialog_type, DialogType::None);
-    }
-
-    /// 携带数据的对话框必须走注入方法，统一入口要拒绝。
-    #[test]
-    fn test_apply_dialog_toggle_rejects_data_carried_dialogs() {
-        let mut state = RootState::new();
-        assert!(!state.apply_dialog_toggle(DialogType::MaterialDelete, true));
-        assert!(!state.apply_dialog_toggle(DialogType::TempoMaxBpm, true));
-        assert!(!state.apply_dialog_toggle(DialogType::PortSoundfonts, true));
-        assert_eq!(state.dialog_type, DialogType::None, "被拒绝时不得切类型");
+        assert_eq!(state.dialogs.dialog_type, DialogType::None);
     }
 }

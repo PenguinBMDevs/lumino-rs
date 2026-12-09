@@ -30,9 +30,9 @@ impl DialogHandler {
                 tracing::debug!("找回删除音轨对话框关闭");
             }
             RecoverTrackAction::SelectionChanged(idx) => {
-                let len = root.state.recover_track_dialog.entries.len();
+                let len = root.state.dialogs.recover_track_dialog.entries.len();
                 if idx < len {
-                    root.state.recover_track_dialog.selected_index = Some(idx);
+                    root.state.dialogs.recover_track_dialog.selected_index = Some(idx);
                 } else {
                     tracing::warn!("RecoverTrack: 选中索引越界 idx={} len={}", idx, len);
                 }

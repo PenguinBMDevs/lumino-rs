@@ -152,20 +152,20 @@ fn test_gear_closes_in_window_panels_like_any_other_action() {
         ToolPanelItem::FillBucket,
     ));
     assert!(
-        root.state.fill_division_dialog.is_open,
+        root.state.dialogs.fill_division_dialog.is_open,
         "前置：分音符填充面板已打开"
     );
-    let value_before = root.state.fill_division_dialog.value.clone();
+    let value_before = root.state.dialogs.fill_division_dialog.value.clone();
 
     root.update(Event::open_draw_settings_dialog());
 
     assert_emitted_open_dialog();
     assert!(
-        !root.state.fill_division_dialog.is_open,
+        !root.state.dialogs.fill_division_dialog.is_open,
         "齿轮应与其它工具栏动作同口径收起窗口内浮层"
     );
     assert_eq!(
-        root.state.fill_division_dialog.value, value_before,
+        root.state.dialogs.fill_division_dialog.value, value_before,
         "收起面板不得丢掉用户已输入的档位（值存在 state 上）"
     );
 }
@@ -177,7 +177,7 @@ fn test_draw_settings_dialog_root_renders() {
     let mut root = Root::new_dialog("dark", DialogType::DrawSettings);
     root.set_dialog_open(crate::state::root_state::DialogType::DrawSettings, true);
     assert_eq!(
-        root.state.dialog_type,
+        root.state.dialogs.dialog_type,
         DialogType::DrawSettings,
         "对话框类型应为 DrawSettings（否则 overlay 会落到空容器分支）"
     );

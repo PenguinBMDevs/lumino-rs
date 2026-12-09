@@ -13,7 +13,7 @@ use crate::state::root_state::{VideoExportDialogState, VideoExportOverlayState};
 impl Root {
     /// 覆盖层模型；`None` = 当前没有覆盖层（设置面板照常显示）。
     pub(crate) fn video_export_overlay_model(&self) -> Option<VideoExportOverlayModel> {
-        let state = &self.state.video_export_dialog;
+        let state = &self.state.dialogs.video_export_dialog;
         let progress = progress_block(state);
         let view = match &state.basic.overlay {
             VideoExportOverlayState::None => return None,

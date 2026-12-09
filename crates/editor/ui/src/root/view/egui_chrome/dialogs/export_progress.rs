@@ -6,7 +6,7 @@ use lumino_ui_egui::chrome::{ExportMessageKind, ExportProgressModel};
 impl crate::root::Root {
     /// 导出进度模型：标题 / 状态行（普通 / 错误 / 完成）/ 进度 / 百分比。
     pub(super) fn export_progress_model(&self) -> ExportProgressModel {
-        let state = &self.state.export_progress_dialog;
+        let state = &self.state.dialogs.export_progress_dialog;
         let (message, kind) = if let Some(error) = &state.error {
             (error.clone(), ExportMessageKind::Error)
         } else if state.is_completed {

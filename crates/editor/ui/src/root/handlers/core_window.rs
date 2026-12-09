@@ -45,7 +45,7 @@ impl Root {
         // 同步主窗口与其余对话框（切换即全局生效，见 RunnerInner::about_to_wait）。
         // 仅当主题确有变化才记录 —— Runner 回灌相同主题时不会再次入队，避免循环。
         if let window::Event::Theme(theme) = &event
-            && self.state.dialog_type == DialogType::Settings
+            && self.state.dialogs.dialog_type == DialogType::Settings
             && self.window.theme.to_string() != *theme
         {
             self.state.pending_theme_apply = Some(theme.clone());

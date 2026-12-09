@@ -14,7 +14,7 @@ impl Root {
         self.state.dialog_result = Some(crate::host::DialogResult::SaveConfirm(
             crate::message::SaveConfirmAction::Save,
         ));
-        self.state.save_confirm_dialog.is_open = false;
+        self.state.dialogs.save_confirm_dialog.is_open = false;
     }
 
     /// 保存确认对话框 - 关闭（放弃更改）
@@ -22,7 +22,7 @@ impl Root {
         self.state.dialog_result = Some(crate::host::DialogResult::SaveConfirm(
             crate::message::SaveConfirmAction::Discard,
         ));
-        self.state.save_confirm_dialog.is_open = false;
+        self.state.dialogs.save_confirm_dialog.is_open = false;
     }
 
     /// 保存确认对话框 - 取消
@@ -30,6 +30,6 @@ impl Root {
         self.state.dialog_result = Some(crate::host::DialogResult::SaveConfirm(
             crate::message::SaveConfirmAction::Cancel,
         ));
-        self.state.save_confirm_dialog.is_open = false;
+        self.state.dialogs.save_confirm_dialog.is_open = false;
     }
 }

@@ -1,6 +1,6 @@
 //! 素材删除确认：对话框状态 → egui 模型 + 动作回传（DRAW-045）。
 //!
-//! 数据源是对话框自己的 `state.material_delete_dialog`（由 Runner 在 UI
+//! 数据源是对话框自己的 `state.dialogs.material_delete_dialog`（由 Runner 在 UI
 //! 就绪时注入下标与素材名快照）；主窗口的 `pending_delete` 只用于回执配对。
 
 use lumino_message::MaterialDeleteDialogAction;
@@ -12,7 +12,7 @@ use crate::root::Root;
 impl Root {
     /// 素材删除确认对话框模型。
     pub(crate) fn material_delete_model(&self) -> MaterialDeleteModel {
-        let state = &self.state.material_delete_dialog;
+        let state = &self.state.dialogs.material_delete_dialog;
         let translations = lumino_core::i18n::main_translations(self.settings.display.language);
         MaterialDeleteModel {
             titlebar: !self.settings.synth.use_native_titlebar,

@@ -134,8 +134,8 @@ fn panel_model(
             drawer: tr!("形状抽屉").to_owned(),
         }));
     }
-    if root.state.fill_division_dialog.is_open {
-        let dialog = &root.state.fill_division_dialog;
+    if root.state.dialogs.fill_division_dialog.is_open {
+        let dialog = &root.state.dialogs.fill_division_dialog;
         return Some(ToolPanelSettingsPanel::FillDivision(
             FillDivisionPanelModel {
                 value: dialog.value.clone(),

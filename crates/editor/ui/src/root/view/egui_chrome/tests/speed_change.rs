@@ -16,7 +16,7 @@ fn dialog_root() -> Root {
 #[test]
 fn speed_change_model_mirrors_state() {
     let mut root = dialog_root();
-    root.state.speed_change_dialog.factor_input = "1/3".to_owned();
+    root.state.dialogs.speed_change_dialog.factor_input = "1/3".to_owned();
 
     let model = root.egui_chrome_model();
     let Some(DialogModel::SpeedChange(panel)) = model.dialog else {

@@ -319,7 +319,7 @@ fn plan_egui_after_canvas_chrome(root: &Root, actions: &mut ShellActions, plan: 
 /// 混音台 / 视频时间轴 / 走带泳道 / 侧边栏路由。
 fn plan_egui_after_canvas_timeline(root: &Root, actions: &mut ShellActions, plan: &mut EguiPlan) {
     for action in std::mem::take(&mut actions.mixer) {
-        if root.state.dialog_type == DialogType::Mixer {
+        if root.state.dialogs.dialog_type == DialogType::Mixer {
             plan.mixer_dialog.push(action);
         } else if let Some(message) = root.mixer_action_message(&action) {
             plan.messages.push(message);

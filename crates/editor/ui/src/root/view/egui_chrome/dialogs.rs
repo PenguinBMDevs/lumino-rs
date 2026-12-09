@@ -49,7 +49,7 @@ impl Root {
     /// 返回 `None` = 本帧不接管：叠加层整窗不画任何东西，避免把主窗口 band
     /// 盖到对话框上。未映射的页面索引走这个兜底。
     pub(super) fn egui_dialog_model(&self) -> Option<DialogModel> {
-        match self.state.dialog_type {
+        match self.state.dialogs.dialog_type {
             DialogType::SaveConfirm => Some(DialogModel::SaveConfirm(SaveConfirmModel {
                 titlebar: !self.settings.synth.use_native_titlebar,
                 palette: self.dialog_palette(),

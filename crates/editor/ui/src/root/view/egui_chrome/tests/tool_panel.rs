@@ -94,8 +94,8 @@ fn assert_shape_panel(root: &mut Root) {
 /// 分音符填充面板：输入值透传、无错误态、确认与取消文案非空。
 fn assert_fill_panel(root: &mut Root) {
     root.toolbar.close_popover(Popover::ShapeDropdown);
-    root.state.fill_division_dialog.is_open = true;
-    root.state.fill_division_dialog.value = "16".to_owned();
+    root.state.dialogs.fill_division_dialog.is_open = true;
+    root.state.dialogs.fill_division_dialog.value = "16".to_owned();
     let model = panel_model(root);
     let Some(ToolPanelSettingsPanel::FillDivision(fill)) = model.panel else {
         panic!("应为填充面板");
@@ -107,7 +107,7 @@ fn assert_fill_panel(root: &mut Root) {
 
 /// 文字参数面板：当前字体必然在候选里（字体扫描为空时也成立）。
 fn assert_text_panel(root: &mut Root) {
-    root.state.fill_division_dialog.is_open = false;
+    root.state.dialogs.fill_division_dialog.is_open = false;
     root.toolbar.open_popover(Popover::TextParams);
     let model = panel_model(root);
     let Some(ToolPanelSettingsPanel::TextParams(text)) = model.panel else {

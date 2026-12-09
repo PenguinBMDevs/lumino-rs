@@ -9,7 +9,7 @@ use crate::root::Root;
 impl Root {
     /// 提示窗模型（REND-005）。
     pub(super) fn port_soundfonts_unsupported_model(&self) -> PortSoundfontsUnsupportedModel {
-        let state = &self.state.port_soundfonts_unsupported_dialog;
+        let state = &self.state.dialogs.port_soundfonts_unsupported_dialog;
         PortSoundfontsUnsupportedModel {
             titlebar: !self.settings.synth.use_native_titlebar,
             title: tr!("端口音色库未生效").to_string(),

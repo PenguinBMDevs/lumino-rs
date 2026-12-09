@@ -16,7 +16,7 @@ impl Root {
     /// UI 只负责展示与产出用户选择。
     pub fn set_autosave_recover_dialog(&mut self, path: String, modified_at: String) {
         self.set_dialog_open(crate::state::root_state::DialogType::AutosaveRecover, true);
-        let state = &mut self.state.autosave_recover_dialog;
+        let state = &mut self.state.dialogs.autosave_recover_dialog;
         state.path = path;
         state.modified_at = modified_at;
     }
@@ -24,6 +24,6 @@ impl Root {
     /// 自动保存恢复对话框动作
     pub(crate) fn handle_autosave_recover(&mut self, action: AutosaveRecoverAction) {
         self.state.dialog_result = Some(crate::host::DialogResult::AutosaveRecover(action));
-        self.state.autosave_recover_dialog.is_open = false;
+        self.state.dialogs.autosave_recover_dialog.is_open = false;
     }
 }

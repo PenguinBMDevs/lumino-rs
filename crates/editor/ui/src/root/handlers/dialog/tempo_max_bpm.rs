@@ -17,11 +17,11 @@ impl DialogHandler {
     ) -> Option<Message> {
         match action {
             TempoMaxBpmDialogAction::Input(value) => {
-                root.state.tempo_max_bpm_dialog.input = value;
-                root.state.tempo_max_bpm_dialog.error = None;
+                root.state.dialogs.tempo_max_bpm_dialog.input = value;
+                root.state.dialogs.tempo_max_bpm_dialog.error = None;
             }
             TempoMaxBpmDialogAction::Confirm => {
-                let dialog = &mut root.state.tempo_max_bpm_dialog;
+                let dialog = &mut root.state.dialogs.tempo_max_bpm_dialog;
                 match dialog.parse_bpm() {
                     Ok(bpm) => {
                         dialog.error = None;
@@ -36,7 +36,7 @@ impl DialogHandler {
                 }
             }
             TempoMaxBpmDialogAction::Cancel => {
-                root.state.tempo_max_bpm_dialog.close();
+                root.state.dialogs.tempo_max_bpm_dialog.close();
                 root.state.dialog_result = Some(DialogResult::Cancel);
                 tracing::info!("自定义 BPM 上限：已取消");
             }

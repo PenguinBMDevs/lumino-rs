@@ -108,7 +108,7 @@ impl Host {
     /// 让「无可用设备」自动变成新设备。枚举由 Runner 在后台线程执行，本函数只置位；
     /// 只在该页可见时运行。
     pub(super) fn maintain_settings_device_scan(&mut self) {
-        if self.root.state.dialog_type != crate::state::root_state::DialogType::Settings
+        if self.root.state.dialogs.dialog_type != crate::state::root_state::DialogType::Settings
             || self.root.settings.selected_menu_index != crate::settings::MENU_INDEX_AUDIO
             || self.root.midi.api.is_none()
         {

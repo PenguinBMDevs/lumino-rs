@@ -10,7 +10,7 @@ fn root_with(state: crate::state::root_state::AudioExportDialogState) -> Root {
         &lumino_ui_core::Theme::TokyoNightStorm.to_string(),
         crate::state::root_state::DialogType::None,
     );
-    root.state.audio_export_dialog = state;
+    root.state.dialogs.audio_export_dialog = state;
     root
 }
 

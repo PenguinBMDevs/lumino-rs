@@ -11,7 +11,7 @@ use crate::Message;
 impl crate::root::Root {
     /// 协作对话框模型：四视图按 `view_state` 选择。
     pub(super) fn collaboration_model(&self) -> CollaborationModel {
-        let state = &self.state.collaboration_dialog;
+        let state = &self.state.dialogs.collaboration_dialog;
         let view = match state.view_state {
             crate::state::root_state::CollaborationViewState::Connect => {
                 CollaborationViewModel::Connect(CollaborationConnectView {
@@ -80,7 +80,7 @@ impl crate::root::Root {
             Action::InviteCodeChanged(text) => Prod::InviteCodeChanged(text.clone()),
             Action::RoomNameChanged(text) => Prod::RoomNameChanged(text.clone()),
             Action::Connect(port) => {
-                let state = &self.state.collaboration_dialog;
+                let state = &self.state.dialogs.collaboration_dialog;
                 Prod::Connect {
                     host: state.server_host.clone(),
                     port: port

@@ -96,34 +96,40 @@ fn apply_path_dialog(root: &mut Root, task: PathDialogTask, path: PathBuf) {
             root.right_sidebar.set_selected_image_path(path);
         }
         PathDialogTask::AudioExportOutput => {
-            root.state.audio_export_dialog.output_path = path.to_string_lossy().to_string();
+            root.state.dialogs.audio_export_dialog.output_path = path.to_string_lossy().to_string();
         }
         PathDialogTask::AudioExportMidi => {
-            root.state.audio_export_dialog.midi_path = path.to_string_lossy().to_string();
+            root.state.dialogs.audio_export_dialog.midi_path = path.to_string_lossy().to_string();
         }
         PathDialogTask::AudioExportSoundfont => {
-            root.state.audio_export_dialog.soundfont_path = path.to_string_lossy().to_string();
+            root.state.dialogs.audio_export_dialog.soundfont_path =
+                path.to_string_lossy().to_string();
         }
         PathDialogTask::PortSoundfonts(port) => {
             root.state
+                .dialogs
                 .port_soundfonts_dialog
                 .set_path(port, path.to_string_lossy().to_string());
         }
         PathDialogTask::VideoCounterFont => {
-            root.state.video_export_dialog.counter.font_path = path.to_string_lossy().to_string();
+            root.state.dialogs.video_export_dialog.counter.font_path =
+                path.to_string_lossy().to_string();
         }
         PathDialogTask::VideoCounterCsv => {
-            root.state.video_export_dialog.counter.csv_output = path.to_string_lossy().to_string();
+            root.state.dialogs.video_export_dialog.counter.csv_output =
+                path.to_string_lossy().to_string();
         }
         PathDialogTask::VideoDataCurveFont => {
-            root.state.video_export_dialog.data_curve.font_path =
+            root.state.dialogs.video_export_dialog.data_curve.font_path =
                 path.to_string_lossy().to_string();
         }
         PathDialogTask::VideoExportOutput => {
-            root.state.video_export_dialog.basic.output_path = path.to_string_lossy().to_string();
+            root.state.dialogs.video_export_dialog.basic.output_path =
+                path.to_string_lossy().to_string();
         }
         PathDialogTask::VideoExportMidi => {
-            root.state.video_export_dialog.basic.midi_path = path.to_string_lossy().to_string();
+            root.state.dialogs.video_export_dialog.basic.midi_path =
+                path.to_string_lossy().to_string();
         }
         PathDialogTask::SettingsSoundfont => {
             root.settings.synth.soundfont_path = path.to_string_lossy().into_owned();

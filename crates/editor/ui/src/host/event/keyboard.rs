@@ -107,7 +107,7 @@ impl Host {
         // F1：主窗口开关 Help；Help 窗口内关闭。其他对话框不抢 F1。
         if key == winit::keyboard::KeyCode::F1 {
             use crate::state::root_state::DialogType;
-            if self.root.state.dialog_type == DialogType::Help {
+            if self.root.state.dialogs.dialog_type == DialogType::Help {
                 crate::event::emit(crate::event::Event::Window(
                     crate::event::window::Event::close_help_dialog(),
                 ));
@@ -339,7 +339,7 @@ fn toolbar_transient_open(root: &Host, target: toolbar::Tool) -> bool {
     editor.editor_state.line_tool.fill_enabled
         || editor.editor_state.line_tool.arc_mode
         || editor.editor_state.shape_tool.fill_enabled
-        || root.root.state.fill_division_dialog.is_open
+        || root.root.state.dialogs.fill_division_dialog.is_open
         // 首次使用提示尚未弹出：`maybe_show_help_tip` 只在 `ToolSelected` 里调用，
         // 这一下按键就是它唯一的触发点，吞掉就再也等不到。
         || tool_help_tip_pending(root, target)

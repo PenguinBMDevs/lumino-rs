@@ -15,11 +15,11 @@ impl CollaborationHandler {
     }
 
     fn handle_collaboration_dialog_open(&self, root: &mut Root) {
-        root.state.collaboration_dialog.is_open = true;
+        root.state.dialogs.collaboration_dialog.is_open = true;
     }
 
     fn handle_collaboration_dialog_close(&self, root: &mut Root) {
-        root.state.collaboration_dialog.is_open = false;
+        root.state.dialogs.collaboration_dialog.is_open = false;
     }
 
     fn handle_collaboration_connect(
@@ -39,7 +39,7 @@ impl CollaborationHandler {
             invite_code
         );
 
-        root.state.collaboration_dialog.view_state = CollaborationViewState::Connecting;
+        root.state.dialogs.collaboration_dialog.view_state = CollaborationViewState::Connecting;
 
         // 发送核心事件到 Runner 处理实际连接
         crate::event::emit(crate::event::Event::Window(
@@ -56,7 +56,7 @@ impl CollaborationHandler {
     fn handle_collaboration_create_room(&self, root: &mut Root, name: String) {
         tracing::info!("创建协作房间: {}", name);
 
-        root.state.collaboration_dialog.view_state = CollaborationViewState::RoomActions;
+        root.state.dialogs.collaboration_dialog.view_state = CollaborationViewState::RoomActions;
 
         crate::event::emit(crate::event::Event::Window(
             crate::event::window::Event::collaboration_create_room(name),
@@ -66,7 +66,7 @@ impl CollaborationHandler {
     fn handle_collaboration_join_room(&self, root: &mut Root, invite_code: String) {
         tracing::info!("加入协作房间: {}", invite_code);
 
-        root.state.collaboration_dialog.view_state = CollaborationViewState::RoomActions;
+        root.state.dialogs.collaboration_dialog.view_state = CollaborationViewState::RoomActions;
 
         crate::event::emit(crate::event::Event::Window(
             crate::event::window::Event::collaboration_join_room(invite_code),
@@ -76,7 +76,7 @@ impl CollaborationHandler {
     fn handle_collaboration_disconnect(&self, root: &mut Root) {
         tracing::info!("断开协作连接");
 
-        root.state.collaboration_dialog.reset();
+        root.state.dialogs.collaboration_dialog.reset();
 
         crate::event::emit(crate::event::Event::Window(
             crate::event::window::Event::collaboration_disconnect(),
@@ -84,12 +84,18 @@ impl CollaborationHandler {
     }
 
     fn handle_collaboration_copy_invite_code(&self, root: &mut Root) {
-        if root.state.collaboration_dialog.invite_code.is_empty() {
+        if root
+            .state
+            .dialogs
+            .collaboration_dialog
+            .invite_code
+            .is_empty()
+        {
             return;
         }
 
         match lumino_platform::clipboard::set_text(
-            root.state.collaboration_dialog.invite_code.clone(),
+            root.state.dialogs.collaboration_dialog.invite_code.clone(),
         ) {
             Ok(()) => tracing::info!("邀请码已复制到剪贴板"),
             Err(e) => tracing::error!("复制邀请码失败: {}", e),
@@ -207,27 +213,27 @@ impl MessageHandler for CollaborationHandler {
                     None
                 }
                 lumino_message::CollaborationAction::HostChanged(host) => {
-                    root.state.collaboration_dialog.server_host = host;
+                    root.state.dialogs.collaboration_dialog.server_host = host;
                     None
                 }
                 lumino_message::CollaborationAction::PortChanged(port) => {
-                    root.state.collaboration_dialog.server_port = port;
+                    root.state.dialogs.collaboration_dialog.server_port = port;
                     None
                 }
                 lumino_message::CollaborationAction::UsernameChanged(username) => {
-                    root.state.collaboration_dialog.username = username;
+                    root.state.dialogs.collaboration_dialog.username = username;
                     None
                 }
                 lumino_message::CollaborationAction::RoomNameChanged(name) => {
-                    root.state.collaboration_dialog.room_name = name;
+                    root.state.dialogs.collaboration_dialog.room_name = name;
                     None
                 }
                 lumino_message::CollaborationAction::InviteCodeChanged(code) => {
-                    root.state.collaboration_dialog.invite_code = code;
+                    root.state.dialogs.collaboration_dialog.invite_code = code;
                     None
                 }
                 lumino_message::CollaborationAction::PasswordChanged(password) => {
-                    root.state.collaboration_dialog.password = password;
+                    root.state.dialogs.collaboration_dialog.password = password;
                     None
                 }
             },

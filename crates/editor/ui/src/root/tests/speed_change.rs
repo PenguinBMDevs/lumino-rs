@@ -55,7 +55,7 @@ fn test_speed_change_direct_click_no_selection_returns_early() {
         "无选中时直接点击变速不应发射任何窗口事件"
     );
     assert_eq!(
-        root.state.dialog_type,
+        root.state.dialogs.dialog_type,
         DialogType::None,
         "无选中时直接点击变速不应改变 dialog_type"
     );

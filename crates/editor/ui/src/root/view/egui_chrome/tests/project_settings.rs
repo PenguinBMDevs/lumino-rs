@@ -17,7 +17,7 @@ fn dialog_root() -> Root {
 #[test]
 fn project_settings_model_mirrors_dialog_state() {
     let mut root = dialog_root();
-    root.state.project_settings_dialog = ProjectSettingsDialogState {
+    root.state.dialogs.project_settings_dialog = ProjectSettingsDialogState {
         is_open: true,
         title: "我的工程".to_owned(),
         tempo: "96".to_owned(),
@@ -57,8 +57,10 @@ fn project_settings_model_mirrors_dialog_state() {
     );
 
     // 切到「工程设置里显示」时才出现只读行（千位分隔）。
-    root.state.project_settings_dialog.note_count_display =
-        lumino_core::storage::config::NoteCountDisplay::ProjectSettings;
+    root.state
+        .dialogs
+        .project_settings_dialog
+        .note_count_display = lumino_core::storage::config::NoteCountDisplay::ProjectSettings;
     let model = root.egui_chrome_model();
     let Some(DialogModel::ProjectSettings(panel)) = model.dialog else {
         panic!("工程设置应由 egui 整窗接管");
@@ -68,7 +70,11 @@ fn project_settings_model_mirrors_dialog_state() {
     assert_eq!(note.value, "1,234");
 
     // 创建日期为空时显示「未知」。
-    root.state.project_settings_dialog.created_display.clear();
+    root.state
+        .dialogs
+        .project_settings_dialog
+        .created_display
+        .clear();
     let model = root.egui_chrome_model();
     let Some(DialogModel::ProjectSettings(panel)) = model.dialog else {
         panic!("工程设置应由 egui 整窗接管");

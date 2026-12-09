@@ -12,8 +12,8 @@ use crate::state::root_state::VideoExportOverlayState;
 
 /// 重置视频导出对话框的 overlay / 预览帧 / 缓存，并在对话框窗口中登记取消结果。
 pub(crate) fn reset_video_export_overlay(root: &mut Root) {
-    root.state.video_export_dialog.basic.overlay = VideoExportOverlayState::None;
-    root.state.video_export_dialog.basic.preview_frame = None;
+    root.state.dialogs.video_export_dialog.basic.overlay = VideoExportOverlayState::None;
+    root.state.dialogs.video_export_dialog.basic.preview_frame = None;
     if root.state.is_dialog_window {
         root.state.dialog_result = Some(DialogResult::Cancel);
     }

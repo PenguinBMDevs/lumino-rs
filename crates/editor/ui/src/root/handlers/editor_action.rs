@@ -96,8 +96,9 @@ impl Root {
     /// 否则面板无处锚定；同时与其他工具设置下拉（画刷 / 形状）互斥。
     pub(crate) fn open_fill_division_dialog(&mut self) {
         let current = self.editor.editor_state.line_tool.fill_division;
-        self.state.fill_division_dialog.is_open = true;
-        self.state.fill_division_dialog.value = current.map(|n| n.to_string()).unwrap_or_default();
+        self.state.dialogs.fill_division_dialog.is_open = true;
+        self.state.dialogs.fill_division_dialog.value =
+            current.map(|n| n.to_string()).unwrap_or_default();
         self.toolbar.tool_panel_open = true;
         self.toolbar.close_popover(Popover::BrushDropdown);
         self.toolbar.close_popover(Popover::ShapeDropdown);

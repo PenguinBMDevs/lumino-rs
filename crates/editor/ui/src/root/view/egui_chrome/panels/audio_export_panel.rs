@@ -48,7 +48,7 @@ fn choices<T: PartialEq + std::fmt::Display>(items: &[T], selected: T) -> Vec<Au
 impl crate::root::Root {
     /// 音频导出模型：六个区块全部由生产状态与翻译表填充。
     pub(crate) fn audio_export_model(&self) -> AudioExportModel {
-        let state = &self.state.audio_export_dialog;
+        let state = &self.state.dialogs.audio_export_dialog;
         let gpu = state.backend == AudioBackend::Gpu;
 
         let toggles = audio_export_toggles(state, gpu);

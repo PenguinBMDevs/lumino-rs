@@ -1,6 +1,6 @@
 //! 视频导出对话框的 Root 侧状态更新
 //!
-//! 进度 / 预览帧 / 完成 / 失败都只改 `state.video_export_dialog`；
+//! 进度 / 预览帧 / 完成 / 失败都只改 `state.dialogs.video_export_dialog`；
 //! 失效重绘由调用方的 `host::update_root` 统一处理。
 
 use crate::root::Root;
@@ -16,7 +16,7 @@ impl Root {
         render_fps: f64,
         elapsed_secs: f64,
     ) {
-        let dialog_state = &mut self.state.video_export_dialog;
+        let dialog_state = &mut self.state.dialogs.video_export_dialog;
         // 如果 overlay 尚未激活（e.g. 对话框窗口刚打开时），触发 Exporting 状态
         if matches!(dialog_state.basic.overlay, VideoExportOverlayState::None) {
             dialog_state.basic.overlay = VideoExportOverlayState::Exporting;
@@ -32,7 +32,7 @@ impl Root {
 
     /// 更新视频导出预览帧
     pub fn update_video_export_preview_frame(&mut self, data: Vec<u8>, width: u32, height: u32) {
-        let dialog_state = &mut self.state.video_export_dialog;
+        let dialog_state = &mut self.state.dialogs.video_export_dialog;
         let expected_len = (width * height * 4) as usize;
         if data.len() != expected_len {
             tracing::warn!(
@@ -53,14 +53,14 @@ impl Root {
     /// 检查视频导出是否正在进行
     pub fn is_video_exporting(&self) -> bool {
         matches!(
-            self.state.video_export_dialog.basic.overlay,
+            self.state.dialogs.video_export_dialog.basic.overlay,
             VideoExportOverlayState::Exporting
         )
     }
 
     /// 标记视频导出完成
     pub fn set_video_export_completed(&mut self, elapsed_secs: f64) {
-        let dialog_state = &mut self.state.video_export_dialog;
+        let dialog_state = &mut self.state.dialogs.video_export_dialog;
         let total_frames = dialog_state.basic.total_frames;
         dialog_state.basic.overlay = VideoExportOverlayState::Completed {
             total_frames,
@@ -71,6 +71,7 @@ impl Root {
 
     /// 标记视频导出失败
     pub fn set_video_export_failed(&mut self, error: String) {
-        self.state.video_export_dialog.basic.overlay = VideoExportOverlayState::Error(error);
+        self.state.dialogs.video_export_dialog.basic.overlay =
+            VideoExportOverlayState::Error(error);
     }
 }

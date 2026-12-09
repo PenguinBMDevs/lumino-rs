@@ -20,9 +20,9 @@ fn rect() -> egui::Rect {
 #[test]
 fn panel_model_has_all_main_sections() {
     let mut root = root();
-    root.state.video_export_dialog.basic.midi_path = "C:/a.mid".to_owned();
-    root.state.video_export_dialog.basic.output_path = "C:/out.mp4".to_owned();
-    root.state.video_export_dialog.basic.render_mode = "Lumino瀑布流".to_owned();
+    root.state.dialogs.video_export_dialog.basic.midi_path = "C:/a.mid".to_owned();
+    root.state.dialogs.video_export_dialog.basic.output_path = "C:/out.mp4".to_owned();
+    root.state.dialogs.video_export_dialog.basic.render_mode = "Lumino瀑布流".to_owned();
     let panel = root.video_export_panel_model(rect());
     assert_eq!(panel.rect, rect());
     let content = &panel.content;
@@ -62,8 +62,8 @@ fn panel_model_has_all_main_sections() {
 #[test]
 fn miditrail_adds_extra_rows_and_midiconsole_section() {
     let mut root = root();
-    root.state.video_export_dialog.basic.render_mode = "MIDITrail".to_owned();
-    root.state.video_export_dialog.miditrail.view_mode = "Top".to_owned();
+    root.state.dialogs.video_export_dialog.basic.render_mode = "MIDITrail".to_owned();
+    root.state.dialogs.video_export_dialog.miditrail.view_mode = "Top".to_owned();
     let panel = root.video_export_panel_model(rect());
     let rows = &panel.content.sections[1].rows;
     assert!(
@@ -82,7 +82,7 @@ fn miditrail_adds_extra_rows_and_midiconsole_section() {
         "3D 音符行"
     );
 
-    root.state.video_export_dialog.basic.render_mode = "MidiConsole".to_owned();
+    root.state.dialogs.video_export_dialog.basic.render_mode = "MidiConsole".to_owned();
     let panel = root.video_export_panel_model(rect());
     assert!(
         panel
@@ -97,7 +97,7 @@ fn miditrail_adds_extra_rows_and_midiconsole_section() {
 #[test]
 fn counter_and_data_curve_sections_are_built() {
     let mut root = root();
-    root.state.video_export_dialog.basic.render_mode = "计数器".to_owned();
+    root.state.dialogs.video_export_dialog.basic.render_mode = "计数器".to_owned();
     let panel = root.video_export_panel_model(rect());
     assert!(
         panel
@@ -135,7 +135,7 @@ fn counter_and_data_curve_sections_are_built() {
         .count();
     assert_eq!(pad_rows, 4, "补零宽度应有 4 行两列");
 
-    root.state.video_export_dialog.basic.render_mode = "数据曲线".to_owned();
+    root.state.dialogs.video_export_dialog.basic.render_mode = "数据曲线".to_owned();
     let panel = root.video_export_panel_model(rect());
     assert!(
         panel
@@ -216,8 +216,8 @@ fn widget_actions_map_to_messages() {
 #[test]
 fn counter_section_rows_cover_every_control() {
     let mut root = root();
-    root.state.video_export_dialog.basic.render_mode = "计数器".to_owned();
-    root.state.video_export_dialog.counter.save_csv = true;
+    root.state.dialogs.video_export_dialog.basic.render_mode = "计数器".to_owned();
+    root.state.dialogs.video_export_dialog.counter.save_csv = true;
     let panel = root.video_export_panel_model(rect());
     let counter = panel
         .content
@@ -271,7 +271,7 @@ fn counter_section_rows_cover_every_control() {
         "CSV 格式行"
     );
 
-    root.state.video_export_dialog.counter.save_csv = false;
+    root.state.dialogs.video_export_dialog.counter.save_csv = false;
     let panel = root.video_export_panel_model(rect());
     let counter = panel
         .content
@@ -291,9 +291,9 @@ fn counter_section_rows_cover_every_control() {
 #[test]
 fn counter_font_mode_branches() {
     let mut root = root();
-    root.state.video_export_dialog.basic.render_mode = "计数器".to_owned();
+    root.state.dialogs.video_export_dialog.basic.render_mode = "计数器".to_owned();
 
-    root.state.video_export_dialog.counter.font_mode = "系统字体".to_owned();
+    root.state.dialogs.video_export_dialog.counter.font_mode = "系统字体".to_owned();
     let panel = root.video_export_panel_model(rect());
     let counter = panel
         .content
@@ -309,7 +309,7 @@ fn counter_font_mode_branches() {
         "系统字体分支应有字体族下拉"
     );
 
-    root.state.video_export_dialog.counter.font_mode = "自定义字体".to_owned();
+    root.state.dialogs.video_export_dialog.counter.font_mode = "自定义字体".to_owned();
     let panel = root.video_export_panel_model(rect());
     let counter = panel
         .content
@@ -329,8 +329,8 @@ fn counter_font_mode_branches() {
 #[test]
 fn data_curve_section_rows_and_font_branches() {
     let mut root = root();
-    root.state.video_export_dialog.basic.render_mode = "数据曲线".to_owned();
-    root.state.video_export_dialog.data_curve.font_mode = "系统字体".to_owned();
+    root.state.dialogs.video_export_dialog.basic.render_mode = "数据曲线".to_owned();
+    root.state.dialogs.video_export_dialog.data_curve.font_mode = "系统字体".to_owned();
     let panel = root.video_export_panel_model(rect());
     let curve = panel
         .content
@@ -388,7 +388,7 @@ fn data_curve_section_rows_and_font_branches() {
         .count();
     assert_eq!(pairs, 7, "曲线参数 2 + 外观 3 + 文字 2 = 7 行两列");
 
-    root.state.video_export_dialog.data_curve.font_mode = "自定义字体".to_owned();
+    root.state.dialogs.video_export_dialog.data_curve.font_mode = "自定义字体".to_owned();
     let panel = root.video_export_panel_model(rect());
     let curve = panel
         .content
@@ -407,7 +407,7 @@ fn data_curve_section_rows_and_font_branches() {
 #[test]
 fn counter_and_data_curve_actions_map_to_messages() {
     let mut root = root();
-    root.state.video_export_dialog.basic.render_mode = "计数器".to_owned();
+    root.state.dialogs.video_export_dialog.basic.render_mode = "计数器".to_owned();
 
     assert_counter_actions(&mut root);
     assert_data_curve_actions(&mut root);

@@ -31,7 +31,9 @@ impl Root {
                 self.request_winmm_outputs_scan();
                 self.request_midi_devices_scan();
             }
-            DialogType::RecoverTrack => self.state.recover_track_dialog.selected_index = None,
+            DialogType::RecoverTrack => {
+                self.state.dialogs.recover_track_dialog.selected_index = None
+            }
             _ => {}
         }
     }
@@ -40,14 +42,14 @@ impl Root {
     ///
     /// 素材名是打开时的快照：列表在对话框展示期间刷新也不影响文案。
     pub fn set_material_delete_dialog(&mut self, index: usize, name: String) {
-        self.state.material_delete_dialog.open(index, name);
-        self.state.dialog_type = DialogType::MaterialDelete;
+        self.state.dialogs.material_delete_dialog.open(index, name);
+        self.state.dialogs.dialog_type = DialogType::MaterialDelete;
     }
 
     /// 注入自定义 BPM 上限对话框的当前值并打开（独立 OS 窗口；DRAW-045）
     pub fn set_tempo_max_bpm_dialog(&mut self, current_bpm: f64) {
-        self.state.tempo_max_bpm_dialog.open(current_bpm);
-        self.state.dialog_type = DialogType::TempoMaxBpm;
+        self.state.dialogs.tempo_max_bpm_dialog.open(current_bpm);
+        self.state.dialogs.dialog_type = DialogType::TempoMaxBpm;
     }
 
     /// 注入端口音色库映射并打开对话框（REND-005，独立 OS 窗口）。
@@ -56,17 +58,19 @@ impl Root {
     /// 仍会展示（由状态层保证），避免“打开再确定”丢配置。
     pub fn set_port_soundfonts_dialog(&mut self, map: &PortSoundfontMap, document_max_port: u8) {
         self.state
+            .dialogs
             .port_soundfonts_dialog
             .open(map, document_max_port);
-        self.state.dialog_type = DialogType::PortSoundfonts;
+        self.state.dialogs.dialog_type = DialogType::PortSoundfonts;
     }
 
     /// 注入后端名与端口数并打开「端口音色库未生效」提示窗（REND-005）。
     pub fn set_port_soundfonts_unsupported_dialog(&mut self, backend: String, ports: usize) {
         self.state
+            .dialogs
             .port_soundfonts_unsupported_dialog
             .open(backend, ports);
-        self.state.dialog_type = DialogType::PortSoundfontsUnsupported;
+        self.state.dialogs.dialog_type = DialogType::PortSoundfontsUnsupported;
     }
 
     /// 用编辑器历史快照刷新历史面板；返回是否有变化。
@@ -109,10 +113,10 @@ impl Root {
         &mut self,
         entries: Vec<crate::state::root_state::RecoverTrackEntry>,
     ) {
-        self.state.recover_track_dialog.entries = entries;
+        self.state.dialogs.recover_track_dialog.entries = entries;
         // 默认选中第一个条目（如果有）
-        self.state.recover_track_dialog.selected_index =
-            if self.state.recover_track_dialog.entries.is_empty() {
+        self.state.dialogs.recover_track_dialog.selected_index =
+            if self.state.dialogs.recover_track_dialog.entries.is_empty() {
                 None
             } else {
                 Some(0)

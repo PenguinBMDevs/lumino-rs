@@ -220,7 +220,7 @@ impl Root {
             );
             if let Some(dt) = params.dialog_type {
                 state.is_dialog_window = true;
-                state.dialog_type = dt;
+                state.dialogs.dialog_type = dt;
             }
             state.device_warning_detail = params.device_warning_detail.clone().unwrap_or_default();
 

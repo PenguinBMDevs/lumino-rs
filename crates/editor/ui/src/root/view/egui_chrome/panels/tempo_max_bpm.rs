@@ -9,7 +9,7 @@ use crate::root::Root;
 impl Root {
     /// 自定义 BPM 上限对话框模型。
     pub(crate) fn tempo_max_bpm_model(&self) -> TempoMaxBpmModel {
-        let state = &self.state.tempo_max_bpm_dialog;
+        let state = &self.state.dialogs.tempo_max_bpm_dialog;
         let translations = lumino_core::i18n::settings_translations(self.settings.display.language);
         TempoMaxBpmModel {
             titlebar: !self.settings.synth.use_native_titlebar,
@@ -61,7 +61,7 @@ mod tests {
     fn test_model_carries_error_after_invalid_confirm() {
         let mut root = root();
         root.set_tempo_max_bpm_dialog(512.0);
-        root.state.tempo_max_bpm_dialog.input = "abc".to_string();
+        root.state.dialogs.tempo_max_bpm_dialog.input = "abc".to_string();
         root.update(crate::Message::TempoMaxBpm(
             TempoMaxBpmDialogAction::Confirm,
         ));

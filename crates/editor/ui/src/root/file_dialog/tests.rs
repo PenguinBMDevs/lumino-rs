@@ -19,7 +19,7 @@ fn run_job(root: &mut Root, job: PathDialogJob) {
 #[test]
 fn request_queues_job_and_complete_writes_path() {
     let mut root = create_root();
-    root.state.audio_export_dialog.output_path = "old.wav".to_string();
+    root.state.dialogs.audio_export_dialog.output_path = "old.wav".to_string();
 
     root.request_path_dialog(PathDialogTask::AudioExportOutput, || {
         Some(PathBuf::from("new.wav"))
@@ -33,7 +33,10 @@ fn request_queues_job_and_complete_writes_path() {
         run_job(&mut root, job);
     }
 
-    assert_eq!(root.state.audio_export_dialog.output_path, "new.wav");
+    assert_eq!(
+        root.state.dialogs.audio_export_dialog.output_path,
+        "new.wav"
+    );
 }
 
 /// 同一任务重复请求：旧任务被丢弃，只保留最新一个。
@@ -48,20 +51,23 @@ fn duplicate_request_keeps_only_latest() {
     assert_eq!(root.pending_path_dialog_jobs.len(), 1);
     let jobs = root.take_path_dialog_jobs();
     run_job(&mut root, jobs.into_iter().next().expect("应保留一个任务"));
-    assert_eq!(root.state.audio_export_dialog.midi_path, "latest.mid");
+    assert_eq!(
+        root.state.dialogs.audio_export_dialog.midi_path,
+        "latest.mid"
+    );
 }
 
 /// 用户取消（None）：不写回，保持原值。
 #[test]
 fn cancelled_result_keeps_previous_value() {
     let mut root = create_root();
-    root.state.audio_export_dialog.midi_path = "old.mid".to_string();
+    root.state.dialogs.audio_export_dialog.midi_path = "old.mid".to_string();
 
     assert!(
         !root.complete_path_dialog(PathDialogTask::AudioExportMidi, None),
         "取消不应报告写回"
     );
-    assert_eq!(root.state.audio_export_dialog.midi_path, "old.mid");
+    assert_eq!(root.state.dialogs.audio_export_dialog.midi_path, "old.mid");
 }
 
 /// 不同任务互不覆盖，可同时在飞（音频 / 视频 / 端口音色库）。

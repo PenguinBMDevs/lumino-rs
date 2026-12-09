@@ -14,7 +14,7 @@ impl DialogHandler {
     ) -> Option<Message> {
         match action {
             SettingsDialogAction::OpenDialog => {
-                root.state.dialog_type = crate::state::root_state::DialogType::Settings;
+                root.state.dialogs.dialog_type = crate::state::root_state::DialogType::Settings;
                 // 打开设置面板时请求播表（输出设备）枚举：后端守卫与在途去重
                 // 均在 `request_winmm_outputs_scan` 内部处理，扫描由 Runner 后台执行。
                 root.request_winmm_outputs_scan();

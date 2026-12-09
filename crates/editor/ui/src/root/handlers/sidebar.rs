@@ -266,9 +266,15 @@ fn sync_app_mode_and_export(root: &mut Root, event: &sidebar::Event) {
         event,
         sidebar::Event::RouteUpdated(sidebar::Route::AudioExport)
     ) && root.sidebar.audio_export_visible
-        && root.state.audio_export_dialog.soundfont_path.is_empty()
+        && root
+            .state
+            .dialogs
+            .audio_export_dialog
+            .soundfont_path
+            .is_empty()
     {
-        root.state.audio_export_dialog.soundfont_path = root.settings.synth.soundfont_path.clone();
+        root.state.dialogs.audio_export_dialog.soundfont_path =
+            root.settings.synth.soundfont_path.clone();
     }
 }
 

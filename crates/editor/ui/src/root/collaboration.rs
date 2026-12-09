@@ -11,15 +11,15 @@ impl Root {
     /// is_open 等）。这样后台状态广播不会覆盖用户正在输入的 host/port/username，
     /// 同时保证对话框重新打开时能反映最新连接态。
     pub fn sync_collaboration_state_from(&mut self, other: &Root) {
-        let src = &other.state.collaboration_dialog;
-        let dst = &mut self.state.collaboration_dialog;
+        let src = &other.state.dialogs.collaboration_dialog;
+        let dst = &mut self.state.dialogs.collaboration_dialog;
 
         dst.view_state = src.view_state;
         dst.connection_status = src.connection_status.clone();
         dst.invite_code = src.invite_code.clone();
         dst.room_name = src.room_name.clone();
         dst.is_open = true;
-        self.state.dialog_type = DialogType::Collaboration;
+        self.state.dialogs.dialog_type = DialogType::Collaboration;
 
         tracing::info!(
             "协作对话框状态已同步: view_state={:?}, invite_code={}",
@@ -33,11 +33,11 @@ impl Root {
         // 设置对话框结果（供独立窗口模式使用）
         self.state.dialog_result = Some(crate::host::DialogResult::LoadConfirm);
 
-        self.state.load_confirm_dialog.is_open = false;
+        self.state.dialogs.load_confirm_dialog.is_open = false;
     }
 
     /// 处理加载确认对话框 - 取消
     pub(super) fn handle_cancel_load(&mut self) {
-        self.state.load_confirm_dialog.is_open = false;
+        self.state.dialogs.load_confirm_dialog.is_open = false;
     }
 }
