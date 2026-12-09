@@ -4333,6 +4333,7 @@ name = "lumino-note-core"
 version = "0.2.1"
 dependencies = [
  "ab_glyph",
+ "bytemuck",
  "fontdb 0.23.0",
  "lumino-core",
  "lumino-midi-model",
@@ -4474,7 +4475,6 @@ dependencies = [
  "lumino-diagnostics",
  "lumino-editor-state",
  "lumino-extras",
- "lumino-gfx",
  "lumino-message",
  "lumino-midi-loader",
  "lumino-midi-model",
