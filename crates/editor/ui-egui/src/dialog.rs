@@ -97,8 +97,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut DialogState) {
 
 /// 按只读模型渲染整窗（真实窗口叠加层与场景共用）。
 pub fn show_model(ui: &mut egui::Ui, model: &SaveConfirmModel, icons: &mut IconCache) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
     ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
     ui.ctx()
         .data_mut(|d| d.remove_temp::<Vec<(String, Rect)>>(Id::unique(RECTS_ID)));

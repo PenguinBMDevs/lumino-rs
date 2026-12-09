@@ -56,8 +56,7 @@ pub fn take_action(ctx: &egui::Context) -> Option<SpeedChangeAction> {
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &SpeedChangeModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
 
     let rect = ui.max_rect();
     // 顶部 30px 自制标题栏由 egui 绘制（`chrome::popup_titlebar`），本模块让出该区域。

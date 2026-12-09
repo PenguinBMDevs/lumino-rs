@@ -121,8 +121,7 @@ impl ChromeState {
 
 /// 渲染主窗口外壳。
 pub fn show(ui: &mut egui::Ui, state: &mut ChromeState) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
     ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
 
     Panel::top("lumino-titlebar")

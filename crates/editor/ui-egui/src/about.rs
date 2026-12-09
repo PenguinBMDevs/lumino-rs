@@ -24,8 +24,7 @@ const LINE_GAP: f32 = 6.0;
 
 /// 渲染整个关于窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &AboutModel, icons: &mut IconCache) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
 
     let rect = ui.max_rect();
     // 顶部 30px 自制标题栏由 `chrome::popup_titlebar` 绘制，本模块让出该区域。

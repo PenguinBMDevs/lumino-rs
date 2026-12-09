@@ -93,8 +93,7 @@ pub fn take_action(ctx: &egui::Context) -> Option<MemoryMonitorAction> {
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &MemoryMonitorModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
 
     let client = ui.max_rect();
     let body = body_rect(client, model.titlebar);

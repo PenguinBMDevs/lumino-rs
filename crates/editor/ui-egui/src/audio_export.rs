@@ -91,8 +91,7 @@ pub fn take_action(ctx: &egui::Context) -> Option<AudioExportAction> {
 /// 面板不透明地覆盖同位置的 上一代 内容（工具栏 / 画布 / 状态栏），
 /// 因此叠加层会在同一矩形上拦截点击，避免双层同时响应。
 pub fn show_panel(ui: &mut egui::Ui, model: &AudioExportPanelModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
     ui.painter().rect_filled(model.rect, 0, theme::base_bg());
     let mut root = ui.new_child(
         egui::UiBuilder::new()

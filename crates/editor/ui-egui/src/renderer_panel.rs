@@ -63,8 +63,7 @@ pub struct RendererPanelModel {
 
 /// 绘制整块渲染器入口面板（时间轴内部由其后的 `video_clip_timeline` 叠加）。
 pub fn show(ui: &egui::Ui, model: &RendererPanelModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
     let painter = ui.painter();
 
     // 左侧轨道占位卡：weakest 底 + 1px 边 + 圆角 6。

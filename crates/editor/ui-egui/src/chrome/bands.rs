@@ -33,8 +33,7 @@ pub fn show_bands(ui: &mut egui::Ui, model: &ChromeModel, icons: &mut IconCache)
 
 /// 重建铺满视口的根 Ui，并装好主题、字体与零间距。
 fn prepare_root(ui: &mut egui::Ui) -> egui::Ui {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
 
     // `egui_kittest`（以及部分宿主）给到的 Ui 带 8px 外缩进；Panel 需要铺满视口，
     // 否则 band 会整体内缩、与 上一代 原位置错开。生产接线时根 Ui 本就是全屏，

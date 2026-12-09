@@ -47,8 +47,7 @@ fn content_rect(ctx: &egui::Context, titlebar: bool) -> Rect {
 
 /// 进度窗：标题 / 状态行 / 进度条，全部居中。
 pub fn show_progress(ui: &mut egui::Ui, model: &ProgressModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
     let area = content_rect(ui.ctx(), model.titlebar);
     let mut root = ui.new_child(
         egui::UiBuilder::new()
@@ -75,8 +74,7 @@ pub fn show_progress(ui: &mut egui::Ui, model: &ProgressModel) {
 
 /// 设备检查警告窗：图标 + 标题、详情、勾选框与两个按钮。
 pub fn show_device_warning(ui: &mut egui::Ui, model: &DeviceWarningModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
     let area = content_rect(ui.ctx(), model.titlebar);
     let mut root = ui.new_child(
         egui::UiBuilder::new()

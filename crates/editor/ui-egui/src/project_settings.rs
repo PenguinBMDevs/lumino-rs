@@ -64,8 +64,7 @@ pub fn take_action(ctx: &egui::Context) -> Option<ProjectSettingsAction> {
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &ProjectSettingsModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
 
     let rect = ui.max_rect();
     // 自制标题栏（红绿灯 + 拖动区）由 egui 绘制（`chrome::popup_titlebar`）：

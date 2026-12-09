@@ -14,8 +14,7 @@ use crate::{layout, theme};
 
 /// 绘制整个混音台对话框，并把本帧交互写入动作通道。
 pub fn show_dialog(ui: &mut egui::Ui, model: &MixerDialogModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
 
     let layout = MixerLayout::dialog(ui.max_rect(), model.titlebar, &model.mixer);
     if layout.panel.width() <= 0.0

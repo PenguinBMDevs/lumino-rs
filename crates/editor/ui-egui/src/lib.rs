@@ -61,6 +61,7 @@ pub mod shape_drawer;
 pub mod shape_edit;
 pub mod shape_list;
 pub mod shape_preview;
+mod skin;
 pub mod speed_change;
 pub mod tempo_max_bpm;
 pub mod text;

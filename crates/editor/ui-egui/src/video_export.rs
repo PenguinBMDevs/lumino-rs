@@ -39,8 +39,7 @@ pub fn take_action(ctx: &egui::Context) -> Option<VideoExportAction> {
 
 /// 渲染整块面板。
 pub fn show_panel(ui: &mut egui::Ui, model: &VideoExportPanelModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
     let rect = model.rect;
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;

@@ -66,8 +66,7 @@ pub fn take_action(ctx: &egui::Context) -> Option<CollaborationAction> {
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &CollaborationModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
 
     let rect = ui.max_rect();
     let body = crate::layout::body_rect(rect, model.titlebar);

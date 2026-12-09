@@ -18,8 +18,7 @@ use super::widgets::{act, button, input, label_left};
 
 /// 绘制左侧面板（`rect` 由宿主按 `panel_width` 计算）。
 pub fn show(ui: &mut egui::Ui, model: &ShapeDrawerModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
 
     let rect = model.rect;
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
