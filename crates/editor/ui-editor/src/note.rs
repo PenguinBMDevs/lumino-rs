@@ -3,7 +3,7 @@
 //! 保持与原有 `crate::note::*` 路径完全兼容。
 //! UI 特有的方法（screen_bounds, to_instance）通过扩展 trait 定义在此处。
 
-use lumino_gfx::NoteInstance;
+use lumino_note_core::NoteInstance;
 use lumino_ui_core::geom::{Color, Point, Rectangle, Size};
 
 pub use lumino_note_core::Note;

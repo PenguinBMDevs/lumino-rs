@@ -182,7 +182,7 @@ pub fn median(xs: &[f64]) -> f64 {
 pub fn build_track_instances_proxy(
     editor: &Editor,
     track: usize,
-) -> Vec<Vec<lumino_gfx::NoteInstance>> {
+) -> Vec<Vec<lumino_note_core::NoteInstance>> {
     const PARALLEL_BUILD_MIN: usize = 1_000_000;
     let color = [0.5f32, 0.5, 0.5, 1.0];
     let Some(doc) = editor.editor_state.data.document.as_ref() else {
@@ -196,7 +196,7 @@ pub fn build_track_instances_proxy(
     if total < PARALLEL_BUILD_MIN {
         let mut v = Vec::with_capacity(total);
         for ne in doc_notes.iter() {
-            v.push(lumino_gfx::NoteInstance::new(
+            v.push(lumino_note_core::NoteInstance::new(
                 ne.start_tick as f32,
                 ne.key,
                 (ne.end_tick - ne.start_tick) as f32,
@@ -217,7 +217,7 @@ pub fn build_track_instances_proxy(
             // 精确预分配（iter_window 无 size_hint，避免倍增重分配）
             let mut v = Vec::with_capacity(hi.saturating_sub(lo));
             for (_, ne) in doc_notes.iter_window(lo, hi) {
-                v.push(lumino_gfx::NoteInstance::new(
+                v.push(lumino_note_core::NoteInstance::new(
                     ne.start_tick as f32,
                     ne.key,
                     (ne.end_tick - ne.start_tick) as f32,

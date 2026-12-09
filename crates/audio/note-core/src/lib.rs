@@ -8,6 +8,7 @@ pub mod batch_edit;
 pub mod channels;
 pub mod font_scanner;
 pub mod history;
+pub mod instance;
 pub mod midi_types;
 pub mod note;
 pub mod note_store;
@@ -22,6 +23,7 @@ pub use batch_edit::{BatchEditOperation, parse_batch_edit_input};
 pub use channels::{ChannelMode, MIN_NOTE_TICKS, apply_channel_mode, resolve_single_channel};
 pub use font_scanner::{FontInfo, get_cached_fonts, prewarm_font_cache, scan_system_fonts};
 pub use history::{EditorSnapshot, History, HistoryEntry, MoveOp, OpKind, OperationEntry};
+pub use instance::{NoteInstance, PREVIEW_BORDER_SENTINEL, pack_key_color, unpack_key_color};
 pub use midi_types::{
     BendDisplay, BendPoint, CC_CONTROLLER_NAMES, CcDisplay, CcPoint, EditMode, PITCH_BEND_CENTER,
     TempoPoint, VelocityPoint,
