@@ -9,7 +9,7 @@ use crate::Message;
 impl crate::root::Root {
     /// 撤销历史模型：初始状态 + 每个步骤（最老在上），当前游标行高亮。
     pub(super) fn history_model(&self) -> HistoryModel {
-        let state = &self.state.history_dialog;
+        let state = &self.state.dialogs.history_dialog;
         let mut rows = Vec::with_capacity(state.steps.len() + 1);
         rows.push(HistoryRowModel {
             index: 0,

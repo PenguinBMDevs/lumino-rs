@@ -12,7 +12,7 @@ impl crate::root::Root {
     pub(super) fn help_model(&self) -> HelpModel {
         let language = self.settings.display.language;
         let translations = main_translations(language);
-        let state = &self.state.help_dialog;
+        let state = &self.state.dialogs.help_dialog;
         let results = help::search(&state.query, language);
         let selected = results
             .get(state.selected)

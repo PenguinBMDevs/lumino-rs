@@ -12,11 +12,11 @@ impl Root {
     pub(crate) fn handle_help_action(&mut self, action: HelpAction) {
         match action {
             HelpAction::QueryChanged(query) => {
-                self.state.help_dialog.query = query;
-                self.state.help_dialog.selected = 0;
+                self.state.dialogs.help_dialog.query = query;
+                self.state.dialogs.help_dialog.selected = 0;
             }
             HelpAction::TopicSelected(index) => {
-                self.state.help_dialog.selected = index;
+                self.state.dialogs.help_dialog.selected = index;
             }
             HelpAction::DismissTip => self.state.help_tips.dismiss(),
             HelpAction::ResetTips => {

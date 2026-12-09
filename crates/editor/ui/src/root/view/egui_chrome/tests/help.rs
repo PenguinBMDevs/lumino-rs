@@ -16,8 +16,8 @@ fn dialog_root() -> Root {
 #[test]
 fn help_model_lists_sections_and_body() {
     let mut root = dialog_root();
-    root.state.help_dialog.query.clear();
-    root.state.help_dialog.selected = 0;
+    root.state.dialogs.help_dialog.query.clear();
+    root.state.dialogs.help_dialog.selected = 0;
 
     let model = root.egui_chrome_model();
     let Some(DialogModel::Help(panel)) = model.dialog else {
@@ -47,8 +47,8 @@ fn help_model_lists_sections_and_body() {
     assert_eq!(body.title, first.label, "列表高亮项与正文标题同源");
 
     // 搜索无结果：分区清空、正文为空、文案为「没有匹配的话题」。
-    root.state.help_dialog.query = "zzz-不存在的关键词".to_owned();
-    root.state.help_dialog.selected = 0;
+    root.state.dialogs.help_dialog.query = "zzz-不存在的关键词".to_owned();
+    root.state.dialogs.help_dialog.selected = 0;
     let model = root.egui_chrome_model();
     let Some(DialogModel::Help(panel)) = model.dialog else {
         panic!("Help 应由 egui 整窗接管");

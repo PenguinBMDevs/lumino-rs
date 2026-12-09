@@ -17,7 +17,7 @@ fn dialog_root() -> Root {
 #[test]
 fn history_model_mirrors_steps_and_cursor() {
     let mut root = dialog_root();
-    root.state.history_dialog.steps = vec![
+    root.state.dialogs.history_dialog.steps = vec![
         HistoryStepView {
             index: 1,
             kind: HistoryKind::NoteCreate,
@@ -31,7 +31,7 @@ fn history_model_mirrors_steps_and_cursor() {
             kind: HistoryKind::NoteDelete,
         },
     ];
-    root.state.history_dialog.current = 1;
+    root.state.dialogs.history_dialog.current = 1;
 
     let model = root.egui_chrome_model();
     let Some(DialogModel::History(panel)) = model.dialog else {

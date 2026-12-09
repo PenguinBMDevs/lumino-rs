@@ -1,16 +1,16 @@
 //! 对话框状态集合与开关行为（T-30b 有界切片）。
 //!
-//! `RootState` 只保留 `dialogs` 一个字段；18 个对话框状态与「当前对话框类型」
+//! `RootState` 只保留 `dialogs` 一个字段；20 个对话框状态与「当前对话框类型」
 //! 集中在这里，开关语义 `apply_dialog_toggle` 也由本类型负责，避免状态与行为
 //! 分居两处。字段名保持原样，调用方统一走 `state.dialogs.<field>`。
 
 use super::{
     AudioExportDialogState, AutosaveRecoverDialogState, BatchEditDialogState,
     CollaborationDialogState, CustomPrecisionDialogState, DialogType, ExportProgressDialogState,
-    FillDivisionDialogState, LoadConfirmDialogState, MaterialDeleteDialogState,
-    MemoryMonitorDialogState, PortSoundfontsDialogState, PortSoundfontsUnsupportedDialogState,
-    ProjectSettingsDialogState, RecoverTrackDialogState, SaveConfirmDialogState,
-    SpeedChangeDialogState, TempoMaxBpmDialogState, VideoExportDialogState,
+    FillDivisionDialogState, HelpDialogState, HistoryDialogState, LoadConfirmDialogState,
+    MaterialDeleteDialogState, MemoryMonitorDialogState, PortSoundfontsDialogState,
+    PortSoundfontsUnsupportedDialogState, ProjectSettingsDialogState, RecoverTrackDialogState,
+    SaveConfirmDialogState, SpeedChangeDialogState, TempoMaxBpmDialogState, VideoExportDialogState,
 };
 
 /// Root 的全部对话框状态。
@@ -53,6 +53,10 @@ pub struct RootDialogs {
     pub save_confirm_dialog: SaveConfirmDialogState,
     /// 自动保存恢复对话框状态（DEBT-12）
     pub autosave_recover_dialog: AutosaveRecoverDialogState,
+    /// Help 窗口本地状态（搜索词 / 当前选中项；DRAW-038）
+    pub help_dialog: HelpDialogState,
+    /// 撤销历史面板状态（DRAW-035）
+    pub history_dialog: HistoryDialogState,
 }
 
 impl Default for RootDialogs {
@@ -77,6 +81,8 @@ impl Default for RootDialogs {
             recover_track_dialog: RecoverTrackDialogState::default(),
             save_confirm_dialog: SaveConfirmDialogState::default(),
             autosave_recover_dialog: AutosaveRecoverDialogState::default(),
+            help_dialog: HelpDialogState::default(),
+            history_dialog: HistoryDialogState::default(),
         }
     }
 }

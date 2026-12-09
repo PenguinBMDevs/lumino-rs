@@ -79,7 +79,7 @@ impl Root {
         steps: Vec<crate::state::root_state::HistoryStepView>,
         current: usize,
     ) -> bool {
-        self.state.history_dialog.replace(steps, current)
+        self.state.dialogs.history_dialog.replace(steps, current)
     }
 
     /// 历史窗口打开期间先提交待落盘的批量移动/复制，再读取历史。

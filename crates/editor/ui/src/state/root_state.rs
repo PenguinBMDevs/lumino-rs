@@ -144,14 +144,10 @@ pub struct RootState {
     /// 动画持续重绘。起始相位为 `Idle`（不要求逐帧驱动），打字由「菜单切到关于页」
     /// 时调用 `begin_typing` 显式装填。
     pub echo_cave: EchoCaveState,
-    /// Help 窗口本地状态（搜索词 / 当前选中项；DRAW-038）
-    pub help_dialog: HelpDialogState,
     /// 首次使用提示状态（已读集合 + 当前提示；DRAW-038）
     pub help_tips: HelpTipsState,
     /// 形状抽屉窗口状态（DRAW-033）
     pub shape_drawer: ShapeDrawerState,
-    /// 撤销历史面板状态（DRAW-035）
-    pub history_dialog: HistoryDialogState,
     /// 「退回抽屉」待交给抽屉窗口的回填数据（DEBT-14）
     ///
     /// 主窗口与抽屉是两个独立 Root：主窗口只把数据放在这里，Runner 每帧取走
@@ -190,10 +186,8 @@ impl RootState {
             device_warning_action: None,
             about_egg: AboutEggState::new(),
             echo_cave: EchoCaveState::new(),
-            help_dialog: HelpDialogState::default(),
             help_tips: HelpTipsState::default(),
             shape_drawer: ShapeDrawerState::default(),
-            history_dialog: HistoryDialogState::default(),
             shape_drawer_return: None,
         }
     }
