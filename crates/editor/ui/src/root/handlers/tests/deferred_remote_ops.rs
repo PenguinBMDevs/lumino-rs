@@ -158,10 +158,16 @@ fn test_remote_op_deferred_then_pending_drag_autocommit_and_drain() {
         "取消时应启动本地拖动提交"
     );
     root.editor.selection_clear();
+    // 有界等待异步提交：5s 内未完成直接失败，避免工作线程异常时测试挂死。
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         if root.editor.poll_async_commit().is_some() {
             break;
         }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "异步提交应在 5s 内完成，工作线程可能异常"
+        );
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     // 取消且本地落盘后，补放远端操作
