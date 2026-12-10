@@ -11,8 +11,12 @@ description = "Lumino 平台能力门面：文件对话框 / 消息框 / 剪贴�
 workspace = true
 
 [dependencies]
-tracing = { workspace = true }
 thiserror = { workspace = true }
+
+# `tracing` 只被 Android 占位实现使用（`src/dialog.rs` / `src/clipboard.rs` 里的
+# `#[cfg(target_os = "android")] mod imp`）；其余平台走 rfd / arboard，不打印日志。
+[target.'cfg(target_os = "android")'.dependencies]
+tracing = { workspace = true }
 
 # 桌面实现依赖 rfd / arboard。它们都没有 Android 后端（rfd 的 backend 模块与 arboard
 # 的 platform 模块都显式 cfg 排除 android，连 crate 自身都编不过），故只在非 android
