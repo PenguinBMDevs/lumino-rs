@@ -559,3 +559,71 @@ fn send_export_error(
 ) {
     let _ = progress_tx.send((message.into(), -1.0, 0, 0.0, 0.0));
 }
+
+#[cfg(test)]
+mod style_spec_tests {
+    use super::*;
+    use lumino_message::events::window::video::{
+        DataCurveConfig, MidiConsoleBackend, MidiConsoleConfig, NoteCounterConfig,
+    };
+
+    fn configs(midi_console: MidiConsoleConfig) -> RenderConfigs {
+        RenderConfigs {
+            note_counter: NoteCounterConfig::default(),
+            data_curve: DataCurveConfig::default(),
+            midi_console,
+        }
+    }
+
+    fn spec(mode: RenderMode, surface: &'static str) -> StyleSpec {
+        resolve_render_params(mode, surface, configs(MidiConsoleConfig::default())).spec
+    }
+
+    #[test]
+    fn midi_console_gpu_uses_render_thread_bgra() {
+        let s = spec(RenderMode::MidiConsole, "rgba");
+        assert_eq!(s.producer, FrameProducer::RenderThreadMidiConsole);
+        assert_eq!(s.input_pix_fmt, "bgra");
+        assert!(s.skip_chrome);
+    }
+
+    #[test]
+    fn midi_console_cpu_stays_export_thread() {
+        let cfg = MidiConsoleConfig {
+            render_backend: MidiConsoleBackend::Cpu,
+            ..Default::default()
+        };
+        let s = resolve_render_params(RenderMode::MidiConsole, "rgba", configs(cfg)).spec;
+        assert_eq!(s.producer, FrameProducer::ExportThreadCpu);
+        assert_eq!(s.input_pix_fmt, "bgra");
+        assert!(s.skip_chrome);
+    }
+
+    #[test]
+    fn note_rectangle_uses_surface_and_composites() {
+        let s = spec(RenderMode::NoteRectangle, "rgba");
+        assert_eq!(s.producer, FrameProducer::RenderThreadVideoFrame);
+        assert_eq!(s.input_pix_fmt, "rgba");
+        assert!(!s.skip_chrome, "钢琴卷帘需要键盘/标尺合成");
+    }
+
+    #[test]
+    fn waterfall_and_miditrail_use_rgba_and_skip_chrome() {
+        for mode in [RenderMode::Waterfall, RenderMode::MIDITrail] {
+            let s = spec(mode, "bgra");
+            assert_eq!(s.producer, FrameProducer::RenderThreadVideoFrame);
+            assert_eq!(s.input_pix_fmt, "rgba", "compute/3D 输出为 rgba");
+            assert!(s.skip_chrome);
+        }
+    }
+
+    #[test]
+    fn counter_and_data_curve_use_export_thread_bgra() {
+        for mode in [RenderMode::NoteCounter, RenderMode::DataCurve] {
+            let s = spec(mode, "rgba");
+            assert_eq!(s.producer, FrameProducer::ExportThreadCpu);
+            assert_eq!(s.input_pix_fmt, "bgra");
+            assert!(s.skip_chrome);
+        }
+    }
+}
