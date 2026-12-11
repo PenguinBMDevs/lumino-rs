@@ -292,6 +292,9 @@ pub(crate) fn flush_midi_messages(
             MidiMessage::PercussionMode { channel, on } => {
                 let _ = out.set_percussion_mode(*channel, *on);
             }
+            MidiMessage::ChannelReset { channel } => {
+                let _ = out.reset_channel(*channel);
+            }
         }
     }
     if msg_count > 0 {

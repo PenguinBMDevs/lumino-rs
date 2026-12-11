@@ -292,6 +292,14 @@ pub trait PlaybackOutput: OutputConnection {
         Ok(())
     }
 
+    /// 通道全复位（REND-007：SysEx Reset 指令派生）。
+    ///
+    /// 仅软件合成后端（XSynth）覆写；外部 MIDI 设备收到**原始 SysEx 字节**后
+    /// 原生复位，派生复位对它们是 no-op——两条路径互斥，零双重应用。
+    fn reset_channel(&mut self, _ch: u16) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// 释放所有通道的延音踏板（CC64=0），用于暂停清理。
     ///
     /// 默认实现只覆盖 16 个 MIDI 线通道；多端口场景下软件合成后端（XSynth）

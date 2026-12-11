@@ -45,6 +45,8 @@ impl PlaybackEngine {
         self.midi_event_cursor = self
             .midi_events
             .partition_point(|event| event.tick < seek_tick as f32);
+        // REND-007：重置 SysEx 游标（第一个 tick >= seek_tick 的条目）
+        self.sysex_cursor = self.sys_ex.partition_point(|entry| entry.tick < seek_tick);
         self.last_processed_tick = tick;
     }
 }

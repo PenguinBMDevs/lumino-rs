@@ -16,7 +16,10 @@
 //! 只展开 kind 0/1/2（CC/PC/PB，见 `state.rs::push_control_event`），后触在 seek
 //! 后保留合成器侧旧值；如需追齐，需先给 loader/render 补后触事件展开。
 
-use lumino_midi_model::multi_port::{PercussionTracker, channels_for_max_port_clamped};
+use lumino_midi_model::multi_port::{
+    PercussionTracker, channels_for_max_port_clamped, channels_for_port,
+};
+use lumino_midi_model::sysex::ModalityCommand;
 
 use crate::playback::engine::types::global_channel_for_track;
 
@@ -83,6 +86,8 @@ impl PlaybackEngine {
         let channels = doc.map_or(16, |doc| channels_for_max_port_clamped(doc.max_port()));
         let mut states: Vec<ChannelChase> = vec![ChannelChase::default(); channels as usize];
         let mut percussion = PercussionTracker::new(channels);
+        // REND-007：被 SysEx Reset 过的通道（追齐时必须重放复位与默认模态）。
+        let mut reset_seen = vec![false; channels as usize];
 
         // 源 1：当前轨 midi_events（tick 升序）
         let midi_end = self.midi_events.partition_point(|event| event.tick < tick);
@@ -91,22 +96,38 @@ impl PlaybackEngine {
             doc.control_events
                 .partition_point(tick.max(0.0).ceil() as u32)
         });
+        // 源 3：SysEx 指令时间线（REND-007，tick 升序）；严格小于 tick
+        let sysex_end = self
+            .sys_ex
+            .partition_point(|entry| (entry.tick as f32) < tick);
 
-        // 双指针按 tick 合并两个升序源，保证“每通道最后值”取到真正最后的事件。
+        // 三指针按 tick 合并三个升序源，保证“每通道最后值”取到真正最后的事件；
+        // 同 tick 时 SysEx 优先（统一排序规则：模态/复位先于控制事件）。
         let mut i = 0usize;
         let mut j = 0usize;
-        while i < midi_end || j < doc_end {
+        let mut k = 0usize;
+        while i < midi_end || j < doc_end || k < sysex_end {
             let m_tick = self.midi_events.get(i).map(|event| event.tick);
             let d_tick = doc
                 .and_then(|doc| doc.control_events.get(j))
                 .map(|event| event.tick as f32);
-            let take_midi = match (m_tick, d_tick) {
-                (Some(_), Some(d)) => m_tick.is_some_and(|m| m <= d),
-                (Some(_), None) => true,
-                (None, Some(_)) => false,
-                (None, None) => break,
-            };
-            if take_midi {
+            let s_tick = self.sys_ex.get(k).map(|entry| entry.tick as f32);
+            let min_tick = [m_tick, d_tick, s_tick]
+                .into_iter()
+                .flatten()
+                .fold(f32::INFINITY, f32::min);
+
+            if s_tick == Some(min_tick) {
+                if let Some(entry) = self.sys_ex.get(k) {
+                    apply_sysex_command(
+                        &mut states,
+                        &mut percussion,
+                        &mut reset_seen,
+                        entry.command,
+                    );
+                }
+                k += 1;
+            } else if m_tick == Some(min_tick) {
                 if let Some(event) = self.midi_events.get(i) {
                     apply_message(&mut states, &mut percussion, &event.message);
                 }
@@ -115,10 +136,12 @@ impl PlaybackEngine {
                 let port = doc.map_or(0, |doc| doc.track_port(event.track));
                 apply_document_event(&mut states, &mut percussion, event, port);
                 j += 1;
+            } else {
+                break;
             }
         }
 
-        (emit_chase(&states, &percussion), percussion)
+        (emit_chase(&states, &percussion, &reset_seen), percussion)
     }
 
     /// 取走待发送的追齐消息（seek 时填充，播放线程在命令处理后发送）。
@@ -239,6 +262,33 @@ fn apply_document_event(
     }
 }
 
+/// 应用一条 SysEx 指令到追齐状态（REND-007）。
+///
+/// `Reset` 清空端口块内全部通道的追齐状态（CC/PC/PB/RPN 回默认）并标记
+/// `reset_seen`——追齐展开时必须重放复位与默认模态，否则 seek 到复位之后会
+/// 追出复位前的旧状态。
+fn apply_sysex_command(
+    states: &mut [ChannelChase],
+    percussion: &mut PercussionTracker,
+    reset_seen: &mut [bool],
+    command: Option<ModalityCommand>,
+) {
+    let Some(command) = command else {
+        return;
+    };
+    if let ModalityCommand::Reset { port } = command {
+        for channel in channels_for_port(port) {
+            if let Some(state) = states.get_mut(channel as usize) {
+                *state = ChannelChase::default();
+            }
+            if let Some(flag) = reset_seen.get_mut(channel as usize) {
+                *flag = true;
+            }
+        }
+    }
+    percussion.apply_command(command);
+}
+
 /// 追齐一条 RPN 族：选择（101=MSB、100=LSB）→ DataEntry（6=MSB、38=LSB）。
 ///
 /// `lsb` 为 `None` 时只发 MSB（RPN 0/2 粗调音仅 MSB 生效，与引擎一致）。
@@ -271,13 +321,26 @@ fn push_rpn_select(out: &mut Vec<MidiMessage>, ch: u16, msb: u8, lsb: u8) {
 }
 
 /// 将追齐状态展开为消息序列。
-fn emit_chase(states: &[ChannelChase], percussion: &PercussionTracker) -> Vec<MidiMessage> {
+fn emit_chase(
+    states: &[ChannelChase],
+    percussion: &PercussionTracker,
+    reset_seen: &[bool],
+) -> Vec<MidiMessage> {
     let mut out = Vec::new();
     for (ch, state) in states.iter().enumerate() {
         let ch = ch as u16;
-        // REND-002 方案 B：有 Bank Select 证据的通道先追齐打击乐模态，
-        // 保证 seek 后的鼓组/旋律库选择落在正确 bank 上。
-        if percussion.has_evidence(ch) {
+        let was_reset = reset_seen.get(ch as usize).copied().unwrap_or(false);
+        if was_reset {
+            // REND-007：被 SysEx Reset 过的通道必须重放复位 + 默认模态，
+            // 否则 seek 到复位之后会保留复位前的旧状态。
+            out.push(MidiMessage::ChannelReset { channel: ch });
+            out.push(MidiMessage::PercussionMode {
+                channel: ch,
+                on: percussion.is_percussion(ch),
+            });
+        } else if percussion.has_evidence(ch) {
+            // REND-002 方案 B：有 Bank Select 证据的通道先追齐打击乐模态，
+            // 保证 seek 后的鼓组/旋律库选择落在正确 bank 上。
             out.push(MidiMessage::PercussionMode {
                 channel: ch,
                 on: percussion.is_percussion(ch),

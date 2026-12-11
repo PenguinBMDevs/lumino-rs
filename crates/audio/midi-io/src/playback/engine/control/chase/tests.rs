@@ -360,3 +360,110 @@ fn chase_emits_percussion_mode_before_bank_select() {
         "模态切换必须先于 Bank Select CC0 追齐"
     );
 }
+
+// ── REND-007 S3：SysEx 复位追齐 ──────────────────────────────────
+
+/// GS Reset 字节样本（Roland 校验和 41）。
+const GS_RESET: &[u8] = &[
+    0xF0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7F, 0x00, 0x41, 0xF7,
+];
+
+/// 构造带控制事件 + SysEx 的单轨文档。
+fn doc_with_controls_and_sys_ex(
+    events: Vec<midly::loader::PackedControlEvent>,
+    sys_ex: Vec<(u32, u16, Vec<u8>)>,
+) -> Arc<MidiDocument> {
+    Arc::new(MidiDocument {
+        notes: vec![lumino_midi_loader::ChunkedList::new()],
+        tempo_changes: vec![(0, 120.0)],
+        time_signatures: vec![(0, 4, 4)],
+        key_signatures: vec![(0, 0, false)],
+        control_events: lumino_midi_loader::ChunkedList::from_sorted(events),
+        lyrics: vec![],
+        markers: vec![],
+        text_events: vec![],
+        sys_ex,
+        track_names: vec![None],
+        total_ticks: 0,
+        track_count: 1,
+        tracks: TrackManager::new(1),
+        division: 480,
+        track_ports: vec![],
+        track_max_end_ticks: lumino_midi_loader::MidiDocument::new_track_max_ticks(1),
+    })
+}
+
+/// 取出复位消息的全局通道序列。
+fn reset_channels(messages: &[MidiMessage]) -> Vec<u16> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            MidiMessage::ChannelReset { channel } => Some(*channel),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 取出模态消息的 `(通道, 值)` 序列。
+fn mode_tuples(messages: &[MidiMessage]) -> Vec<(u16, bool)> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            MidiMessage::PercussionMode { channel, on } => Some((*channel, *on)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// seek 到复位之后：追齐必须重放复位（通道复位 + 默认模态）。
+#[test]
+fn chase_replays_reset_when_seeking_past_it() {
+    let mut engine = engine_with_events(vec![]);
+    engine.set_document(
+        doc_with_controls_and_sys_ex(vec![], vec![(0, 0, GS_RESET.to_vec())]),
+        0,
+    );
+
+    engine.seek(480.0);
+    let chase = engine.take_pending_chase();
+
+    let expected_resets: Vec<u16> = (0..16).collect();
+    let expected_modes: Vec<(u16, bool)> = (0..16).map(|ch| (ch, ch == 9)).collect();
+    assert_eq!(
+        reset_channels(&chase),
+        expected_resets,
+        "seek 到复位之后必须重放通道复位"
+    );
+    assert_eq!(
+        mode_tuples(&chase),
+        expected_modes,
+        "复位后必须显式重发默认模态（ch9 为鼓）"
+    );
+}
+
+/// 复位清空通道控制状态：复位前的 CC 不得在复位后的追齐里重发。
+#[test]
+fn chase_clears_channel_state_on_reset() {
+    let mut engine = engine_with_events(vec![]);
+    engine.set_document(
+        doc_with_controls_and_sys_ex(
+            vec![midly::loader::PackedControlEvent::control_change(
+                0, 0, 0, 7, 100,
+            )],
+            vec![(480, 0, GS_RESET.to_vec())],
+        ),
+        0,
+    );
+
+    engine.seek(960.0);
+    let chase = engine.take_pending_chase();
+
+    assert!(
+        cc_tuples(&chase).is_empty(),
+        "复位清空后的 CC 不得重发，实际 {chase:?}"
+    );
+    assert!(
+        !reset_channels(&chase).is_empty(),
+        "复位本身必须重放，否则 seek 后状态不完整"
+    );
+}

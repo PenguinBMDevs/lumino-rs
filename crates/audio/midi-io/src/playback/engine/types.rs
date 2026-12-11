@@ -95,6 +95,14 @@ pub enum MidiMessage {
         /// `true` = 打击乐，`false` = 旋律
         on: bool,
     },
+    /// REND-007：通道全复位（SysEx Reset 指令派生，仅内部合成器消费）。
+    ///
+    /// 外部设备收到原始 SysEx 字节后原生复位，派生复位对它们是 no-op——
+    /// 两条路径互斥，零双重应用。
+    ChannelReset {
+        /// 合成层全局通道
+        channel: u16,
+    },
 }
 
 /// MIDI轨道事件（用于播放调度）

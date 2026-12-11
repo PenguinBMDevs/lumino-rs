@@ -5,6 +5,7 @@ use std::collections::BinaryHeap;
 use std::sync::Arc;
 
 use lumino_midi_model::multi_port::{PercussionTracker, channels_for_max_port_clamped};
+use lumino_midi_model::sysex::{SysExEntry, interpret_document_sys_ex};
 
 use crate::playback::{MidiMessage, MidiTrackEvent, Playback, PlaybackAccessor};
 use lumino_midi_loader::MidiDocument;
@@ -85,6 +86,10 @@ pub struct PlaybackEngine {
     pub(crate) pending_chase: Vec<MidiMessage>,
     /// REND-002 方案 B：每全局通道的打击乐模态跟踪（Bank Select 推导）。
     pub(crate) percussion: PercussionTracker,
+    /// REND-007：SysEx 指令时间线（按 tick 升序；含原始字节供透传复用）。
+    pub(crate) sys_ex: Vec<SysExEntry>,
+    /// REND-007：SysEx 时间线游标。
+    pub(crate) sysex_cursor: usize,
 }
 
 impl PlaybackEngine {
@@ -108,6 +113,8 @@ impl PlaybackEngine {
             reused_messages: Vec::with_capacity(64),
             pending_chase: Vec::new(),
             percussion: PercussionTracker::new(16),
+            sys_ex: Vec::new(),
+            sysex_cursor: 0,
         }
     }
 
@@ -160,6 +167,15 @@ impl PlaybackEngine {
         }
 
         self.current_track = current_track;
+        // REND-007：SysEx 指令时间线随文档重算（编辑快照下 sys_ex 极少变化，
+        // 解释为 O(S log S)，S 为 SysEx 条数，代价可忽略）。
+        self.sys_ex = interpret_document_sys_ex(&doc.sys_ex, |track| doc.track_port(track)).entries;
+        if needs_full_reset {
+            self.sysex_cursor = 0;
+        } else {
+            // 编辑快照：保留游标，仅钳制越界（与 track_states 同口径）。
+            self.sysex_cursor = self.sysex_cursor.min(self.sys_ex.len());
+        }
         self.document = Some(doc);
         // 文档快照变化（编辑 / 换文档 / 换当前轨）→ 回绕缓存失效
         self.loop_wrap_cache = None;
