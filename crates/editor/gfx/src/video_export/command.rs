@@ -5,7 +5,7 @@
 //! 「入口 + 钢琴卷帘内联 + 公共收尾」三合一。
 
 use crate::render_thread::commands::VideoFrameMessage;
-use crate::render_thread::params::RenderParams;
+use crate::render_thread::params::{RenderParams, VideoExportStyle};
 use crate::render_thread::render_loop::Renderers;
 use crate::render_thread::render_loop::runner::context::{RenderContext, RenderFrameState};
 
@@ -78,8 +78,8 @@ pub(crate) fn render_video_frame_command(context: VideoExportFrameContext<'_>) {
 
     // 主缓冲直绑源：onion 流式上传完成后，主 onion 缓冲即全文档权威数据，
     // 钢琴模式直接绑定它，零上传。进行中则为 None，调用方走上传回退路径。
-    // 瀑布流索引路径同样需要（全局桶建在常驻缓冲上）；legacy 瀑布流忽略本字段。
-    let want_onion = !params.miditrail_enabled;
+    // 瀑布流索引路径同样需要（全局桶建在常驻缓冲上）；MIDITrail 忽略本字段。
+    let want_onion = params.video_export.style != VideoExportStyle::Miditrail;
     let onion_source = if want_onion && !onion_streaming_in_progress {
         Some(renderers.onion_skin.gpu_note_buffer_for_sharing())
     } else {
@@ -148,18 +148,17 @@ fn handle_video_frame_inner(
     let width = params.viewport_size.0.max(1);
     let height = params.viewport_size.1.max(1);
 
-    // 瀑布流模式：使用 compute shader 全 GPU 渲染
-    if params.is_waterfall_mode {
-        styles::waterfall::handle_waterfall_frame(ctx, params, frame, export, width, height);
-        return;
+    // 瀑布流 / MIDITrail / 钢琴卷帘三选一（替代原来的双布尔，排除同时为真）
+    match params.video_export.style {
+        VideoExportStyle::Waterfall => {
+            styles::waterfall::handle_waterfall_frame(ctx, params, frame, export, width, height);
+        }
+        VideoExportStyle::Miditrail => {
+            // 3D 管线自有实例缓冲，不读共享帧状态
+            styles::miditrail::handle_miditrail_frame(ctx, params, export, width, height);
+        }
+        VideoExportStyle::PianoRoll => {
+            styles::piano_roll::handle_piano_roll_frame(ctx, params, frame, export, width, height);
+        }
     }
-
-    // Miditrail 模式：使用 3D wgpu 渲染管线（自有实例缓冲，不读共享帧状态）
-    if params.miditrail_enabled {
-        styles::miditrail::handle_miditrail_frame(ctx, params, export, width, height);
-        return;
-    }
-
-    // 钢琴卷帘模式：正常 GPU 渲染管线
-    styles::piano_roll::handle_piano_roll_frame(ctx, params, frame, export, width, height);
 }

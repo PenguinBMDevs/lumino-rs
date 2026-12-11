@@ -10,7 +10,9 @@
 //! 现常驻仅 GPU 侧一份（无 CPU 镜像），CPU 每帧零扫描（cull 在 GPU 侧，
 //! 回读 V×16B），UI 侧 collect/sort/pack 稳态归零。
 
-use lumino_gfx::{RenderParams, miditrail_renderer::MiditrailViewMode};
+use lumino_gfx::{
+    RenderParams, VideoExportParams, VideoExportStyle, miditrail_renderer::MiditrailViewMode,
+};
 use lumino_message::events::window::video::MiditrailViewMode as EventViewMode;
 
 use super::{MiditrailRenderInput, collect_all_notes, pack_note_instances};
@@ -86,14 +88,17 @@ pub(crate) fn build_miditrail_render_params(input: MiditrailRenderInput) -> Rend
         ppq: ppq as f32,
         max_key_index: (key_count.saturating_sub(1)) as f32,
         canvas_size: (miditrail_width, miditrail_height),
-        miditrail_enabled: true,
-        miditrail_speed: miditrail_speed.max(0.1),
-        miditrail_view_mode: map_view_mode(miditrail_view_mode),
-        miditrail_current_tick: tick,
-        miditrail_z_far: miditrail_z_far.max(0.1),
-        miditrail_3d_notes,
-        miditrail_ticks_per_second: ticks_per_second,
-        fps,
+        video_export: VideoExportParams {
+            style: VideoExportStyle::Miditrail,
+            miditrail_speed: miditrail_speed.max(0.1),
+            miditrail_view_mode: map_view_mode(miditrail_view_mode),
+            miditrail_current_tick: tick,
+            miditrail_z_far: miditrail_z_far.max(0.1),
+            miditrail_3d_notes,
+            miditrail_ticks_per_second: ticks_per_second,
+            fps,
+            ..VideoExportParams::default()
+        },
         note_instances: std::mem::take(note_instances_out),
         time_signatures: document.time_signatures.clone(),
         ..Default::default()

@@ -87,13 +87,13 @@ fn waterfall_uniform(params: &RenderParams, width: u32, height: u32) -> Waterfal
     // 构建 uniform 参数
     // 注意：使用 waterfall_current_tick（MIDI tick 值），而非 scroll.0（像素位置 = tick * zoom_x）
     WaterfallUniformGpu {
-        tick: params.waterfall_current_tick,
+        tick: params.video_export.waterfall_current_tick,
         ppq: params.ppq as u32,
         key_count: (params.max_key_index + 1.0) as u32,
         frame_width: width,
         frame_height: height,
         kb_height,
-        speed: params.waterfall_speed.max(0.1),
+        speed: params.video_export.waterfall_speed.max(0.1),
         _padding: 0,
     }
 }
@@ -111,11 +111,11 @@ fn encode_waterfall_pass(
     let notes = &params.note_instances;
 
     // cull 窗口与 UI 收集同公式（`waterfall_viewport_span` 共享，保证谓词一致）。
-    let tick = params.waterfall_current_tick;
+    let tick = params.video_export.waterfall_current_tick;
     let key_count = (params.max_key_index + 1.0).max(1.0) as usize;
     let tick_end = tick.saturating_add(waterfall_viewport_span(
         params.ppq as u32,
-        params.waterfall_speed,
+        params.video_export.waterfall_speed,
     ));
 
     // 创建编码器（cull FILL / 内核 / 主渲染 compute pass 追加到此 encoder）。
@@ -153,7 +153,8 @@ fn encode_waterfall_pass(
             let key_offsets = note_instances_to_key_offsets(notes, key_count);
             // 活跃键颜色数组（128 个 u32，0 表示无高亮；仅 legacy 需要 CPU 循环，
             // cull 路径由 GPU 活跃键内核推导）。
-            let active_key_colors = derive_active_key_colors(notes, params.waterfall_current_tick);
+            let active_key_colors =
+                derive_active_key_colors(notes, params.video_export.waterfall_current_tick);
             // dispatch compute shader（音符读共享缓冲，不再自有拷贝）
             renderer.render(
                 &ctx.device,

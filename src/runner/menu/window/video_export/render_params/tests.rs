@@ -1,4 +1,5 @@
 use super::*;
+use lumino_gfx::VideoExportStyle;
 use lumino_midi_loader::{NoteEvent, TrackManager};
 
 fn make_track(notes: &[(u32, u32, u8)]) -> Vec<NoteEvent> {
@@ -193,7 +194,11 @@ fn test_waterfall_collect_all_first_frame_full_then_skip() {
         window_state: &mut state,
         collect_all: true,
     });
-    assert!(params.is_waterfall_mode, "瀑布流标志");
+    assert_eq!(
+        params.video_export.style,
+        VideoExportStyle::Waterfall,
+        "瀑布流标志"
+    );
     assert_eq!(
         params.note_instances.len(),
         4,
@@ -230,7 +235,7 @@ fn test_waterfall_collect_all_first_frame_full_then_skip() {
         "稳态帧跳过收集（渲染侧 cull）"
     );
     assert_eq!(
-        params2.waterfall_current_tick, 5_000_100,
+        params2.video_export.waterfall_current_tick, 5_000_100,
         "uniforms 照常推进"
     );
 }
@@ -281,14 +286,18 @@ fn test_miditrail_collect_all_first_frame_full_then_skip() {
         window_state: &mut state,
         collect_all: true,
     });
-    assert!(params.miditrail_enabled, "3D 标志");
+    assert_eq!(
+        params.video_export.style,
+        VideoExportStyle::Miditrail,
+        "3D 标志"
+    );
     assert!(
-        !params.miditrail_3d_notes,
+        !params.video_export.miditrail_3d_notes,
         "开关默认关闭（平面）透传渲染参数"
     );
     assert_eq!(params.note_instances.len(), 3, "首帧全量：视口前后全保留");
     assert!(
-        params.miditrail_ticks_per_second > 0.0,
+        params.video_export.miditrail_ticks_per_second > 0.0,
         "光晕时间基准照常计算"
     );
 
@@ -313,6 +322,9 @@ fn test_miditrail_collect_all_first_frame_full_then_skip() {
         params2.note_instances.is_empty(),
         "稳态帧跳过收集（渲染侧 cull + 回读）"
     );
-    assert!(params2.miditrail_3d_notes, "开关打开（盒子）透传渲染参数");
-    assert_eq!(params2.miditrail_current_tick, 5_000_100);
+    assert!(
+        params2.video_export.miditrail_3d_notes,
+        "开关打开（盒子）透传渲染参数"
+    );
+    assert_eq!(params2.video_export.miditrail_current_tick, 5_000_100);
 }

@@ -124,26 +124,27 @@ fn prepare_miditrail_frame(
 
     // 光晕环动画时间基准：导出参数已按当前 BPM 计算；
     // 0（未知，如默认参数）回退到 120 BPM（ppq × 2）。
-    let ticks_per_second = if params.miditrail_ticks_per_second > 0.0 {
-        params.miditrail_ticks_per_second
+    let ticks_per_second = if params.video_export.miditrail_ticks_per_second > 0.0 {
+        params.video_export.miditrail_ticks_per_second
     } else {
         params.ppq.max(1.0) * 2.0
     };
 
     let uniform = MiditrailUniformGpu {
-        tick: params.miditrail_current_tick,
+        tick: params.video_export.miditrail_current_tick,
         ppq: params.ppq as u32,
         key_count: (params.max_key_index + 1.0) as u32,
         frame_width: width,
         frame_height: height,
         kb_height,
         _reserved: 0,
-        speed: params.miditrail_speed.max(0.1),
-        param1: params.waterfall_speed.max(0.1),
+        speed: params.video_export.miditrail_speed.max(0.1),
+        // param1 为保留字段（shader 未消费）：历史实现透传 waterfall_speed 默认值 1.0
+        param1: params.video_export.waterfall_speed.max(0.1),
         param2: 0.0,
-        fps: params.fps.max(1.0),
-        z_far_distance: params.miditrail_z_far.max(0.1),
-        view_mode: params.miditrail_view_mode,
+        fps: params.video_export.fps.max(1.0),
+        z_far_distance: params.video_export.miditrail_z_far.max(0.1),
+        view_mode: params.video_export.miditrail_view_mode,
         ticks_per_second,
         _padding1: 0,
     };
@@ -153,15 +154,15 @@ fn prepare_miditrail_frame(
         renderer.seed_resident(&ctx.device, &ctx.queue, &params.note_instances);
     }
     // 3D 音符开关（默认关 = 平面）：只切换音符 draw 的索引缓冲，实例/顺序/管线不动。
-    renderer.flat_notes = !params.miditrail_3d_notes;
+    renderer.flat_notes = !params.video_export.miditrail_3d_notes;
     let geo_label = if renderer.flat_notes { "quad" } else { "box" };
     // cull 窗口与 UI 收集同公式（`miditrail_viewport_span` 共享，保证谓词一致）。
-    let tick = params.miditrail_current_tick;
+    let tick = params.video_export.miditrail_current_tick;
     let key_count = (params.max_key_index + 1.0).max(1.0) as usize;
     let tick_end = tick.saturating_add(miditrail_viewport_span(
         params.ppq as u32,
-        params.miditrail_speed,
-        params.miditrail_z_far,
+        params.video_export.miditrail_speed,
+        params.video_export.miditrail_z_far,
     ));
 
     let window = CullWindow {

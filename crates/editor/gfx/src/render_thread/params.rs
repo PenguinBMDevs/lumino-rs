@@ -1,7 +1,11 @@
 use crate::{
     ArrangementNoteInstance, ArrangementNoteUniform, ArrangementUniform, CcBarInstance,
-    NoteInstance, RulerTickInstance, miditrail_renderer::MiditrailViewMode,
+    NoteInstance, RulerTickInstance,
 };
+
+mod export;
+
+pub use export::{VideoExportParams, VideoExportStyle};
 
 /// 渲染参数 - 从 UI 线程传递到 WGPU 线程
 #[derive(Debug, Clone)]
@@ -77,31 +81,8 @@ pub struct RenderParams {
     pub cc_bar_instances: Vec<CcBarInstance>,
     /// 力度面板区域 (x, y, width, height) — 屏幕坐标，用于 scissor
     pub velocity_panel_rect: Option<(f32, f32, f32, f32)>,
-    /// 是否为瀑布流渲染模式
-    pub is_waterfall_mode: bool,
-    /// 瀑布流滚动速度
-    pub waterfall_speed: f32,
-    /// 瀑布流当前 MIDI tick 值（与 scroll.0 不同，scroll.0 是像素位置）
-    pub waterfall_current_tick: u32,
-    /// Miditrail 渲染开关（非 None 时走 Miditrail 3D GPU 渲染器）
-    pub miditrail_enabled: bool,
-    /// Miditrail 滚动速度
-    pub miditrail_speed: f32,
-    /// Miditrail 视图模式（Normal 普通 / Top 顶部，见 VIEW-001）
-    pub miditrail_view_mode: MiditrailViewMode,
-    /// Miditrail 当前 MIDI tick 值
-    pub miditrail_current_tick: u32,
-    /// Miditrail Z 方向显示距离（音符在多远被截断）。
-    pub miditrail_z_far: f32,
-    /// Miditrail 3D 音符开关（默认 false = 平面）：true 还原盒子（12 三角形/音符），
-    /// false 只绘制朝向相机的单面（2 三角形/音符，6 倍几何削减）；实例/顺序/颜色零改动。
-    pub miditrail_3d_notes: bool,
-    /// Miditrail 光晕环动画时间基准：当前 tick 处每秒 tick 数（BPM × ppq / 60）。
-    ///
-    /// 0 表示未知（由渲染线程回退到 120 BPM 估算），供非导出路径的默认参数使用。
-    pub miditrail_ticks_per_second: f32,
-    /// Miditrail / 视频导出目标帧率（用于按键动画时间步长）。
-    pub fps: f32,
+    /// 视频导出专属参数（预览路径不读取；风格三选一 + 瀑布流/MIDITrail uniforms）
+    pub video_export: VideoExportParams,
     /// 跳过钢琴卷帘 3D 场景绘制（仅发布活体音符缓冲），解放 GPU。
     ///
     /// 调用方按「编辑器画布是否可见」置位（`Root::editor_canvas_visible`）：
@@ -231,17 +212,7 @@ impl Default for RenderParams {
             cc_bar_instances: Vec::new(),
             velocity_panel_rect: None,
             time_signatures: vec![(0, 4, 4)],
-            is_waterfall_mode: false,
-            waterfall_speed: 1.0,
-            waterfall_current_tick: 0,
-            miditrail_enabled: false,
-            miditrail_speed: 1.0,
-            miditrail_view_mode: MiditrailViewMode::Normal,
-            miditrail_current_tick: 0,
-            miditrail_z_far: 7.5,
-            miditrail_3d_notes: false,
-            miditrail_ticks_per_second: 0.0,
-            fps: 60.0,
+            video_export: VideoExportParams::default(),
             skip_scene_render: false,
             is_vertical_roll: false,
             skip_roll_chrome: false,
