@@ -47,8 +47,8 @@ struct MiditrailParams {
     notes_3d: bool,
 }
 
-/// 三种模式专属渲染配置（由 `render_mode` 择一生效）。
-struct RenderConfigs {
+/// 事件层传入的三份渲染配置（原始输入；运行时只保留择一后的那一份）。
+struct EventRenderConfigs {
     note_counter: NoteCounterConfig,
     data_curve: DataCurveConfig,
     midi_console: MidiConsoleConfig,
@@ -78,7 +78,7 @@ struct LaunchParams {
     render_mode: RenderMode,
     waterfall_scroll_speed: f32,
     miditrail: MiditrailParams,
-    render_configs: RenderConfigs,
+    render_configs: EventRenderConfigs,
     document: Option<Arc<lumino_midi_loader::MidiDocument>>,
 }
 
@@ -97,9 +97,8 @@ struct SpawnParams {
     height: u32,
     cancel_flag: Arc<AtomicBool>,
     tdr_cancel_flag: Arc<AtomicBool>,
-    surface_pix_fmt: &'static str,
-    render_mode: RenderMode,
-    render_configs: RenderConfigs,
+    /// 风格运行时：分类、帧规格与择一后的配置
+    style: StyleRuntimeConfig,
     waterfall_scroll_speed: f32,
     miditrail: MiditrailParams,
 }
@@ -126,12 +125,26 @@ pub(super) struct StyleSpec {
     pub(super) skip_chrome: bool,
 }
 
-/// 线程内由渲染模式与表面格式派生的参数。
-struct ThreadRenderParams {
-    spec: StyleSpec,
-    counter_config: Option<super::video_export::CounterRenderConfig>,
-    data_curve_config: Option<super::video_export::DataCurveRenderConfig>,
-    midi_console_config: Option<super::video_export::MidiConsoleRenderConfig>,
+/// 风格专属配置（由 `RenderMode` + MidiConsole 后端择一生效）。
+pub(super) enum StyleKind {
+    /// 渲染线程出图（钢琴卷帘 / 瀑布流 / MIDITrail），导出线程无专属配置
+    VideoFrame,
+    /// 导出线程 CPU：计数器
+    Counter(super::video_export::CounterRenderConfig),
+    /// 导出线程 CPU：数据曲线
+    DataCurve(super::video_export::DataCurveRenderConfig),
+    /// MidiConsole：GPU 只建网格、CPU 栅格化，二者共用同一份配置
+    MidiConsole(super::video_export::MidiConsoleRenderConfig),
+}
+
+/// 单次导出的风格运行时：分类、帧规格与该风格实际需要的配置。
+pub(super) struct StyleRuntimeConfig {
+    /// 渲染模式（GPU 参数构建仍需要）
+    pub(super) mode: RenderMode,
+    /// 帧来源 / 像素格式 / 是否跳过合成
+    pub(super) spec: StyleSpec,
+    /// 该风格实际需要的配置（其余配置不进入运行时）
+    pub(super) kind: StyleKind,
 }
 
 impl RunnerInner {
@@ -200,7 +213,7 @@ impl RunnerInner {
                 top_speed: miditrail_top_speed,
                 notes_3d: miditrail_3d_notes,
             },
-            render_configs: RenderConfigs {
+            render_configs: EventRenderConfigs {
                 note_counter,
                 data_curve,
                 midi_console,
@@ -269,6 +282,9 @@ impl RunnerInner {
             return;
         };
 
+        // 风格分类与配置在此一次确定：后台线程只携带 `StyleRuntimeConfig`。
+        let style = resolve_style_runtime(p.render_mode, surface_pix_fmt, p.render_configs);
+
         // 守卫已通过：登记运行标志（线程内 RAII 保证任何退出路径复位）
         self.window_state
             .video_export_running
@@ -318,9 +334,7 @@ impl RunnerInner {
             height: p.height,
             cancel_flag,
             tdr_cancel_flag,
-            surface_pix_fmt,
-            render_mode: p.render_mode,
-            render_configs: p.render_configs,
+            style,
             waterfall_scroll_speed: p.waterfall_scroll_speed,
             miditrail: p.miditrail,
         });
@@ -421,12 +435,12 @@ fn map_event_enums(
     }
 }
 
-/// 由渲染模式与表面格式派生风格规格与模式专属配置。
-fn resolve_render_params(
+/// 由渲染模式与表面格式派生风格运行时（分类 + 择一配置）。
+fn resolve_style_runtime(
     render_mode: RenderMode,
     surface_pix_fmt: &'static str,
-    configs: RenderConfigs,
-) -> ThreadRenderParams {
+    configs: EventRenderConfigs,
+) -> StyleRuntimeConfig {
     // 分类唯一来源：线程归属 + 像素格式 + 是否跳过合成。
     let (producer, input_pix_fmt, skip_chrome) = match render_mode {
         // GPU compute / 3D 输出 rgba8unorm storage texture → "rgba"
@@ -449,52 +463,34 @@ fn resolve_render_params(
             MidiConsoleBackend::Cpu => (FrameProducer::ExportThreadCpu, "bgra", true),
         },
     };
-    let spec = StyleSpec {
-        producer,
-        input_pix_fmt,
-        skip_chrome,
+    // 只保留当前风格实际需要的配置，其余在进入后台线程前丢弃。
+    let kind = match render_mode {
+        RenderMode::NoteCounter => StyleKind::Counter(
+            super::video_export::CounterRenderConfig::from(&configs.note_counter),
+        ),
+        RenderMode::DataCurve => StyleKind::DataCurve(
+            super::video_export::DataCurveRenderConfig::from(&configs.data_curve),
+        ),
+        RenderMode::MidiConsole => StyleKind::MidiConsole(
+            super::video_export::MidiConsoleRenderConfig::from(&configs.midi_console),
+        ),
+        RenderMode::Waterfall | RenderMode::NoteRectangle | RenderMode::MIDITrail => {
+            StyleKind::VideoFrame
+        }
     };
-    // 计数器渲染配置（仅 NoteCounter 模式有效）
-    let counter_config = if matches!(render_mode, RenderMode::NoteCounter) {
-        Some(super::video_export::CounterRenderConfig::from(
-            &configs.note_counter,
-        ))
-    } else {
-        None
-    };
-    // 数据曲线渲染配置（仅 DataCurve 模式有效）
-    let data_curve_config = if matches!(render_mode, RenderMode::DataCurve) {
-        Some(super::video_export::DataCurveRenderConfig::from(
-            &configs.data_curve,
-        ))
-    } else {
-        None
-    };
-    // MidiConsole 风格渲染配置（仅 MidiConsole 模式有效）
-    let midi_console_config = if matches!(render_mode, RenderMode::MidiConsole) {
-        Some(super::video_export::MidiConsoleRenderConfig::from(
-            &configs.midi_console,
-        ))
-    } else {
-        None
-    };
-    ThreadRenderParams {
-        spec,
-        counter_config,
-        data_curve_config,
-        midi_console_config,
+    StyleRuntimeConfig {
+        mode: render_mode,
+        spec: StyleSpec {
+            producer,
+            input_pix_fmt,
+            skip_chrome,
+        },
+        kind,
     }
 }
 
-/// 后台线程主体：派生渲染参数，按数据源分支执行任务或上报错误。
+/// 后台线程主体：按数据源分支执行任务或上报错误。
 fn run_video_export_in_thread(p: SpawnParams) {
-    let ThreadRenderParams {
-        spec,
-        counter_config,
-        data_curve_config,
-        midi_console_config,
-    } = resolve_render_params(p.render_mode, p.surface_pix_fmt, p.render_configs);
-
     if let Some(document) = p.document {
         // Arc 快照不可变：克隆 owned 副本。
         // ChunkedList 为块级浅拷贝（O(块数) 指针拷贝），不复制音符数据。
@@ -515,17 +511,13 @@ fn run_video_export_in_thread(p: SpawnParams) {
             height: p.height,
             cancel_flag: p.cancel_flag,
             tdr_cancel_flag: p.tdr_cancel_flag,
-            spec,
+            style: p.style,
             waterfall_scroll_speed: p.waterfall_scroll_speed,
             miditrail_z_far: p.miditrail.z_far,
             miditrail_view_mode: p.miditrail.view_mode,
             miditrail_normal_speed: p.miditrail.normal_speed,
             miditrail_top_speed: p.miditrail.top_speed,
             miditrail_3d_notes: p.miditrail.notes_3d,
-            render_mode: p.render_mode,
-            counter_config,
-            data_curve_config,
-            midi_console_config,
         });
     } else if !p.midi_path.is_empty() {
         // TODO(数据源统一): 流式读取模式视频导出已暂时禁用，后续基于
@@ -567,16 +559,20 @@ mod style_spec_tests {
         DataCurveConfig, MidiConsoleBackend, MidiConsoleConfig, NoteCounterConfig,
     };
 
-    fn configs(midi_console: MidiConsoleConfig) -> RenderConfigs {
-        RenderConfigs {
+    fn configs(midi_console: MidiConsoleConfig) -> EventRenderConfigs {
+        EventRenderConfigs {
             note_counter: NoteCounterConfig::default(),
             data_curve: DataCurveConfig::default(),
             midi_console,
         }
     }
 
+    fn runtime(mode: RenderMode, surface: &'static str) -> StyleRuntimeConfig {
+        resolve_style_runtime(mode, surface, configs(MidiConsoleConfig::default()))
+    }
+
     fn spec(mode: RenderMode, surface: &'static str) -> StyleSpec {
-        resolve_render_params(mode, surface, configs(MidiConsoleConfig::default())).spec
+        runtime(mode, surface).spec
     }
 
     #[test]
@@ -593,7 +589,7 @@ mod style_spec_tests {
             render_backend: MidiConsoleBackend::Cpu,
             ..Default::default()
         };
-        let s = resolve_render_params(RenderMode::MidiConsole, "rgba", configs(cfg)).spec;
+        let s = resolve_style_runtime(RenderMode::MidiConsole, "rgba", configs(cfg)).spec;
         assert_eq!(s.producer, FrameProducer::ExportThreadCpu);
         assert_eq!(s.input_pix_fmt, "bgra");
         assert!(s.skip_chrome);
@@ -624,6 +620,32 @@ mod style_spec_tests {
             assert_eq!(s.producer, FrameProducer::ExportThreadCpu);
             assert_eq!(s.input_pix_fmt, "bgra");
             assert!(s.skip_chrome);
+        }
+    }
+
+    #[test]
+    fn runtime_keeps_only_the_selected_style_config() {
+        assert!(matches!(
+            runtime(RenderMode::NoteCounter, "rgba").kind,
+            StyleKind::Counter(_)
+        ));
+        assert!(matches!(
+            runtime(RenderMode::DataCurve, "rgba").kind,
+            StyleKind::DataCurve(_)
+        ));
+        assert!(matches!(
+            runtime(RenderMode::MidiConsole, "rgba").kind,
+            StyleKind::MidiConsole(_)
+        ));
+        for mode in [
+            RenderMode::Waterfall,
+            RenderMode::NoteRectangle,
+            RenderMode::MIDITrail,
+        ] {
+            assert!(
+                matches!(runtime(mode, "rgba").kind, StyleKind::VideoFrame),
+                "{mode:?} 不应携带导出线程配置"
+            );
         }
     }
 }

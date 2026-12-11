@@ -14,31 +14,18 @@ use super::*;
 pub(super) fn render_cpu_frame(ctx: &mut MemoryEnqueueCtx, tick: u32) -> bool {
     let mut frame_data = vec![0u8; (ctx.width as usize) * (ctx.height as usize) * 4];
     let failed = crate::profiling::tracy_zone!("app.cpu_render", {
-        match ctx.render_mode {
-            RenderMode::Waterfall => {
-                send_export_error(
-                    ctx.progress_tx,
-                    tr!("导出失败：Waterfall 模式不应进入 CPU 渲染分支（内部错误）"),
-                );
-                true
-            }
-            RenderMode::NoteCounter => render_note_counter(ctx, tick, &mut frame_data),
-            RenderMode::NoteRectangle => {
-                send_export_error(
-                    ctx.progress_tx,
-                    tr!("导出失败：NoteRectangle 模式不应进入 CPU 渲染分支（内部错误）"),
-                );
-                true
-            }
-            RenderMode::MIDITrail => {
-                send_export_error(
-                    ctx.progress_tx,
-                    tr!("导出失败：MIDITrail 模式不应进入 CPU 渲染分支（内部错误）"),
-                );
-                true
-            }
-            RenderMode::DataCurve => render_data_curve(ctx, tick, &mut frame_data),
-            RenderMode::MidiConsole => render_midi_console(ctx, tick, &mut frame_data),
+        if matches!(&ctx.style.kind, StyleKind::Counter(_)) {
+            render_note_counter(ctx, tick, &mut frame_data)
+        } else if matches!(&ctx.style.kind, StyleKind::DataCurve(_)) {
+            render_data_curve(ctx, tick, &mut frame_data)
+        } else if matches!(&ctx.style.kind, StyleKind::MidiConsole(_)) {
+            render_midi_console(ctx, tick, &mut frame_data)
+        } else {
+            send_export_error(
+                ctx.progress_tx,
+                tr!("导出失败：当前渲染模式不应进入 CPU 渲染分支（内部错误）"),
+            );
+            true
         }
     });
     if failed {
@@ -61,25 +48,25 @@ pub(super) fn render_cpu_frame(ctx: &mut MemoryEnqueueCtx, tick: u32) -> bool {
     false
 }
 
-/// 计数器帧：统计推进 + 文本模板渲染；返回 `true` 表示配置缺失需终止。
+/// 计数器帧：统计推进 + 文本模板渲染；返回 `true` 表示状态不一致需终止。
 fn render_note_counter(ctx: &mut MemoryEnqueueCtx, tick: u32, frame_data: &mut [u8]) -> bool {
-    // 计数器模式：统计推进 + 文本模板渲染（无卷帘/键盘/标尺）
-    // 配置缺失 = 内部状态不一致：优雅终止导出，不 panic 渲染线程
-    let Some(cfg) = ctx.counter_config.as_ref() else {
+    // 配置与渲染器必须成对出现；任何一侧缺失都是内部状态不一致。
+    let (
+        StyleKind::Counter(cfg),
+        StyleRenderers::Counter {
+            stats,
+            renderer,
+            csv_writer,
+        },
+    ) = (&ctx.style.kind, &mut *ctx.renderers)
+    else {
         send_export_error(
             ctx.progress_tx,
-            tr!("导出失败：计数器模式缺少渲染配置（内部错误）"),
+            tr!("导出失败：计数器配置与渲染器不一致（内部错误）"),
         );
         return true;
     };
-    let Some(stats) = ctx.counter_stats.as_mut() else {
-        send_export_error(
-            ctx.progress_tx,
-            tr!("导出失败：计数器模式缺少统计状态（内部错误）"),
-        );
-        return true;
-    };
-    let Some(renderer) = ctx.counter_renderer.as_mut() else {
+    let Some(renderer) = renderer.as_mut() else {
         send_export_error(
             ctx.progress_tx,
             tr!("导出失败：计数器模式缺少字体渲染器（内部错误）"),
@@ -102,7 +89,7 @@ fn render_note_counter(ctx: &mut MemoryEnqueueCtx, tick: u32, frame_data: &mut [
         })
     });
     // CSV 行写入（失败仅告警，不中断渲染）
-    if let (Some(line), Some(writer)) = (out.csv_line, ctx.csv_writer.as_mut()) {
+    if let (Some(line), Some(writer)) = (out.csv_line, csv_writer.as_mut()) {
         use std::io::Write;
         if let Err(e) = writeln!(writer, "{line}") {
             tracing::warn!("计数器 CSV 写入失败: {e}");
@@ -125,23 +112,17 @@ fn render_note_counter(ctx: &mut MemoryEnqueueCtx, tick: u32, frame_data: &mut [
 
 /// 数据曲线帧：统计推进 → 取指标值 → 环形窗口 → 帧渲染；返回 `true` 表示终止。
 fn render_data_curve(ctx: &mut MemoryEnqueueCtx, tick: u32, frame_data: &mut [u8]) -> bool {
-    // 数据曲线模式：统计推进 → 取指标值 → 环形窗口 → 帧渲染
-    // 配置缺失 = 内部状态不一致：优雅终止导出，不 panic 渲染线程
-    let Some(cfg) = ctx.data_curve_config.as_ref() else {
+    // 配置与渲染器必须成对出现；任何一侧缺失都是内部状态不一致。
+    let (StyleKind::DataCurve(cfg), StyleRenderers::DataCurve { stats, renderer }) =
+        (&ctx.style.kind, &mut *ctx.renderers)
+    else {
         send_export_error(
             ctx.progress_tx,
-            tr!("导出失败：数据曲线模式缺少渲染配置（内部错误）"),
+            tr!("导出失败：数据曲线配置与渲染器不一致（内部错误）"),
         );
         return true;
     };
-    let Some(stats) = ctx.counter_stats.as_mut() else {
-        send_export_error(
-            ctx.progress_tx,
-            tr!("导出失败：数据曲线模式缺少统计状态（内部错误）"),
-        );
-        return true;
-    };
-    let Some(renderer) = ctx.data_curve_renderer.as_mut() else {
+    let Some(renderer) = renderer.as_mut() else {
         send_export_error(
             ctx.progress_tx,
             tr!("导出失败：数据曲线模式缺少渲染器（内部错误）"),
@@ -184,17 +165,12 @@ fn render_data_curve(ctx: &mut MemoryEnqueueCtx, tick: u32, frame_data: &mut [u8
 /// GPU 后端已改走渲染线程 + `ExportPipeline`（`FrameProducer::RenderThreadMidiConsole`），
 /// 本函数只服务 CPU 后端；若分类错误地把 GPU 放进这里，降级为 CPU 栅格化。
 fn render_midi_console(ctx: &mut MemoryEnqueueCtx, tick: u32, frame_data: &mut [u8]) -> bool {
-    let Some(renderer) = ctx.midi_console_renderer.as_mut() else {
+    let (StyleKind::MidiConsole(cfg), StyleRenderers::MidiConsole(renderer)) =
+        (&ctx.style.kind, &mut *ctx.renderers)
+    else {
         send_export_error(
             ctx.progress_tx,
-            tr!("导出失败：MidiConsole 模式缺少渲染器（内部错误）"),
-        );
-        return true;
-    };
-    let Some(cfg) = ctx.midi_console_config.as_ref() else {
-        send_export_error(
-            ctx.progress_tx,
-            tr!("导出失败：MidiConsole 模式缺少渲染配置（内部错误）"),
+            tr!("导出失败：MidiConsole 配置与渲染器不一致（内部错误）"),
         );
         return true;
     };

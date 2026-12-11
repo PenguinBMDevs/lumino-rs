@@ -40,7 +40,7 @@ pub(super) struct LoopOutcome {
 /// 一次内存导出的运行期状态。
 ///
 /// 字段是原 `run_video_export_task` 局部变量的平铺集合：配置快照（几何/风格/时长）、
-/// 三份可选配置、编码流水线与渲染器。字段虽多但彼此独立，收尾时整体消耗。
+/// 编码流水线与风格渲染器。字段虽多但彼此独立，收尾时整体消耗。
 pub(super) struct FrameLoop<'a> {
     pub(super) cmd_sender: &'a Sender<RenderCommand>,
     pub(super) progress_tx: &'a UnboundedSender<ProgressMsg>,
@@ -51,11 +51,8 @@ pub(super) struct FrameLoop<'a> {
     pub(super) style: RenderStyle,
     pub(super) ppq: u32,
     pub(super) totals: FrameTotals,
-    pub(super) counter_config: Option<CounterRenderConfig>,
-    pub(super) data_curve_config: Option<DataCurveRenderConfig>,
-    pub(super) midi_console_config: Option<MidiConsoleRenderConfig>,
     pub(super) pipe: EncoderPipeline,
-    pub(super) renderers: FrameRenderers,
+    pub(super) renderers: StyleRenderers,
     pub(super) start: Instant,
 }
 
@@ -102,15 +99,8 @@ impl FrameLoop<'_> {
             width: self.geometry.width,
             height: self.geometry.height,
             key_count: self.geometry.key_count,
-            spec: self.style.spec,
-            render_mode: self.style.mode,
-            counter_config: &self.counter_config,
-            counter_stats: &mut self.renderers.counter_stats,
-            counter_renderer: &mut self.renderers.counter_renderer,
-            data_curve_config: &self.data_curve_config,
-            data_curve_renderer: &mut self.renderers.data_curve_renderer,
-            midi_console_config: &self.midi_console_config,
-            midi_console_renderer: &mut self.renderers.midi_console_renderer,
+            style: &self.style.runtime,
+            renderers: &mut self.renderers,
             duration_secs: self.totals.duration_secs,
             waterfall_scroll_speed: self.style.waterfall_scroll_speed,
             miditrail_z_far: self.style.miditrail_z_far,
@@ -120,7 +110,6 @@ impl FrameLoop<'_> {
             miditrail_3d_notes: self.style.has_3d_notes,
             frame_tx_waterfall: &self.pipe.frame_tx_waterfall,
             progress_tx: self.progress_tx,
-            csv_writer: &mut self.renderers.csv_writer,
             visible_note_buf: &mut buffers.visible_note_buf,
             note_instances_buf: &mut buffers.note_instances_buf,
             notes_uploaded: &mut buffers.notes_uploaded,
@@ -129,7 +118,7 @@ impl FrameLoop<'_> {
         let mut emit = FrameEmitCtx {
             width: self.geometry.width,
             height: self.geometry.height,
-            skip_chrome: self.style.spec.skip_chrome,
+            skip_chrome: self.style.runtime.spec.skip_chrome,
             keyboard_pixels: &keyboard_pixels,
             keyboard_w: kb_w,
             keyboard_h: kb_h,
@@ -182,12 +171,7 @@ impl FrameLoop<'_> {
     ) {
         let elapsed = self.start.elapsed().as_secs_f64();
         let encode_failed = self.pipe.telemetry.failed.load(Ordering::Relaxed);
-        if let Some(writer) = self.renderers.csv_writer.as_mut() {
-            use std::io::Write;
-            if let Err(e) = writer.flush() {
-                tracing::warn!("计数器 CSV 收尾失败: {e}");
-            }
-        }
+        self.renderers.flush_csv();
         // 完成编码：无论是否取消都必须调用 finish()，
         // 否则 FFmpeg 收不到 EOF，视频文件头未写入导致损坏。
         // 用户取消时已写入的帧仍可生成可播放的部分视频。

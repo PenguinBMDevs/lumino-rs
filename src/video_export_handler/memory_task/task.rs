@@ -8,11 +8,9 @@ use super::*;
 
 mod encoder_pipeline;
 mod frame_emit;
-mod frame_renderers;
 mod pipeline_run;
 
 use encoder_pipeline::EncoderPipeline;
-use frame_renderers::FrameRenderers;
 use pipeline_run::FrameLoop;
 
 /// 帧队列缓存的视频时长（秒）：短期编码滞后由此吸收，帧生成速度可独立测量。
@@ -30,9 +28,8 @@ pub(super) struct FrameGeometry {
 
 /// 渲染模式及其相关参数（瀑布流 / MIDITrail 视图）。
 pub(super) struct RenderStyle {
-    pub(super) mode: RenderMode,
-    /// 风格规格：帧来源 / 像素格式 / 是否跳过合成
-    pub(super) spec: StyleSpec,
+    /// 风格运行时：分类、帧规格与择一后的配置
+    pub(super) runtime: StyleRuntimeConfig,
     pub(super) waterfall_scroll_speed: f32,
     pub(super) miditrail_z_far: f32,
     pub(super) view_mode: MiditrailViewMode,
@@ -70,7 +67,7 @@ struct PreparedExport {
     start: Instant,
     geometry: FrameGeometry,
     totals: FrameTotals,
-    renderers: FrameRenderers,
+    renderers: StyleRenderers,
     pipe: EncoderPipeline,
 }
 
@@ -100,7 +97,7 @@ fn prepare_export(input: RunVideoExportTaskInput) -> Option<PreparedExport> {
     // 编码器 + ffmpeg 写线程 + 帧通道
     let (pipe, frame_tx, recycle_rx) = EncoderPipeline::spawn(
         &input.config,
-        input.spec.input_pix_fmt,
+        input.style.spec.input_pix_fmt,
         &geometry,
         &input.cancel_flag,
         &input.progress_tx,
@@ -120,13 +117,7 @@ fn prepare_export(input: RunVideoExportTaskInput) -> Option<PreparedExport> {
 
     Some(PreparedExport {
         totals: FrameTotals::compute(&input.document, &input.config, input.ppq),
-        renderers: FrameRenderers::new(
-            &input.document,
-            input.counter_config.as_ref(),
-            input.data_curve_config.as_ref(),
-            input.midi_console_config.as_ref(),
-            input.fps_f64,
-        ),
+        renderers: StyleRenderers::new(&input.style, &input.document, input.fps_f64),
         input,
         geometry,
         start,
@@ -162,8 +153,7 @@ fn run_prepared_export(prepared: PreparedExport) {
         cancel_flag: &input.cancel_flag,
         geometry,
         style: RenderStyle {
-            mode: input.render_mode,
-            spec: input.spec,
+            runtime: input.style,
             waterfall_scroll_speed: input.waterfall_scroll_speed,
             miditrail_z_far: input.miditrail_z_far,
             view_mode: input.miditrail_view_mode,
@@ -173,9 +163,6 @@ fn run_prepared_export(prepared: PreparedExport) {
         },
         ppq: input.ppq,
         totals,
-        counter_config: input.counter_config,
-        data_curve_config: input.data_curve_config,
-        midi_console_config: input.midi_console_config,
         pipe,
         renderers,
         start,

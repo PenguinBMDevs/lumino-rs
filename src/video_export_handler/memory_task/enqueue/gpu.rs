@@ -16,7 +16,7 @@ pub(super) fn send_gpu_frame(ctx: &mut MemoryEnqueueCtx, tick: u32) -> bool {
             document: ctx.document,
             ppq: ctx.ppq,
             key_count: ctx.key_count,
-            render_mode: ctx.render_mode,
+            render_mode: ctx.style.mode,
             waterfall_scroll_speed: ctx.waterfall_scroll_speed,
             miditrail_z_far: ctx.miditrail_z_far,
             miditrail_view_mode: ctx.miditrail_view_mode,
@@ -57,7 +57,7 @@ pub(super) fn send_gpu_frame(ctx: &mut MemoryEnqueueCtx, tick: u32) -> bool {
 ///
 /// 网格构建（CPU 状态机）仍在导出线程；GPU 字形/CRT 与四槽读回由渲染线程完成。
 pub(super) fn send_midi_console_frame(ctx: &mut MemoryEnqueueCtx, tick: u32) -> bool {
-    let Some(renderer) = ctx.midi_console_renderer.as_mut() else {
+    let StyleRenderers::MidiConsole(renderer) = &mut *ctx.renderers else {
         send_export_error(
             ctx.progress_tx,
             tr!("导出失败：MidiConsole 模式缺少渲染器（内部错误）"),

@@ -1,6 +1,5 @@
 //! 内存模式（完整 MIDI 文档）视频导出后台任务。
 
-use std::io::BufWriter;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
@@ -8,13 +7,10 @@ use std::time::Instant;
 
 use lumino_export::video::{FfmpegEncoder, VideoExportConfig};
 use lumino_gfx::render_thread::{ControlCommand, RenderCommand, VideoFrameMessage};
-use lumino_message::events::window::video::{MidiConsoleBackend, MiditrailViewMode, RenderMode};
+use lumino_message::events::window::video::{MidiConsoleBackend, MiditrailViewMode};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::super::video_export::{
-    self, CounterFontRenderer, CounterRenderConfig, CounterStats, DataCurveRenderConfig,
-    DataCurveRenderer, MidiConsoleRenderConfig, MidiConsoleRenderer, SortableNote,
-};
+use super::super::video_export::{self, SortableNote};
 use super::commands::{finalize_video_export, send_export_error, send_initial_render_commands};
 use super::composite::{CompositeFrameInput, composite_frame};
 use super::encoder_thread::{EncoderThread, EnqueueOutcome};
@@ -23,7 +19,7 @@ use super::frame::{
     PIPELINE_DEPTH, ProgressMsg,
 };
 use super::pipeline::FramePipeline;
-use super::{FrameProducer, StyleSpec};
+use super::{FrameProducer, StyleKind, StyleRuntimeConfig};
 
 /// 后台视频导出任务输入（由窗口事件处理层组装后交后台线程消费）。
 pub(crate) struct RunVideoExportTaskInput {
@@ -40,18 +36,14 @@ pub(crate) struct RunVideoExportTaskInput {
     pub cancel_flag: Arc<AtomicBool>,
     /// TDR 归因标志（R5-b）：重连取消时置位——收尾按失败上报而非「已取消」
     pub tdr_cancel_flag: Arc<AtomicBool>,
-    /// 风格规格：帧来源 / 像素格式 / 是否跳过合成
-    pub spec: StyleSpec,
+    /// 风格运行时：分类、帧规格与择一后的配置
+    pub style: StyleRuntimeConfig,
     pub waterfall_scroll_speed: f32,
     pub miditrail_z_far: f32,
     pub miditrail_view_mode: MiditrailViewMode,
     pub miditrail_normal_speed: f32,
     pub miditrail_top_speed: f32,
     pub miditrail_3d_notes: bool,
-    pub render_mode: RenderMode,
-    pub counter_config: Option<CounterRenderConfig>,
-    pub data_curve_config: Option<DataCurveRenderConfig>,
-    pub midi_console_config: Option<MidiConsoleRenderConfig>,
 }
 
 /// 内存模式入队阶段共享状态（原 `run_video_export_task` 内嵌闭包捕获的全部变量）。
@@ -63,16 +55,10 @@ struct MemoryEnqueueCtx<'a> {
     width: u32,
     height: u32,
     key_count: u16,
-    /// 风格规格：帧来源 / 像素格式 / 是否跳过合成
-    spec: StyleSpec,
-    render_mode: RenderMode,
-    counter_config: &'a Option<CounterRenderConfig>,
-    counter_stats: &'a mut Option<CounterStats>,
-    counter_renderer: &'a mut Option<CounterFontRenderer>,
-    data_curve_config: &'a Option<DataCurveRenderConfig>,
-    data_curve_renderer: &'a mut Option<DataCurveRenderer>,
-    midi_console_config: &'a Option<MidiConsoleRenderConfig>,
-    midi_console_renderer: &'a mut Option<MidiConsoleRenderer>,
+    /// 风格运行时：分类、帧规格与择一后的配置
+    style: &'a StyleRuntimeConfig,
+    /// 该风格的渲染器与统计状态（渲染线程出图时为 `None`）
+    renderers: &'a mut StyleRenderers,
     duration_secs: f64,
     waterfall_scroll_speed: f32,
     miditrail_z_far: f32,
@@ -82,7 +68,6 @@ struct MemoryEnqueueCtx<'a> {
     miditrail_3d_notes: bool,
     frame_tx_waterfall: &'a Sender<VideoFrameMessage>,
     progress_tx: &'a UnboundedSender<ProgressMsg>,
-    csv_writer: &'a mut Option<BufWriter<std::fs::File>>,
     visible_note_buf: &'a mut Vec<SortableNote>,
     note_instances_buf: &'a mut Vec<lumino_gfx::NoteInstance>,
     /// 首帧全量上传标记：首帧收集全文档音符常驻 GPU，后续帧跳过收集（uniform 驱动重裁剪）。
@@ -92,6 +77,9 @@ struct MemoryEnqueueCtx<'a> {
 }
 
 mod enqueue;
+mod style_renderers;
 mod task;
+
+use style_renderers::StyleRenderers;
 
 pub(super) use task::run_video_export_task;

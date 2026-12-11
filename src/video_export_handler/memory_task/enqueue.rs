@@ -35,7 +35,7 @@ pub(super) fn enqueue_memory_frame(
         ppq: ctx.ppq,
     });
 
-    match ctx.spec.producer {
+    match ctx.style.spec.producer {
         FrameProducer::RenderThreadMidiConsole => gpu::send_midi_console_frame(ctx, tick),
         FrameProducer::ExportThreadCpu => cpu::render_cpu_frame(ctx, tick),
         FrameProducer::RenderThreadVideoFrame => gpu::send_gpu_frame(ctx, tick),
