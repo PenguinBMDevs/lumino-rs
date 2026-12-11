@@ -124,10 +124,29 @@ src/                                     主 crate
   `src/video_export/preview.rs`。
 - 新增 `FrameProducer`（RenderThreadVideoFrame / RenderThreadMidiConsole /
   ExportThreadCpu）与 `StyleSpec`（producer + input_pix_fmt + skip_chrome）；
-  `resolve_render_params` 成为唯一分类来源，`MemoryEnqueueCtx` /
-  `RenderStyle` / 编码器只携带 `spec`。
-- 加一个风格现在只需要：`RenderMode` 变体 + `resolve_render_params` 的 match
+  `resolve_style_runtime` 成为唯一分类来源。
+- 加一个风格现在只需要：`RenderMode` 变体 + `resolve_style_runtime` 的 match
   + 一个帧生产函数；不再同步三个布尔和像素格式。
+
+### 3.7 Style runtime（配置 + 渲染器收敛）
+
+- `RenderConfigs`（事件层三份配置）改名为 `EventRenderConfigs`，只作为入口原始
+  输入；`resolve_style_runtime` 在打开对话框、拿到表面格式后一次解析为
+  `StyleRuntimeConfig { mode, spec, kind }`。
+- `StyleKind` 只保留当前风格实际需要的配置：
+  `VideoFrame` / `Counter` / `DataCurve` / `MidiConsole`；其余配置不再进入
+  后台线程。
+- `FrameRenderers` 改为 `StyleRenderers` 枚举：
+  `None` / `Counter { stats, renderer, csv_writer }` /
+  `DataCurve { stats, renderer }` / `MidiConsole(Box<MidiConsoleRenderer>)`。
+  构造与降级逻辑集中在该文件，`FrameLoop` 收尾只调 `flush_csv()`。
+- `MemoryEnqueueCtx` 不再携带 3 份配置、3 个可选渲染器、统计状态与 CSV 写入器，
+  只持有 `&StyleRuntimeConfig` + `&mut StyleRenderers`；CPU/GPU 分支按
+  `StyleKind` / `StyleRenderers` 成对匹配，状态不一致时优雅终止。
+- MidiConsole 渲染器装箱：它含 17×128 亮度/控制状态（约 14KB），不装箱会把
+  `StyleRenderers` 的每个变体都撑到同一大小。
+- 加一个 CPU 风格现在只改三处：`StyleKind` 变体、`StyleRuntimeConfig` 解析、
+  `StyleRenderers` 构造与该风格帧函数；不再同步 `MemoryEnqueueCtx` 字段。
 
 ## 四、验证
 
@@ -139,25 +158,21 @@ src/                                     主 crate
 | `cargo clippy -p lumino-rs --all-targets -- -D warnings -A clippy::too_many_lines` | 0 warning |
 | `cargo fmt --all -- --check` | exit 0 |
 | `cargo nextest run -p lumino-gfx --no-fail-fast` | 316 passed, 5 skipped |
-| `cargo nextest run -p lumino-rs --no-fail-fast` | 310 passed, 4 skipped |
+| `cargo nextest run -p lumino-rs --no-fail-fast` | 316 passed, 4 skipped |
 
 MidiConsole 专项 6 测试：preview PNG、BGRA 通道一致、ExportPipeline 逐字节 parity、
 CRT uniform 契约、Uniforms 64 字节、常量锁定。
 
 ## 五、遗留与下一阶段
 
-1. **风格注册表（Phase 3 剩余）**：
-   `FrameProducer` / `StyleSpec` 已收敛线程归属、像素格式与合成开关；
-   剩余是把 `RenderConfigs`（三份配置）与 `MemoryEnqueueCtx` 的可选渲染器
-   也收进单一 style runtime，目标 DEBT-10「video_export 加一个选项改动文件数 ≤3」。
-2. **RenderParams 继续收缩**：44 字段中 arrangement / 颜色 / 预览开关仍平铺；
+1. **RenderParams 继续收缩**：44 字段中 arrangement / 颜色 / 预览开关仍平铺；
    下一步按状态归属拆子结构，优先 arrangement。
-3. **CPU/GPU 视觉差异**：CRT 参数已统一，但 GPU 字形图集是 20×40 预烘焙后
+2. **CPU/GPU 视觉差异**：CRT 参数已统一，但 GPU 字形图集是 20×40 预烘焙后
    线性采样，CPU 按 `cell_h` 现场栅格化，两者不是逐像素等价。
    当前契约是「GPU 加速近似」；若需要严格等价，需统一图集分辨率/采样策略
    并补视觉容差测试。
-4. **MidiconsoleGpuContext**：生产路径已不用；若外部消费方确认无依赖，
-   可删除独立 device/同步读回代码，进一步减少 TDR 双份实现。
+3. **GUI 端到端导出**：结构改动由 gfx 逐字节 parity、StyleSpec 分类测试与全量
+   回归覆盖；尚未跑需要交互与 ffmpeg 的 GUI 端到端导出。
 
 ## 六、改动索引
 
@@ -166,10 +181,14 @@ CRT uniform 契约、Uniforms 64 字节、常量锁定。
   `VideoExportStyle`。
 - `crates/editor/gfx/src/render_thread/commands.rs`：
   `ControlCommand::RenderMidiConsoleFrame`。
-- `crates/editor/gfx/src/video_export/styles/midi_console*`：MidiConsole 渲染器。
+- `crates/editor/gfx/src/video_export/styles/midi_console*`：MidiConsole 渲染器；
+  `MidiconsoleGpuContext`（独立 device + 同步读回）已删除，生产与测试统一
+  使用共享 device + `ExportPipeline`。
 - `src/video_export*`：主 crate 视频导出（原 `runner/menu/window/video_export*`）。
 - `src/video_export_handler*`：主 crate 后台编排（原
   `runner/menu/window/video_export_handler*`）。
+- `src/video_export_handler/memory_task/style_renderers.rs`：
+  `StyleRenderers`（按风格持有渲染器与统计状态）。
 - `src/runner/menu/window.rs`：移除 `video_export*` 模块声明；
   `downscale_bgra_to_rgba` 迁入 `src/video_export/preview.rs`。
 - `src/runner.rs`：`pub(crate) use dialog_manager::DialogType`，供 crate 根
