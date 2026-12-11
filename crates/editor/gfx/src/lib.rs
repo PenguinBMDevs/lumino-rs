@@ -32,10 +32,11 @@ mod profiling;
 pub mod render_thread;
 mod ruler_renderer;
 mod uniform_binding;
+/// 视频渲染导出：读回管线、命令入口与按风格拆分的渲染路径
+mod video_export;
 // mod velocity_line_renderer; // 已弃用 — 改用 CcBarRenderer
 
 pub mod automation;
-pub mod midiconsole_renderer;
 pub mod miditrail_renderer;
 pub mod waterfall_renderer;
 
@@ -104,6 +105,12 @@ pub use miditrail_renderer::{
     MiditrailNoteGpu, MiditrailRenderer, MiditrailUniformGpu, MiditrailViewMode, pack_color,
 };
 pub use render_thread::{RenderParams, WgpuRenderThread};
+/// MidiConsole 独立 GPU 渲染器。
+///
+/// 实现已迁至 `video_export/styles/midi_console`；保留原模块路径作为稳定别名，
+/// 主 crate 的导出线程（`MidiConsoleBackend::Gpu`）继续通过
+/// `lumino_gfx::midiconsole_renderer::*` 使用。
+pub use video_export::styles::midi_console as midiconsole_renderer;
 pub use waterfall_renderer::{WaterfallRenderer, WaterfallUniformGpu};
 /// 重导出 wgpu 纹理格式，供 UI 层匹配视频导出像素格式
 pub use wgpu::TextureFormat;

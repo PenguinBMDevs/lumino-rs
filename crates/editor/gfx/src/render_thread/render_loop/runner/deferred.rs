@@ -5,8 +5,11 @@ use lumino_waterfall::texture_waterfall::{
 };
 
 use super::super::super::commands::ControlCommand;
-use super::context::{DeferredCommandContext, VideoExportFrameContext, VideoExportSetupContext};
-use super::video_export::{render_video_frame_command, start_video_export};
+use super::context::DeferredCommandContext;
+use crate::video_export::{
+    VideoExportFrameContext, VideoExportSetupContext, render_video_frame_command,
+    start_video_export,
+};
 
 /// 处理单个延迟控制命令（视频导出 / 贴图瀑布流）。
 pub(super) fn handle_deferred_command(
@@ -27,9 +30,7 @@ pub(super) fn handle_deferred_command(
                 height,
                 frame_tx,
                 recycle_rx,
-                export_pipeline: context.export_pipeline,
-                export_frame_tx: context.export_frame_tx,
-                export_renderers: context.export_renderers,
+                export: context.export,
             });
         }
         ControlCommand::RenderVideoFrame { params } => {
@@ -37,7 +38,7 @@ pub(super) fn handle_deferred_command(
                 ctx: context.ctx,
                 channels: context.channels,
                 params: *params,
-                export_renderers: context.export_renderers,
+                export: context.export,
                 renderers: context.renderers,
                 onion_streaming_in_progress: context.onion_streaming_in_progress,
                 current_texture: context.current_texture,
@@ -49,26 +50,14 @@ pub(super) fn handle_deferred_command(
                 texture_waterfall_renderer: context.texture_waterfall_renderer,
                 texture_waterfall_meta: context.texture_waterfall_meta,
                 texture_waterfall_config: context.texture_waterfall_config,
-                export_pipeline: context.export_pipeline,
-                export_frame_tx: context.export_frame_tx,
-                waterfall_renderer: context.waterfall_renderer,
-                miditrail_renderer: context.miditrail_renderer,
             });
         }
         ControlCommand::FinishVideoExport => {
             tracing::info!("视频导出完成，释放读回管线与导出常驻");
-            // 常驻释放：两个渲染器与渲染线程同寿命，resident/cull/实例缓冲
+            // 常驻释放：两个风格渲染器与渲染线程同寿命，resident/cull/实例缓冲
             // 在导出间永驻显存（24M 文档约 700MB+），且此前本命令无人发送
             // （死代码）——此处与发送侧（finalize 成功/取消双路径）一起复活。
-            if let Some(r) = context.miditrail_renderer.as_mut() {
-                r.release_export_resources();
-            }
-            if let Some(r) = context.waterfall_renderer.as_mut() {
-                r.release_export_resources();
-            }
-            *context.export_pipeline = None;
-            *context.export_frame_tx = None;
-            *context.export_renderers = None;
+            context.export.release();
         }
         // ── 贴图瀑布流命令：转发到 lumino-waterfall runner ──
         ControlCommand::Waterfall(cmd) => handle_waterfall_command(cmd, context),

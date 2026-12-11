@@ -10,13 +10,14 @@
 //! 注意：钢琴卷帘共享缓冲（`frame.renderers.note`）此处不碰——3D 管线自有实例缓冲，
 //! 往共享缓冲上传是纯死工作（memcpy＋write_buffer＋cull bind group 重建）。
 
-use super::common::{CopyDrainInput, copy_texture_and_drain};
 use crate::CullWindow;
 use crate::MiditrailRenderer;
 use crate::MiditrailUniformGpu;
 use crate::miditrail_renderer::miditrail_viewport_span;
 use crate::render_thread::params::RenderParams;
-use crate::render_thread::render_loop::runner::context::{RenderContext, RenderFrameState};
+use crate::render_thread::render_loop::runner::context::RenderContext;
+use crate::video_export::common::{CopyDrainInput, copy_texture_and_drain};
+use crate::video_export::context::ExportFrameState;
 
 /// 每帧准备结果：uniform + 几何标签 + cull 窗口。
 struct MiditrailFrameSetup {
@@ -29,19 +30,19 @@ struct MiditrailFrameSetup {
 type PathOutcome = (&'static str, usize, u64, u64, u64);
 
 /// Miditrail 3D 帧渲染：使用 3D 渲染管线写入颜色纹理后读回。
-pub(super) fn handle_miditrail_frame(
+pub(in crate::video_export) fn handle_miditrail_frame(
     ctx: &RenderContext,
     params: RenderParams,
-    frame: &mut RenderFrameState,
+    export: &mut ExportFrameState<'_>,
     width: u32,
     height: u32,
 ) {
     // 3D 管线自有实例缓冲，不经过钢琴共享缓冲（旧 `upload_instances` 是死工作，已删）。
-    if frame.miditrail_renderer.is_none() {
-        *frame.miditrail_renderer = Some(MiditrailRenderer::new(&ctx.device));
+    if export.miditrail.is_none() {
+        *export.miditrail = Some(MiditrailRenderer::new(&ctx.device));
     }
     // 不变式：上面 is_none 判断后必然已创建；release 下若异常缺失则跳过本帧而非崩溃
-    let renderer = match frame.miditrail_renderer.as_mut() {
+    let renderer = match export.miditrail.as_mut() {
         Some(r) => r,
         None => {
             debug_assert!(false, "miditrail_renderer 应已初始化（is_none 分支已创建）");
@@ -77,17 +78,17 @@ pub(super) fn handle_miditrail_frame(
         }
     }
 
-    let pipeline = match frame.export_pipeline.as_mut() {
+    let pipeline = match export.pipeline.as_mut() {
         Some(p) => p,
         None => {
-            debug_assert!(false, "export_pipeline 应已初始化（pipeline_ready 已保证）");
+            debug_assert!(false, "pipeline 应已初始化（is_ready 已保证）");
             return;
         }
     };
-    let tx = match frame.export_frame_tx.as_ref() {
+    let tx = match export.frame_tx.as_ref() {
         Some(t) => t,
         None => {
-            debug_assert!(false, "export_frame_tx 应已初始化（pipeline_ready 已保证）");
+            debug_assert!(false, "frame_tx 应已初始化（is_ready 已保证）");
             return;
         }
     };
@@ -102,6 +103,7 @@ pub(super) fn handle_miditrail_frame(
             width,
             height,
             label: "Miditrail",
+            key_colors: None,
         });
     } else {
         tracing::warn!("Miditrail 输出纹理未就绪");

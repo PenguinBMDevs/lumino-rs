@@ -1,66 +1,38 @@
+//! 钢琴卷帘导出风格：离屏 2D 渲染 → 键色聚合 → 读回。
+//!
+//! 这是导出默认风格（`RenderMode::NoteRectangle` 落在 gfx 的卷帘路径）。
+//! 与预览共用 `NoteRenderer` / `GridRenderer` 等渲染器，但使用
+//! `Renderers::new_for_video_export` 的无 depth 管线；音符数据优先直绑
+//! onion 常驻缓冲（零上传），未就绪时首帧上传回退。
+
 use std::sync::Arc;
 
-use super::super::super::commands::{FrameSender, VideoFrameMessage};
-use super::super::super::export_pipeline::ExportPipeline;
-use super::super::super::params::RenderParams;
-use super::super::prepare::prepare_renderers;
-use super::super::render_pass::execute_render_pass;
-use super::super::textures::{OffscreenTextureResources, ensure_textures};
-use super::context::{RenderContext, RenderFrameState, RenderThreadChannels};
 use crate::gpu_resource_tracker::TrackedTexture;
+use crate::render_thread::params::RenderParams;
+use crate::render_thread::render_loop::prepare::prepare_renderers;
+use crate::render_thread::render_loop::render_pass::execute_render_pass;
+use crate::render_thread::render_loop::runner::context::{RenderContext, RenderFrameState};
+use crate::render_thread::render_loop::textures::{OffscreenTextureResources, ensure_textures};
+use crate::video_export::common::{CopyDrainInput, copy_texture_and_drain};
+use crate::video_export::context::ExportFrameState;
 use crate::{CullActiveParams, CullWindow};
 
-pub(crate) mod common;
-mod miditrail;
-mod waterfall;
-pub(crate) use common::{render_video_frame_command, start_video_export};
-
-/// 推进视频导出 inflight 帧读回。
-///
-/// 即使没有新的 `RenderVideoFrame` 命令，也需要 `try_read` 已就绪的帧数据并发回 Runner，
-/// 否则 inflight 满后 Runner 阻塞在 `frame_rx.recv()`，渲染线程也不再调用 `try_read`，形成死锁。
-pub(super) fn advance_export_inflight(
-    export_pipeline: &mut Option<ExportPipeline>,
-    export_frame_tx: &Option<FrameSender>,
-) {
-    if let (Some(pipeline), Some(tx)) = (export_pipeline, export_frame_tx) {
-        while let Some((data, key_colors)) = pipeline.try_read() {
-            if tx.0.send(VideoFrameMessage { data, key_colors }).is_err() {
-                tracing::warn!("视频帧发送失败：Runner 通道已关闭");
-                break;
-            }
-        }
-    }
+/// 导出帧收尾阶段入参（替代多个位置参数，保持调用点可读）。
+struct VideoFrameOutput {
+    width: u32,
+    height: u32,
+    encoder: wgpu::CommandEncoder,
+    texture_arc: Arc<TrackedTexture>,
 }
 
-/// 处理视频导出帧：离屏渲染 → copy 到 staging → submit → map_async
-///
-/// 流水线模式：不阻塞等待当前帧读回，而是利用四重缓冲让 GPU 渲染与 CPU 读回重叠。
-/// - inflight 达到上限（4）时，阻塞读最早的一帧（此时 GPU 通常已完成 map_async）
-/// - copy_and_submit 后立即返回，GPU 继续处理下一帧
-/// - try_read 非阻塞读回已就绪的帧
-///
-/// 这会打破"每命令一帧"的语义：Runner 发 N 帧命令可能先收到 0~4 帧数据，
-/// 剩余帧在 FinishVideoExport 或后续命令中读回。Runner 侧需用 param_queue 跟踪。
-pub(super) fn handle_video_frame(
+/// 钢琴卷帘单帧：准备纹理/数据源 → 渲染 → 键色与读回。
+pub(in crate::video_export) fn handle_piano_roll_frame(
     ctx: &RenderContext,
     params: RenderParams,
-    frame: &mut RenderFrameState,
-    channels: &RenderThreadChannels,
-) {
-    crate::profiling::tracy_zone!("gfx.export.frame", {
-        handle_video_frame_inner(ctx, params, frame, channels);
-    });
-    // Tracy 帧视图：导出帧率 = 渲染线程每帧耗时（含等待/读回），编码速度不计入。
-    crate::profiling::frame_mark();
-}
-
-/// `handle_video_frame` 本体（剖面包裹层只负责 zone + frame mark）。
-fn handle_video_frame_inner(
-    ctx: &RenderContext,
-    params: RenderParams,
-    frame: &mut RenderFrameState,
-    _channels: &RenderThreadChannels,
+    frame: &mut RenderFrameState<'_>,
+    export: &mut ExportFrameState<'_>,
+    width: u32,
+    height: u32,
 ) {
     // 首帧诊断 tracing：定位音符缺失问题在哪一层
     // 使用静态原子计数器，只输出前 3 帧，避免日志嘈杂
@@ -78,38 +50,6 @@ fn handle_video_frame_inner(
         );
     }
 
-    // 提前检查导出管线是否已初始化，避免后续重复判断
-    let pipeline_ready = frame.export_pipeline.is_some() && frame.export_frame_tx.is_some();
-    if !pipeline_ready {
-        tracing::warn!("RenderVideoFrame 收到但导出管线未初始化，忽略");
-        return;
-    }
-
-    // REND-019 PR-D（R5-b：TDR 快速放弃）——device 已丢失时不再对死设备提交
-    // 导出帧（离屏渲染 / copy / submit / map 均无意义且会毒化映射状态）；
-    // 导出由 Runner 侧 cancel 标志以明确错误收场。
-    if crate::device_status::device_lost() {
-        tracing::warn!("RenderVideoFrame：device 已丢失（TDR），跳过本帧（导出将由 cancel 收场）");
-        return;
-    }
-
-    let width = params.viewport_size.0.max(1);
-    let height = params.viewport_size.1.max(1);
-
-    // 瀑布流模式：使用 compute shader 全 GPU 渲染
-    if params.is_waterfall_mode {
-        waterfall::handle_waterfall_frame(ctx, params, frame, width, height);
-        return;
-    }
-
-    // Miditrail 模式：使用 3D wgpu 渲染管线
-    if params.miditrail_enabled {
-        miditrail::handle_miditrail_frame(ctx, params, frame, width, height);
-        return;
-    }
-
-    // 钢琴卷帘模式：正常 GPU 渲染管线
-
     // 准备阶段：离屏纹理 + 音符数据源（直绑/回退）→ 编码器与当前纹理
     let Some((mut encoder, texture_arc)) =
         prepare_video_frame(ctx, &params, frame, width, height, diag_idx)
@@ -125,6 +65,7 @@ fn handle_video_frame_inner(
         ctx,
         &params,
         frame,
+        export,
         VideoFrameOutput {
             width,
             height,
@@ -132,14 +73,6 @@ fn handle_video_frame_inner(
             texture_arc,
         },
     );
-}
-
-/// 导出帧收尾阶段入参（替代多个位置参数，保持调用点可读）。
-struct VideoFrameOutput {
-    width: u32,
-    height: u32,
-    encoder: wgpu::CommandEncoder,
-    texture_arc: Arc<TrackedTexture>,
 }
 
 /// 准备离屏纹理与音符数据源，返回编码器与当前帧纹理。
@@ -264,6 +197,7 @@ fn finish_video_frame(
     ctx: &RenderContext,
     params: &RenderParams,
     frame: &mut RenderFrameState<'_>,
+    export: &mut ExportFrameState<'_>,
     output: VideoFrameOutput,
 ) {
     let VideoFrameOutput {
@@ -273,7 +207,7 @@ fn finish_video_frame(
         texture_arc,
     } = output;
 
-    // 4b. 钢琴卷帘键色 GPU 聚合：COUNT 顺带推导 128 键色（1KB 回读），
+    // 钢琴卷帘键色 GPU 聚合：COUNT 顺带推导 128 键色（1KB 回读），
     // 随帧同槽排队发送，导出线程零 CPU 扫描。
     let current_key_colors = crate::profiling::tracy_zone!("gfx.export.key_colors", {
         collect_piano_key_colors(ctx, params, frame)
@@ -285,56 +219,38 @@ fn finish_video_frame(
         .max(frame.renderers.note.gpu_instance_count());
     crate::profiling::tracy_plot!("gfx.visible_notes", visible_notes);
 
-    // 5. 流水线模式：inflight 达到上限时阻塞读最早的一帧（背压）
-    // 此时从 frame 获取 pipeline / tx 引用，execute_render_pass 已经完成，
-    // 不会再与 frame 的借用冲突。
-    // pipeline_ready 已提前保证 export_pipeline / export_frame_tx 不为 None
-    let pipeline = match frame.export_pipeline.as_mut() {
+    // 流水线背压、copy/submit 与非阻塞读回由公共收尾统一处理；
+    // 键色随当前帧写入 staging 槽，保证乱序流水线不串帧。
+    let pipeline = match export.pipeline.as_mut() {
         Some(p) => p,
         None => {
             debug_assert!(
                 false,
-                "export_pipeline 应已通过 pipeline_ready 检查完成初始化，不应为 None"
+                "pipeline 应已通过 is_ready 检查完成初始化，不应为 None"
             );
             return;
         }
     };
-    let tx = match frame.export_frame_tx.as_ref() {
+    let tx = match export.frame_tx.as_ref() {
         Some(t) => t,
         None => {
             debug_assert!(
                 false,
-                "export_frame_tx 应已通过 pipeline_ready 检查完成初始化，不应为 None"
+                "frame_tx 应已通过 is_ready 检查完成初始化，不应为 None"
             );
             return;
         }
     };
-    pipeline.ensure_size(width, height);
-    // GPU 背压：staging ring 满时阻塞等最早一帧读完（该耗时是纯粹的 GPU/读回等待）
-    crate::profiling::tracy_zone!("gfx.export.wait_slot", {
-        while !pipeline.can_write() {
-            let (data, key_colors) = pipeline.wait_read();
-            if tx.0.send(VideoFrameMessage { data, key_colors }).is_err() {
-                tracing::warn!("视频帧发送失败：Runner 通道已关闭");
-                return;
-            }
-        }
-    });
-
-    // 6. copy 离屏纹理到 staging buffer + submit + map_async（非阻塞，立即返回）
-    // 键色随当前帧写入 staging 槽，读回时同槽取出，保证乱序流水线不串帧。
-    crate::profiling::tracy_zone!("gfx.export.copy_submit", {
-        pipeline.copy_and_submit(encoder, texture_arc.inner(), &ctx.queue, current_key_colors);
-    });
-
-    // 6. 尝试非阻塞读回已就绪的帧（流水线推进，不阻塞下一帧渲染）
-    crate::profiling::tracy_zone!("gfx.export.try_read", {
-        while let Some((data, key_colors)) = pipeline.try_read() {
-            if tx.0.send(VideoFrameMessage { data, key_colors }).is_err() {
-                tracing::warn!("视频帧发送失败：Runner 通道已关闭");
-                return;
-            }
-        }
+    copy_texture_and_drain(CopyDrainInput {
+        pipeline,
+        tx,
+        encoder,
+        texture: texture_arc.inner(),
+        queue: &ctx.queue,
+        width,
+        height,
+        label: "钢琴卷帘",
+        key_colors: current_key_colors,
     });
 }
 

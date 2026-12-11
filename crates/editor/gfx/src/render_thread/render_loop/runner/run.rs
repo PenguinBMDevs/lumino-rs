@@ -2,7 +2,6 @@ use std::sync::{Arc, atomic::Ordering};
 use std::time::Instant;
 
 use super::super::super::commands::ControlCommand;
-use super::super::super::export_pipeline::ExportPipeline;
 use super::super::super::params::RenderParams;
 use super::super::commands::process_commands;
 use super::super::render_pass::update_stats;
@@ -12,8 +11,8 @@ use super::context::{
 };
 use super::onion_segments::{OnionSegment, process_main_track_events};
 use super::preview::{ensure_offscreen_textures_and_upload_notes, render_offscreen_pass};
-use super::video_export::advance_export_inflight;
 use crate::gpu_resource_tracker::TrackedTexture;
+use crate::video_export::{ExportState, advance_export_inflight};
 use lumino_waterfall::texture_waterfall::{
     WaterfallGpuCtx, WaterfallStreamMsg, drain_waterfall_stream,
 };
@@ -56,19 +55,11 @@ struct LoopTextures {
     view: Option<wgpu::TextureView>,
 }
 
-/// 贴图瀑布流 / 视频导出专用渲染器状态（跨帧复用，避免每帧重建 pipeline）。
+/// 贴图瀑布流专用渲染器状态（跨帧复用，避免每帧重建 pipeline）。
 struct LoopWaterfall {
     renderer: Option<crate::TextureWaterfallRenderer>,
     meta: Option<crate::WaterfallMeta>,
     config: Option<crate::TextureWaterfallConfig>,
-    video_renderer: Option<crate::WaterfallRenderer>,
-    miditrail_renderer: Option<crate::MiditrailRenderer>,
-}
-
-/// 视频导出读回管线状态。
-struct LoopExport {
-    pipeline: Option<ExportPipeline>,
-    frame_tx: Option<crate::render_thread::commands::FrameSender>,
 }
 
 /// 贴图瀑布流流式上传 / 主音轨事件状态。
@@ -81,7 +72,8 @@ struct LoopOnion {
 /// 渲染循环持有的全部可变状态（按职责分组，满足 DEBT-10 字段数上限）。
 struct LoopState {
     renderers: super::super::Renderers,
-    export_renderers: Option<super::super::Renderers>,
+    /// 视频导出运行期状态（读回管线 / 2D 导出渲染器 / 风格渲染器）
+    export: ExportState,
     frame_count: u64,
     fps_update_time: Instant,
     latest_frame_id: u64,
@@ -90,7 +82,6 @@ struct LoopState {
     last_note_version: u64,
     waterfall: LoopWaterfall,
     deferred: Vec<ControlCommand>,
-    export: LoopExport,
     onion: LoopOnion,
 }
 
@@ -99,8 +90,8 @@ impl LoopState {
         // 初始化渲染器
         let renderers =
             super::super::Renderers::new(&ctx.device, &ctx.queue, ctx.texture_format, ctx.epoch);
-        // 视频导出使用独立的纯 2D 渲染器，避免 depth-stencil 状态与普通预览不一致。
-        let export_renderers = None;
+        // 视频导出状态：管线与导出渲染器在 StartVideoExport 时装配
+        let export = ExportState::default();
 
         // 渲染循环状态
         let frame_count = 0u64;
@@ -121,17 +112,8 @@ impl LoopState {
             renderer: None,
             meta: None,
             config: None,
-            // 视频导出专用 GPU 渲染器（跨帧复用，避免每帧重建 pipeline）
-            video_renderer: None,
-            miditrail_renderer: None,
         };
         let deferred = Vec::new();
-
-        // 视频导出读回管线状态
-        let export = LoopExport {
-            pipeline: None,
-            frame_tx: None,
-        };
 
         // 贴图瀑布流流式上传状态：true 表示正在接收 chunk（已 begin_streaming_upload）
         let streaming_in_progress = false;
@@ -142,7 +124,7 @@ impl LoopState {
 
         Self {
             renderers,
-            export_renderers,
+            export,
             frame_count,
             fps_update_time,
             latest_frame_id,
@@ -151,7 +133,6 @@ impl LoopState {
             last_note_version,
             waterfall,
             deferred,
-            export,
             onion: LoopOnion {
                 streaming_in_progress,
                 segments,
@@ -192,7 +173,7 @@ impl LoopState {
                 ctx,
                 channels,
                 renderers: &mut self.renderers,
-                export_renderers: &mut self.export_renderers,
+                export: &mut self.export,
                 current_texture: &mut self.textures.current,
                 depth_texture: &mut self.textures.depth,
                 depth_texture_view: &mut self.textures.depth_view,
@@ -202,10 +183,6 @@ impl LoopState {
                 texture_waterfall_renderer: &mut self.waterfall.renderer,
                 texture_waterfall_meta: &mut self.waterfall.meta,
                 texture_waterfall_config: &mut self.waterfall.config,
-                export_pipeline: &mut self.export.pipeline,
-                export_frame_tx: &mut self.export.frame_tx,
-                waterfall_renderer: &mut self.waterfall.video_renderer,
-                miditrail_renderer: &mut self.waterfall.miditrail_renderer,
                 texture_waterfall_result_tx,
                 onion_streaming_in_progress: self.onion.streaming_in_progress,
             },
@@ -215,7 +192,7 @@ impl LoopState {
         // 推进视频导出 inflight：即使没有新的 RenderVideoFrame 命令，
         // 也需要 try_read 已就绪的帧数据并发回 Runner，否则 inflight 满后
         // Runner 阻塞在 frame_rx.recv()，渲染线程也不再调用 try_read，形成死锁。
-        advance_export_inflight(&mut self.export.pipeline, &self.export.frame_tx);
+        advance_export_inflight(&mut self.export);
 
         // ★ 流式接收：每帧循环 try_recv，收到已合并像素立即 upload（GPU DMA，非阻塞）★
         let gpu = WaterfallGpuCtx {
@@ -318,8 +295,6 @@ impl LoopState {
                 texture_waterfall_renderer: &mut self.waterfall.renderer,
                 texture_waterfall_meta: &mut self.waterfall.meta,
                 texture_waterfall_config: &mut self.waterfall.config,
-                export_pipeline: &mut self.export.pipeline,
-                export_frame_tx: &mut self.export.frame_tx,
             });
         }
 

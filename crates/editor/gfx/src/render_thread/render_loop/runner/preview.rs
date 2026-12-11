@@ -97,10 +97,6 @@ pub(super) fn render_offscreen_pass(context: &mut PreviewPassContext<'_>) {
             texture_waterfall_renderer: context.texture_waterfall_renderer,
             texture_waterfall_meta: context.texture_waterfall_meta,
             texture_waterfall_config: context.texture_waterfall_config,
-            export_pipeline: context.export_pipeline,
-            export_frame_tx: context.export_frame_tx,
-            waterfall_renderer: &mut None,
-            miditrail_renderer: &mut None,
             onion_source: None,
             onion_epoch: 0,
         };

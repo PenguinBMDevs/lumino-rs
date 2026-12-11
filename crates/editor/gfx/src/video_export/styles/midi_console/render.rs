@@ -17,7 +17,9 @@ impl MidiconsoleRenderer {
         let cell_h = height as f32 / GRID_ROWS as f32;
         let shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("midiconsole_shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/midiconsole.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                include_str!("../../../shaders/midiconsole.wgsl").into(),
+            ),
         });
 
         // —— 烘焙字形图集（CPU 侧 ab_glyph，仅一次）——

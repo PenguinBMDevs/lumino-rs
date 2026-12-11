@@ -7,27 +7,31 @@
 //! cull 不可用（空文档/构建失败）时回退 legacy 上传路径（所带音符；首帧全量已排序，
 //! 回退正确，慢一次）。
 
-use super::common::{CopyDrainInput, copy_texture_and_drain, note_instances_to_key_offsets};
 use crate::miditrail_renderer::pack_color;
 use crate::render_thread::params::RenderParams;
 use crate::render_thread::render_loop::runner::context::{RenderContext, RenderFrameState};
+use crate::video_export::common::{
+    CopyDrainInput, copy_texture_and_drain, note_instances_to_key_offsets,
+};
+use crate::video_export::context::ExportFrameState;
 use crate::waterfall_renderer::{CullRenderOutcome, waterfall_viewport_span};
 use crate::{CullWindow, WaterfallRenderer, WaterfallUniformGpu, unpack_key_color};
 
 /// 处理视频导出瀑布流帧：常驻上传（首帧）→ cull 窗口 → 内核键色 → legacy 渲染 → 读回。
-pub(super) fn handle_waterfall_frame(
+pub(in crate::video_export) fn handle_waterfall_frame(
     ctx: &RenderContext,
     params: RenderParams,
     frame: &mut RenderFrameState,
+    export: &mut ExportFrameState<'_>,
     width: u32,
     height: u32,
 ) {
     // 初始化瀑布流渲染器
-    if frame.waterfall_renderer.is_none() {
-        *frame.waterfall_renderer = Some(WaterfallRenderer::new(&ctx.device));
+    if export.waterfall.is_none() {
+        *export.waterfall = Some(WaterfallRenderer::new(&ctx.device));
     }
     // 不变式：上面 is_none 判断后必然已创建；release 下若异常缺失则跳过本帧而非崩溃
-    let renderer = match frame.waterfall_renderer.as_mut() {
+    let renderer = match export.waterfall.as_mut() {
         Some(r) => r,
         None => {
             debug_assert!(false, "waterfall_renderer 应已初始化（is_none 分支已创建）");
@@ -39,18 +43,18 @@ pub(super) fn handle_waterfall_frame(
     let encoder =
         encode_waterfall_pass(ctx, &params, &mut frame.renderers.note, renderer, &uniform);
 
-    // 获取输出纹理并拷贝到 staging buffer（流水线模式由 pipeline_ready 保证已初始化）
-    let pipeline = match frame.export_pipeline.as_mut() {
+    // 获取输出纹理并拷贝到 staging buffer（流水线模式由 is_ready 保证已初始化）
+    let pipeline = match export.pipeline.as_mut() {
         Some(p) => p,
         None => {
-            debug_assert!(false, "export_pipeline 应已初始化（pipeline_ready 已保证）");
+            debug_assert!(false, "pipeline 应已初始化（is_ready 已保证）");
             return;
         }
     };
-    let tx = match frame.export_frame_tx.as_ref() {
+    let tx = match export.frame_tx.as_ref() {
         Some(t) => t,
         None => {
-            debug_assert!(false, "export_frame_tx 应已初始化（pipeline_ready 已保证）");
+            debug_assert!(false, "frame_tx 应已初始化（is_ready 已保证）");
             return;
         }
     };
@@ -65,6 +69,7 @@ pub(super) fn handle_waterfall_frame(
             width,
             height,
             label: "瀑布流",
+            key_colors: None,
         });
     } else {
         tracing::warn!("瀑布流输出纹理未就绪");

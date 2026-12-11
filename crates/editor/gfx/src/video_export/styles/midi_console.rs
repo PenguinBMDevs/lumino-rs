@@ -4,10 +4,19 @@
 //! - 字形图集（r8 覆盖率）在初始化时由 ab_glyph 烘焙一次并上传；
 //! - 每帧仅上传网格单元（148×40 个 `CellGpu`，约 71KB）到只读存储缓冲；
 //! - 全屏片元着色器完成字形采样、前/背景混合与 CRT 扫描线 + 移动高亮带；
-//! - 输出 `Rgba8Unorm` 离屏纹理，可由导出管线读回 CPU 编码视频帧。
+//! - 输出 `Bgra8Unorm` 离屏纹理，由调用方同步读回 BGRA 字节后交给编码器。
 //!
-//! 相比 CPU 路径（每帧对每字形做 ab_glyph 描边 + 全帧 CRT 逐像素），
-//! GPU 路径将两项昂贵工作全部搬上 GPU，导出速度显著更快。
+//! # 在导出架构中的位置
+//!
+//! 本渲染器目前**不在** gfx 渲染线程的 `RenderVideoFrame` / `ExportPipeline`
+//! 链路上：主 crate 的导出线程（`MidiConsoleBackend::Gpu`）通过
+//! [`MidiconsoleGpuContext`] 自建 `wgpu::Instance` + adapter + device，渲染后
+//! 用 `map_async` 同步读回。它与钢琴卷帘/瀑布流/MIDITrail 的异步四槽读回
+//! 是两套独立管线，属于已知结构债（见 `video_export/styles.rs` 的说明）。
+//!
+//! 迁移方向：让本渲染器在共享 `RenderContext` 上创建，输出纹理交给
+//! `ExportPipeline` 统一读回；`CellGpu` 网格通过新的控制命令从导出线程送入
+//! 渲染线程。完成前保留“失败回退 CPU”的既有行为。
 
 mod font;
 mod gpu;
