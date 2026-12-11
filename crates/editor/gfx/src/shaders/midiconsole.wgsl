@@ -15,10 +15,11 @@ struct Uniforms {
     frame_w: f32,
     frame_h: f32,
     band_center: f32,
-    _pad0: f32,
-    _pad1: f32,
-    _pad2: f32,
-    _pad3: f32,
+    // CRT 参数由 Rust 侧 `crt` 常量统一上传（禁止在着色器里写死）
+    scan_period: f32,
+    scan_dark: f32,
+    band_width: f32,
+    band_strength: f32,
     _pad4: f32,
 };
 
@@ -105,11 +106,12 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
             color = mix(bg, fg, cov);
         }
     }
-    // CRT：每 3 行压暗 + 随 tick 移动的高亮扫描带
-    let ry = u32(px.y) % 3u;
-    let scan = select(1.0, 0.82, ry == 0u);
+    // CRT：每 scan_period 行压暗 + 随 tick 移动的高亮扫描带
+    let period = max(1u, u32(U.scan_period));
+    let ry = u32(px.y) % period;
+    let scan = select(1.0, U.scan_dark, ry == 0u);
     let dy = px.y - U.band_center;
-    let band = exp(-(dy * dy) / (2.0 * 26.0 * 26.0)) * 0.28;
+    let band = exp(-(dy * dy) / (2.0 * U.band_width * U.band_width)) * U.band_strength;
     color = color * scan * (1.0 + band);
     return vec4<f32>(color, 1.0);
 }

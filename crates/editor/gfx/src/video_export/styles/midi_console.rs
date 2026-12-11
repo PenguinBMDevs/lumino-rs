@@ -39,8 +39,24 @@ const ATLAS_ROWS: u32 = 7;
 const ATLAS_CELL_W: u32 = 20;
 /// 图集单槽像素高
 const ATLAS_CELL_H: u32 = 40;
-/// CRT 移动高亮带速度（像素/帧）
-const BAND_SPEED: f32 = 6.0;
+
+/// CRT 后处理参数：CPU 栅格化与 GPU 着色器共用的单一来源。
+///
+/// CPU 侧在 `midi_console/cpu.rs::apply_crt_effect` 直接读这些常量；
+/// GPU 侧通过 `Uniforms` 上传到着色器（着色器不再写死数值），
+/// 避免两端各改一份导致视觉漂移。
+pub mod crt {
+    /// 每隔多少行出现一条扫描暗线
+    pub const SCAN_PERIOD: u32 = 3;
+    /// 扫描暗线压暗系数
+    pub const SCAN_DARK: f32 = 0.82;
+    /// 高亮扫描带每 tick 下移像素数
+    pub const BAND_SPEED: f32 = 6.0;
+    /// 高亮扫描带半宽（高斯）
+    pub const BAND_WIDTH: f32 = 26.0;
+    /// 高亮扫描带增益
+    pub const BAND_STRENGTH: f32 = 0.28;
+}
 
 /// 单网格单元在 GPU 侧的数据布局（16 字节，storage 数组无填充歧义）
 #[repr(C)]
@@ -71,10 +87,14 @@ struct Uniforms {
     frame_w: f32,
     frame_h: f32,
     band_center: f32,
-    _pad0: f32,
-    _pad1: f32,
-    _pad2: f32,
-    _pad3: f32,
+    /// CRT：扫描线周期（行）
+    scan_period: f32,
+    /// CRT：扫描暗线压暗系数
+    scan_dark: f32,
+    /// CRT：高亮扫描带半宽（像素）
+    band_width: f32,
+    /// CRT：高亮扫描带增益
+    band_strength: f32,
     _pad4: f32,
 }
 
@@ -108,3 +128,36 @@ pub struct MidiconsoleGpuContext {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod contract {
+    use super::*;
+
+    /// 着色器必须消费共享的 CRT uniform，而不是写死数值。
+    #[test]
+    fn shader_uses_shared_crt_uniforms() {
+        const SHADER: &str = include_str!("../../shaders/midiconsole.wgsl");
+        for name in ["scan_period", "scan_dark", "band_width", "band_strength"] {
+            assert!(
+                SHADER.contains(name),
+                "midiconsole.wgsl 必须消费 U.{name}（CPU/GPU 共用 CRT 常量）"
+            );
+        }
+    }
+
+    /// uniform 布局必须保持 64 字节（16 字节对齐），新增字段不得改变契约。
+    #[test]
+    fn uniform_layout_is_64_bytes() {
+        assert_eq!(std::mem::size_of::<Uniforms>(), 64);
+    }
+
+    /// CPU 与 GPU 的 CRT 常量值锁定（改值即视觉变更，必须同步验收）。
+    #[test]
+    fn crt_constants_are_locked() {
+        assert_eq!(crt::SCAN_PERIOD, 3);
+        assert_eq!(crt::SCAN_DARK, 0.82);
+        assert_eq!(crt::BAND_SPEED, 6.0);
+        assert_eq!(crt::BAND_WIDTH, 26.0);
+        assert_eq!(crt::BAND_STRENGTH, 0.28);
+    }
+}

@@ -3,8 +3,8 @@
 use wgpu::util::DeviceExt;
 
 use super::{
-    ATLAS_CELL_H, ATLAS_CELL_W, ATLAS_COLS, ATLAS_ROWS, BAND_SPEED, CellGpu, GRID_COLS, GRID_ROWS,
-    MidiconsoleRenderer, Uniforms, font::build_glyph_atlas,
+    ATLAS_CELL_H, ATLAS_CELL_W, ATLAS_COLS, ATLAS_ROWS, CellGpu, GRID_COLS, GRID_ROWS,
+    MidiconsoleRenderer, Uniforms, crt, font::build_glyph_atlas,
 };
 
 impl MidiconsoleRenderer {
@@ -132,10 +132,10 @@ impl MidiconsoleRenderer {
             frame_w: width as f32,
             frame_h: height as f32,
             band_center: 0.0,
-            _pad0: 0.0,
-            _pad1: 0.0,
-            _pad2: 0.0,
-            _pad3: 0.0,
+            scan_period: crt::SCAN_PERIOD as f32,
+            scan_dark: crt::SCAN_DARK,
+            band_width: crt::BAND_WIDTH,
+            band_strength: crt::BAND_STRENGTH,
             _pad4: 0.0,
         };
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -330,7 +330,7 @@ impl MidiconsoleRenderer {
     /// 上传本帧 uniform 与网格单元。
     fn upload_frame_data(&self, queue: &wgpu::Queue, cells: &[CellGpu], tick: u32) {
         // 更新 uniform（移动高亮带中心随 tick 推进）
-        let band_center = (tick as f32 * BAND_SPEED) % self.frame_h as f32;
+        let band_center = (tick as f32 * crt::BAND_SPEED) % self.frame_h as f32;
         let u = Uniforms {
             grid_cols: GRID_COLS as u32,
             grid_rows: GRID_ROWS as u32,
@@ -343,10 +343,10 @@ impl MidiconsoleRenderer {
             frame_w: self.frame_w as f32,
             frame_h: self.frame_h as f32,
             band_center,
-            _pad0: 0.0,
-            _pad1: 0.0,
-            _pad2: 0.0,
-            _pad3: 0.0,
+            scan_period: crt::SCAN_PERIOD as f32,
+            scan_dark: crt::SCAN_DARK,
+            band_width: crt::BAND_WIDTH,
+            band_strength: crt::BAND_STRENGTH,
             _pad4: 0.0,
         };
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&u));

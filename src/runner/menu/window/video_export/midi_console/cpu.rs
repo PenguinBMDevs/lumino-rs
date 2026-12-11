@@ -364,13 +364,17 @@ pub(super) fn fill_rect(
 
 /// 复古终端 CRT 后处理：在每个像素上叠加扫描线纹理与一条随时间（tick）向下移动的高亮扫描带，
 /// 营造动态发光扫描线的复古显示器质感。扫描带位置由 tick 驱动，逐帧变化即产生「流动」动画。
+///
+/// 参数统一来自 `lumino_gfx::midiconsole_renderer::crt`：CPU 与 GPU 着色器共用
+/// 同一份数值，改一处不会让两个后端视觉漂移。
 pub(super) fn apply_crt_effect(frame: &mut [u8], fw: usize, fh: usize, tick: u32) {
-    let scan_period: usize = 3; // 每 3 行一条扫描暗线
-    let scan_dark: f32 = 0.82; // 扫描暗线压暗系数
-    let band_speed: f32 = 6.0; // 高亮扫描带每 tick 下移像素数
+    use lumino_gfx::midiconsole_renderer::crt;
+    let scan_period = crt::SCAN_PERIOD as usize;
+    let scan_dark = crt::SCAN_DARK;
+    let band_speed = crt::BAND_SPEED;
+    let band_width = crt::BAND_WIDTH;
+    let band_strength = crt::BAND_STRENGTH;
     let band_center = (tick as f32 * band_speed) % fh as f32;
-    let band_width: f32 = 26.0; // 高亮扫描带半宽（高斯）
-    let band_strength: f32 = 0.28; // 高亮扫描带增益
     // 每行亮度系数相同，先建 256 项查表再整行映射：逐像素 3 次 f32 乘加 + 截断
     // 降到 3 次字节查表，输出与原地计算逐位一致（同式同截断）。
     let mut lut = [0u8; 256];
