@@ -104,13 +104,31 @@ struct SpawnParams {
     miditrail: MiditrailParams,
 }
 
+/// 导出帧的生产方式（分类的唯一来源）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FrameProducer {
+    /// 渲染线程：`RenderVideoFrame`（钢琴卷帘 / 瀑布流 / MIDITrail）
+    RenderThreadVideoFrame,
+    /// 渲染线程：`RenderMidiConsoleFrame`（共享 device + ExportPipeline）
+    RenderThreadMidiConsole,
+    /// 导出线程：CPU 栅格化（计数器 / 数据曲线 / MidiConsole CPU）
+    ExportThreadCpu,
+}
+
+/// 单次导出的风格规格（由 `RenderMode` + MidiConsole 后端派生一次）。
+#[derive(Debug, Clone, Copy)]
+pub(super) struct StyleSpec {
+    /// 帧由哪个线程产出
+    pub(super) producer: FrameProducer,
+    /// 编码器输入像素格式
+    pub(super) input_pix_fmt: &'static str,
+    /// 跳过键盘/标尺合成（GPU 风格与终端风格）
+    pub(super) skip_chrome: bool,
+}
+
 /// 线程内由渲染模式与表面格式派生的参数。
 struct ThreadRenderParams {
-    input_pix_fmt: &'static str,
-    is_cpu_renderer: bool,
-    is_gpu_compute_style: bool,
-    /// MidiConsole GPU 后端：走渲染线程 + ExportPipeline（BGRA 读回）
-    is_midi_console_gpu: bool,
+    spec: StyleSpec,
     counter_config: Option<super::video_export::CounterRenderConfig>,
     data_curve_config: Option<super::video_export::DataCurveRenderConfig>,
     midi_console_config: Option<super::video_export::MidiConsoleRenderConfig>,
@@ -403,28 +421,38 @@ fn map_event_enums(
     }
 }
 
-/// 由渲染模式与表面格式派生线程内的像素格式、渲染器类别与模式专属配置。
+/// 由渲染模式与表面格式派生风格规格与模式专属配置。
 fn resolve_render_params(
     render_mode: RenderMode,
     surface_pix_fmt: &'static str,
     configs: RenderConfigs,
 ) -> ThreadRenderParams {
-    let is_gpu_compute_style = matches!(render_mode, RenderMode::Waterfall | RenderMode::MIDITrail);
-    // MidiConsole 有两种后端：GPU 走渲染线程 + ExportPipeline，CPU 留在导出线程。
-    let is_midi_console_gpu = matches!(render_mode, RenderMode::MidiConsole)
-        && configs.midi_console.render_backend == MidiConsoleBackend::Gpu;
-    // 导出线程直接产出帧的模式：计数器 / 数据曲线 / MidiConsole CPU 后端。
-    let is_cpu_renderer = matches!(render_mode, RenderMode::NoteCounter | RenderMode::DataCurve)
-        || (matches!(render_mode, RenderMode::MidiConsole) && !is_midi_console_gpu);
-    // GPU compute / 3D 渲染输出为 rgba8unorm storage texture → "rgba"；
-    // MidiConsole GPU 与导出线程 CPU 路径直出 BGRA → "bgra"；
-    // 其余（NoteRectangle）使用 UI 表面纹理，按表面格式选择。
-    let input_pix_fmt = if is_gpu_compute_style {
-        "rgba"
-    } else if is_midi_console_gpu || is_cpu_renderer {
-        "bgra"
-    } else {
-        surface_pix_fmt
+    // 分类唯一来源：线程归属 + 像素格式 + 是否跳过合成。
+    let (producer, input_pix_fmt, skip_chrome) = match render_mode {
+        // GPU compute / 3D 输出 rgba8unorm storage texture → "rgba"
+        RenderMode::Waterfall | RenderMode::MIDITrail => {
+            (FrameProducer::RenderThreadVideoFrame, "rgba", true)
+        }
+        // NoteRectangle 使用 UI 表面纹理，按表面格式选择；需要键盘/标尺合成
+        RenderMode::NoteRectangle => (
+            FrameProducer::RenderThreadVideoFrame,
+            surface_pix_fmt,
+            false,
+        ),
+        // 导出线程 CPU 直出 BGRA；不含键盘/标尺
+        RenderMode::NoteCounter | RenderMode::DataCurve => {
+            (FrameProducer::ExportThreadCpu, "bgra", true)
+        }
+        // MidiConsole：GPU 走渲染线程统一读回，CPU 留在导出线程
+        RenderMode::MidiConsole => match configs.midi_console.render_backend {
+            MidiConsoleBackend::Gpu => (FrameProducer::RenderThreadMidiConsole, "bgra", true),
+            MidiConsoleBackend::Cpu => (FrameProducer::ExportThreadCpu, "bgra", true),
+        },
+    };
+    let spec = StyleSpec {
+        producer,
+        input_pix_fmt,
+        skip_chrome,
     };
     // 计数器渲染配置（仅 NoteCounter 模式有效）
     let counter_config = if matches!(render_mode, RenderMode::NoteCounter) {
@@ -451,10 +479,7 @@ fn resolve_render_params(
         None
     };
     ThreadRenderParams {
-        input_pix_fmt,
-        is_cpu_renderer,
-        is_gpu_compute_style,
-        is_midi_console_gpu,
+        spec,
         counter_config,
         data_curve_config,
         midi_console_config,
@@ -464,10 +489,7 @@ fn resolve_render_params(
 /// 后台线程主体：派生渲染参数，按数据源分支执行任务或上报错误。
 fn run_video_export_in_thread(p: SpawnParams) {
     let ThreadRenderParams {
-        input_pix_fmt,
-        is_cpu_renderer,
-        is_gpu_compute_style,
-        is_midi_console_gpu,
+        spec,
         counter_config,
         data_curve_config,
         midi_console_config,
@@ -493,10 +515,7 @@ fn run_video_export_in_thread(p: SpawnParams) {
             height: p.height,
             cancel_flag: p.cancel_flag,
             tdr_cancel_flag: p.tdr_cancel_flag,
-            input_pix_fmt,
-            is_cpu_renderer,
-            is_gpu_compute_style,
-            is_midi_console_gpu,
+            spec,
             waterfall_scroll_speed: p.waterfall_scroll_speed,
             miditrail_z_far: p.miditrail.z_far,
             miditrail_view_mode: p.miditrail.view_mode,

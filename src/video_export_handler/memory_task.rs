@@ -23,6 +23,7 @@ use super::frame::{
     PIPELINE_DEPTH, ProgressMsg,
 };
 use super::pipeline::FramePipeline;
+use super::{FrameProducer, StyleSpec};
 
 /// 后台视频导出任务输入（由窗口事件处理层组装后交后台线程消费）。
 pub(crate) struct RunVideoExportTaskInput {
@@ -39,11 +40,8 @@ pub(crate) struct RunVideoExportTaskInput {
     pub cancel_flag: Arc<AtomicBool>,
     /// TDR 归因标志（R5-b）：重连取消时置位——收尾按失败上报而非「已取消」
     pub tdr_cancel_flag: Arc<AtomicBool>,
-    pub input_pix_fmt: &'static str,
-    pub is_cpu_renderer: bool,
-    pub is_gpu_compute_style: bool,
-    /// MidiConsole GPU 后端：走渲染线程 + ExportPipeline（BGRA 读回）
-    pub is_midi_console_gpu: bool,
+    /// 风格规格：帧来源 / 像素格式 / 是否跳过合成
+    pub spec: StyleSpec,
     pub waterfall_scroll_speed: f32,
     pub miditrail_z_far: f32,
     pub miditrail_view_mode: MiditrailViewMode,
@@ -65,9 +63,8 @@ struct MemoryEnqueueCtx<'a> {
     width: u32,
     height: u32,
     key_count: u16,
-    is_cpu_renderer: bool,
-    /// MidiConsole GPU 后端：网格送渲染线程，经 ExportPipeline 读回
-    is_midi_console_gpu: bool,
+    /// 风格规格：帧来源 / 像素格式 / 是否跳过合成
+    spec: StyleSpec,
     render_mode: RenderMode,
     counter_config: &'a Option<CounterRenderConfig>,
     counter_stats: &'a mut Option<CounterStats>,

@@ -181,7 +181,7 @@ fn render_data_curve(ctx: &mut MemoryEnqueueCtx, tick: u32, frame_data: &mut [u8
 
 /// MidiConsole 帧：CPU 栅格化直出 BGRA；返回 `true` 表示终止。
 ///
-/// GPU 后端已改走渲染线程 + `ExportPipeline`（`is_midi_console_gpu`），
+/// GPU 后端已改走渲染线程 + `ExportPipeline`（`FrameProducer::RenderThreadMidiConsole`），
 /// 本函数只服务 CPU 后端；若分类错误地把 GPU 放进这里，降级为 CPU 栅格化。
 fn render_midi_console(ctx: &mut MemoryEnqueueCtx, tick: u32, frame_data: &mut [u8]) -> bool {
     let Some(renderer) = ctx.midi_console_renderer.as_mut() else {
