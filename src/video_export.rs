@@ -15,14 +15,17 @@ mod data_curve_draw;
 mod data_curve_frame;
 mod data_curve_math;
 mod midi_console;
+mod preview;
 mod render_params;
 mod waterfall_frame;
 
-pub(super) use counter_font::CounterFontRenderer;
-pub(super) use counter_frame::CounterFrameInput;
-pub(super) use counter_frame::render_counter_frame;
-pub(super) use counter_stats::{CounterRenderConfig, CounterStats, current_bpm};
-pub(super) use data_curve_frame::{
+pub(crate) use preview::downscale_bgra_to_rgba;
+
+pub(crate) use counter_font::CounterFontRenderer;
+pub(crate) use counter_frame::CounterFrameInput;
+pub(crate) use counter_frame::render_counter_frame;
+pub(crate) use counter_stats::{CounterRenderConfig, CounterStats, current_bpm};
+pub(crate) use data_curve_frame::{
     DataCurveRenderConfig, DataCurveRenderer, render_data_curve_frame,
 };
 pub use midi_console::{
@@ -32,7 +35,7 @@ pub use midi_console::{
 pub use render_params::RenderParamsInput;
 pub use render_params::SortableNote;
 pub use render_params::WindowCollectState;
-pub(super) use render_params::build_video_export_render_params;
+pub(crate) use render_params::build_video_export_render_params;
 
 use self::waterfall_frame::{DIGIT_H, DIGIT_SPACING, DIGIT_W, draw_digit};
 
@@ -45,7 +48,7 @@ pub mod keyboard;
 // ── 时间计算 ──
 
 /// 从 tempo_changes 计算总时长（秒）
-pub(super) fn compute_duration_secs(
+pub(crate) fn compute_duration_secs(
     tempo_changes: &[(u32, f32)],
     total_ticks: u32,
     ppq: u32,
@@ -72,7 +75,7 @@ pub(super) fn compute_duration_secs(
 }
 
 /// 从秒转换到 tick
-pub(super) fn seconds_to_tick(secs: f64, tempo_changes: &[(u32, f32)], ppq: u32) -> u32 {
+pub(crate) fn seconds_to_tick(secs: f64, tempo_changes: &[(u32, f32)], ppq: u32) -> u32 {
     if tempo_changes.is_empty() || ppq == 0 {
         return (secs * ppq.max(1) as f64 * 2.0) as u32; // 120 BPM
     }
@@ -135,7 +138,7 @@ fn draw_number(
 }
 
 /// 将标尺小节号合成到视频帧上（BGRA 格式，in-place 修改）
-pub(super) fn composite_ruler_numbers(
+pub(crate) fn composite_ruler_numbers(
     frame: &mut [u8],
     frame_width: u32,
     frame_height: u32,

@@ -1,6 +1,6 @@
 //! 视频导出窗口事件处理：在后台线程执行逐帧渲染 + FFmpeg 编码，进度通过通道回传主线程。
 
-use crate::runner::{RunnerInner, dialog_manager::DialogType};
+use crate::runner::{DialogType, RunnerInner};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;

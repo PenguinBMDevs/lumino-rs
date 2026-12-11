@@ -9,6 +9,7 @@ mod device_check_policy;
 mod device_scan;
 mod device_warning;
 mod dialog_manager;
+pub(crate) use dialog_manager::DialogType;
 mod file_handler;
 mod gpu_check;
 mod i2m;

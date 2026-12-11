@@ -88,7 +88,7 @@ pub(super) fn composite_frame(
             let tw = PREVIEW_MAX_W;
             let th = (height as f64 * scale).round() as u32;
             // 单次分配 + 缩放 + BGR 交换，零额外 clone
-            super::super::downscale_bgra_to_rgba(&data, width, height, tw, th)
+            video_export::downscale_bgra_to_rgba(&data, width, height, tw, th)
         } else {
             // 不需要缩小：clone 并在 clone 上做 BGR 交换
             let mut preview_data = data.clone();
