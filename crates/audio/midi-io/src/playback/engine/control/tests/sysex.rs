@@ -254,3 +254,52 @@ fn passthrough_does_not_replay_after_cursor_advances() {
         "游标推进后不得重复透传"
     );
 }
+
+// ── REND-007 B3：实时链与导出链共享基准对拍 ──────────────────────
+
+/// 端口 0 块复位的归一化期望：`(类型, 通道, 模态值)`，类型 0=模态、1=复位。
+///
+/// **与 export 侧同名测试使用同一份期望**——两条链各自锚定同一基准，
+/// 间接保证导出与实时的 SysEx 语义一致（跨 crate 对拍）。
+fn expected_port_reset() -> Vec<(u8, u32, bool)> {
+    (0_u32..16)
+        .flat_map(|ch| [(1, ch, false), (0, ch, ch == 9)])
+        .collect()
+}
+
+/// 归一化 SysEx 派生事件（滤掉透传与其它消息）。
+fn normalized_sysex_events(messages: &[MidiMessage]) -> Vec<(u8, u32, bool)> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            MidiMessage::PercussionMode { channel, on } => Some((0, u32::from(*channel), *on)),
+            MidiMessage::ChannelReset { channel } => Some((1, u32::from(*channel), false)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// B3 实时侧：Reset@0 → 鼓通道 ch0@480 → Reset@960 的序列必须等于共享基准。
+#[test]
+fn sysex_chain_matches_shared_baseline() {
+    let mut engine = engine_with_doc(doc_with_sys_ex(vec![
+        (0, 0, GS_RESET.to_vec()),
+        (480, 0, GS_RHYTHM_CH0.to_vec()),
+        (960, 0, GS_RESET.to_vec()),
+    ]));
+    let mut messages = Vec::new();
+
+    engine.process_sysex(0.0, &mut messages);
+    engine.process_sysex(480.0, &mut messages);
+    engine.process_sysex(960.0, &mut messages);
+
+    let mut expected = expected_port_reset();
+    expected.push((0, 0, true));
+    expected.extend(expected_port_reset());
+
+    assert_eq!(
+        normalized_sysex_events(&messages),
+        expected,
+        "实时链 SysEx 序列必须与共享基准一致（与导出链同素材同期望）"
+    );
+}

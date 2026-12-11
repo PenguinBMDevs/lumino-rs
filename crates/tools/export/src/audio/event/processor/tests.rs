@@ -424,6 +424,69 @@ fn dispatch_sysex_reset_syncs_tracker_for_later_bank_select() {
     );
 }
 
+// ── REND-007 B3：导出链与实时链共享基准对拍 ──────────────────────
+
+/// 端口 0 块复位的归一化期望：`(类型, 通道, 模态值)`，类型 0=模态、1=复位。
+///
+/// **与 midi-io 侧同名测试使用同一份期望**——两条链各自锚定同一基准，
+/// 间接保证导出与实时的 SysEx 语义一致（跨 crate 对拍）。
+fn expected_port_reset() -> Vec<(u8, u32, bool)> {
+    (0_u32..16)
+        .flat_map(|ch| [(1, ch, false), (0, ch, ch == 9)])
+        .collect()
+}
+
+/// 归一化 SysEx 派发事件（滤掉非模态 / 复位事件）。
+fn normalized_sysex_events(events: &[SynthEvent]) -> Vec<(u8, u32, bool)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            SynthEvent::Channel(
+                ch,
+                ChannelEvent::Config(ChannelConfigEvent::SetPercussionMode(on)),
+            ) => Some((0, *ch, *on)),
+            SynthEvent::Channel(ch, ChannelEvent::Audio(ChannelAudioEvent::SystemReset)) => {
+                Some((1, *ch, false))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// B3 导出侧：Reset@0 → 鼓通道 ch0@480 → Reset@960 的序列必须等于共享基准。
+#[test]
+fn sysex_chain_matches_shared_baseline() {
+    let config = AudioRenderConfig::default();
+    let mut recorder = RecordingSink::new(config.sample_rate);
+    let mut conv = TickToTime::new(vec![(0, 120.0)], 480);
+    let mut sink = VecSampleSink::new();
+    {
+        let mut processor = MidiEventProcessor::new(&config, &mut recorder, &mut conv, &mut sink);
+        processor
+            .dispatch_sysex(&sysex_entry(Some(ModalityCommand::Reset { port: 0 })))
+            .expect("复位@0");
+        processor
+            .dispatch_sysex(&sysex_entry(Some(ModalityCommand::SetPercussion {
+                port: 0,
+                channel: 0,
+                on: true,
+            })))
+            .expect("鼓通道@480");
+        processor
+            .dispatch_sysex(&sysex_entry(Some(ModalityCommand::Reset { port: 0 })))
+            .expect("复位@960");
+    }
+    let mut expected = expected_port_reset();
+    expected.push((0, 0, true));
+    expected.extend(expected_port_reset());
+
+    assert_eq!(
+        normalized_sysex_events(&recorder.events),
+        expected,
+        "导出链 SysEx 序列必须与共享基准一致（与实时链同素材同期望）"
+    );
+}
+
 /// `finalize` 收尾有界、输出全有限（限幅器开/关双例）。
 ///
 /// 静音合成器首批即判静音：写出量应恰好 1 批。旧实现下若尾部受污染，

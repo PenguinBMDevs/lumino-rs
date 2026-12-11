@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.1] - Unreleased
 
+### 音频 · GS/XG SysEx 鼓通道重指派与外部设备透传（2026-12-11）
+
+- **问题**：GS/XG 素材的鼓通道重指派 SysEx 完全不参与发声——导出链只处理
+  `TrackEventKind::Midi`、实时链只处理 CC/PC/PB，`MidiDocument::sys_ex` 虽被完整保留
+  （加载 / 工程保存 / SMF 导出都不丢）却没有任何消费方。结果是 GS Reset、GS Use for
+  Rhythm Part、XG System On 全部失效，鼓点落在错误通道上；外部合成器（KDMAPI /
+  系统 MIDI / Maestro）更是一个 SysEx 字节都收不到，设备明明原生支持却无从生效。
+- **修复**：
+  - `lumino-midi-model` 新增 SysEx 解释器：识别 GS Reset、GS Use for Rhythm Part
+    （part 1–9 → 通道 0–8，part 10 → 通道 9；数据 00 旋律 / 01 鼓 / 02 SFX）、
+    XG System On、GM / GM2 System On；未知厂商、未知地址、坏校验和、截断消息一律
+    忽略并计数（不静默）。导出与实时共用同一份语义，与 Bank Select 方案 B 同源；
+  - 复位语义为**全设备复位**：端口块逐通道复位 + 显式重发默认模态（每端口 ch9 为鼓），
+    不赌合成器内部行为；seek / 循环回绕的追齐同样重放复位，复位前的旧状态不会复活；
+  - 外部设备原样透传 SysEx 字节（Maestro `send_long`、系统 MIDI midir WinMM、
+    KDMAPI 可选长消息符号族）；内置软件合成器对透传 no-op——两条路径互斥，零双重应用；
+  - 补齐 XG SFX 通道证据（Bank Select MSB 126）。
+- **能力边界**：XG Drum Setup（逐鼓音高 / 电平 / 声像 / 滤波参数）**内置合成器不支持**——
+  可听化需要给 xsynth fork 新增 DSP 特性，属只读区禁令范围；该类消息整体忽略并计数，
+  外部设备经透传后原生支持。与 CC91/93/94 发送效果同一模式：内置合成器是预览级，
+  专业能力交给外部工具。
+- **验证**：`cargo nextest run -p lumino-midi-model -p lumino-midi-io -p lumino-export`
+  403 passed / 11 skipped；导出链与实时链对同一素材的模态 / 复位事件序列锚定同一基准
+  （跨 crate 对拍）；`cargo clippy --all-targets -- -D warnings` 零警告。
+
 ### 界面 · 输入与平台输出交给 `egui-winit`，外壳不再手写第二套（2026-12-03）
 
 - **问题**：egui 已经画了整窗，输入却仍活在「叠加在上一代画面上」的模型里——
