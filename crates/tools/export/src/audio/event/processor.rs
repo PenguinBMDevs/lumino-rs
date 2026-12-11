@@ -9,7 +9,8 @@ use xsynth_core::{
     channel_group::{SynthEvent, SynthFormat},
 };
 
-use lumino_midi_model::multi_port::{PercussionTracker, track_global_channel};
+use lumino_midi_model::multi_port::{CHANNELS_PER_PORT, PercussionTracker, track_global_channel};
+use lumino_midi_model::sysex::{ModalityCommand, SysExEntry};
 
 use crate::audio::{
     config::AudioRenderConfig, limiter::AudioLimiter, stream::SampleSink, tick_conv::TickToTime,
@@ -308,6 +309,47 @@ impl<'a> MidiEventProcessor<'a> {
         }
 
         Ok(extra_frames)
+    }
+
+    /// 派发一条 SysEx 模态 / 复位指令（REND-007）。
+    ///
+    /// 导出链**只消费指令，不透传原始字节**（外部设备透传在实时链实现）。
+    /// - `Reset`：端口块逐通道 `SystemReset` + **显式重发默认模态**（每端口 ch9 为鼓），
+    ///   不赌 fork 的 `SystemReset` 是否清模态，确定性由构造保证；
+    /// - `SetPercussion`：下发目标通道的 `SetPercussionMode`；
+    /// - 被解释器忽略的条目（`command == None`）不产生任何合成事件。
+    ///
+    /// 指令同步喂给 [`PercussionTracker`]，保证后续 Bank Select 判定基于最新状态
+    /// （否则复位后的 `CC0=120` 会因旧模态漏切换）。
+    pub fn dispatch_sysex(&mut self, entry: &SysExEntry) -> ExportResult<()> {
+        let Some(command) = entry.command else {
+            return Ok(());
+        };
+        match command {
+            ModalityCommand::Reset { port } => {
+                // CHANNELS_PER_PORT 为 u16 常量 16，转 u8 迭代范围远小于上限。
+                for channel in 0..CHANNELS_PER_PORT as u8 {
+                    let ch = global_event_channel(self.config, port, channel);
+                    self.channel_group.send_event(SynthEvent::Channel(
+                        ch,
+                        ChannelEvent::Audio(ChannelAudioEvent::SystemReset),
+                    ));
+                    self.channel_group.send_event(SynthEvent::Channel(
+                        ch,
+                        ChannelEvent::Config(ChannelConfigEvent::SetPercussionMode(channel == 9)),
+                    ));
+                }
+            }
+            ModalityCommand::SetPercussion { port, channel, on } => {
+                let ch = global_event_channel(self.config, port, channel);
+                self.channel_group.send_event(SynthEvent::Channel(
+                    ch,
+                    ChannelEvent::Config(ChannelConfigEvent::SetPercussionMode(on)),
+                ));
+            }
+        }
+        self.percussion.apply_command(command);
+        Ok(())
     }
 
     /// `note_force_end_delay` 对应的帧数（毫秒 → 帧，向下取整；与旧实现同口径）。
