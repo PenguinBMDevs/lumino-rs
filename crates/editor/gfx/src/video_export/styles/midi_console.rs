@@ -13,12 +13,11 @@
 //! `RenderContext` 上创建，`render_submit` 后由 `ExportPipeline` 统一异步读回，
 //! 与钢琴卷帘/瀑布流/MIDITrail 同一套管线。
 //!
-//! [`MidiconsoleGpuContext`] 仍保留为**独立预览/测试工具**（自建 device +
-//! 同步读回），生产导出不再使用；`render_to_rgba` / `render_to_bgra_into`
-//! 仅供测试与外部预览。
+//! [`MidiconsoleRenderer`] 只负责着色与输出纹理；读回由 `ExportPipeline`
+//! 统一完成，测试与独立预览可直接调用 `render_to_rgba` / `render_to_bgra_into`
+//! （自建 device + 同步读回），生产导出不再走同步读回。
 
 mod font;
-mod gpu;
 mod render;
 mod types;
 
@@ -114,16 +113,6 @@ pub struct MidiconsoleRenderer {
     /// 旧实现每帧 `create_buffer_init(&vec![0; 8MB])`：既分配 8MB 又把 8MB 零值
     /// 上传到 GPU，随后立刻被 `copy_texture_to_buffer` 覆盖——纯浪费。
     staging: Option<wgpu::Buffer>,
-}
-
-/// 独立 GPU 预览上下文（自建 device + 同步读回）。
-///
-/// **生产导出不再使用**：导出走渲染线程 + `ExportPipeline`（见 [`MidiconsoleRenderer::render_submit`]）。
-/// 本类型保留给测试、示例与外部预览，方便在没有宿主渲染线程时独立出图。
-pub struct MidiconsoleGpuContext {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    renderer: MidiconsoleRenderer,
 }
 
 #[cfg(test)]

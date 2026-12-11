@@ -11,7 +11,7 @@
 //! 例外：`midi_console` 是**独立 GPU 渲染器**（网格由导出线程构建），生产导出
 //! 通过 `ControlCommand::RenderMidiConsoleFrame` 在渲染线程使用共享 device +
 //! `ExportPipeline` 读回，不走 `command::handle_video_frame_inner` 的
-//! `RenderParams` 分发。`MidiconsoleGpuContext` 仅保留给测试/独立预览。
+//! `RenderParams` 分发。渲染器本身不持有 device/queue，测试与预览自行创建。
 
 /// MidiConsole 独立 GPU 渲染器（主 crate 导出线程直接调用）
 pub mod midi_console;

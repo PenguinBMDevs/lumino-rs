@@ -247,7 +247,7 @@ fn test_gpu_renders_preview_png() {
     );
 }
 
-/// 生产路径 `render_to_bgra_into` 与兼容路径 `render_to_rgba` 必须逐像素通道对应。
+/// 同步读回路径 `render_to_bgra_into` 与兼容路径 `render_to_rgba` 必须逐像素通道对应。
 ///
 /// 背景色特意选 (10,20,30)：通道错位（R/B 互换）会被立即抓出；这是 MidiConsole
 /// GPU 输出格式从 Rgba8Unorm 改为 Bgra8Unorm（编码器直消费）后的等价性护栏。
