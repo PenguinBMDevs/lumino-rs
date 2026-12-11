@@ -18,6 +18,7 @@ pub mod multi_port;
 pub mod note_event;
 pub mod note_info;
 mod note_sort;
+pub mod sysex;
 pub mod track;
 
 pub use chunked_list::{

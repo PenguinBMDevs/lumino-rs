@@ -12,6 +12,8 @@
 
 mod port_soundfont;
 
+use crate::sysex::ModalityCommand;
+
 pub use port_soundfont::{PortSoundfontEntry, PortSoundfontMap};
 
 /// 每个 MIDI 端口占用的通道数（标准 MIDI 通道数）。
@@ -118,6 +120,18 @@ struct ChannelPercussionState {
     msb_seen: bool,
 }
 
+impl ChannelPercussionState {
+    /// 全局通道 `channel` 的开机默认状态（每端口 ch9 为鼓，无 Bank Select 证据）。
+    fn default_for(channel: u32) -> Self {
+        Self {
+            percussion: (channel % u32::from(CHANNELS_PER_PORT)) == 9,
+            bank_msb: 0,
+            bank_lsb: 0,
+            msb_seen: false,
+        }
+    }
+}
+
 /// 每通道「音符/打击乐」模态跟踪器（REND-002 方案 B，纯状态推导）。
 ///
 /// 现实素材通过 Bank Select 约定切换鼓通道：
@@ -138,12 +152,7 @@ impl PercussionTracker {
     pub fn new(channels: u32) -> Self {
         let mut states = Vec::with_capacity(channels as usize);
         for c in 0..channels {
-            states.push(ChannelPercussionState {
-                percussion: (c % u32::from(CHANNELS_PER_PORT)) == 9,
-                bank_msb: 0,
-                bank_lsb: 0,
-                msb_seen: false,
-            });
+            states.push(ChannelPercussionState::default_for(c));
         }
         Self { states }
     }
@@ -198,6 +207,38 @@ impl PercussionTracker {
     pub fn channels(&self) -> u32 {
         self.states.len() as u32
     }
+
+    /// 应用一条 SysEx 模态 / 复位指令（REND-007），同步内部状态。
+    ///
+    /// 指令与 Bank Select 约定**同源**：本方法只改状态，不产出消息——调用方按
+    /// 指令类型自行下发（`Reset` → 端口块逐通道复位 + 模态重发；
+    /// `SetPercussion` → `SetPercussionMode(on)`），下发前可经
+    /// [`Self::is_percussion`] 读取同步后的模态。
+    ///
+    /// - `Reset`：端口块内全部通道回默认（每端口 ch9 为鼓），并清空 Bank Select 证据；
+    /// - `SetPercussion`：设置目标模态并清空 Bank Select 证据（显式 SysEx 覆盖旧证据，
+    ///   后续只有新的 CC0 才能再次改变模态）；
+    /// - 越界通道静默忽略（与 [`Self::observe_cc`] 口径一致）。
+    pub fn apply_command(&mut self, command: ModalityCommand) {
+        match command {
+            ModalityCommand::Reset { port } => {
+                for channel in channels_for_port(port) {
+                    if let Some(state) = self.states.get_mut(channel as usize) {
+                        *state = ChannelPercussionState::default_for(channel);
+                    }
+                }
+            }
+            ModalityCommand::SetPercussion { port, channel, on } => {
+                let global = global_channel(port, channel);
+                if let Some(state) = self.states.get_mut(global as usize) {
+                    state.percussion = on;
+                    state.bank_msb = 0;
+                    state.bank_lsb = 0;
+                    state.msb_seen = false;
+                }
+            }
+        }
+    }
 }
 
 /// Bank Select → 是否为鼓通道证据（GS/XG 约定）。
@@ -205,6 +246,7 @@ impl PercussionTracker {
 fn drum_bank_evidence(bank_msb: u8, bank_lsb: u8) -> bool {
     match bank_msb {
         120 | 121 => true,    // GS Rhythm / SFX
+        126 => bank_lsb == 0, // XG SFX（REND-007 补齐）
         127 => bank_lsb == 0, // XG Drum
         _ => false,
     }
@@ -364,5 +406,80 @@ mod tests {
         assert!(!tracker.has_evidence(0), "仅 CC32 不算证据");
         tracker.observe_cc(0, 0, 1);
         assert!(tracker.has_evidence(0), "CC0 才算证据");
+    }
+
+    // ── REND-007：SysEx 指令 + XG SFX 臂 ──────────────────────────
+
+    #[test]
+    fn xg_sfx_bank_126_counts_as_percussion() {
+        let mut tracker = PercussionTracker::new(16);
+        assert_eq!(
+            tracker.observe_cc(2, 0, 126),
+            Some(true),
+            "XG SFX（MSB 126）应按鼓通道处理"
+        );
+        assert_eq!(
+            tracker.observe_cc(2, 32, 5),
+            Some(false),
+            "126 + 非零 LSB 非鼓"
+        );
+    }
+
+    #[test]
+    fn set_percussion_command_updates_modality_and_clears_evidence() {
+        let mut tracker = PercussionTracker::new(16);
+        tracker.observe_cc(0, 0, 120);
+        assert!(tracker.has_evidence(0), "前置：已有 Bank Select 证据");
+
+        tracker.apply_command(ModalityCommand::SetPercussion {
+            port: 0,
+            channel: 0,
+            on: false,
+        });
+
+        assert!(!tracker.is_percussion(0), "SysEx 显式设定应覆盖旧证据");
+        assert!(
+            !tracker.has_evidence(0),
+            "显式 SysEx 后清空 Bank Select 证据"
+        );
+    }
+
+    #[test]
+    fn reset_command_restores_port_block_defaults() {
+        let mut tracker = PercussionTracker::new(32);
+        // 端口 0：把 ch0 设为鼓、ch9 降为旋律
+        tracker.apply_command(ModalityCommand::SetPercussion {
+            port: 0,
+            channel: 0,
+            on: true,
+        });
+        tracker.apply_command(ModalityCommand::SetPercussion {
+            port: 0,
+            channel: 9,
+            on: false,
+        });
+        // 端口 1：把 ch0 设为鼓（复位不得波及）
+        tracker.apply_command(ModalityCommand::SetPercussion {
+            port: 1,
+            channel: 0,
+            on: true,
+        });
+
+        tracker.apply_command(ModalityCommand::Reset { port: 0 });
+
+        assert!(!tracker.is_percussion(0), "端口 0 ch0 应回默认旋律");
+        assert!(tracker.is_percussion(9), "端口 0 ch9 应回默认鼓");
+        assert!(tracker.is_percussion(16), "端口 1 不应受影响");
+    }
+
+    #[test]
+    fn out_of_range_command_channel_is_noop() {
+        let mut tracker = PercussionTracker::new(16);
+        tracker.apply_command(ModalityCommand::SetPercussion {
+            port: 5, // 端口 5 的全局通道超出 16 通道空间
+            channel: 0,
+            on: true,
+        });
+        assert!(!tracker.is_percussion(0), "越界指令不得污染其他通道状态");
     }
 }
