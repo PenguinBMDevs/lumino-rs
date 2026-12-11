@@ -115,6 +115,20 @@ src/                                     主 crate
 - contract 测试锁定：着色器必须消费 4 个 uniform、`Uniforms` 保持 64 字节、
   常量值不变。
 
+### 3.6 主 crate 归属收敛与风格 specs
+
+- `src/runner/menu/window/video_export*` 整体迁到 crate 根：
+  `src/video_export*`（帧合成/参数/辅助）与 `src/video_export_handler*`
+  （后台编排/编码/进度）。
+- `window.rs` 移除两个模块声明；`downscale_bgra_to_rgba` 迁入
+  `src/video_export/preview.rs`。
+- 新增 `FrameProducer`（RenderThreadVideoFrame / RenderThreadMidiConsole /
+  ExportThreadCpu）与 `StyleSpec`（producer + input_pix_fmt + skip_chrome）；
+  `resolve_render_params` 成为唯一分类来源，`MemoryEnqueueCtx` /
+  `RenderStyle` / 编码器只携带 `spec`。
+- 加一个风格现在只需要：`RenderMode` 变体 + `resolve_render_params` 的 match
+  + 一个帧生产函数；不再同步三个布尔和像素格式。
+
 ## 四、验证
 
 | 命令 | 结果 |
@@ -133,12 +147,9 @@ CRT uniform 契约、Uniforms 64 字节、常量锁定。
 ## 五、遗留与下一阶段
 
 1. **风格注册表（Phase 3 剩余）**：
-   主 crate 的 feature 根目录已落地（`src/video_export*`），但
-   `video_export_handler` 的 `resolve_render_params` / `MemoryEnqueueCtx` /
-   `RenderStyle` 仍以三个布尔（`is_cpu_renderer` / `is_gpu_compute_style` /
-   `is_midi_console_gpu`）承载分类。下一步收敛为单一 `StyleSpec`
-   （frame source + pixel format + skip composite），目标 DEBT-10
-   「video_export 加一个选项改动文件数 ≤3」。
+   `FrameProducer` / `StyleSpec` 已收敛线程归属、像素格式与合成开关；
+   剩余是把 `RenderConfigs`（三份配置）与 `MemoryEnqueueCtx` 的可选渲染器
+   也收进单一 style runtime，目标 DEBT-10「video_export 加一个选项改动文件数 ≤3」。
 2. **RenderParams 继续收缩**：44 字段中 arrangement / 颜色 / 预览开关仍平铺；
    下一步按状态归属拆子结构，优先 arrangement。
 3. **CPU/GPU 视觉差异**：CRT 参数已统一，但 GPU 字形图集是 20×40 预烘焙后
