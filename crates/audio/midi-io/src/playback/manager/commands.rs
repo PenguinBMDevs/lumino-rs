@@ -295,6 +295,9 @@ pub(crate) fn flush_midi_messages(
             MidiMessage::ChannelReset { channel } => {
                 let _ = out.reset_channel(*channel);
             }
+            MidiMessage::SysEx { port, bytes } => {
+                let _ = out.send_sysex(*port, bytes);
+            }
         }
     }
     if msg_count > 0 {

@@ -96,10 +96,15 @@ impl PlaybackEngine {
             if entry.tick as f32 > current_tick {
                 break;
             }
-            if entry.tick as f32 >= self.last_processed_tick
-                && let Some(command) = entry.command
-            {
-                Self::push_sysex_command(command, &mut self.percussion, messages);
+            if entry.tick as f32 >= self.last_processed_tick {
+                if let Some(command) = entry.command {
+                    Self::push_sysex_command(command, &mut self.percussion, messages);
+                }
+                // REND-007 透传：所有条目都派生（含被解释器忽略的），外部设备可能原生支持。
+                messages.push(MidiMessage::SysEx {
+                    port: entry.port,
+                    bytes: entry.raw.clone(),
+                });
             }
             self.sysex_cursor += 1;
         }

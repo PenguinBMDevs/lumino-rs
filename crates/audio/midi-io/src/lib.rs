@@ -204,6 +204,14 @@ pub trait OutputConnection: Send {
     /// 发送原始 MIDI 消息（3 字节）
     fn send_raw(&mut self, data: [u8; 3]) -> Result<(), Error>;
 
+    /// 发送 SysEx 原始字节（REND-007 透传）。
+    ///
+    /// `port` 为来源轨道的 FF 21 端口。默认 no-op：内部软件合成器不消费 SysEx
+    /// （它们消费派生的模态 / 复位指令）；外部设备覆写后原样转发。
+    fn send_sysex(&mut self, _port: u8, _bytes: &[u8]) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// 批量发送原始 MIDI 消息（保持顺序；默认逐条转 [`Self::send_raw`]）。
     ///
     /// REF-LGS-012：软件合成后端（LGS）覆写为「只解析一次发送端 + 批量入队」，

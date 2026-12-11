@@ -105,13 +105,22 @@ fn rhythm_part_emits_single_percussion_mode() {
 }
 
 #[test]
-fn ignored_sysex_emits_nothing() {
+fn ignored_sysex_emits_no_modality_command_but_passes_through() {
     let mut engine = engine_with_doc(doc_with_sys_ex(vec![(0, 0, XG_DRUM_SETUP.to_vec())]));
     let mut messages = Vec::new();
 
     engine.process_sysex(0.0, &mut messages);
 
-    assert!(messages.is_empty(), "被忽略的 SysEx 不得派生任何消息");
+    assert!(
+        percussion_modes(&messages).is_empty() && reset_channels(&messages).is_empty(),
+        "被内置解释器忽略的 SysEx 不得派生任何模态/复位指令"
+    );
+    // S4 语义：被忽略的条目仍原样透传——外部设备可能原生支持（如 XG Drum Setup）。
+    assert_eq!(
+        passthrough_messages(&messages),
+        vec![(0, XG_DRUM_SETUP.to_vec())],
+        "被忽略的 SysEx 必须原样透传给外部设备"
+    );
 }
 
 #[test]
@@ -178,5 +187,70 @@ fn reset_syncs_tracker_for_later_bank_select() {
         engine.percussion.observe_cc(0, 0, 120),
         Some(true),
         "复位后 ch0 为旋律，Bank Select 应触发切换"
+    );
+}
+
+// ── REND-007 S4：外部设备透传派生 ────────────────────────────────
+
+/// 取出透传消息的 `(端口, 字节)` 序列。
+fn passthrough_messages(messages: &[MidiMessage]) -> Vec<(u8, Vec<u8>)> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            MidiMessage::SysEx { port, bytes } => Some((*port, bytes.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn every_sysex_entry_derives_passthrough_message() {
+    let mut engine = engine_with_doc(doc_with_sys_ex(vec![
+        (0, 0, GS_RESET.to_vec()),
+        (0, 0, XG_DRUM_SETUP.to_vec()),
+    ]));
+    let mut messages = Vec::new();
+
+    engine.process_sysex(0.0, &mut messages);
+
+    assert_eq!(
+        passthrough_messages(&messages),
+        vec![(0, GS_RESET.to_vec()), (0, XG_DRUM_SETUP.to_vec()),],
+        "所有条目都应派生透传——被内置解释器忽略的（Drum Setup）外部设备可能支持"
+    );
+}
+
+#[test]
+fn passthrough_bytes_are_verbatim_with_source_port() {
+    let mut doc = doc_with_sys_ex(vec![(0, 0, XG_DRUM_SETUP.to_vec())]);
+    Arc::make_mut(&mut doc).track_ports = vec![2];
+    let mut engine = engine_with_doc(doc);
+    let mut messages = Vec::new();
+
+    engine.process_sysex(0.0, &mut messages);
+
+    assert_eq!(
+        passthrough_messages(&messages),
+        vec![(2, XG_DRUM_SETUP.to_vec())],
+        "透传字节必须原样（不解释不重写），并携带来源端口"
+    );
+}
+
+#[test]
+fn passthrough_does_not_replay_after_cursor_advances() {
+    let mut engine = engine_with_doc(doc_with_sys_ex(vec![(0, 0, GS_RESET.to_vec())]));
+    let mut first = Vec::new();
+    engine.process_sysex(0.0, &mut first);
+    let mut second = Vec::new();
+    engine.process_sysex(480.0, &mut second);
+
+    assert_eq!(
+        passthrough_messages(&first),
+        vec![(0, GS_RESET.to_vec())],
+        "首次应派生透传"
+    );
+    assert!(
+        passthrough_messages(&second).is_empty(),
+        "游标推进后不得重复透传"
     );
 }
