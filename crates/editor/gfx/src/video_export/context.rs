@@ -15,6 +15,7 @@ use crate::render_thread::render_loop::runner::context::{RenderContext, RenderTh
 use crate::{MiditrailRenderer, WaterfallRenderer};
 
 use super::readback::ExportPipeline;
+use super::styles::midi_console::MidiconsoleRenderer;
 
 /// 视频导出的运行期状态（渲染线程跨帧复用）。
 ///
@@ -32,6 +33,8 @@ pub(crate) struct ExportState {
     pub(crate) waterfall: Option<WaterfallRenderer>,
     /// MIDITrail 风格渲染器（导出专用，3D 管线）
     pub(crate) miditrail: Option<MiditrailRenderer>,
+    /// MidiConsole 终端渲染器（共享 device；网格由导出线程构建后送入）
+    pub(crate) midi_console: Option<MidiconsoleRenderer>,
 }
 
 impl ExportState {
@@ -46,6 +49,7 @@ impl ExportState {
             renderers,
             waterfall,
             miditrail,
+            midi_console: _,
         } = self;
         (
             renderers.as_mut(),
@@ -73,6 +77,8 @@ impl ExportState {
         self.pipeline = None;
         self.frame_tx = None;
         self.renderers = None;
+        // MidiConsole 渲染器随导出结束释放（输出纹理/网格缓冲约 70KB + 图集）
+        self.midi_console = None;
     }
 }
 

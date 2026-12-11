@@ -36,7 +36,10 @@ impl MidiconsoleGpuContext {
             .render_to_rgba(&self.device, &self.queue, cells, tick)
     }
 
-    /// 渲染一帧并直接写入调用方 BGRA 缓冲（失败返回 `false`，调用方回退 CPU）。
+    /// 渲染一帧并直接写入调用方 BGRA 缓冲（独立预览/测试路径）。
+    ///
+    /// 返回 `false` 表示网格数量不符或读回失败；生产导出不使用本上下文，
+    /// 而是走 `render_submit` + `ExportPipeline`。
     pub fn render_frame_bgra_into(&mut self, cells: &[CellGpu], tick: u32, dst: &mut [u8]) -> bool {
         self.renderer
             .render_to_bgra_into(&self.device, &self.queue, cells, tick, dst)

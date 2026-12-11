@@ -33,6 +33,8 @@ pub(super) struct RenderStyle {
     pub(super) mode: RenderMode,
     pub(super) is_cpu_renderer: bool,
     pub(super) is_gpu_compute_style: bool,
+    /// MidiConsole GPU 后端：走渲染线程 + ExportPipeline
+    pub(super) is_midi_console_gpu: bool,
     pub(super) waterfall_scroll_speed: f32,
     pub(super) miditrail_z_far: f32,
     pub(super) view_mode: MiditrailViewMode,
@@ -165,6 +167,7 @@ fn run_prepared_export(prepared: PreparedExport) {
             mode: input.render_mode,
             is_cpu_renderer: input.is_cpu_renderer,
             is_gpu_compute_style: input.is_gpu_compute_style,
+            is_midi_console_gpu: input.is_midi_console_gpu,
             waterfall_scroll_speed: input.waterfall_scroll_speed,
             miditrail_z_far: input.miditrail_z_far,
             view_mode: input.miditrail_view_mode,

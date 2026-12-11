@@ -4,11 +4,13 @@
 //! 标志把一帧交给 `styles/*`。具体绘制路径不在这里，避免入口文件再长回
 //! 「入口 + 钢琴卷帘内联 + 公共收尾」三合一。
 
+use crate::midiconsole_renderer::{CellGpu, MidiconsoleRenderer};
 use crate::render_thread::commands::VideoFrameMessage;
 use crate::render_thread::params::{RenderParams, VideoExportStyle};
 use crate::render_thread::render_loop::Renderers;
 use crate::render_thread::render_loop::runner::context::{RenderContext, RenderFrameState};
 
+use super::common::{CopyDrainInput, copy_texture_and_drain};
 use super::context::{
     ExportFrameState, ExportState, VideoExportFrameContext, VideoExportSetupContext,
 };
@@ -54,6 +56,82 @@ pub(crate) fn advance_export_inflight(export: &mut ExportState) {
             break;
         }
     }
+}
+
+/// 渲染一帧 MidiConsole 终端网格：共享 device 着色 → 统一 ExportPipeline 读回。
+///
+/// 网格由导出线程构建（CPU 状态机），渲染线程只负责 GPU 字形/CRT 与读回；
+/// 与另外三个 GPU 风格共用同一套四槽异步管线，不再自建 device。
+pub(crate) fn render_midi_console_frame(
+    ctx: &RenderContext,
+    export: &mut ExportState,
+    cells: Box<[CellGpu]>,
+    tick: u32,
+    width: u32,
+    height: u32,
+) {
+    let (Some(pipeline), Some(tx)) = (export.pipeline.as_mut(), export.frame_tx.as_ref()) else {
+        tracing::warn!("RenderMidiConsoleFrame 收到但导出管线未初始化，忽略");
+        return;
+    };
+
+    // 与 RenderVideoFrame 同一条 TDR 防护：device 已丢失时不再提交死设备。
+    if crate::device_status::device_lost() {
+        tracing::warn!("RenderMidiConsoleFrame：device 已丢失（TDR），跳过本帧");
+        let _ = tx.0.send(VideoFrameMessage {
+            data: Vec::new(),
+            key_colors: None,
+        });
+        return;
+    }
+
+    // 尺寸变化才重建；导出期间尺寸通常不变。
+    let need_rebuild = export
+        .midi_console
+        .as_ref()
+        .is_none_or(|renderer| renderer.frame_size() != (width, height));
+    if need_rebuild {
+        export.midi_console = Some(MidiconsoleRenderer::new(
+            &ctx.device,
+            &ctx.queue,
+            width,
+            height,
+        ));
+    }
+    let Some(renderer) = export.midi_console.as_mut() else {
+        debug_assert!(false, "midi_console 刚被重建，不应为 None");
+        return;
+    };
+
+    if renderer
+        .render_submit(&ctx.device, &ctx.queue, &cells, tick)
+        .is_none()
+    {
+        tracing::warn!("MidiConsole 网格数量不符（期望 148×40），本帧跳过");
+        // 保持「一命令一帧」的 FIFO：发送空帧让导出线程跳过该帧而不是错位。
+        let _ = tx.0.send(VideoFrameMessage {
+            data: Vec::new(),
+            key_colors: None,
+        });
+        return;
+    }
+
+    let encoder = ctx
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("midi_console_export_copy"),
+        });
+    copy_texture_and_drain(CopyDrainInput {
+        pipeline,
+        tx,
+        encoder,
+        texture: renderer.output_texture(),
+        queue: &ctx.queue,
+        width,
+        height,
+        label: "MidiConsole",
+        key_colors: None,
+    });
 }
 
 /// 渲染一帧视频导出：构造每帧状态并交给对应渲染模式。

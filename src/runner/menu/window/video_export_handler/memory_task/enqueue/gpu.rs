@@ -52,3 +52,42 @@ pub(super) fn send_gpu_frame(ctx: &mut MemoryEnqueueCtx, tick: u32) -> bool {
     }
     false
 }
+
+/// MidiConsole GPU：构建字符网格并发送 `RenderMidiConsoleFrame` 命令。
+///
+/// 网格构建（CPU 状态机）仍在导出线程；GPU 字形/CRT 与四槽读回由渲染线程完成。
+pub(super) fn send_midi_console_frame(ctx: &mut MemoryEnqueueCtx, tick: u32) -> bool {
+    let Some(renderer) = ctx.midi_console_renderer.as_mut() else {
+        send_export_error(
+            ctx.progress_tx,
+            tr!("导出失败：MidiConsole 模式缺少渲染器（内部错误）"),
+        );
+        return true;
+    };
+    let cells = crate::profiling::tracy_zone!("app.midi_console_grid", {
+        video_export::build_midi_console_cells(
+            renderer,
+            ctx.document,
+            tick,
+            ctx.ppq,
+            ctx.fps_f64 as u32,
+        )
+    });
+    if ctx
+        .cmd_sender
+        .send(RenderCommand::Control(
+            ControlCommand::RenderMidiConsoleFrame {
+                cells,
+                tick,
+                width: ctx.width,
+                height: ctx.height,
+            },
+        ))
+        .is_err()
+    {
+        tracing::error!("发送 RenderMidiConsoleFrame 命令失败");
+        send_export_error(ctx.progress_tx, tr!("导出失败：渲染线程通信错误"));
+        return true;
+    }
+    false
+}

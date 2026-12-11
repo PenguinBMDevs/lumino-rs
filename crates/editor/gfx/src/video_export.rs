@@ -20,6 +20,9 @@ pub(crate) mod readback;
 /// 以 `midiconsole_renderer` 兼容别名对外暴露。
 pub(crate) mod styles;
 
-pub(crate) use command::{advance_export_inflight, render_video_frame_command, start_video_export};
+pub(crate) use command::{
+    advance_export_inflight, render_midi_console_frame, render_video_frame_command,
+    start_video_export,
+};
 pub(crate) use context::{ExportState, VideoExportFrameContext, VideoExportSetupContext};
 pub use readback::ExportPipeline;

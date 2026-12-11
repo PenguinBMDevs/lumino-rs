@@ -4,19 +4,18 @@
 //! - 字形图集（r8 覆盖率）在初始化时由 ab_glyph 烘焙一次并上传；
 //! - 每帧仅上传网格单元（148×40 个 `CellGpu`，约 71KB）到只读存储缓冲；
 //! - 全屏片元着色器完成字形采样、前/背景混合与 CRT 扫描线 + 移动高亮带；
-//! - 输出 `Bgra8Unorm` 离屏纹理，由调用方同步读回 BGRA 字节后交给编码器。
+//! - 输出 `Bgra8Unorm` 离屏纹理，交给 `ExportPipeline` 读回 BGRA 字节。
 //!
 //! # 在导出架构中的位置
 //!
-//! 本渲染器目前**不在** gfx 渲染线程的 `RenderVideoFrame` / `ExportPipeline`
-//! 链路上：主 crate 的导出线程（`MidiConsoleBackend::Gpu`）通过
-//! [`MidiconsoleGpuContext`] 自建 `wgpu::Instance` + adapter + device，渲染后
-//! 用 `map_async` 同步读回。它与钢琴卷帘/瀑布流/MIDITrail 的异步四槽读回
-//! 是两套独立管线，属于已知结构债（见 `video_export/styles.rs` 的说明）。
+//! 生产导出走渲染线程：主 crate 的导出线程用 CPU 状态机构建 [`CellGpu`] 网格，
+//! 通过 `ControlCommand::RenderMidiConsoleFrame` 送入渲染线程；本渲染器在共享
+//! `RenderContext` 上创建，`render_submit` 后由 `ExportPipeline` 统一异步读回，
+//! 与钢琴卷帘/瀑布流/MIDITrail 同一套管线。
 //!
-//! 迁移方向：让本渲染器在共享 `RenderContext` 上创建，输出纹理交给
-//! `ExportPipeline` 统一读回；`CellGpu` 网格通过新的控制命令从导出线程送入
-//! 渲染线程。完成前保留“失败回退 CPU”的既有行为。
+//! [`MidiconsoleGpuContext`] 仍保留为**独立预览/测试工具**（自建 device +
+//! 同步读回），生产导出不再使用；`render_to_rgba` / `render_to_bgra_into`
+//! 仅供测试与外部预览。
 
 mod font;
 mod gpu;
@@ -60,7 +59,7 @@ pub mod crt {
 
 /// 单网格单元在 GPU 侧的数据布局（16 字节，storage 数组无填充歧义）
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct CellGpu {
     /// 字符码点（空格 32 表示空单元）
     pub ch: u32,
@@ -117,9 +116,10 @@ pub struct MidiconsoleRenderer {
     staging: Option<wgpu::Buffer>,
 }
 
-/// GPU 渲染上下文（封装 wgpu 设备/队列与渲染器），供导出路径在多次帧之间复用。
+/// 独立 GPU 预览上下文（自建 device + 同步读回）。
 ///
-/// 所有 wgpu 类型均封闭在 `lumino_gfx` 内部，调用方（如导出 handler）无需直接依赖 wgpu。
+/// **生产导出不再使用**：导出走渲染线程 + `ExportPipeline`（见 [`MidiconsoleRenderer::render_submit`]）。
+/// 本类型保留给测试、示例与外部预览，方便在没有宿主渲染线程时独立出图。
 pub struct MidiconsoleGpuContext {
     device: wgpu::Device,
     queue: wgpu::Queue,

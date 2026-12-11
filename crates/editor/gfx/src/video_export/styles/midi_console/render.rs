@@ -248,10 +248,9 @@ impl MidiconsoleRenderer {
 
     /// 渲染一帧并以 **RGBA** 字节返回（未做行对齐 padding）。
     ///
-    /// **仅测试/预览用**：GPU 输出为 BGRA（编码器消费格式），本方法额外做一次
-    /// 通道交换。生产导出走 [`Self::render_to_bgra_into`]：零中间 Vec、零 swizzle。
-    ///
-    /// 网格数量不符或 GPU 读回失败时返回 `None`（调用方回退 CPU 路径），不 panic。
+    /// **仅测试/预览用**：GPU 输出为 BGRA，本方法额外做一次通道交换。
+    /// 生产导出使用 [`Self::render_submit`] + `ExportPipeline`；独立预览可用
+    /// [`Self::render_to_bgra_into`]。网格数量不符或读回失败时返回 `None`。
     pub fn render_to_rgba(
         &mut self,
         device: &wgpu::Device,
@@ -271,11 +270,11 @@ impl MidiconsoleRenderer {
         Some(out)
     }
 
-    /// 渲染一帧并**直接写入调用方 BGRA 缓冲**（生产路径）。
+    /// 渲染一帧并**直接写入调用方 BGRA 缓冲**（测试/预览路径）。
     ///
-    /// `dst.len()` 必须 ≥ `frame_w * frame_h * 4`；返回 `false` 表示网格数量
-    /// 不符或 GPU 读回失败（调用方回退 CPU 路径）。1080p 等 256 对齐宽度走
-    /// 整块 memcpy，其余分辨率逐行 memcpy——不再有逐像素循环。
+    /// 生产导出使用 [`Self::render_submit`] + `ExportPipeline`；本方法保留给
+    /// 独立预览/测试，内部仍走同步 map/poll。`dst.len()` 必须 ≥ `frame_w * frame_h * 4`；
+    /// 返回 `false` 表示网格数量不符或 GPU 读回失败。
     pub fn render_to_bgra_into(
         &mut self,
         device: &wgpu::Device,
@@ -294,6 +293,45 @@ impl MidiconsoleRenderer {
         self.readback_into(device, &mut dst[..need])
     }
 
+    /// 提交一帧渲染到内部输出纹理（不读回）。
+    ///
+    /// 供渲染线程的 `ExportPipeline` 统一读回；读回职责从本渲染器剥离后，
+    /// 不再需要独立的 staging 缓冲与同步 `poll`。
+    pub fn render_submit(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cells: &[CellGpu],
+        tick: u32,
+    ) -> Option<()> {
+        let encoder = self.encode_scene(device, queue, cells, tick)?;
+        queue.submit(std::iter::once(encoder.finish()));
+        Some(())
+    }
+
+    /// 输出纹理（`Bgra8Unorm`），供 `ExportPipeline` 拷贝到 staging。
+    pub fn output_texture(&self) -> &wgpu::Texture {
+        &self.output_texture
+    }
+
+    /// 当前输出帧尺寸。
+    pub fn frame_size(&self) -> (u32, u32) {
+        (self.frame_w, self.frame_h)
+    }
+
+    /// 编码本帧数据上传 + 全屏渲染（不含读回）。
+    fn encode_scene(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cells: &[CellGpu],
+        tick: u32,
+    ) -> Option<wgpu::CommandEncoder> {
+        Self::check_cells(cells)?;
+        self.upload_frame_data(queue, cells, tick);
+        Some(self.begin_scene(device))
+    }
+
     /// 提交渲染并把结果拷入 staging（不读回）。
     fn render_frame(
         &mut self,
@@ -302,12 +340,7 @@ impl MidiconsoleRenderer {
         cells: &[CellGpu],
         tick: u32,
     ) -> Option<()> {
-        Self::check_cells(cells)?;
-
-        self.upload_frame_data(queue, cells, tick);
-
-        let mut encoder = self.begin_scene(device);
-
+        let mut encoder = self.encode_scene(device, queue, cells, tick)?;
         self.stage_readback(device, &mut encoder)?;
         queue.submit(std::iter::once(encoder.finish()));
         Some(())

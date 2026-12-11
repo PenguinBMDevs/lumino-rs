@@ -14,8 +14,8 @@ use lumino_gfx::render_thread::RenderCommand;
 use lumino_message::events::window::video::VideoExportConfig as EventVideoExportConfig;
 use lumino_message::events::window::video::{
     Container as EventContainer, DataCurveConfig, EncoderBackend as EventEncoderBackend,
-    MidiConsoleConfig, MiditrailViewMode, NoteCounterConfig, QualityPreset as EventQualityPreset,
-    RenderMode, VideoCodec as EventVideoCodec,
+    MidiConsoleBackend, MidiConsoleConfig, MiditrailViewMode, NoteCounterConfig,
+    QualityPreset as EventQualityPreset, RenderMode, VideoCodec as EventVideoCodec,
 };
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -109,6 +109,8 @@ struct ThreadRenderParams {
     input_pix_fmt: &'static str,
     is_cpu_renderer: bool,
     is_gpu_compute_style: bool,
+    /// MidiConsole GPU 后端：走渲染线程 + ExportPipeline（BGRA 读回）
+    is_midi_console_gpu: bool,
     counter_config: Option<super::video_export::CounterRenderConfig>,
     data_curve_config: Option<super::video_export::DataCurveRenderConfig>,
     midi_console_config: Option<super::video_export::MidiConsoleRenderConfig>,
@@ -407,34 +409,25 @@ fn resolve_render_params(
     surface_pix_fmt: &'static str,
     configs: RenderConfigs,
 ) -> ThreadRenderParams {
-    let is_gpu_compute_style = matches!(
-        render_mode,
-        lumino_message::events::window::video::RenderMode::Waterfall
-            | lumino_message::events::window::video::RenderMode::MIDITrail
-    );
-    // 计数器模式：CPU 端渲染（无卷帘/键盘/标尺），帧数据为 BGRA 直出。
-    let is_cpu_renderer = matches!(
-        render_mode,
-        lumino_message::events::window::video::RenderMode::NoteCounter
-            | lumino_message::events::window::video::RenderMode::DataCurve
-            | lumino_message::events::window::video::RenderMode::MidiConsole
-    );
-    // GPU compute / 3D 渲染输出为 rgba8unorm storage texture，
-    // 因此编码器输入像素格式必须为 "rgba"；
-    // 计数器 CPU 渲染直出 BGRA → "bgra"；
+    let is_gpu_compute_style = matches!(render_mode, RenderMode::Waterfall | RenderMode::MIDITrail);
+    // MidiConsole 有两种后端：GPU 走渲染线程 + ExportPipeline，CPU 留在导出线程。
+    let is_midi_console_gpu = matches!(render_mode, RenderMode::MidiConsole)
+        && configs.midi_console.render_backend == MidiConsoleBackend::Gpu;
+    // 导出线程直接产出帧的模式：计数器 / 数据曲线 / MidiConsole CPU 后端。
+    let is_cpu_renderer = matches!(render_mode, RenderMode::NoteCounter | RenderMode::DataCurve)
+        || (matches!(render_mode, RenderMode::MidiConsole) && !is_midi_console_gpu);
+    // GPU compute / 3D 渲染输出为 rgba8unorm storage texture → "rgba"；
+    // MidiConsole GPU 与导出线程 CPU 路径直出 BGRA → "bgra"；
     // 其余（NoteRectangle）使用 UI 表面纹理，按表面格式选择。
     let input_pix_fmt = if is_gpu_compute_style {
         "rgba"
-    } else if is_cpu_renderer {
+    } else if is_midi_console_gpu || is_cpu_renderer {
         "bgra"
     } else {
         surface_pix_fmt
     };
     // 计数器渲染配置（仅 NoteCounter 模式有效）
-    let counter_config = if matches!(
-        render_mode,
-        lumino_message::events::window::video::RenderMode::NoteCounter
-    ) {
+    let counter_config = if matches!(render_mode, RenderMode::NoteCounter) {
         Some(super::video_export::CounterRenderConfig::from(
             &configs.note_counter,
         ))
@@ -442,10 +435,7 @@ fn resolve_render_params(
         None
     };
     // 数据曲线渲染配置（仅 DataCurve 模式有效）
-    let data_curve_config = if matches!(
-        render_mode,
-        lumino_message::events::window::video::RenderMode::DataCurve
-    ) {
+    let data_curve_config = if matches!(render_mode, RenderMode::DataCurve) {
         Some(super::video_export::DataCurveRenderConfig::from(
             &configs.data_curve,
         ))
@@ -453,10 +443,7 @@ fn resolve_render_params(
         None
     };
     // MidiConsole 风格渲染配置（仅 MidiConsole 模式有效）
-    let midi_console_config = if matches!(
-        render_mode,
-        lumino_message::events::window::video::RenderMode::MidiConsole
-    ) {
+    let midi_console_config = if matches!(render_mode, RenderMode::MidiConsole) {
         Some(super::video_export::MidiConsoleRenderConfig::from(
             &configs.midi_console,
         ))
@@ -467,6 +454,7 @@ fn resolve_render_params(
         input_pix_fmt,
         is_cpu_renderer,
         is_gpu_compute_style,
+        is_midi_console_gpu,
         counter_config,
         data_curve_config,
         midi_console_config,
@@ -479,6 +467,7 @@ fn run_video_export_in_thread(p: SpawnParams) {
         input_pix_fmt,
         is_cpu_renderer,
         is_gpu_compute_style,
+        is_midi_console_gpu,
         counter_config,
         data_curve_config,
         midi_console_config,
@@ -507,6 +496,7 @@ fn run_video_export_in_thread(p: SpawnParams) {
             input_pix_fmt,
             is_cpu_renderer,
             is_gpu_compute_style,
+            is_midi_console_gpu,
             waterfall_scroll_speed: p.waterfall_scroll_speed,
             miditrail_z_far: p.miditrail.z_far,
             miditrail_view_mode: p.miditrail.view_mode,

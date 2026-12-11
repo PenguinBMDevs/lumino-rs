@@ -42,6 +42,8 @@ pub(crate) struct RunVideoExportTaskInput {
     pub input_pix_fmt: &'static str,
     pub is_cpu_renderer: bool,
     pub is_gpu_compute_style: bool,
+    /// MidiConsole GPU 后端：走渲染线程 + ExportPipeline（BGRA 读回）
+    pub is_midi_console_gpu: bool,
     pub waterfall_scroll_speed: f32,
     pub miditrail_z_far: f32,
     pub miditrail_view_mode: MiditrailViewMode,
@@ -64,6 +66,8 @@ struct MemoryEnqueueCtx<'a> {
     height: u32,
     key_count: u16,
     is_cpu_renderer: bool,
+    /// MidiConsole GPU 后端：网格送渲染线程，经 ExportPipeline 读回
+    is_midi_console_gpu: bool,
     render_mode: RenderMode,
     counter_config: &'a Option<CounterRenderConfig>,
     counter_stats: &'a mut Option<CounterStats>,

@@ -103,6 +103,7 @@ impl FrameLoop<'_> {
             height: self.geometry.height,
             key_count: self.geometry.key_count,
             is_cpu_renderer: self.style.is_cpu_renderer,
+            is_midi_console_gpu: self.style.is_midi_console_gpu,
             render_mode: self.style.mode,
             counter_config: &self.counter_config,
             counter_stats: &mut self.renderers.counter_stats,
@@ -129,7 +130,9 @@ impl FrameLoop<'_> {
         let mut emit = FrameEmitCtx {
             width: self.geometry.width,
             height: self.geometry.height,
-            skip_chrome: self.style.is_gpu_compute_style || self.style.is_cpu_renderer,
+            skip_chrome: self.style.is_gpu_compute_style
+                || self.style.is_cpu_renderer
+                || self.style.is_midi_console_gpu,
             keyboard_pixels: &keyboard_pixels,
             keyboard_w: kb_w,
             keyboard_h: kb_h,

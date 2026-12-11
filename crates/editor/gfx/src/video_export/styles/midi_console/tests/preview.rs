@@ -4,6 +4,8 @@
 //! 并断言输出包含可见像素（验证 GPU 字形图集 + 全屏着色 + CRT 后处理管线真实工作）。
 
 use super::super::*;
+use crate::GpuEpoch;
+use crate::render_thread::ExportPipeline;
 use std::path::Path;
 
 /// 控制面板标签行（row 2）的 13 个字段标签。
@@ -288,4 +290,51 @@ fn test_bgra_into_matches_rgba_channels() {
     // 背景语义抽查：底部像素远离高亮带，应保持 (10,20,30)
     let last = rgba.as_chunks::<4>().0.last().expect("帧非空");
     assert_eq!(&last[..3], &[10, 20, 30], "背景 RGB 语义被改变");
+}
+
+/// 新路径（`render_submit` + `ExportPipeline`）必须与旧路径
+/// （`render_to_bgra_into` 自带 staging）逐字节一致。
+///
+/// 这是 MidiConsole GPU 接入统一读回后的验收护栏：同一 device/queue、
+/// 同一 `Bgra8Unorm` 输出、同一网格与 tick，唯一差异是读回管线。
+#[test]
+fn test_export_pipeline_path_matches_legacy_readback() {
+    let (device, queue) = crate::test_gpu::shared_device();
+    let width = (GRID_COLS as u32) * 10;
+    let height = (GRID_ROWS as u32) * 20;
+    let mut renderer = MidiconsoleRenderer::new(&device, &queue, width, height);
+    let palette = PreviewPalette::new();
+    let grid = build_preview_grid(&palette);
+    const TICK: u32 = 7;
+
+    // 旧路径：内部 staging + 同步 map/poll。
+    let mut legacy = vec![0u8; (width * height * 4) as usize];
+    assert!(
+        renderer.render_to_bgra_into(&device, &queue, &grid, TICK, &mut legacy),
+        "旧读回路径应成功"
+    );
+
+    // 新路径：render_submit → ExportPipeline 四槽异步读回。
+    let mut pipeline = ExportPipeline::new(&device, width, height, GpuEpoch::INITIAL);
+    assert!(
+        renderer
+            .render_submit(&device, &queue, &grid, TICK)
+            .is_some(),
+        "render_submit 应成功"
+    );
+    let encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("midi_console_parity"),
+    });
+    pipeline.copy_and_submit(encoder, renderer.output_texture(), &queue, None);
+    let (pipelined, _) = pipeline.wait_read();
+
+    assert_eq!(
+        pipelined.len(),
+        legacy.len(),
+        "ExportPipeline 读回尺寸必须与旧路径一致"
+    );
+    assert_eq!(
+        pipelined, legacy,
+        "render_submit + ExportPipeline 必须与旧读回逐字节一致"
+    );
 }

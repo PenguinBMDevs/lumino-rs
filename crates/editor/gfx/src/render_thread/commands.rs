@@ -62,6 +62,21 @@ pub enum ControlCommand {
     },
     /// 完成视频导出：释放读回管线资源
     FinishVideoExport,
+    /// 渲染一帧 MidiConsole 终端网格并读回 BGRA 数据
+    ///
+    /// 网格由导出线程用 CPU 状态机构建（148×40 个 `CellGpu`），渲染线程只做
+    /// GPU 字形/CRT 着色与统一读回——与钢琴卷帘/瀑布流/MIDITrail 共用
+    /// `ExportPipeline`，不再自建第二个 wgpu device。
+    RenderMidiConsoleFrame {
+        /// 字符网格（148×40，顺序 row-major）
+        cells: Box<[crate::midiconsole_renderer::CellGpu]>,
+        /// 当前 tick（CRT 高亮带位置）
+        tick: u32,
+        /// 输出帧宽度
+        width: u32,
+        /// 输出帧高度
+        height: u32,
+    },
 }
 
 impl ControlCommand {

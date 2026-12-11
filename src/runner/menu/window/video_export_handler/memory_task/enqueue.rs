@@ -35,7 +35,9 @@ pub(super) fn enqueue_memory_frame(
         ppq: ctx.ppq,
     });
 
-    if ctx.is_cpu_renderer {
+    if ctx.is_midi_console_gpu {
+        gpu::send_midi_console_frame(ctx, tick)
+    } else if ctx.is_cpu_renderer {
         cpu::render_cpu_frame(ctx, tick)
     } else {
         gpu::send_gpu_frame(ctx, tick)

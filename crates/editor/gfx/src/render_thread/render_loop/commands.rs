@@ -108,6 +108,7 @@ fn classify_command(
             cmd @ (ControlCommand::Waterfall(..)
             | ControlCommand::StartVideoExport { .. }
             | ControlCommand::RenderVideoFrame { .. }
+            | ControlCommand::RenderMidiConsoleFrame { .. }
             | ControlCommand::FinishVideoExport),
         ) => {
             deferred.push(cmd);

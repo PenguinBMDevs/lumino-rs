@@ -9,8 +9,11 @@
 //! 风格本质为「等宽终端字符网格 + ANSI 真彩」，因此本渲染器分两步：
 //! 1. [`MidiConsoleRenderer::render`] 把当前 tick 的状态写进一个
 //!    `ROWS×COLS` 的 [`Cell`] 字符网格（每格 = 字符 + 前景色 + 背景色）；
-//! 2. [`render_midicomsole_frame`] 用 `ab_glyph`（本仓已有依赖）把字符网格
-//!    按正确 cell 比例栅格化成 BGRA 像素（含半块字符）。
+//! 2. 按后端栅格化：
+//!    - CPU（[`render_midicomsole_frame`]）：`ab_glyph` 逐字形描边 + 逐像素 CRT；
+//!    - GPU（[`build_midi_console_cells`] → `RenderMidiConsoleFrame`）：
+//!      导出线程只建网格，渲染线程用共享 device 做字形/CRT 着色，
+//!      经 `ExportPipeline` 统一读回。
 //!
 //! 键盘条采用原版技巧：每格用 `▌`（左半块）字形画「左键」颜色，
 //! 单元格背景填「右键」颜色，从而在一个字符内同时呈现两个键。
@@ -126,4 +129,4 @@ mod renderer;
 mod tests;
 
 pub use cpu::{MidiConsoleFrameArgs, render_midicomsole_frame};
-pub use gpu::render_midicomsole_frame_gpu;
+pub use gpu::build_midi_console_cells;

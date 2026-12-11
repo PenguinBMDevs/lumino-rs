@@ -179,9 +179,11 @@ fn render_data_curve(ctx: &mut MemoryEnqueueCtx, tick: u32, frame_data: &mut [u8
     false
 }
 
-/// MidiConsole 帧：状态化渲染器按配置后端直出 BGRA；返回 `true` 表示终止。
+/// MidiConsole 帧：CPU 栅格化直出 BGRA；返回 `true` 表示终止。
+///
+/// GPU 后端已改走渲染线程 + `ExportPipeline`（`is_midi_console_gpu`），
+/// 本函数只服务 CPU 后端；若分类错误地把 GPU 放进这里，降级为 CPU 栅格化。
 fn render_midi_console(ctx: &mut MemoryEnqueueCtx, tick: u32, frame_data: &mut [u8]) -> bool {
-    // MidiConsole 风格：状态化渲染器直出 BGRA；后端由配置决定（GPU/CPU）
     let Some(renderer) = ctx.midi_console_renderer.as_mut() else {
         send_export_error(
             ctx.progress_tx,
@@ -196,33 +198,20 @@ fn render_midi_console(ctx: &mut MemoryEnqueueCtx, tick: u32, frame_data: &mut [
         );
         return true;
     };
+    if cfg.render_backend == MidiConsoleBackend::Gpu {
+        tracing::warn!("MidiConsole GPU 后端误入导出线程 CPU 分支，按 CPU 栅格化继续");
+    }
     crate::profiling::tracy_zone!("app.midi_console_frame", {
-        match cfg.render_backend {
-            MidiConsoleBackend::Gpu => {
-                video_export::render_midicomsole_frame_gpu(video_export::MidiConsoleFrameArgs {
-                    renderer,
-                    frame: frame_data,
-                    frame_width: ctx.width,
-                    frame_height: ctx.height,
-                    document: ctx.document,
-                    tick,
-                    ppq: ctx.ppq,
-                    fps: ctx.fps_f64 as u32,
-                });
-            }
-            MidiConsoleBackend::Cpu => {
-                video_export::render_midicomsole_frame(video_export::MidiConsoleFrameArgs {
-                    renderer,
-                    frame: frame_data,
-                    frame_width: ctx.width,
-                    frame_height: ctx.height,
-                    document: ctx.document,
-                    tick,
-                    ppq: ctx.ppq,
-                    fps: ctx.fps_f64 as u32,
-                });
-            }
-        }
+        video_export::render_midicomsole_frame(video_export::MidiConsoleFrameArgs {
+            renderer,
+            frame: frame_data,
+            frame_width: ctx.width,
+            frame_height: ctx.height,
+            document: ctx.document,
+            tick,
+            ppq: ctx.ppq,
+            fps: ctx.fps_f64 as u32,
+        });
     });
     false
 }

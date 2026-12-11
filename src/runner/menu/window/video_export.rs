@@ -26,8 +26,8 @@ pub(super) use data_curve_frame::{
     DataCurveRenderConfig, DataCurveRenderer, render_data_curve_frame,
 };
 pub use midi_console::{
-    MidiConsoleFrameArgs, MidiConsoleRenderConfig, MidiConsoleRenderer, render_midicomsole_frame,
-    render_midicomsole_frame_gpu,
+    MidiConsoleFrameArgs, MidiConsoleRenderConfig, MidiConsoleRenderer, build_midi_console_cells,
+    render_midicomsole_frame,
 };
 pub use render_params::RenderParamsInput;
 pub use render_params::SortableNote;
