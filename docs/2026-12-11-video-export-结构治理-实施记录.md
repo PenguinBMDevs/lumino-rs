@@ -168,10 +168,12 @@ CRT uniform 契约、Uniforms 64 字节、常量锁定。
    `RollLayout`（纵向/骨架）与 `RenderToggles`（场景/亚像素/VS cull）。
    剩余 `content_dirty`（帧状态）与 `velocity_panel_rect`（面板矩形）保持平铺，
    不再为了数字继续拆。
-2. **CPU/GPU 视觉差异**：CRT 参数已统一，但 GPU 字形图集是 20×40 预烘焙后
-   线性采样，CPU 按 `cell_h` 现场栅格化，两者不是逐像素等价。
-   当前契约是「GPU 加速近似」；若需要严格等价，需统一图集分辨率/采样策略
-   并补视觉容差测试。
+2. **CPU/GPU 视觉契约**：CRT 参数已统一；两者不是逐像素等价（CPU 按
+   `cell_h` 现场栅格化，GPU 用 20×40 预烘焙图集线性采样）。已补
+   `test_cpu_gpu_visual_tolerance`：同一网格、同一 tick 下锁
+   `mean_abs < 8`、`over64 < 5%`、亮像素比 `0.9..=1.1`；
+   实测基线 `mean_abs=5.05` / `over64=2.64%` / `lit_ratio=1.000`
+   （2026-12-12）。若将来要求严格等价，再统一图集分辨率/采样策略。
 3. **GUI 端到端导出**：结构改动由 gfx 逐字节 parity、StyleSpec 分类测试与全量
    回归覆盖；尚未跑需要交互与 ffmpeg 的 GUI 端到端导出。
 
