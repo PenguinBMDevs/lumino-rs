@@ -262,7 +262,7 @@ impl LoopState {
         // 走带音符层：复用钢琴卷帘常驻 GPU 音符缓冲（零第二份显存）。
         // 依据侧栏音轨顺序预计算 lane 映射 / uniform，写入 params，
         // 供 prepare_renderers 直接驱动走带音符 GPU 裁剪 + draw_indirect 管线。
-        if params.is_arrangement_mode {
+        if params.arrangement.active {
             prepare_arrangement_note_data(params);
         }
 

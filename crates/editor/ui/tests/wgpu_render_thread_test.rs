@@ -49,10 +49,12 @@ fn test_render_params_clone() {
         canvas_size: (1000.0, 800.0),
         ppq: 960.0,
         max_key_index: 127.0,
-        is_arrangement_mode: false,
-        arrangement_overlay_instances: Vec::new(),
-        arrangement_overlay_back_len: 0,
-        arrangement_uniform: lumino_gfx::ArrangementUniform::default(),
+        arrangement: lumino_gfx::ArrangementParams {
+            overlay_instances: Vec::new(),
+            overlay_back_len: 0,
+            uniform: lumino_gfx::ArrangementUniform::default(),
+            ..Default::default()
+        },
         cc_bar_instances: Vec::new(),
         velocity_panel_rect: None,
         ..Default::default()

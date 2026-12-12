@@ -4,7 +4,7 @@ use crate::RenderParams;
 use crate::host::Host;
 use crate::host::render::data::{GridColors, RenderData};
 use lumino_core::storage::config::OnionSkinBackend;
-use lumino_gfx::ArrangementUniform;
+use lumino_gfx::{ArrangementParams, ArrangementUniform};
 
 /// VS cull 直绘的可见占比阈值（PREF-005）。
 ///
@@ -126,18 +126,21 @@ impl Host {
             color_key_line: base.colors.key_line,
             ppq: ppq_f32,
             max_key_index: base.max_key_index,
-            is_arrangement_mode: base.is_arrangement_mode,
             ruler_instances: data.ruler_instances,
             time_signatures: self.root.editor.editor_state.data.time_signatures.clone(),
-            arrangement_overlay_instances: data.arrangement_overlay_instances,
-            arrangement_overlay_back_len: data.arrangement_overlay_back_len,
-            arrangement_track_order: data
-                .arrangement_track_order
-                .iter()
-                .map(|&t| t as u32)
-                .collect(),
-            arrangement_track_visible: data.arrangement_track_visible,
-            arrangement_uniform,
+            arrangement: ArrangementParams {
+                active: base.is_arrangement_mode,
+                overlay_instances: data.arrangement_overlay_instances,
+                overlay_back_len: data.arrangement_overlay_back_len,
+                track_order: data
+                    .arrangement_track_order
+                    .iter()
+                    .map(|&t| t as u32)
+                    .collect(),
+                track_visible: data.arrangement_track_visible,
+                uniform: arrangement_uniform,
+                ..ArrangementParams::default()
+            },
             cc_bar_instances: data.cc_bar_instances,
             velocity_panel_rect,
             // 离屏场景闸门：按「画布是否真的可见」而不是只认瀑布流。

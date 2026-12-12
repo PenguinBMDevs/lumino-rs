@@ -1,10 +1,9 @@
-use crate::{
-    ArrangementNoteInstance, ArrangementNoteUniform, ArrangementUniform, CcBarInstance,
-    NoteInstance, RulerTickInstance,
-};
+use crate::{CcBarInstance, NoteInstance, RulerTickInstance};
 
+mod arrangement;
 mod export;
 
+pub use arrangement::ArrangementParams;
 pub use export::{VideoExportParams, VideoExportStyle};
 
 /// 渲染参数 - 从 UI 线程传递到 WGPU 线程
@@ -58,25 +57,8 @@ pub struct RenderParams {
     pub ppq: f32,
     /// 最大键索引 (visible_key_count - 1)
     pub max_key_index: f32,
-    /// 是否为音轨总览模式（音轨总览模式下不渲染钢琴卷帘网格）
-    pub is_arrangement_mode: bool,
-    /// 音轨总览模式：覆盖层实例（背景/lane/网格/框选/指示线），每帧重建
-    pub arrangement_overlay_instances: Vec<ArrangementNoteInstance>,
-    /// 音轨总览模式：覆盖层中"背景层"实例数（背景/lane/网格），绘制在音符之下
-    pub arrangement_overlay_back_len: usize,
-    /// 音轨总览模式：侧栏音轨顺序（文档音轨 id 列表，索引=泳道序号）
-    ///
-    /// 走带音符复用钢琴卷帘常驻 GPU 音符缓冲（零第二份显存），本字段用于把
-    /// 文档音轨映射到泳道序号（见 `arrangement_lane_index`）。
-    pub arrangement_track_order: Vec<u32>,
-    /// 音轨总览模式：各泳道可见性（与 `arrangement_track_order` 对齐，`false`=静音不绘制）
-    pub arrangement_track_visible: Vec<bool>,
-    /// 音轨总览模式：文档音轨 → 泳道序号 映射（存储缓冲，着色器按 doc track 索引）
-    pub arrangement_lane_index: Vec<f32>,
-    /// 音轨总览模式：音符着色器 uniform（滚动/缩放/泳道高/画布偏移）
-    pub arrangement_note_uniform: ArrangementNoteUniform,
-    /// 音轨总览模式：uniform
-    pub arrangement_uniform: ArrangementUniform,
+    /// 走带视图渲染参数（覆盖层/泳道映射/uniform）
+    pub arrangement: ArrangementParams,
     /// CC 柱状条实例（力度面板所有模式：Velocity/CC/Bend）
     pub cc_bar_instances: Vec<CcBarInstance>,
     /// 力度面板区域 (x, y, width, height) — 屏幕坐标，用于 scissor
@@ -201,14 +183,7 @@ impl Default for RenderParams {
             canvas_size: (800.0, 600.0),
             ppq: 1920.0,
             max_key_index: 127.0,
-            is_arrangement_mode: false,
-            arrangement_overlay_instances: Vec::new(),
-            arrangement_overlay_back_len: 0,
-            arrangement_track_order: Vec::new(),
-            arrangement_track_visible: Vec::new(),
-            arrangement_lane_index: Vec::new(),
-            arrangement_note_uniform: ArrangementNoteUniform::default(),
-            arrangement_uniform: ArrangementUniform::default(),
+            arrangement: ArrangementParams::default(),
             cc_bar_instances: Vec::new(),
             velocity_panel_rect: None,
             time_signatures: vec![(0, 4, 4)],

@@ -14,7 +14,7 @@ pub fn prepare_renderers(
     puffin::profile_scope!("prepare_renderers");
 
     // 音轨总览模式：准备走带渲染器，跳过钢琴卷帘相关渲染器
-    if params.is_arrangement_mode {
+    if params.arrangement.active {
         puffin::profile_scope!("arrangement::prepare");
         // 音符层直接复用钢琴卷帘常驻 GPU 音符缓冲（零第二份显存）：
         // lane_index / note_uniform 已由渲染主循环依据 onion_segments + 侧栏音轨顺序
@@ -23,13 +23,13 @@ pub fn prepare_renderers(
         renderers.arrangement.prepare(
             device,
             queue,
-            params.arrangement_uniform,
-            &params.arrangement_overlay_instances,
-            params.arrangement_overlay_back_len,
+            params.arrangement.uniform,
+            &params.arrangement.overlay_instances,
+            params.arrangement.overlay_back_len,
             &note_source,
             note_instance_count,
-            params.arrangement_note_uniform,
-            &params.arrangement_lane_index,
+            params.arrangement.note_uniform,
+            &params.arrangement.lane_index,
         );
         return;
     }
@@ -69,7 +69,7 @@ pub fn prepare_renderers(
     }
 
     // 准备标尺渲染器（纵向 wgpu 转置版已由网格着色器内置小节号文本，横向仍需 RulerRenderer）
-    if !params.is_arrangement_mode && !params.is_vertical_roll {
+    if !params.arrangement.active && !params.is_vertical_roll {
         let ruler_params = crate::RulerPrepareParams {
             viewport_size: params.logical_size,
             ruler_height: params.ruler_height,

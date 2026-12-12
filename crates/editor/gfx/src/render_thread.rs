@@ -29,7 +29,7 @@ pub mod thread;
 /// 保留此路径作为既有公开 API 的稳定别名）。
 pub use crate::video_export::ExportPipeline;
 pub use commands::{ControlCommand, FrameSender, RenderCommand, VideoFrameMessage};
-pub use params::{RenderParams, VideoExportParams, VideoExportStyle};
+pub use params::{ArrangementParams, RenderParams, VideoExportParams, VideoExportStyle};
 pub use stats::RenderStats;
 pub use thread::WgpuRenderThread;
 

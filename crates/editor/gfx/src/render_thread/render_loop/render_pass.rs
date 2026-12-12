@@ -108,7 +108,7 @@ pub fn execute_render_pass(
     };
 
     // 工程走带模式：渲染走带背景和音符
-    if params.is_arrangement_mode {
+    if params.arrangement.active {
         draw_arrangement(encoder, &mut *frame.renderers, &config);
         return;
     }

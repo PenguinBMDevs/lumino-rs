@@ -202,7 +202,7 @@ impl RenderViewKey {
             max_key_index: params.max_key_index,
             ppq: params.ppq,
             is_vertical_roll: params.is_vertical_roll,
-            is_arrangement_mode: params.is_arrangement_mode,
+            is_arrangement_mode: params.arrangement.active,
             skip_scene_render: params.skip_scene_render,
             velocity_panel_rect: params.velocity_panel_rect,
             theme_colors: [

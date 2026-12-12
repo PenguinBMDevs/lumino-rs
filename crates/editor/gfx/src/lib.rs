@@ -104,7 +104,9 @@ pub use ruler_renderer::{
 pub use miditrail_renderer::{
     MiditrailNoteGpu, MiditrailRenderer, MiditrailUniformGpu, MiditrailViewMode, pack_color,
 };
-pub use render_thread::{RenderParams, VideoExportParams, VideoExportStyle, WgpuRenderThread};
+pub use render_thread::{
+    ArrangementParams, RenderParams, VideoExportParams, VideoExportStyle, WgpuRenderThread,
+};
 /// MidiConsole 独立 GPU 渲染器。
 ///
 /// 实现已迁至 `video_export/styles/midi_console`；保留原模块路径作为稳定别名，

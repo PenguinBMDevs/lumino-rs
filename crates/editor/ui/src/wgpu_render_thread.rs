@@ -3,5 +3,5 @@
 //! 渲染线程已迁移到 `lumino-gfx` crate，此处为向后兼容的 shim。
 
 pub use lumino_gfx::render_thread::{
-    ControlCommand, RenderCommand, RenderParams, RenderStats, WgpuRenderThread,
+    ArrangementParams, ControlCommand, RenderCommand, RenderParams, RenderStats, WgpuRenderThread,
 };

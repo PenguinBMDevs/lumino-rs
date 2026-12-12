@@ -46,7 +46,7 @@ fn waterfall_viewport_params(params: &RenderParams) -> WaterfallViewportParams {
         ruler_height: params.ruler_height,
         canvas_offset: params.canvas_offset,
         canvas_size: params.canvas_size,
-        is_arrangement_mode: params.is_arrangement_mode,
+        is_arrangement_mode: params.arrangement.active,
     }
 }
 
