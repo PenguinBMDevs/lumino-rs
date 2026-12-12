@@ -61,7 +61,7 @@ impl RunnerInner {
             0.1,
         ));
 
-        let mgr = Arc::clone(&self.cloud);
+        let mgr = Arc::clone(self.cloud.manager());
         // 克隆事件回传所需的闭包参数：panic 分支也要能补发 SaveToCloudResult，
         // 否则 cloud_saving 永久置位 → 软件无法关闭（DEBT-23 下沉引入的风险面）。
         let progress_tx_panic = progress_tx.clone();
@@ -129,7 +129,7 @@ impl RunnerInner {
         let progress_tx = self.window_state.cloud_progress_tx.clone();
         let _ = progress_tx.send((trf!("正在上传 {tmp_remote}", tmp_remote = tmp_remote), 0.2));
 
-        let mgr = Arc::clone(&self.cloud);
+        let mgr = Arc::clone(self.cloud.manager());
         std::thread::spawn(move || {
             let mut mgr = lock_cloud(&mgr);
             // 失败阶段标记：0=上传失败 / 1=删除失败 / 2=重命名失败
@@ -213,7 +213,7 @@ impl RunnerInner {
         let progress_tx = self.window_state.cloud_progress_tx.clone();
         let _ = progress_tx.send((trf!("正在上传素材 {file_name}", file_name = file_name), 0.2));
 
-        let mgr = Arc::clone(&self.cloud);
+        let mgr = Arc::clone(self.cloud.manager());
         std::thread::spawn(move || {
             // 远程路径 = 目标目录 / 文件名
             let remote = if dir_path.is_empty() {

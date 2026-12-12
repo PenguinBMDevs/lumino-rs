@@ -256,8 +256,8 @@ impl RunnerInner {
 
     /// 删除云连接：后台移除并发布快照，同时乐观更新 UI
     fn delete_cloud_connection(&mut self, id: String) {
-        let mgr = Arc::clone(&self.cloud);
-        let status = Arc::clone(&self.cloud_status);
+        let mgr = Arc::clone(self.cloud.manager());
+        let status = Arc::clone(self.cloud.status());
         let id_for_thread = id.clone();
         std::thread::spawn(move || {
             let mut mgr = lock_cloud(&mgr);
@@ -269,7 +269,11 @@ impl RunnerInner {
         });
         // 乐观更新 UI 快照（不等后台线程，也不抢业务锁）
         {
-            let mut snap = self.cloud_status.write().unwrap_or_else(|e| e.into_inner());
+            let mut snap = self
+                .cloud
+                .status()
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
             snap.remove_connection(&id);
         }
         self.window_state.window.ui_mut().cloud_state_mut().notice =
@@ -284,8 +288,8 @@ impl RunnerInner {
     /// DEBT-06 #123：改为读无锁快照——旧实现 UI 线程抢 `cloud` 大锁，
     /// 后台大文件传输期间打开云入口会冻住事件循环。
     pub(super) fn ensure_cloud_ready(&mut self, intent: CloudIntent) {
-        self.cloud_intent = Some(intent);
-        let has_online = !read_cloud_snapshot(&self.cloud_status)
+        self.cloud.set_intent(intent);
+        let has_online = !read_cloud_snapshot(self.cloud.status())
             .online_ids()
             .is_empty();
         if has_online {
@@ -344,8 +348,8 @@ impl RunnerInner {
         username: String,
         password: String,
     ) {
-        let mgr = Arc::clone(&self.cloud);
-        let status = Arc::clone(&self.cloud_status);
+        let mgr = Arc::clone(self.cloud.manager());
+        let status = Arc::clone(self.cloud.status());
         std::thread::spawn(move || {
             let mut mgr = lock_cloud(&mgr);
             let protocol = match protocol.as_str() {
@@ -404,14 +408,14 @@ impl RunnerInner {
         self.window_state
             .dialog_manager
             .mark_dialog_for_close(crate::runner::dialog_manager::DialogType::CloudConnect);
-        let intent = self.cloud_intent.take().unwrap_or(CloudIntent::Import);
+        let intent = self.cloud.take_intent().unwrap_or(CloudIntent::Import);
         self.open_cloud_browser(intent);
     }
 
     /// 断开连接（后台执行）
     fn run_cloud_disconnect(&mut self, id: String) {
-        let mgr = Arc::clone(&self.cloud);
-        let status = Arc::clone(&self.cloud_status);
+        let mgr = Arc::clone(self.cloud.manager());
+        let status = Arc::clone(self.cloud.status());
         let id_for_thread = id.clone();
         std::thread::spawn(move || {
             let mut mgr = lock_cloud(&mgr);
@@ -420,7 +424,11 @@ impl RunnerInner {
         });
         // 乐观置离线（不等后台线程，也不抢业务锁）
         {
-            let mut snap = self.cloud_status.write().unwrap_or_else(|e| e.into_inner());
+            let mut snap = self
+                .cloud
+                .status()
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
             snap.mark_offline(&id);
         }
         // 立即刷新 UI 快照
@@ -429,8 +437,8 @@ impl RunnerInner {
 
     /// 后台连接已保存的指定连接，结果回传
     fn run_cloud_connect_existing(&mut self, id: String) {
-        let mgr = Arc::clone(&self.cloud);
-        let status = Arc::clone(&self.cloud_status);
+        let mgr = Arc::clone(self.cloud.manager());
+        let status = Arc::clone(self.cloud.status());
         std::thread::spawn(move || {
             let mut mgr = lock_cloud(&mgr);
             let result = mgr.connect(&id);
@@ -441,5 +449,67 @@ impl RunnerInner {
                 error: result.err().map(|e| e.to_string()),
             }));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CloudConnSnapshot, CloudStatusSnapshot};
+
+    /// 构造测试用连接快照条目（不依赖 CloudManager / 文件系统）。
+    fn conn_snapshot(id: &str, online: bool) -> CloudConnSnapshot {
+        CloudConnSnapshot {
+            id: id.to_string(),
+            name: format!("连接 {id}"),
+            protocol: "FTP".to_string(),
+            address: "127.0.0.1".to_string(),
+            online,
+        }
+    }
+
+    /// 在线 id 列表只包含在线连接，且保留原始顺序。
+    #[test]
+    fn test_online_ids_only_online_connections() {
+        let snapshot = CloudStatusSnapshot {
+            connections: vec![
+                conn_snapshot("sftp-main", true),
+                conn_snapshot("webdav-backup", false),
+                conn_snapshot("ftp-archive", true),
+            ],
+        };
+        assert_eq!(
+            snapshot.online_ids(),
+            vec!["sftp-main".to_string(), "ftp-archive".to_string()]
+        );
+    }
+
+    /// 标记离线只影响指定 id，不存在的 id 不改变快照。
+    #[test]
+    fn test_mark_offline_targets_only_specified_id() {
+        let mut snapshot = CloudStatusSnapshot {
+            connections: vec![
+                conn_snapshot("sftp-main", true),
+                conn_snapshot("webdav-backup", true),
+            ],
+        };
+        snapshot.mark_offline("sftp-main");
+        assert_eq!(snapshot.online_ids(), vec!["webdav-backup".to_string()]);
+        snapshot.mark_offline("missing-id");
+        assert_eq!(snapshot.online_ids(), vec!["webdav-backup".to_string()]);
+    }
+
+    /// 删除连接只移除指定 id，其余条目保持原样。
+    #[test]
+    fn test_remove_connection_deletes_only_specified_id() {
+        let mut snapshot = CloudStatusSnapshot {
+            connections: vec![
+                conn_snapshot("sftp-main", true),
+                conn_snapshot("webdav-backup", false),
+            ],
+        };
+        snapshot.remove_connection("sftp-main");
+        assert_eq!(snapshot.connections.len(), 1);
+        assert_eq!(snapshot.connections[0].id, "webdav-backup");
+        assert!(!snapshot.connections[0].online);
     }
 }

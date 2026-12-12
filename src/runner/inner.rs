@@ -20,6 +20,7 @@ pub use lumino_midi_loader::ParsedMidi;
 // ── 子模块 ──────────────────────────────────────────────────────────────
 
 mod close_flow;
+mod cloud_state;
 mod collab;
 mod crash_log;
 mod device_scan;
@@ -35,6 +36,7 @@ mod test;
 mod window;
 
 pub(crate) use close_flow::CloseFlowState;
+pub(crate) use cloud_state::CloudState;
 pub(crate) use collab::CollaborationStatus;
 pub(crate) use pending_close::PendingCloseAction;
 pub(crate) use session::SessionTracker;
@@ -202,16 +204,11 @@ pub(crate) struct RunnerInner {
     pub(crate) collab_state: CollabState,
     pub(crate) test_state: TestState,
     pub(crate) session_tracker: SessionTracker,
-    /// 云存储管理器（后台线程锁内执行耗时操作）
-    pub(crate) cloud: std::sync::Arc<std::sync::Mutex<lumino_cloud::CloudManager>>,
-    /// 云连接无锁快照（DEBT-06 #123）：UI 只读，后台操作完成后发布，
-    /// UI 永不等待跨网络 IO 的业务锁。
-    pub(crate) cloud_status:
-        std::sync::Arc<std::sync::RwLock<crate::runner::cloud::CloudStatusSnapshot>>,
-    /// 云入口意图（记录用户从哪里进入，连接成功后按意图打开对应面板）
-    pub(crate) cloud_intent: Option<crate::runner::cloud::CloudIntent>,
-    /// 断连提醒面板是否已弹出（每次会话只弹一次）
-    pub(crate) cloud_alert_shown: bool,
+    /// 云状态聚合：管理器 + 只读快照 + UI 瞬态。
+    ///
+    /// `cloud` 业务锁只由后台线程持有（DEBT-06 #123），UI 只读 `status` 快照，
+    /// 永不等待跨网络 IO 的业务锁。
+    pub(crate) cloud: CloudState,
     /// 找回删除音轨对话框的待填充条目列表
     ///
     /// 用户请求打开对话框时，Runner 先扫描缓存目录得到条目列表存于此字段，
@@ -521,14 +518,14 @@ impl Runner {
             // 配置解析失败已在 CloudConfigStore 内回退默认，此处失败仅剩
             // tokio Runtime 创建失败（内存不足等不可恢复错误）——传播为 InitError，
             // 由上层以启动失败而非运行时 panic 处理。
-            cloud: Arc::new(Mutex::new(lumino_cloud::CloudManager::new(
-                crate::storage::config_dir().join("cloud.json"),
-            )?)),
-            cloud_status: Arc::new(std::sync::RwLock::new(
-                crate::runner::cloud::CloudStatusSnapshot::default(),
-            )),
-            cloud_intent: None,
-            cloud_alert_shown: false,
+            cloud: CloudState::new(
+                Arc::new(Mutex::new(lumino_cloud::CloudManager::new(
+                    crate::storage::config_dir().join("cloud.json"),
+                )?)),
+                Arc::new(std::sync::RwLock::new(
+                    crate::runner::cloud::CloudStatusSnapshot::default(),
+                )),
+            ),
             saving,
             cloud_saving,
             close_flow: CloseFlowState::default(),

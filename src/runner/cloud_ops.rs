@@ -22,7 +22,7 @@ impl RunnerInner {
 
     /// 后台列出目录，结果回传
     pub(super) fn run_cloud_list(&mut self, id: String, path: String) {
-        let mgr = Arc::clone(&self.cloud);
+        let mgr = Arc::clone(self.cloud.manager());
         std::thread::spawn(move || {
             let mut mgr = lock_cloud(&mgr);
             let result = mgr.list_dir(&id, &path);
@@ -93,7 +93,7 @@ impl RunnerInner {
         remote_path: String,
         target: cloud_event::DownloadTarget,
     ) {
-        let mgr = Arc::clone(&self.cloud);
+        let mgr = Arc::clone(self.cloud.manager());
         let local = match target {
             cloud_event::DownloadTarget::Material => storage::config_dir().join("Materials"),
             cloud_event::DownloadTarget::Import => download_dir(),
@@ -191,7 +191,7 @@ impl RunnerInner {
 
     /// 后台新建文件夹，结果回传
     pub(super) fn run_cloud_new_folder(&mut self, id: String, parent: String, name: String) {
-        let mgr = Arc::clone(&self.cloud);
+        let mgr = Arc::clone(self.cloud.manager());
         std::thread::spawn(move || {
             let mut mgr = lock_cloud(&mgr);
             let path = if parent.is_empty() || parent == "/" {
