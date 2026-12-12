@@ -8,6 +8,9 @@ mod handling;
 mod metrics;
 mod track_reorder;
 
+#[cfg(test)]
+mod test_support;
+
 pub mod event;
 
 pub use core::{

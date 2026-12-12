@@ -22,8 +22,8 @@ use crate::action_slot;
 use crate::theme;
 
 pub use panel_action::{
-    RenameBlur, SidebarMenuAction, SidebarPanelAction, SidebarRenameBlur, take_menu_action,
-    take_panel_action, take_rename_blur,
+    RenameBlur, SidebarMenuAction, SidebarPanelAction, SidebarRenameBlur, take_action,
+    take_menu_action, take_rename_blur,
 };
 pub use rail::show_right_model;
 
@@ -127,10 +127,10 @@ pub fn show_model(ui: &mut egui::Ui, model: &SidebarModel, icons: &mut crate::ic
         let down = response.is_pointer_button_down_on();
         if down && !started {
             ui.ctx().data_mut(|d| d.insert_temp(dragging, true));
-            panel_action::push_panel_action(ui.ctx(), SidebarPanelAction::ResizeStarted);
+            panel_action::push_action(ui.ctx(), SidebarPanelAction::ResizeStarted);
         } else if !down && started {
             ui.ctx().data_mut(|d| d.insert_temp(dragging, false));
-            panel_action::push_panel_action(ui.ctx(), SidebarPanelAction::ResizeEnded);
+            panel_action::push_action(ui.ctx(), SidebarPanelAction::ResizeEnded);
         }
         crate::chrome::menu::extend_blocked(ui.ctx(), [handle]);
     }

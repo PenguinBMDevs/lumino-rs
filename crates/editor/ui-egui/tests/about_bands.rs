@@ -1,24 +1,18 @@
 //! 关于窗口的无头渲染测试：品牌行与版本号进入可访问树。
 
+mod common;
+
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use lumino_ui_egui::chrome::{self, AboutModel, ChromeModel, DialogModel};
-use lumino_ui_egui::icons::IconCache;
+use lumino_ui_egui::chrome::{AboutModel, DialogModel};
 
 fn make_harness(model: AboutModel) -> Harness<'static> {
-    let mut icons = IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(520.0, 220.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::About(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
-        });
-    harness.run();
-    harness
+    common::dialog_harness(
+        [520.0, 220.0],
+        model,
+        |model| DialogModel::About(Box::new(model)),
+        |_| {},
+    )
 }
 
 #[test]

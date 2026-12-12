@@ -8,6 +8,43 @@ use std::marker::PhantomData;
 
 use egui::{Context, Id};
 
+/// 定义一对动作通道函数（记录 / 取走），统一 ID 派生与先到先得 / 覆盖 / 队列语义。
+macro_rules! define_action_channel {
+    ($ty:ty, $id:expr) => {
+        /// 记录本帧动作（先到先得：同帧只保留第一个）。
+        pub fn push_action(ctx: &egui::Context, action: $ty) {
+            crate::action_slot::Slot::new(egui::Id::unique($id)).push_first(ctx, action);
+        }
+
+        /// 取走本帧动作。
+        pub fn take_action(ctx: &egui::Context) -> Option<$ty> {
+            crate::action_slot::Slot::new(egui::Id::unique($id)).take(ctx)
+        }
+    };
+    ($ty:ty, $id:expr, overwrite) => {
+        /// 记录本帧动作（后写覆盖先写）。
+        pub fn push_action(ctx: &egui::Context, action: $ty) {
+            crate::action_slot::Slot::new(egui::Id::unique($id)).push(ctx, action);
+        }
+
+        /// 取走本帧动作。
+        pub fn take_action(ctx: &egui::Context) -> Option<$ty> {
+            crate::action_slot::Slot::new(egui::Id::unique($id)).take(ctx)
+        }
+    };
+    ($ty:ty, $id:expr, queue) => {
+        /// 追加本帧动作（按发生顺序累积）。
+        pub fn push_action(ctx: &egui::Context, action: $ty) {
+            crate::action_slot::Queue::new(egui::Id::unique($id)).push(ctx, action);
+        }
+
+        /// 取走全部动作（按发生顺序）。
+        pub fn take_action(ctx: &egui::Context) -> Vec<$ty> {
+            crate::action_slot::Queue::new(egui::Id::unique($id)).take(ctx)
+        }
+    };
+}
+
 /// 单值动作槽：先到先得，取走即清空。
 pub struct Slot<T> {
     id: Id,
@@ -78,6 +115,8 @@ impl<T: Clone + Send + Sync + 'static> Queue<T> {
             .unwrap_or_default()
     }
 }
+
+pub(crate) use define_action_channel;
 
 #[cfg(test)]
 mod tests {

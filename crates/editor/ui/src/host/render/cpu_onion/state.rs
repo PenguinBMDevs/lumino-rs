@@ -48,7 +48,7 @@ use lumino_midi_model::MidiDocument;
 
 use super::camera::CpuOnionGeometry;
 use super::density_cache::DensityCache;
-use super::output::{CpuOnionOutput, to_gfx_rect};
+use super::output::CpuOnionOutput;
 use super::plan::{CpuOnionIndex, CpuOnionRedraw, PlanInput, overview_redraw, plan_update};
 
 mod bands;
@@ -398,7 +398,7 @@ impl CpuOnionState {
             self.version,
         )
         // 脏区透传：`Some` 让 gfx 只重写该子矩形，`None` 走全量上传
-        .with_dirty_rect(dirty.map(to_gfx_rect));
+        .with_dirty_rect(dirty);
         self.frame = Some(frame.clone());
         self.frozen = Some(key);
         frame

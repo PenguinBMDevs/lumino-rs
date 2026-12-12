@@ -25,101 +25,9 @@ use lumino_midi_model::MidiDocument;
 
 use super::CpuOnionRenderer;
 use crate::{
-    band::{BandJob, BandStats},
-    buffer::BandBuffer,
-    camera::CanvasCamera,
-    compose,
-    frame::CpuFrame,
-    index::TrackIndex,
-    slot::put_buffer,
+    CpuOnionRect, band::BandStats, buffer::BandBuffer, camera::CanvasCamera, compose,
+    frame::CpuFrame, index::TrackIndex, slot::put_buffer,
 };
-
-/// 帧内像素矩形（单位：像素，左上角 + 尺寸）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CpuOnionRect {
-    /// 左上角 X（含）
-    pub x: u32,
-    /// 左上角 Y（含）
-    pub y: u32,
-    /// 宽（> 0 才有意义）
-    pub width: u32,
-    /// 高（> 0 才有意义）
-    pub height: u32,
-}
-
-impl CpuOnionRect {
-    /// 构造矩形。
-    #[must_use]
-    pub const fn new(x: u32, y: u32, width: u32, height: u32) -> Self {
-        Self {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
-    /// 是否为空矩形（宽或高为 0）。
-    #[inline]
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.width == 0 || self.height == 0
-    }
-
-    /// 面积（像素数）。
-    #[inline]
-    #[must_use]
-    pub const fn area(&self) -> u64 {
-        (self.width as u64) * (self.height as u64)
-    }
-
-    /// 夹到 `[0, max_width] × [0, max_height]`；完全越界返回 `None`。
-    ///
-    /// 越界部分被**裁剪**而不是平移：区域渲染只应影响它覆盖得到的像素。
-    #[must_use]
-    pub fn clamp_to(self, max_width: u32, max_height: u32) -> Option<Self> {
-        let x0 = self.x.min(max_width);
-        let y0 = self.y.min(max_height);
-        let x1 = self.x.saturating_add(self.width).min(max_width);
-        let y1 = self.y.saturating_add(self.height).min(max_height);
-        if x1 <= x0 || y1 <= y0 {
-            return None;
-        }
-        Some(Self {
-            x: x0,
-            y: y0,
-            width: x1 - x0,
-            height: y1 - y0,
-        })
-    }
-
-    /// 两个矩形的外接矩形（脏区 union；空矩形不参与扩张）。
-    #[must_use]
-    pub fn union(self, other: Self) -> Self {
-        if self.is_empty() {
-            return other;
-        }
-        if other.is_empty() {
-            return self;
-        }
-        let x0 = self.x.min(other.x);
-        let y0 = self.y.min(other.y);
-        let x1 = self
-            .x
-            .saturating_add(self.width)
-            .max(other.x.saturating_add(other.width));
-        let y1 = self
-            .y
-            .saturating_add(self.height)
-            .max(other.y.saturating_add(other.height));
-        Self {
-            x: x0,
-            y: y0,
-            width: x1.saturating_sub(x0),
-            height: y1.saturating_sub(y0),
-        }
-    }
-}
 
 impl CpuOnionRenderer {
     /// 只重画 `rect` 覆盖的区域（先清区域，再重画所有与区域相交的洋葱音符）。
@@ -168,7 +76,7 @@ impl CpuOnionRenderer {
         let local_height = rect.height as usize;
         self.prepare_region_frame(local_width, local_height);
 
-        let (ranges, jobs) = self.build_region_jobs(
+        let (ranges, jobs) = self.build_band_jobs(
             rect.width,
             &sub_camera,
             current_track,
@@ -215,53 +123,6 @@ impl CpuOnionRenderer {
         self.region_frame.fill(0);
     }
 
-    /// 按 band 数切分 `[0, width)`（区域子相机坐标系）并构造渲染任务。
-    ///
-    /// 返回的 `ranges[i]` 是第 `i` 条 band 的 `[x0, x1)`，与 `jobs[i]` 一一对应，
-    /// 供合成阶段按 band 索引回填。
-    fn build_region_jobs(
-        &self,
-        width: u32,
-        camera: &CanvasCamera,
-        current_track: usize,
-        muted: &[bool],
-        index: &Arc<TrackIndex>,
-        document: &Arc<MidiDocument>,
-    ) -> (Vec<(u32, u32)>, Vec<BandJob>) {
-        let (key_min, key_max) = camera.visible_key_range();
-        let bands = self.band_count.min(width as usize).max(1);
-        let band_width = width.div_ceil(bands as u32);
-        let muted: Arc<[bool]> = Arc::from(muted);
-        let mut ranges = Vec::with_capacity(bands);
-        let mut jobs = Vec::with_capacity(bands);
-        for band_index in 0..bands {
-            let x0 = band_index as u32 * band_width;
-            if x0 >= width {
-                break;
-            }
-            let x1 = x0.saturating_add(band_width).min(width);
-            let (tick_lo, tick_hi) = camera.tick_range_for_x(x0 as f32, x1 as f32);
-            ranges.push((x0, x1));
-            jobs.push(BandJob {
-                x0,
-                x1,
-                camera: *camera,
-                tick_lo,
-                tick_hi,
-                key_min,
-                key_max,
-                current_track,
-                muted: Arc::clone(&muted),
-                style: Arc::clone(&self.style),
-                index: Arc::clone(index),
-                document: Arc::clone(document),
-                simd: self.simd,
-                early_coverage: true,
-            });
-        }
-        (ranges, jobs)
-    }
-
     /// 把 band 结果合成进区域局部帧、回填缓冲；返回可见音符数。
     fn compose_region_bands(
         &mut self,
@@ -293,7 +154,7 @@ impl CpuOnionRenderer {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::CpuOnionRect;
 
     #[test]
     fn clamp_crops_out_of_bounds() {

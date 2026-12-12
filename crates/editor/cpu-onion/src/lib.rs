@@ -55,4 +55,5 @@ pub use density::{
 };
 pub use frame::CpuFrame;
 pub use index::{LOOKBACK_TICKS, TrackIndex};
-pub use renderer::{CpuOnionRect, CpuOnionRenderer};
+pub use lumino_extras::PixelRect as CpuOnionRect;
+pub use renderer::CpuOnionRenderer;

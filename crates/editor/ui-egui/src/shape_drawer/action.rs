@@ -9,12 +9,5 @@ pub enum ShapeDrawerAction {
 
 const ACTION_ID: &str = "lumino.shape-drawer.action";
 
-/// 记录本帧动作（一帧只保留第一个）。
-pub fn push_action(ctx: &egui::Context, action: ShapeDrawerAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<ShapeDrawerAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录 / 取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(ShapeDrawerAction, ACTION_ID);

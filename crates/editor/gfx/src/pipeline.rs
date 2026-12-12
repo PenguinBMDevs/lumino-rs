@@ -7,6 +7,79 @@
 //! 各 renderer 只需声明差异点（label / vertex buffers / topology / depth），
 //! 其余字段由构建器统一填充，避免复制粘贴产生的漂移。
 
+/// 计算裁剪 bind group 布局的 uniform 条目。
+///
+/// visibility 固定为 `COMPUTE`，专供 cull 计算管线使用；其余字段与原有手写描述符一致：
+/// `has_dynamic_offset: false`、`min_binding_size: None`、`count: None`。
+pub(super) fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+/// 计算裁剪 bind group 布局的 storage 条目。
+///
+/// `read_only` 由调用方按各 binding 的实际读写属性逐一传入，禁止统一取值。
+/// 其余字段与 [`uniform_entry`] 相同。
+pub(super) fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+/// 五属性 quad 实例顶点布局（position / size / color + 两个 f32 标量）。
+///
+/// 属性 offset 固定为 0 / 8 / 16 / 32 / 36，格式依次为 `Float32x2` / `Float32x2` /
+/// `Float32x4` / `Float32` / `Float32`，shader_location 为 0..4，step_mode 为 `Instance`。
+/// `array_stride` 取实例类型 `T` 的大小，与替换前的两处实现完全一致。
+pub(super) fn quad_instance_layout<T>() -> wgpu::VertexBufferLayout<'static> {
+    wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<T>() as wgpu::BufferAddress,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &[
+            wgpu::VertexAttribute {
+                offset: 0,
+                shader_location: 0,
+                format: wgpu::VertexFormat::Float32x2,
+            },
+            wgpu::VertexAttribute {
+                offset: 8,
+                shader_location: 1,
+                format: wgpu::VertexFormat::Float32x2,
+            },
+            wgpu::VertexAttribute {
+                offset: 16,
+                shader_location: 2,
+                format: wgpu::VertexFormat::Float32x4,
+            },
+            wgpu::VertexAttribute {
+                offset: 32,
+                shader_location: 3,
+                format: wgpu::VertexFormat::Float32,
+            },
+            wgpu::VertexAttribute {
+                offset: 36,
+                shader_location: 4,
+                format: wgpu::VertexFormat::Float32,
+            },
+        ],
+    }
+}
+
 /// 渲染管线构建器
 ///
 /// 封装 `create_pipeline_layout` + `create_render_pipeline` 的固定样板：

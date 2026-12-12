@@ -147,7 +147,10 @@ pub(super) fn list_entries_zip(path: &Path) -> Result<Vec<ArchiveEntry>, Archive
         let entry = archive
             .by_index(i)
             .map_err(|e| ArchiveError::LibraryError(trf!("zip 读取条目失败: {e}", e = e)))?;
-        let name = entry.name().to_string();
+        let name = entry
+            .name()
+            .map_err(|e| ArchiveError::LibraryError(trf!("zip 条目名解码失败: {e}", e = e)))?
+            .to_string();
         let is_dir = name.ends_with('/');
         entries.push(ArchiveEntry { name, is_dir });
     }
@@ -169,7 +172,10 @@ pub(super) fn extract_entry_data_zip(
         let mut entry = archive
             .by_index(i)
             .map_err(|e| ArchiveError::LibraryError(trf!("zip 读取条目失败: {e}", e = e)))?;
-        let normalized_name = entry.name().replace('\\', "/");
+        let entry_name_decoded = entry
+            .name()
+            .map_err(|e| ArchiveError::LibraryError(trf!("zip 条目名解码失败: {e}", e = e)))?;
+        let normalized_name = entry_name_decoded.replace('\\', "/");
 
         if normalized_name == normalized_target
             || normalized_name.ends_with(&format!("/{normalized_target}"))
@@ -200,7 +206,10 @@ pub(super) fn extract_all_zip(
             .by_index(i)
             .map_err(|e| ArchiveError::LibraryError(trf!("zip 读取条目失败: {e}", e = e)))?;
 
-        let name = entry.name().to_string();
+        let name = entry
+            .name()
+            .map_err(|e| ArchiveError::LibraryError(trf!("zip 条目名解码失败: {e}", e = e)))?
+            .to_string();
         // DEBT-02 #119：zip crate 的 enclosed_name 已拒绝 `../` 与绝对路径；
         // 返回 None 说明条目名不安全，直接拒绝而不是静默跳过。
         let Some(rel) = entry.enclosed_name() else {

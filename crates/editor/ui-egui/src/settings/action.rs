@@ -130,15 +130,5 @@ pub enum SettingsAction {
     Confirm,
 }
 
-/// 记录本帧要回传给生产的动作。
-///
-/// **先到先得**：一帧内只保留第一个动作，避免页面重排后新控件被同帧点击误命中
-/// 而覆盖掉真正的动作（例如下拉选项触发的页面切换）。
-pub fn push_action(ctx: &egui::Context, action: SettingsAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<SettingsAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录 / 取走本帧动作：先到先得，一帧只保留第一个，避免页面重排后新控件被同帧点击误命中覆盖真正动作（如下拉选项触发的页面切换）。
+crate::action_slot::define_action_channel!(SettingsAction, ACTION_ID);

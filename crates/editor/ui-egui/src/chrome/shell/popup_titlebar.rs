@@ -6,7 +6,7 @@
 
 use egui::{Align, Layout, Rect};
 
-use super::titlebar::{TitlebarAction, push_titlebar_action};
+use super::titlebar::{TitlebarAction, push_action};
 use crate::icons::{Icon, IconCache};
 use crate::layout;
 use crate::theme;
@@ -51,13 +51,13 @@ pub fn show(ui: &mut egui::Ui, model: &PopupTitlebarModel, icons: &mut IconCache
     let max = widgets::traffic_button(&mut bar, icons, Icon::WindowMax, false);
     let min = widgets::traffic_button(&mut bar, icons, Icon::WindowMin, false);
     if close.clicked() {
-        push_titlebar_action(ui.ctx(), TitlebarAction::Close);
+        push_action(ui.ctx(), TitlebarAction::Close);
     }
     if max.clicked() {
-        push_titlebar_action(ui.ctx(), TitlebarAction::ToggleMaximize);
+        push_action(ui.ctx(), TitlebarAction::ToggleMaximize);
     }
     if min.clicked() {
-        push_titlebar_action(ui.ctx(), TitlebarAction::Minimize);
+        push_action(ui.ctx(), TitlebarAction::Minimize);
     }
 
     // 其余区域：按下拖动窗口（对话框不做双击最大化，与 上一代 popup 同行为）。
@@ -69,7 +69,7 @@ pub fn show(ui: &mut egui::Ui, model: &PopupTitlebarModel, icons: &mut IconCache
             egui::Sense::click_and_drag(),
         );
         if response.drag_started() {
-            push_titlebar_action(ui.ctx(), TitlebarAction::Drag);
+            push_action(ui.ctx(), TitlebarAction::Drag);
         }
     }
 }

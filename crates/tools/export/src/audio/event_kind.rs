@@ -62,37 +62,13 @@ pub(super) fn compute_total_tick(doc: &MidiDocument) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumino_midi_model::{NoteEvent, track::TrackManager};
+    use lumino_midi_model::NoteEvent;
 
-    fn make_doc(notes: Vec<Vec<NoteEvent>>, total_ticks: u32) -> MidiDocument {
-        let track_count = notes.len() as u16;
-        MidiDocument {
-            notes: notes
-                .into_iter()
-                .map(lumino_midi_model::ChunkedList::from_sorted)
-                .collect(),
-            time_signatures: vec![(0, 4, 4)],
-            tempo_changes: vec![(0, 120.0)],
-            key_signatures: vec![(0, 0, false)],
-            control_events: lumino_midi_model::ChunkedList::new(),
-            lyrics: vec![],
-            markers: vec![],
-            text_events: vec![],
-            sys_ex: vec![],
-            track_names: (0..track_count).map(|_| None).collect(),
-            total_ticks,
-            track_count,
-            tracks: TrackManager::new(track_count),
-            division: 480,
-            track_ports: vec![],
-
-            track_max_end_ticks: vec![],
-        }
-    }
+    use crate::test_support::test_doc;
 
     #[test]
     fn test_compute_total_tick() {
-        let doc = make_doc(vec![vec![NoteEvent::new(0, 100, 60, 100, 0)]], 100);
+        let doc = test_doc(vec![vec![NoteEvent::new(0, 100, 60, 100, 0)]], 100);
         assert_eq!(compute_total_tick(&doc), 100);
     }
 }

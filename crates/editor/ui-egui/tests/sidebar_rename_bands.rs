@@ -92,7 +92,7 @@ fn harness(initial: SidebarModel) -> RenameHarness {
             lumino_ui_egui::theme::apply(ui.ctx());
             let current = model_ui.borrow().clone();
             sidebar::show_model(ui, &current, &mut icons);
-            if let Some(action) = sidebar::take_panel_action(ui.ctx()) {
+            if let Some(action) = sidebar::take_action(ui.ctx()) {
                 if let SidebarPanelAction::RenameChanged { track_id, value } = &action {
                     let mut model = model_ui.borrow_mut();
                     if let Some(track) = model.tracks.iter_mut().find(|track| track.id == *track_id)

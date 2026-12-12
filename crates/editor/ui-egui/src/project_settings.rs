@@ -52,48 +52,19 @@ pub enum ProjectSettingsAction {
     Cancel,
 }
 
-/// 记录本帧动作（一帧只保留第一个）。
-pub fn push_action(ctx: &egui::Context, action: ProjectSettingsAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<ProjectSettingsAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(ProjectSettingsAction, ACTION_ID);
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &ProjectSettingsModel) {
-    crate::skin::prepare(ui);
-
-    let rect = ui.max_rect();
     // 自制标题栏（红绿灯 + 拖动区）由 egui 绘制（`chrome::popup_titlebar`）：
     // 本模块只画标题栏以下的内容区，避免盖掉窗口控制按钮。
-    let body = crate::layout::body_rect(rect, model.titlebar);
-    ui.painter().rect_filled(body, 0, theme::base_bg());
-    let inner = body.shrink(PAD);
-    if inner.width() <= 0.0 || inner.height() <= 0.0 {
+    let Some(inner) = widgets::dialog_body(ui, model.titlebar, PAD) else {
         return;
-    }
-
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(inner)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    child.spacing_mut().item_spacing.y = 4.0;
+    };
     // 滚动条与生产 `scrollable` 同口径：8px 实体条（不悬浮），滑块 `strong`。
-    {
-        let scroll = &mut child.spacing_mut().scroll;
-        scroll.bar_width = 8.0;
-        scroll.bar_inner_margin = 0.0;
-        scroll.bar_outer_margin = 0.0;
-        scroll.floating = false;
-    }
-    let visuals = child.visuals_mut();
-    visuals.widgets.inactive.fg_stroke.color = theme::selected_bg();
-    visuals.widgets.hovered.fg_stroke.color = theme::hover_border();
-    visuals.widgets.active.fg_stroke.color = theme::active_bg();
+    let mut child = widgets::scroll_child(ui, inner);
+    child.spacing_mut().item_spacing.y = 4.0;
     ScrollArea::vertical()
         .id_salt("lumino.project-settings.scroll")
         .auto_shrink([false, false])

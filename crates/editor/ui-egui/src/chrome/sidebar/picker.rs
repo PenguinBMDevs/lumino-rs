@@ -260,6 +260,6 @@ pub(super) fn numeric_picker(
 /// 便捷：把选择器动作写进通道。
 pub(super) fn emit(ctx: &egui::Context, action: Option<SidebarPanelAction>) {
     if let Some(action) = action {
-        panel_action::push_panel_action(ctx, action);
+        panel_action::push_action(ctx, action);
     }
 }

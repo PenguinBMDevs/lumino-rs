@@ -213,37 +213,13 @@ mod parity;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumino_midi_model::{NoteEvent, track::TrackManager};
+    use lumino_midi_model::NoteEvent;
 
-    fn make_doc(notes: Vec<Vec<NoteEvent>>, total_ticks: u32) -> MidiDocument {
-        let track_count = notes.len() as u16;
-        MidiDocument {
-            notes: notes
-                .into_iter()
-                .map(lumino_midi_model::ChunkedList::from_sorted)
-                .collect(),
-            time_signatures: vec![(0, 4, 4)],
-            tempo_changes: vec![(0, 120.0)],
-            key_signatures: vec![(0, 0, false)],
-            control_events: lumino_midi_model::ChunkedList::new(),
-            lyrics: vec![],
-            markers: vec![],
-            text_events: vec![],
-            sys_ex: vec![],
-            track_names: (0..track_count).map(|_| None).collect(),
-            total_ticks,
-            track_count,
-            tracks: TrackManager::new(track_count),
-            division: 480,
-            track_ports: vec![],
-
-            track_max_end_ticks: vec![],
-        }
-    }
+    use crate::test_support::test_doc;
 
     #[test]
     fn test_next_event_single_note_order() {
-        let doc = make_doc(vec![vec![NoteEvent::new(0, 10, 60, 100, 0)]], 10);
+        let doc = test_doc(vec![vec![NoteEvent::new(0, 10, 60, 100, 0)]], 10);
         let mut stream = MidiDocEventStream::new(&doc);
         assert_eq!(stream.total_events(), 2, "1 note = 2 events (on+off)");
 
@@ -264,7 +240,7 @@ mod tests {
 
     #[test]
     fn test_next_event_cross_track_min_tick() {
-        let doc = make_doc(
+        let doc = test_doc(
             vec![
                 vec![NoteEvent::new(10, 20, 60, 100, 0)],
                 vec![NoteEvent::new(0, 5, 64, 100, 1)],
@@ -281,7 +257,7 @@ mod tests {
 
     #[test]
     fn test_next_event_tie_same_tick_first_track() {
-        let doc = make_doc(
+        let doc = test_doc(
             vec![
                 vec![NoteEvent::new(0, 10, 60, 100, 0)],
                 vec![NoteEvent::new(0, 10, 64, 100, 1)],
@@ -299,7 +275,7 @@ mod tests {
     #[test]
     fn test_overlapping_notes_same_track() {
         // 同轨重叠：A(0,10) B(5,15) — 旧游标实现会把 B On 推迟到 10，此测试回归该 bug
-        let doc = make_doc(
+        let doc = test_doc(
             vec![vec![
                 NoteEvent::new(0, 10, 60, 100, 0),
                 NoteEvent::new(5, 15, 64, 100, 0),
@@ -326,7 +302,7 @@ mod tests {
     #[test]
     fn test_overlapping_notes_same_tick_priority() {
         // 同 tick：NoteOff 优先于 NoteOn
-        let doc = make_doc(
+        let doc = test_doc(
             vec![vec![
                 NoteEvent::new(0, 10, 60, 100, 0),
                 NoteEvent::new(10, 20, 62, 100, 0),
@@ -345,7 +321,7 @@ mod tests {
     /// REND-002：音符事件携带来源轨道的 MIDI 端口（FF 21）。
     #[test]
     fn test_merged_event_carries_track_port() {
-        let mut doc = make_doc(
+        let mut doc = test_doc(
             vec![
                 vec![NoteEvent::new(0, 10, 60, 100, 0)],
                 vec![NoteEvent::new(0, 10, 64, 100, 1)],
@@ -365,7 +341,7 @@ mod tests {
     fn test_control_event_carries_track_port() {
         use midly::loader::PackedControlEvent;
 
-        let mut doc = make_doc(vec![vec![NoteEvent::new(5, 10, 60, 100, 0)]], 10);
+        let mut doc = test_doc(vec![vec![NoteEvent::new(5, 10, 60, 100, 0)]], 10);
         doc.track_ports = vec![3];
         doc.control_events =
             lumino_midi_model::ChunkedList::from_sorted(vec![PackedControlEvent::control_change(
@@ -387,7 +363,7 @@ mod tests {
     fn test_same_tick_control_order_follows_document() {
         use midly::loader::PackedControlEvent;
 
-        let mut doc = make_doc(vec![vec![NoteEvent::new(0, 10, 60, 100, 0)]], 10);
+        let mut doc = test_doc(vec![vec![NoteEvent::new(0, 10, 60, 100, 0)]], 10);
         doc.control_events = lumino_midi_model::ChunkedList::from_sorted(vec![
             PackedControlEvent::pitch_bend(10, 0, 0, 4096),
             PackedControlEvent::control_change(10, 0, 0, 38, 0),
@@ -428,7 +404,7 @@ mod tests {
     fn test_same_tick_rpn_data_before_select_is_preserved_as_is() {
         use midly::loader::PackedControlEvent;
 
-        let mut doc = make_doc(vec![vec![NoteEvent::new(0, 10, 60, 100, 0)]], 10);
+        let mut doc = test_doc(vec![vec![NoteEvent::new(0, 10, 60, 100, 0)]], 10);
         doc.control_events = lumino_midi_model::ChunkedList::from_sorted(vec![
             // 文件序刻意「数据在前、选择在后」：病态但真实存在
             PackedControlEvent::control_change(10, 0, 0, 6, 116),
@@ -460,7 +436,7 @@ mod tests {
 
     /// 单音符文档（tick 0 起、10 止）+ 指定 SysEx。
     fn doc_with_sys_ex(sys_ex: Vec<(u32, u16, Vec<u8>)>) -> MidiDocument {
-        let mut doc = make_doc(vec![vec![NoteEvent::new(0, 10, 60, 100, 0)]], 10);
+        let mut doc = test_doc(vec![vec![NoteEvent::new(0, 10, 60, 100, 0)]], 10);
         doc.sys_ex = sys_ex;
         doc
     }

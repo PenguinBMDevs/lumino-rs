@@ -4,7 +4,7 @@
 //! 间距 12、底部右对齐「关闭」。当前内容仍是占位说明（生产同文案），
 //! 不摆点了没反应的假控件。
 
-use egui::{Align, CornerRadius, FontId, RichText, Vec2};
+use egui::{CornerRadius, FontId, RichText, Vec2};
 
 use crate::chrome::DrawSettingsModel;
 use crate::theme;
@@ -20,34 +20,15 @@ pub enum DrawSettingsAction {
     Close,
 }
 
-/// 记录本帧动作。
-pub fn push_action(ctx: &egui::Context, action: DrawSettingsAction) {
-    crate::action_slot::Slot::new(egui::Id::unique("lumino.draw-settings.action"))
-        .push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<DrawSettingsAction> {
-    crate::action_slot::Slot::new(egui::Id::unique("lumino.draw-settings.action")).take(ctx)
-}
+// 记录并取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(DrawSettingsAction, "lumino.draw-settings.action");
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &DrawSettingsModel) {
-    crate::skin::prepare(ui);
-
-    let rect = ui.max_rect();
-    let body = crate::layout::body_rect(rect, model.titlebar);
-    ui.painter().rect_filled(body, 0, theme::base_bg());
-    let inner = body.shrink(PAD);
-    if inner.width() <= 0.0 || inner.height() <= 0.0 {
+    let Some(inner) = crate::widgets::dialog_body(ui, model.titlebar, PAD) else {
         return;
-    }
-
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(inner)
-            .layout(egui::Layout::top_down(Align::Min)),
-    );
+    };
+    let mut child = crate::widgets::body_child(ui, inner);
     child.spacing_mut().item_spacing = Vec2::ZERO;
     child.add(egui::Label::new(
         RichText::new(&model.title).size(18.0).color(theme::text()),

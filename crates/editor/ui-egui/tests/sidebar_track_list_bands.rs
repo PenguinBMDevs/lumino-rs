@@ -56,7 +56,7 @@ fn harness(model: SidebarModel) -> (Harness<'static>, Rc<RefCell<Vec<SidebarPane
         .build_ui(move |ui| {
             lumino_ui_egui::fonts::install(ui.ctx());
             sidebar::show_model(ui, &model, &mut icons);
-            if let Some(action) = sidebar::take_panel_action(ui.ctx()) {
+            if let Some(action) = sidebar::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
         });

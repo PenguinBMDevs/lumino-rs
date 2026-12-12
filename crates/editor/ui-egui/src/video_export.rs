@@ -27,15 +27,8 @@ const ROW_H: f32 = 33.0;
 /// 按钮高度（`padding([6,16])` / `[8,32]`）。
 const BUTTON_H: f32 = 34.0;
 
-/// 记录本帧动作（一帧一条）。
-pub fn push_action(ctx: &egui::Context, action: VideoExportAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<VideoExportAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(VideoExportAction, ACTION_ID);
 
 /// 渲染整块面板。
 pub fn show_panel(ui: &mut egui::Ui, model: &VideoExportPanelModel) {

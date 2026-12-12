@@ -9,6 +9,35 @@ pub mod toolbar_harness;
 
 use image::RgbaImage;
 
+/// 构造对话框 band 测试 harness：统一尺寸、关闭可访问性检查、注入 ChromeModel。
+/// `after` 在 `show_bands` 之后执行，用于收集本帧动作（不需要时传 `|_| {}`）。
+pub fn dialog_harness<M, W, A>(
+    size: [f32; 2],
+    model: M,
+    wrap: W,
+    mut after: A,
+) -> egui_kittest::Harness<'static>
+where
+    M: Clone + 'static,
+    W: Fn(M) -> lumino_ui_egui::chrome::DialogModel + 'static,
+    A: FnMut(&mut egui::Ui) + 'static,
+{
+    let mut icons = lumino_ui_egui::icons::IconCache::default();
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(size[0], size[1]))
+        .with_accessibility_check(false)
+        .build_ui(move |ui| {
+            let model = lumino_ui_egui::chrome::ChromeModel {
+                dialog: Some(wrap(model.clone())),
+                ..lumino_ui_egui::chrome::ChromeModel::default()
+            };
+            lumino_ui_egui::chrome::show_bands(ui, &model, &mut icons);
+            after(ui);
+        });
+    harness.run();
+    harness
+}
+
 /// 墨迹区间的允许偏差（像素）。
 pub const TOLERANCE: i64 = 4;
 

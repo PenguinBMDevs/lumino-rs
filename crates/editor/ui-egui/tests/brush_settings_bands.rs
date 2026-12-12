@@ -1,15 +1,14 @@
 //! 画刷设置对话框的无头测试：逐层下拉 / 增删层 / 保存取消 / 空态。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use lumino_ui_egui::brush_settings::BrushSettingsAction;
-use lumino_ui_egui::chrome::{
-    self, BrushLevelModel, BrushSettingsModel, BrushTrackChoice, ChromeModel, DialogModel,
-};
-use lumino_ui_egui::icons::IconCache;
+use lumino_ui_egui::chrome::{BrushLevelModel, BrushSettingsModel, BrushTrackChoice, DialogModel};
 
 fn level(index: usize, assigned: Option<usize>, can_remove: bool) -> BrushLevelModel {
     BrushLevelModel {
@@ -53,21 +52,16 @@ fn make_harness(
 ) -> (Harness<'static>, Rc<RefCell<Vec<BrushSettingsAction>>>) {
     let actions = Rc::new(RefCell::new(Vec::new()));
     let actions_w = actions.clone();
-    let mut icons = IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(420.0, 420.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::BrushSettings(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
+    let harness = common::dialog_harness(
+        [420.0, 420.0],
+        model,
+        |model| DialogModel::BrushSettings(Box::new(model)),
+        move |ui| {
             if let Some(action) = lumino_ui_egui::brush_settings::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
-        });
-    harness.run();
+        },
+    );
     (harness, actions)
 }
 

@@ -41,15 +41,8 @@ pub enum CloudConnectAction {
     Cancel,
 }
 
-/// 记录本帧动作（一帧只保留第一个）。
-pub fn push_action(ctx: &egui::Context, action: CloudConnectAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<CloudConnectAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(CloudConnectAction, ACTION_ID);
 
 /// 渲染面板（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &CloudConnectModel) {

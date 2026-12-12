@@ -1,16 +1,16 @@
 //! Help 窗口的无头交互测试：搜索 / 话题选择 / 全部重现 / 关闭。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use lumino_ui_egui::chrome::{
-    self, ChromeModel, DialogModel, HelpModel, HelpSectionModel, HelpTopicBodyModel,
-    HelpTopicRowModel,
+    DialogModel, HelpModel, HelpSectionModel, HelpTopicBodyModel, HelpTopicRowModel,
 };
 use lumino_ui_egui::help::HelpAction;
-use lumino_ui_egui::icons::IconCache;
 
 fn model() -> HelpModel {
     HelpModel {
@@ -60,21 +60,16 @@ fn model() -> HelpModel {
 fn make_harness(model: HelpModel) -> (Harness<'static>, Rc<RefCell<Vec<HelpAction>>>) {
     let actions = Rc::new(RefCell::new(Vec::new()));
     let actions_w = actions.clone();
-    let mut icons = IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(900.0, 620.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::Help(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
+    let harness = common::dialog_harness(
+        [900.0, 620.0],
+        model,
+        |model| DialogModel::Help(Box::new(model)),
+        move |ui| {
             if let Some(action) = lumino_ui_egui::help::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
-        });
-    harness.run();
+        },
+    );
     (harness, actions)
 }
 

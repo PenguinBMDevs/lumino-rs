@@ -219,15 +219,8 @@ pub enum StatusbarAction {
 /// 动作通道（一帧只保留第一个）。
 const ACTION_ID: &str = "lumino.statusbar.action";
 
-/// 记录本帧动作。
-pub fn push_action(ctx: &egui::Context, action: StatusbarAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<StatusbarAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录 / 取走本帧动作。
+crate::action_slot::define_action_channel!(StatusbarAction, ACTION_ID);
 
 /// 指标数值颜色（`palette.primary.strong`）。
 fn accent_value() -> Color32 {

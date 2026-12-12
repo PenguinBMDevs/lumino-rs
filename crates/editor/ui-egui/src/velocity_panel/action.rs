@@ -76,12 +76,5 @@ pub enum VelocityPanelAction {
 
 const ACTION_ID: &str = "lumino.velocity-panel.action";
 
-/// 记录本帧动作（一帧一条）。
-pub fn push_action(ctx: &egui::Context, action: VelocityPanelAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<VelocityPanelAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录 / 取走本帧动作（一帧一条）。
+crate::action_slot::define_action_channel!(VelocityPanelAction, ACTION_ID, overwrite);

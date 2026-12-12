@@ -1,14 +1,14 @@
 //! 批量编辑对话框的无头交互测试：按钮动作 + 输入回传。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use lumino_ui_egui::batch_edit::BatchEditAction;
-use lumino_ui_egui::chrome::{
-    self, BatchEditFieldModel, BatchEditModel, BatchEditRowModel, ChromeModel, DialogModel,
-};
+use lumino_ui_egui::chrome::{BatchEditFieldModel, BatchEditModel, BatchEditRowModel, DialogModel};
 
 fn model() -> BatchEditModel {
     BatchEditModel {
@@ -56,21 +56,16 @@ fn model() -> BatchEditModel {
 fn make_harness(model: BatchEditModel) -> (Harness<'static>, Rc<RefCell<Vec<BatchEditAction>>>) {
     let actions = Rc::new(RefCell::new(Vec::new()));
     let actions_w = actions.clone();
-    let mut icons = lumino_ui_egui::icons::IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(460.0, 660.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::BatchEdit(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
+    let harness = common::dialog_harness(
+        [460.0, 660.0],
+        model,
+        |model| DialogModel::BatchEdit(Box::new(model)),
+        move |ui| {
             if let Some(action) = lumino_ui_egui::batch_edit::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
-        });
-    harness.run();
+        },
+    );
     (harness, actions)
 }
 

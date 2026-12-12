@@ -1,14 +1,15 @@
 //! 找回删除音轨对话框的无头测试：列表选择 / 恢复 / 永久删除 / 关闭 / 空态。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use lumino_ui_egui::chrome::{
-    self, ChromeModel, DialogModel, RecoverTrackModel, RecoverTrackRowModel, RecoverTrackSelection,
+    DialogModel, RecoverTrackModel, RecoverTrackRowModel, RecoverTrackSelection,
 };
-use lumino_ui_egui::icons::IconCache;
 use lumino_ui_egui::recover_track::RecoverTrackAction;
 
 fn entry(filename: &str, deleted: &str, notes: u32, selected: bool) -> RecoverTrackRowModel {
@@ -51,21 +52,16 @@ fn make_harness(
 ) -> (Harness<'static>, Rc<RefCell<Vec<RecoverTrackAction>>>) {
     let actions = Rc::new(RefCell::new(Vec::new()));
     let actions_w = actions.clone();
-    let mut icons = IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(820.0, 640.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::RecoverTrack(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
+    let harness = common::dialog_harness(
+        [820.0, 640.0],
+        model,
+        |model| DialogModel::RecoverTrack(Box::new(model)),
+        move |ui| {
             if let Some(action) = lumino_ui_egui::recover_track::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
-        });
-    harness.run();
+        },
+    );
     (harness, actions)
 }
 

@@ -8,7 +8,6 @@ use egui::{Align, Layout};
 
 use egui_extras::{Size, StripBuilder};
 
-use crate::action_slot;
 use crate::chrome::{ChromeState, TitlebarModel, menu as menu_panel};
 use crate::icons::{Icon, IconCache};
 use crate::layout;
@@ -34,15 +33,8 @@ const ACTION_ID: &str = "lumino.titlebar.action";
 /// logo 交互区 id：双击命中用，band 测试也据此取矩形。
 const LOGO_ID: &str = "lumino.titlebar.logo";
 
-/// 记录本帧标题栏动作（一帧一条）。
-pub fn push_titlebar_action(ctx: &egui::Context, action: TitlebarAction) {
-    action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧标题栏动作。
-pub fn take_titlebar_action(ctx: &egui::Context) -> Option<TitlebarAction> {
-    action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 标题栏动作通道：先到先得（一帧一条），ID 派生沿用原有 ACTION_ID。
+crate::action_slot::define_action_channel!(TitlebarAction, ACTION_ID);
 
 /// logo 区宽度（生产 `logo::view` 固定 48）。
 const LOGO_W: f32 = 48.0;
@@ -115,10 +107,10 @@ pub fn show_model(ui: &mut egui::Ui, model: &TitlebarModel, icons: &mut IconCach
                     egui::Sense::click_and_drag(),
                 );
                 if response.drag_started() {
-                    push_titlebar_action(ui.ctx(), TitlebarAction::Drag);
+                    push_action(ui.ctx(), TitlebarAction::Drag);
                 }
                 if response.double_clicked() {
-                    push_titlebar_action(ui.ctx(), TitlebarAction::ToggleMaximize);
+                    push_action(ui.ctx(), TitlebarAction::ToggleMaximize);
                 }
                 ui.allocate_space(ui.available_size());
             });
@@ -138,7 +130,7 @@ fn menu(ui: &mut egui::Ui, model: &TitlebarModel, widths: &[f32], icons: &mut Ic
         // 保存中挂起由生产侧关闭链路负责。单击无动作，不干扰菜单与拖动区。
         let logo = ui.interact(logo.rect, egui::Id::unique(LOGO_ID), egui::Sense::click());
         if logo.double_clicked() {
-            push_titlebar_action(ui.ctx(), TitlebarAction::Close);
+            push_action(ui.ctx(), TitlebarAction::Close);
         }
         ui.add_space(15.0);
         // 标签支持点击/悬停；矩形写回 egui 内存，供下拉面板定位。
@@ -154,13 +146,13 @@ fn traffic(ui: &mut egui::Ui, icons: &mut IconCache) {
         let max = widgets::traffic_button(ui, icons, Icon::WindowMax, false);
         let min = widgets::traffic_button(ui, icons, Icon::WindowMin, false);
         if close.clicked() {
-            push_titlebar_action(ui.ctx(), TitlebarAction::Close);
+            push_action(ui.ctx(), TitlebarAction::Close);
         }
         if max.clicked() {
-            push_titlebar_action(ui.ctx(), TitlebarAction::ToggleMaximize);
+            push_action(ui.ctx(), TitlebarAction::ToggleMaximize);
         }
         if min.clicked() {
-            push_titlebar_action(ui.ctx(), TitlebarAction::Minimize);
+            push_action(ui.ctx(), TitlebarAction::Minimize);
         }
     });
 }

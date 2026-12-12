@@ -10,10 +10,25 @@ use lumino_cpu_onion::color::{
 
 #[test]
 fn style_constants_match_production_sources() {
-    let onion = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../gfx/src/shaders/onion_note.wgsl"
-    ));
+    // 声明与轨道裁决已抽到 common 前导，必须拼装后断言（与实际编译内容一致）。
+    let onion = concat!(
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../gfx/src/shaders/common/note_contract.wgsl"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../gfx/src/shaders/common/view_state_gate.wgsl"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../gfx/src/shaders/common/onion_note_common.wgsl"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../gfx/src/shaders/onion_note.wgsl"
+        )),
+    );
     // 主轨蓝、边框因子、每侧 2px 的着色器算法、音符不透明输出。
     assert!(onion.contains("const MAIN_TRACK_COLOR: vec3<f32> = vec3<f32>(0.2, 0.55, 1.0);"));
     assert!(onion.contains("const BORDER_DARKEN_FACTOR: f32 = 0.4;"));
