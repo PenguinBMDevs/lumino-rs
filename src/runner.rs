@@ -28,3 +28,6 @@ mod window_manager;
 pub use inner::Runner;
 pub(crate) use inner::{CollaborationStatus, RunnerInner};
 pub use user_event::UserEvent;
+
+#[cfg(test)]
+mod tests;

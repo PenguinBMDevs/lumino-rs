@@ -306,7 +306,30 @@ git diff --check
 
 ---
 
-## 12. 变更记录
+## 12. 集成测试补充（2026-12-12）
+
+`RunnerInner` 需要真实窗口，不能无头构造；这里以「状态对象 + 真实调用顺序」补
+跨模块流程测试，覆盖 M4 收拢后最容易回归的交互。
+
+- 新增 `src/runner/tests.rs` + `src/runner/tests/app_flow.rs`（4 个流程用例）：
+  - 启动提示 → 恢复询问 → 关窗 → 正常退出：文件保留链；
+  - 恢复候选被加载流程消费后，退出保留条件归零；
+  - 保存门（本地 / 云）与 `autosave_due` 共享真值，任一进行中拒绝排程；
+  - 关闭确认的保存 / 放弃 / 取消三条路径。
+- `src/runner/inner/persist/tests.rs` 新增 6 个设置保存 diff 用例：
+  - 面板与配置一致时 `config_diff` 必须为 `None`（防每帧误判写盘）；
+  - 合成器后端切换、语言偏好变化必须进入 diff；
+  - LGS 响度阈值只在 LGS 会话下生效；
+  - WinMM 输出设备只在 System 后端下生效；
+  - 洋葱皮后端差异受落盘守卫控制。
+- 验证：
+  - `cargo fmt --all -- --check`：通过；
+  - `cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_lines`：**0 warning**；
+  - `cargo nextest run -p lumino-rs --no-fail-fast`：**356 passed / 4 skipped**。
+
+---
+
+## 13. 变更记录
 
 | 日期 | 内容 |
 |---|---|
@@ -317,3 +340,4 @@ git diff --check
 | 2026-12-12 | M4d ✅ 完成：`StartupState` + `UiTaskState` 收拢 + 6 单测；字段 23 → 19（人工口径） |
 | 2026-12-12 | M4e ✅ 完成：`SaveGateState` + `GpuCheckRuntime` 收拢 + 6 单测；字段 19 → 16（人工口径） |
 | 2026-12-12 | M4f ✅ 完成：78 个私有 helper 外移 + i18n 补登；方法 272 → 194 |
+| 2026-12-12 | 集成测试补充：4 个跨模块流程 + 6 个设置 diff 用例 |
