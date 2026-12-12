@@ -100,10 +100,10 @@ impl NoteRenderer {
     const ONION_SHADER: &'static str = include_str!("shaders/onion_note.wgsl");
     /// 洋葱皮纵向顶点着色器代码（转置版，主轨蓝/静音裁剪完移植）
     const ONION_SHADER_VERTICAL: &'static str = include_str!("shaders/onion_note_vertical.wgsl");
-    /// 计算着色器代码 (WGSL)
-    const CULL_SHADER: &'static str = include_str!("shaders/cull.wgsl");
-    /// 纵向卷帘裁剪着色器代码（转置版）
-    const CULL_SHADER_VERTICAL: &'static str = include_str!("shaders/cull_vertical.wgsl");
+    /// 计算着色器代码 (WGSL)：共享前导 + 横向变体入口，见 `crate::shader::CULL_SHADER_WGSL`。
+    const CULL_SHADER: &'static str = crate::shader::CULL_SHADER_WGSL;
+    /// 纵向卷帘裁剪着色器代码（转置版）：共享前导 + 纵向变体入口。
+    const CULL_SHADER_VERTICAL: &'static str = crate::shader::CULL_SHADER_VERTICAL_WGSL;
 
     /// 获取上次上传的实例数量（用于诊断）
     pub fn last_upload_count(&self) -> u32 {

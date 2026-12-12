@@ -197,12 +197,10 @@ fn test_cull_path_drops_onion_when_disabled() {
 /// 用源码断言钉死，防止后续重构把 binding 5 或判据悄悄删掉。
 #[test]
 fn test_cull_shaders_carry_track_gate() {
+    // 闸门声明已抽到共享前导，必须校验拼装后的完整源码（与实际编译内容一致）。
     const CULLS: [(&str, &str); 2] = [
-        ("cull", include_str!("../../../shaders/cull.wgsl")),
-        (
-            "cull_vertical",
-            include_str!("../../../shaders/cull_vertical.wgsl"),
-        ),
+        ("cull", crate::shader::CULL_SHADER_WGSL),
+        ("cull_vertical", crate::shader::CULL_SHADER_VERTICAL_WGSL),
     ];
     for (label, source) in CULLS {
         for needle in [

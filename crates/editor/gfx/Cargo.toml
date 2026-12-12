@@ -35,6 +35,8 @@ lumino-note-core = { workspace = true }
 lumino-midi-loader = { workspace = true }
 lumino-waterfall = { workspace = true }
 lumino-diagnostics = { workspace = true }
+# CPU 洋葱皮脏区矩形与 GPU 上传共用同一个像素矩形类型（无循环：cpu-onion 不依赖 gfx）。
+lumino-cpu-onion = { workspace = true }
 # 性能剖析（optional，由 `tracy` feature 开启）
 tracy-client = { workspace = true, optional = true }
 
@@ -42,7 +44,6 @@ tracy-client = { workspace = true, optional = true }
 naga = { workspace = true }
 png = { workspace = true }
 # GPU/CPU 洋葱皮像素一致性对比（tests/cpu_gpu_parity）：CPU 侧渲染器与
-# 文档/调色板事实源只在测试期引入，生产依赖图不变（无循环：cpu-onion 不依赖 gfx）。
-lumino-cpu-onion = { workspace = true }
+# 文档/调色板事实源只在测试期引入（无循环：cpu-onion 不依赖 gfx）。
 lumino-midi-model = { workspace = true }
 lumino-extras = { workspace = true }

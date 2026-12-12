@@ -18,3 +18,14 @@ pub fn create_shader_module(
         source: wgpu::ShaderSource::Wgsl(source.into()),
     })
 }
+
+/// 横向音符裁剪 compute 着色器：共享前导 + 变体入口。
+pub(crate) const CULL_SHADER_WGSL: &str = concat!(
+    include_str!("shaders/common/note_cull_common.wgsl"),
+    include_str!("shaders/cull.wgsl"),
+);
+/// 纵向音符裁剪 compute 着色器：共享前导 + 变体入口。
+pub(crate) const CULL_SHADER_VERTICAL_WGSL: &str = concat!(
+    include_str!("shaders/common/note_cull_common.wgsl"),
+    include_str!("shaders/cull_vertical.wgsl"),
+);

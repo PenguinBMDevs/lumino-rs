@@ -34,11 +34,9 @@ fn test_cc_bar_shader_valid() {
 
 #[test]
 fn test_cull_shader_valid() {
-    validate_wgsl(include_str!("../../shaders/cull.wgsl"), "cull");
-    validate_wgsl(
-        include_str!("../../shaders/cull_vertical.wgsl"),
-        "cull_vertical",
-    );
+    // 变体入口单独解析会因缺少公共声明失败，必须校验编译期拼装后的完整源码。
+    validate_wgsl(crate::shader::CULL_SHADER_WGSL, "cull");
+    validate_wgsl(crate::shader::CULL_SHADER_VERTICAL_WGSL, "cull_vertical");
 }
 
 #[test]
@@ -114,7 +112,7 @@ fn test_video_export_renderers_use_no_depth_shaders() {
             include_str!("../../shaders/arrangement.wgsl"),
         ),
         ("cc_bar", include_str!("../../shaders/cc_bar.wgsl")),
-        ("cull", include_str!("../../shaders/cull.wgsl")),
+        ("cull", crate::shader::CULL_SHADER_WGSL),
         (
             "infinite_grid",
             include_str!("../../shaders/infinite_grid.wgsl"),
