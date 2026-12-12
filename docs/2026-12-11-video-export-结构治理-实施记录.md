@@ -156,6 +156,7 @@ src/                                     主 crate
 | `cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_lines` | 0 warning |
 | `cargo fmt --all -- --check` | exit 0 |
 | `cargo nextest run -p lumino-gfx -p lumino-ui -p lumino-ui-egui -p lumino-ui-runtime -p lumino-rs --no-fail-fast` | 2021 passed, 13 skipped |
+| `cargo nextest run -p lumino-rs --no-fail-fast`（补冒烟后） | 318 passed, 4 skipped |
 
 MidiConsole 专项 6 测试：preview PNG、BGRA 通道一致、ExportPipeline 逐字节 parity、
 CRT uniform 契约、Uniforms 64 字节、常量锁定。
@@ -174,8 +175,9 @@ CRT uniform 契约、Uniforms 64 字节、常量锁定。
    `mean_abs < 8`、`over64 < 5%`、亮像素比 `0.9..=1.1`；
    实测基线 `mean_abs=5.05` / `over64=2.64%` / `lit_ratio=1.000`
    （2026-12-12）。若将来要求严格等价，再统一图集分辨率/采样策略。
-3. **GUI 端到端导出**：结构改动由 gfx 逐字节 parity、StyleSpec 分类测试与全量
-   回归覆盖；尚未跑需要交互与 ffmpeg 的 GUI 端到端导出。
+3. **端到端导出**：已补无头 CPU 导出冒烟测试
+   `cpu_midi_console_export_writes_mp4`（真实导出任务 → ffmpeg → mp4，
+   5 帧完成、进度 1.0、文件非空）；GUI 交互与 GPU 风格导出仍为人工验收项。
 
 ## 六、改动索引
 
