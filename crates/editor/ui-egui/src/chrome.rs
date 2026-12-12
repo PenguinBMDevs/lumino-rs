@@ -83,10 +83,10 @@ pub use model::{
 pub use shell::egg::EggModel;
 pub(crate) use shell::floating::floating_panel;
 pub use shell::popup_titlebar::PopupTitlebarModel;
-pub use shell::titlebar::{TitlebarAction, take_titlebar_action};
+pub use shell::titlebar::TitlebarAction;
 pub use sidebar::{
     RenameBlur, SidebarMenuAction, SidebarPanelAction, SidebarRenameBlur, take_menu_action,
-    take_panel_action, take_rename_blur,
+    take_rename_blur,
 };
 pub use toolbar::{DashboardBlur, DashboardField, MetricBlur};
 pub use toolbar_popup::{ToolbarAction, ToolbarCommand};

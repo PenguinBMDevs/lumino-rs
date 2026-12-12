@@ -1,12 +1,13 @@
 //! 载入确认对话框的无头测试：内容 + 两个按钮。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use lumino_ui_egui::chrome::{self, ChromeModel, DialogModel, LoadConfirmModel};
-use lumino_ui_egui::icons::IconCache;
+use lumino_ui_egui::chrome::{DialogModel, LoadConfirmModel};
 use lumino_ui_egui::load_confirm::LoadConfirmAction;
 
 fn model() -> LoadConfirmModel {
@@ -26,21 +27,16 @@ fn make_harness(
 ) -> (Harness<'static>, Rc<RefCell<Vec<LoadConfirmAction>>>) {
     let actions = Rc::new(RefCell::new(Vec::new()));
     let actions_w = actions.clone();
-    let mut icons = IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(420.0, 260.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::LoadConfirm(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
+    let harness = common::dialog_harness(
+        [420.0, 260.0],
+        model,
+        |model| DialogModel::LoadConfirm(Box::new(model)),
+        move |ui| {
             if let Some(action) = lumino_ui_egui::load_confirm::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
-        });
-    harness.run();
+        },
+    );
     (harness, actions)
 }
 

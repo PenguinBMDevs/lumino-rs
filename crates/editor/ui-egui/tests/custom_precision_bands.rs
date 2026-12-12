@@ -1,14 +1,14 @@
 //! 自定义精度对话框的无头交互测试：输入回传 + 附点切换 + 按钮。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use lumino_core::DotType;
-use lumino_ui_egui::chrome::{
-    self, ChromeModel, CustomPrecisionModel, DialogModel, DotOptionModel,
-};
+use lumino_ui_egui::chrome::{CustomPrecisionModel, DialogModel, DotOptionModel};
 use lumino_ui_egui::custom_precision::CustomPrecisionAction;
 
 fn dots(selected: DotType) -> Vec<DotOptionModel> {
@@ -48,21 +48,16 @@ fn make_harness(
 ) -> (Harness<'static>, Rc<RefCell<Vec<CustomPrecisionAction>>>) {
     let actions = Rc::new(RefCell::new(Vec::new()));
     let actions_w = actions.clone();
-    let mut icons = lumino_ui_egui::icons::IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(500.0, 260.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::CustomPrecision(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
+    let harness = common::dialog_harness(
+        [500.0, 260.0],
+        model,
+        |model| DialogModel::CustomPrecision(Box::new(model)),
+        move |ui| {
             if let Some(action) = lumino_ui_egui::custom_precision::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
-        });
-    harness.run();
+        },
+    );
     (harness, actions)
 }
 

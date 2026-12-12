@@ -431,9 +431,54 @@ pub fn centered_icon(
     child.add(image);
 }
 
+/// 对话框公共骨架的前半段：准备皮肤、铺内容区底色并裁出内容区。
+///
+/// 从 `dialog_frame` 拆出，供「只要骨架、不要固定标题」的对话框复用；
+/// 严格保持原有调用顺序，返回收缩后的 `inner` 矩形。
+///
+/// # 参数
+/// * `ui` — 对话框客户端区域的 `Ui`。
+/// * `titlebar` — 是否让出顶部标题栏，原样传给 `layout::body_rect`。
+/// * `pad` — 整窗内边距，用于从 `body` 收缩出内容区。
+///
+/// # 返回值
+/// 内容区矩形 `inner`；当宽或高小于等于 0 时返回 `None`，
+/// 调用方应据此提前返回，不再绘制其余内容。
+pub fn dialog_body(ui: &mut egui::Ui, titlebar: bool, pad: f32) -> Option<Rect> {
+    crate::skin::prepare(ui);
+
+    let rect = ui.max_rect();
+    let body = crate::layout::body_rect(rect, titlebar);
+    ui.painter().rect_filled(body, 0, theme::base_bg());
+    let inner = body.shrink(pad);
+    if inner.width() <= 0.0 || inner.height() <= 0.0 {
+        return None;
+    }
+    Some(inner)
+}
+
+/// 按给定矩形创建统一布局的内容区子 `Ui`（`top_down(Align::Min)`）。
+///
+/// 从 `scroll_child` 拆出，供不需要滚动条的对话框复用；
+/// 只负责创建子 `Ui`，不配置滚动条与 `item_spacing`。
+///
+/// # 参数
+/// * `ui` — 父级 `Ui`。
+/// * `rect` — 子 `Ui` 的最大矩形。
+///
+/// # 返回值
+/// 拥有所有权的子 `Ui`，调用方按需以 `&mut` 形式传给各绘制函数。
+pub fn body_child(ui: &mut egui::Ui, rect: Rect) -> egui::Ui {
+    ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::top_down(Align::Min)),
+    )
+}
+
 /// 可滚动列表的公共子 `Ui` 脚手架。
 ///
-/// 统一创建 `top_down(Align::Min)` 布局的子 `Ui`，配置非浮动滚动条
+/// 子 `Ui` 由 [`body_child`] 统一创建，再配置非浮动滚动条
 /// （宽 8、内外边距均为 0），并把 `inactive / hovered / active` 三种状态
 /// 的前景色分别设为 `theme::selected_bg()` / `theme::hover_border()` /
 /// `theme::active_bg()`。返回拥有所有权的子 `Ui`，调用方按需以 `&mut`
@@ -446,11 +491,7 @@ pub fn centered_icon(
 /// # 返回值
 /// 配置完成的子 `Ui`；调用方继续使用其子级绘制列表内容。
 pub fn scroll_child(ui: &mut egui::Ui, rect: Rect) -> egui::Ui {
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::top_down(Align::Min)),
-    );
+    let mut child = body_child(ui, rect);
     {
         let scroll = &mut child.spacing_mut().scroll;
         scroll.bar_width = 8.0;
@@ -468,8 +509,9 @@ pub fn scroll_child(ui: &mut egui::Ui, rect: Rect) -> egui::Ui {
 /// 对话框通用外框脚手架：准备皮肤、绘制整窗底色、裁出内容区并绘制标题。
 ///
 /// 供使用 `crate::layout::body_rect` 让出标题栏的弹窗对话框复用，保证
-/// 底色、内边距、非法尺寸提前返回以及标题绘制逐像素一致。标题沿用各
-/// 对话框内 `label_block` 的画法：固定矩形 + 左对齐子 `Ui` + `truncate`。
+/// 底色、内边距、非法尺寸提前返回以及标题绘制逐像素一致。骨架由
+/// [`dialog_body`] 提供，标题沿用各对话框内 `label_block` 的画法：
+/// 固定矩形 + 左对齐子 `Ui` + `truncate`。
 ///
 /// # 参数
 /// * `ui` — 对话框客户端区域的 `Ui`。
@@ -488,15 +530,7 @@ pub fn dialog_frame(
     title_h: f32,
     title: &str,
 ) -> Option<Rect> {
-    crate::skin::prepare(ui);
-
-    let rect = ui.max_rect();
-    let body = crate::layout::body_rect(rect, titlebar);
-    ui.painter().rect_filled(body, 0, theme::base_bg());
-    let inner = body.shrink(pad);
-    if inner.width() <= 0.0 || inner.height() <= 0.0 {
-        return None;
-    }
+    let inner = dialog_body(ui, titlebar, pad)?;
 
     // 标题画法与对话框内的 label_block 完全一致，避免任何像素级偏差。
     let mut title_ui = ui.new_child(

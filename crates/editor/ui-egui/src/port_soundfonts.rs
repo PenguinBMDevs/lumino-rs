@@ -40,33 +40,11 @@ crate::action_slot::define_action_channel!(PortSoundfontsAction, ACTION_ID);
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &PortSoundfontsModel) {
-    crate::skin::prepare(ui);
-
-    let rect = ui.max_rect();
-    let body = crate::layout::body_rect(rect, model.titlebar);
-    ui.painter().rect_filled(body, 0, theme::base_bg());
-    let inner = body.shrink(PAD);
-    if inner.width() <= 0.0 || inner.height() <= 0.0 {
+    let Some(inner) = widgets::dialog_body(ui, model.titlebar, PAD) else {
         return;
-    }
-
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(inner)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
+    };
+    let mut child = widgets::scroll_child(ui, inner);
     child.spacing_mut().item_spacing.y = 4.0;
-    {
-        let scroll = &mut child.spacing_mut().scroll;
-        scroll.bar_width = 8.0;
-        scroll.bar_inner_margin = 0.0;
-        scroll.bar_outer_margin = 0.0;
-        scroll.floating = false;
-    }
-    let visuals = child.visuals_mut();
-    visuals.widgets.inactive.fg_stroke.color = theme::selected_bg();
-    visuals.widgets.hovered.fg_stroke.color = theme::hover_border();
-    visuals.widgets.active.fg_stroke.color = theme::active_bg();
 
     ScrollArea::vertical()
         .id_salt("lumino.port-soundfonts.scroll")

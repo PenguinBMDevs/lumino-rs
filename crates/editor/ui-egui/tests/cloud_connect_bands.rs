@@ -1,16 +1,17 @@
 //! 云存储连接面板的无头交互测试：表单回传 / 协议 / 连接 / 取消。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use lumino_ui_egui::chrome::{
-    self, ChromeModel, CloudConnectModel, CloudField, CloudFieldModel, CloudProtocol,
-    CloudProtocolOptionModel, DialogModel,
+    CloudConnectModel, CloudField, CloudFieldModel, CloudProtocol, CloudProtocolOptionModel,
+    DialogModel,
 };
 use lumino_ui_egui::cloud_connect::CloudConnectAction;
-use lumino_ui_egui::icons::IconCache;
 
 fn model() -> CloudConnectModel {
     CloudConnectModel {
@@ -79,21 +80,16 @@ fn make_harness(
 ) -> (Harness<'static>, Rc<RefCell<Vec<CloudConnectAction>>>) {
     let actions = Rc::new(RefCell::new(Vec::new()));
     let actions_w = actions.clone();
-    let mut icons = IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(480.0, 500.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::CloudConnect(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
+    let harness = common::dialog_harness(
+        [480.0, 500.0],
+        model,
+        |model| DialogModel::CloudConnect(Box::new(model)),
+        move |ui| {
             if let Some(action) = lumino_ui_egui::cloud_connect::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
-        });
-    harness.run();
+        },
+    );
     (harness, actions)
 }
 

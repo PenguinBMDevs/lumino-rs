@@ -67,15 +67,15 @@ fn handle_row_clicks(
 ) {
     // 兜底：即使命中判定把点击给了整行，落在 S 上时也只切独奏。
     if response.clicked() && click_in_solo {
-        panel_action::push_panel_action(ui.ctx(), SidebarPanelAction::TrackSoloToggled(track.id));
+        panel_action::push_action(ui.ctx(), SidebarPanelAction::TrackSoloToggled(track.id));
     }
     // 点 S 只切独奏，不同时改选中的音轨；行点击保持原语义。
     if response.clicked() && !click_in_solo {
-        panel_action::push_panel_action(ui.ctx(), SidebarPanelAction::SelectTrack(track.id));
+        panel_action::push_action(ui.ctx(), SidebarPanelAction::SelectTrack(track.id));
     }
     if response.secondary_clicked() {
         // 右键由 egui 接管（原同位行按钮已不存在）。
-        panel_action::push_panel_action(ui.ctx(), SidebarPanelAction::OpenTrackMenu(track.id));
+        panel_action::push_action(ui.ctx(), SidebarPanelAction::OpenTrackMenu(track.id));
     }
     // 行命中区由 egui 独占。
     // 例外：行内重命名时整行不占用，保证重命名输入框的指针操作不被拦掉。
@@ -199,7 +199,7 @@ fn paint_rename_editor(
             .desired_width(input_rect.width()),
     );
     if response.changed() {
-        panel_action::push_panel_action(
+        panel_action::push_action(
             ui.ctx(),
             SidebarPanelAction::RenameChanged {
                 track_id: track.id,
@@ -295,7 +295,7 @@ fn paint_solo(
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     if solo.clicked() {
-        panel_action::push_panel_action(ui.ctx(), SidebarPanelAction::TrackSoloToggled(track.id));
+        panel_action::push_action(ui.ctx(), SidebarPanelAction::TrackSoloToggled(track.id));
     }
 }
 

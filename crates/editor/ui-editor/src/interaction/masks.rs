@@ -17,6 +17,9 @@ use crate::Editor;
 mod apply;
 mod params;
 
+#[cfg(test)]
+mod test_fixtures;
+
 pub use params::MaskEditTarget;
 
 impl Editor {

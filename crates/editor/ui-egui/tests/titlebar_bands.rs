@@ -58,7 +58,7 @@ fn harness_with_step_dt(
         .with_accessibility_check(false)
         .build_ui(move |ui| {
             chrome::show_bands(ui, &model, &mut icons);
-            if let Some(action) = chrome::take_titlebar_action(ui.ctx()) {
+            if let Some(action) = chrome::titlebar::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
         });

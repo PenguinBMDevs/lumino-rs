@@ -59,7 +59,7 @@ fn strict_validate(bytes: &[u8]) -> Result<(), String> {
 }
 
 #[test]
-#[ignore = "需要本地测试资源 test-file/test_unzip_midi/Erosoul.mid（该文件不在仓库内，仅本地可用；本地用 `cargo test -- --ignored` 运行）"]
+#[ignore = "需要本地测试资源 test-file/test_unzip_midi/Erosoul.mid（该文件不在仓库内，仅本地可用；本地用 `cargo nextest run -p lumino-export --test midi_export_roundtrip --run-ignored only` 运行）"]
 fn test_midi_export_roundtrip_strict() {
     let path = test_midi_path();
     assert!(path.exists(), "测试资源 MIDI 缺失: {:?}", path);

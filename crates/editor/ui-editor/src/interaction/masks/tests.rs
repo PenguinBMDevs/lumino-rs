@@ -1,45 +1,10 @@
 //! Mask 编辑器接线测试
 
-use lumino_core::shape::{MaskParams, ShapeGeometry, ShapeKind, ShapeModel, ShapeOp};
+use lumino_core::shape::{MaskParams, ShapeOp};
 use lumino_editor_state::ShapeNote;
 
 use super::*;
-use crate::tests::test_helpers::seed_notes;
-
-fn test_editor() -> Editor {
-    let mut editor = Editor::new();
-    seed_notes(&mut editor, 3, 1, &[]);
-    editor
-}
-
-fn mask_model() -> ShapeModel {
-    let mut geometry =
-        ShapeGeometry::from_points([(0.0, 60.0), (480.0, 60.0), (480.0, 64.0), (0.0, 64.0)]);
-    geometry.closed = true;
-    let mut model = ShapeModel::new(0, 1, ShapeKind::Custom, 0.25);
-    model.geometry = geometry;
-    model.push_op(ShapeOp::Mask(MaskParams {
-        size_keys: 0.0,
-        own: false,
-        ..MaskParams::default()
-    }));
-    model
-}
-
-fn subject_model() -> ShapeModel {
-    ShapeModel::new(0, 1, ShapeKind::Line, 0.25)
-}
-
-fn note(track: usize) -> ShapeNote {
-    ShapeNote {
-        track,
-        tick: 0.0,
-        key: 61,
-        length: 480.0,
-        velocity: 100,
-        channel: 0,
-    }
-}
+use crate::interaction::masks::test_fixtures::{mask_model, note, subject_model, test_editor};
 
 fn pending_rect(editor: &mut Editor, tick0: f32, tick1: f32, key: u16, mask: Option<MaskParams>) {
     editor

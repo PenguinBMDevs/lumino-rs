@@ -28,21 +28,10 @@ crate::action_slot::define_action_channel!(PortSoundfontsUnsupportedAction, ACTI
 
 /// 渲染整个提示窗（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &PortSoundfontsUnsupportedModel) {
-    crate::skin::prepare(ui);
-
-    let rect = ui.max_rect();
-    let body = crate::layout::body_rect(rect, model.titlebar);
-    ui.painter().rect_filled(body, 0, theme::base_bg());
-    let inner = body.shrink(PAD);
-    if inner.width() <= 0.0 || inner.height() <= 0.0 {
+    let Some(inner) = widgets::dialog_body(ui, model.titlebar, PAD) else {
         return;
-    }
-
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(inner)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
+    };
+    let mut child = widgets::body_child(ui, inner);
     child.spacing_mut().item_spacing.y = 8.0;
 
     child.add(egui::Label::new(

@@ -81,15 +81,8 @@ pub enum SidebarPanelAction {
 /// 动作通道 ID。
 const ACTION_ID: &str = "lumino.sidebar-panel.action";
 
-/// 记录本帧动作（一帧只保留第一个，避免「点行 + 点添加」互相覆盖）。
-pub fn push_panel_action(ctx: &egui::Context, action: SidebarPanelAction) {
-    Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_panel_action(ctx: &egui::Context) -> Option<SidebarPanelAction> {
-    Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 面板动作通道：先到先得（一帧只保留第一个，避免「点行 + 点添加」互相覆盖）。
+crate::action_slot::define_action_channel!(SidebarPanelAction, ACTION_ID);
 
 /// 重命名输入框失焦的结局。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

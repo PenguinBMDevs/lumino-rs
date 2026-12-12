@@ -1,10 +1,9 @@
 //! 音频导出进度对话框的无头测试：只读内容 + 进度条比例。
 
+mod common;
+
 use egui_kittest::Harness;
-use lumino_ui_egui::chrome::{
-    self, ChromeModel, DialogModel, ExportMessageKind, ExportProgressModel,
-};
-use lumino_ui_egui::icons::IconCache;
+use lumino_ui_egui::chrome::{DialogModel, ExportMessageKind, ExportProgressModel};
 
 fn model(kind: ExportMessageKind, progress: f32) -> ExportProgressModel {
     ExportProgressModel {
@@ -22,19 +21,12 @@ fn model(kind: ExportMessageKind, progress: f32) -> ExportProgressModel {
 }
 
 fn make_harness(model: ExportProgressModel) -> Harness<'static> {
-    let mut icons = IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(420.0, 200.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::ExportProgress(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
-        });
-    harness.run();
-    harness
+    common::dialog_harness(
+        [420.0, 200.0],
+        model,
+        |model| DialogModel::ExportProgress(Box::new(model)),
+        |_| {},
+    )
 }
 
 /// 标题、状态行与百分比都进入可访问树；越界进度夹紧到 100%。

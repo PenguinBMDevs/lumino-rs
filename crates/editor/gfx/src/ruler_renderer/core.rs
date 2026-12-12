@@ -154,7 +154,7 @@ impl RulerRenderer {
         // 创建渲染管线
         let pipeline = RenderPipelineBuilder::new(device, "ruler_pipeline", &shader)
             .bind_group(&bind_group_layout)
-            .vertex_buffer(Self::instance_buffer_layout())
+            .vertex_buffer(crate::pipeline::quad_instance_layout::<RulerTickInstance>())
             .triangle_strip()
             .alpha_blended_target(format)
             .depth_stencil(crate::constants::rendering::depth_stencil_state_for(
@@ -206,46 +206,6 @@ impl RulerRenderer {
             cache_ticks_per_measure: 0,
             cache_ticks_per_beat: 0,
             cache_time_signatures: vec![(0, 4, 4)],
-        }
-    }
-
-    /// 实例缓冲区布局
-    fn instance_buffer_layout() -> wgpu::VertexBufferLayout<'static> {
-        wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<RulerTickInstance>() as wgpu::BufferAddress,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &[
-                // position
-                wgpu::VertexAttribute {
-                    offset: 0,
-                    shader_location: 0,
-                    format: wgpu::VertexFormat::Float32x2,
-                },
-                // size
-                wgpu::VertexAttribute {
-                    offset: 8,
-                    shader_location: 1,
-                    format: wgpu::VertexFormat::Float32x2,
-                },
-                // color
-                wgpu::VertexAttribute {
-                    offset: 16,
-                    shader_location: 2,
-                    format: wgpu::VertexFormat::Float32x4,
-                },
-                // tick_type
-                wgpu::VertexAttribute {
-                    offset: 32,
-                    shader_location: 3,
-                    format: wgpu::VertexFormat::Float32,
-                },
-                // tick_value
-                wgpu::VertexAttribute {
-                    offset: 36,
-                    shader_location: 4,
-                    format: wgpu::VertexFormat::Float32,
-                },
-            ],
         }
     }
 }

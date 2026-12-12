@@ -3,14 +3,14 @@
 //! 按真实栅格（560 宽）渲染，验证端口行可见、选择/清除回传正确端口、
 //! 底部按钮回传确认/取消。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use lumino_ui_egui::chrome::{
-    self, ChromeModel, DialogModel, PortSoundfontsModel, PortSoundfontsRowModel,
-};
+use lumino_ui_egui::chrome::{DialogModel, PortSoundfontsModel, PortSoundfontsRowModel};
 use lumino_ui_egui::port_soundfonts::PortSoundfontsAction;
 
 fn model() -> PortSoundfontsModel {
@@ -48,21 +48,16 @@ fn make_harness(
 ) -> (Harness<'static>, Rc<RefCell<Vec<PortSoundfontsAction>>>) {
     let actions = Rc::new(RefCell::new(Vec::new()));
     let actions_w = actions.clone();
-    let mut icons = lumino_ui_egui::icons::IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(560.0, 520.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::PortSoundfonts(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
+    let harness = common::dialog_harness(
+        [560.0, 520.0],
+        model,
+        |model| DialogModel::PortSoundfonts(Box::new(model)),
+        move |ui| {
             if let Some(action) = lumino_ui_egui::port_soundfonts::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
-        });
-    harness.run();
+        },
+    );
     (harness, actions)
 }
 

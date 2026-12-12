@@ -3,14 +3,14 @@
 //! 窗口按真实栅格（450 宽）渲染，但测试高度放大到 1000，保证整张表单
 //! （生产里需要滚动）全部实例化，便于按可访问性节点定位。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use lumino_ui_egui::chrome::{
-    self, ChromeModel, DialogModel, ProjectNoteCountModel, ProjectSettingsModel,
-};
+use lumino_ui_egui::chrome::{DialogModel, ProjectNoteCountModel, ProjectSettingsModel};
 use lumino_ui_egui::project_settings::ProjectSettingsAction;
 
 fn model() -> ProjectSettingsModel {
@@ -55,21 +55,16 @@ fn make_harness(
 ) -> (Harness<'static>, Rc<RefCell<Vec<ProjectSettingsAction>>>) {
     let actions = Rc::new(RefCell::new(Vec::new()));
     let actions_w = actions.clone();
-    let mut icons = lumino_ui_egui::icons::IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(450.0, 1000.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::ProjectSettings(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
+    let harness = common::dialog_harness(
+        [450.0, 1000.0],
+        model,
+        |model| DialogModel::ProjectSettings(Box::new(model)),
+        move |ui| {
             if let Some(action) = lumino_ui_egui::project_settings::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
-        });
-    harness.run();
+        },
+    );
     (harness, actions)
 }
 

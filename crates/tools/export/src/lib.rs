@@ -26,6 +26,11 @@ pub mod project;
 pub mod video;
 pub mod waterfall_export;
 
+// ── 测试辅助 ──
+
+#[cfg(test)]
+mod test_support;
+
 // ── 音频渲染 ──
 
 /// 音频编码器类型

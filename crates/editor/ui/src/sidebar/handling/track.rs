@@ -149,29 +149,7 @@ impl Sidebar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sidebar::core::Track;
-
-    /// 构造仅含指定 id 音轨的 Sidebar（id=0 为 conductor）
-    fn sidebar_with_ids(ids: &[usize]) -> Sidebar {
-        let mut s = Sidebar::new();
-        s.tracks = ids
-            .iter()
-            .map(|id| Track {
-                id: *id,
-                name: format!("Track{}", id),
-                port: 0,
-                channel: 0,
-                display_label: "A01".to_string(),
-                is_conductor: *id == 0,
-                can_delete: *id != 0,
-                is_muted: false,
-                is_soloed: false,
-                color: None,
-            })
-            .collect();
-        s.next_track_id = ids.iter().copied().max().unwrap_or(0) + 1;
-        s
-    }
+    use crate::sidebar::test_support::sidebar_with_ids;
 
     fn ids(s: &Sidebar) -> Vec<usize> {
         s.tracks.iter().map(|t| t.id).collect()

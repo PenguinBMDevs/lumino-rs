@@ -1,5 +1,7 @@
 //! 内存监控对话框的无头测试：只读内容 + 关闭动作。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -50,21 +52,16 @@ fn make_harness(
 ) -> (Harness<'static>, Rc<RefCell<Vec<MemoryMonitorAction>>>) {
     let actions = Rc::new(RefCell::new(Vec::new()));
     let actions_w = actions.clone();
-    let mut icons = IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(520.0, 460.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::MemoryMonitor(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
+    let harness = common::dialog_harness(
+        [520.0, 460.0],
+        model,
+        |model| DialogModel::MemoryMonitor(Box::new(model)),
+        move |ui| {
             if let Some(action) = lumino_ui_egui::memory_monitor::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
-        });
-    harness.run();
+        },
+    );
     (harness, actions)
 }
 
