@@ -1,11 +1,11 @@
 name: HF Cache Refresh
 
 # 缓存写入收敛：日常 CI 只 restore，不再 save；本 workflow 每 3 天全量冷构建
-# ci.yml 使用的三套缓存（lint / test / canary）后推送到 HF，成为新的固定基线。
+# ci.yml 的 lint / test 各六平台缓存与 canary 缓存后推送到 HF，成为新的固定基线。
 # 这样构建与缓存更新不同时发生，避免多个 run 互相覆盖/把半成品推成缓存。
 #
-# 目前只覆盖 ci.yml 的三套；build-all / fast-check / fast-release 仍各自刷新，
-# 它们触发频率低，暂不迁移。
+# 目前只覆盖 ci.yml 的 lint / test 矩阵；build-all / fast-check / fast-release
+# 仍各自刷新，它们触发频率低，暂不迁移。
 on:
   schedule:
     # 03:00 UTC，每 3 天。*/3 在月末会与月初相邻，属于近似 3 天。
@@ -32,12 +32,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # 与 ci.yml lint job 的同名矩阵保持一致；缓存包名由 matrix.os 派生。
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+          - macos-26-intel
+          - ubuntu-26.04-arm
+          - windows-11-arm
     steps:
       - uses: actions/checkout@v7.0.1
 
       - name: Install system dependencies (Ubuntu)
-        if: matrix.os == 'ubuntu-latest'
+        if: startsWith(matrix.os, 'ubuntu')
         run: |
           sudo apt-get update
           # 与 ci.yml lint job 保持一致：Vulkan 软件实现 + wgpu/音频/字体依赖。
@@ -82,12 +89,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # 与 ci.yml test job 的同名矩阵保持一致；缓存包名由 matrix.os 派生。
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+          - macos-26-intel
+          - ubuntu-26.04-arm
+          - windows-11-arm
     steps:
       - uses: actions/checkout@v7.0.1
 
       - name: Install system dependencies (Ubuntu)
-        if: matrix.os == 'ubuntu-latest'
+        if: startsWith(matrix.os, 'ubuntu')
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -105,10 +119,16 @@ jobs:
       - name: Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      # 统一 runner：测试二进制由 nextest 构建，与 ci.yml 的 test job 同指纹。
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+
       # 全量刷新：不 restore。--no-run 只构建测试二进制，不执行测试，
-      # 产物与 ci.yml 的 cargo test 指纹一致，足够暖缓存。
+      # 产物与 ci.yml 的 cargo nextest 指纹一致，足够暖缓存。
       - name: Build test artifacts
-        run: cargo test --workspace --no-run
+        run: cargo nextest run --workspace --no-run
         env:
           MIMALLOC_SYS_USE_STATIC_CRT: 1
           LUMINO_MEMORY_SOFT_LIMIT_MB: 65536
