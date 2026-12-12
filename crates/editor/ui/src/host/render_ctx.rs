@@ -206,13 +206,13 @@ impl RenderViewKey {
             skip_scene_render: params.skip_scene_render,
             velocity_panel_rect: params.velocity_panel_rect,
             theme_colors: [
-                color_bits(params.color_bg),
-                color_bits(params.color_bg_black_key),
-                color_bits(params.color_bar),
-                color_bits(params.color_beat),
-                color_bits(params.color_half_beat),
-                color_bits(params.color_grid),
-                color_bits(params.color_key_line),
+                color_bits(params.colors.bg),
+                color_bits(params.colors.bg_black_key),
+                color_bits(params.colors.bar_line),
+                color_bits(params.colors.beat_line),
+                color_bits(params.colors.half_beat_line),
+                color_bits(params.colors.grid_line),
+                color_bits(params.colors.key_line),
             ],
         }
     }
@@ -304,10 +304,10 @@ mod tests {
         let base = RenderParams::default();
 
         let mut new_bg = base.clone();
-        new_bg.color_bg = [
-            base.color_bg[0] + 0.01,
-            base.color_bg[1],
-            base.color_bg[2],
+        new_bg.colors.bg = [
+            base.colors.bg[0] + 0.01,
+            base.colors.bg[1],
+            base.colors.bg[2],
             1.0,
         ];
         assert_ne!(
@@ -317,7 +317,7 @@ mod tests {
         );
 
         let mut new_grid = base.clone();
-        new_grid.color_grid = [0.2, 0.2, 0.2, 0.2];
+        new_grid.colors.grid_line = [0.2, 0.2, 0.2, 0.2];
         assert_ne!(
             RenderViewKey::from_params(&base),
             RenderViewKey::from_params(&new_grid),
@@ -326,7 +326,12 @@ mod tests {
 
         // alpha 参与比较：只有透明度不同也是不同的绘制输入。
         let mut new_alpha = base.clone();
-        new_alpha.color_bar = [base.color_bar[0], base.color_bar[1], base.color_bar[2], 0.5];
+        new_alpha.colors.bar_line = [
+            base.colors.bar_line[0],
+            base.colors.bar_line[1],
+            base.colors.bar_line[2],
+            0.5,
+        ];
         assert_ne!(
             RenderViewKey::from_params(&base),
             RenderViewKey::from_params(&new_alpha),

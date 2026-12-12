@@ -4,7 +4,7 @@ use crate::RenderParams;
 use crate::host::Host;
 use crate::host::render::data::{GridColors, RenderData};
 use lumino_core::storage::config::OnionSkinBackend;
-use lumino_gfx::{ArrangementParams, ArrangementUniform};
+use lumino_gfx::{ArrangementParams, ArrangementUniform, RenderColors};
 
 /// VS cull 直绘的可见占比阈值（PREF-005）。
 ///
@@ -116,14 +116,16 @@ impl Host {
             ruler_height: view.ruler_height,
             canvas_offset: (view.canvas_offset.0, view.canvas_offset.1),
             canvas_size: (view.canvas_size.0, view.canvas_size.1),
-            background_color: [base.bg_r, base.bg_g, base.bg_b, base.bg_a],
-            color_bg: base.colors.bg,
-            color_bg_black_key: base.colors.black_key,
-            color_bar: base.colors.bar_line,
-            color_beat: base.colors.beat_line,
-            color_half_beat: base.colors.half_beat_line,
-            color_grid: base.colors.grid_line,
-            color_key_line: base.colors.key_line,
+            colors: RenderColors {
+                background: [base.bg_r, base.bg_g, base.bg_b, base.bg_a],
+                bg: base.colors.bg,
+                bg_black_key: base.colors.black_key,
+                bar_line: base.colors.bar_line,
+                beat_line: base.colors.beat_line,
+                half_beat_line: base.colors.half_beat_line,
+                grid_line: base.colors.grid_line,
+                key_line: base.colors.key_line,
+            },
             ppq: ppq_f32,
             max_key_index: base.max_key_index,
             ruler_instances: data.ruler_instances,

@@ -1,9 +1,11 @@
 use crate::{CcBarInstance, NoteInstance, RulerTickInstance};
 
 mod arrangement;
+mod colors;
 mod export;
 
 pub use arrangement::ArrangementParams;
+pub use colors::RenderColors;
 pub use export::{VideoExportParams, VideoExportStyle};
 
 /// 渲染参数 - 从 UI 线程传递到 WGPU 线程
@@ -23,22 +25,8 @@ pub struct RenderParams {
     pub keyboard_width: f32,
     /// 标尺高度
     pub ruler_height: f32,
-    /// 背景颜色
-    pub background_color: [f64; 4],
-    /// 网格相关颜色 (用于 Shader)
-    pub color_bg: [f32; 4],
-    /// 黑键区域背景色 (RGBA)
-    pub color_bg_black_key: [f32; 4],
-    /// 小节线颜色 (RGBA)
-    pub color_bar: [f32; 4],
-    /// 拍子线颜色 (RGBA)
-    pub color_beat: [f32; 4],
-    /// 半拍线颜色 (RGBA)
-    pub color_half_beat: [f32; 4],
-    /// 细分网格线颜色 (RGBA)
-    pub color_grid: [f32; 4],
-    /// 琴键分隔线颜色 (RGBA)
-    pub color_key_line: [f32; 4],
+    /// 网格 / 卷帘 / 标尺颜色集合
+    pub colors: RenderColors,
     /// 音符实例
     pub note_instances: Vec<NoteInstance>,
     /// 标尺刻度实例
@@ -167,14 +155,7 @@ impl Default for RenderParams {
             zoom: (0.1, 20.0),
             keyboard_width: 60.0,
             ruler_height: 30.0,
-            background_color: [0.1, 0.1, 0.1, 1.0],
-            color_bg: [0.1, 0.1, 0.1, 1.0],
-            color_bg_black_key: [0.07, 0.07, 0.07, 1.0],
-            color_bar: [0.3, 0.3, 0.3, 1.0],
-            color_beat: [0.2, 0.2, 0.2, 1.0],
-            color_half_beat: [0.15, 0.15, 0.15, 1.0],
-            color_grid: [0.15, 0.15, 0.15, 1.0],
-            color_key_line: [0.4, 0.4, 0.4, 1.0],
+            colors: RenderColors::default(),
             note_instances: Vec::new(),
             ruler_instances: Vec::new(),
             ticks_per_measure: 7680,

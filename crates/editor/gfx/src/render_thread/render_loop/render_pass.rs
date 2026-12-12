@@ -93,10 +93,10 @@ pub fn execute_render_pass(
     let has_depth = depth_view.is_some();
 
     let clear_color = wgpu::Color {
-        r: params.background_color[0],
-        g: params.background_color[1],
-        b: params.background_color[2],
-        a: params.background_color[3],
+        r: params.colors.background[0],
+        g: params.colors.background[1],
+        b: params.colors.background[2],
+        a: params.colors.background[3],
     };
 
     let config = PassConfig {

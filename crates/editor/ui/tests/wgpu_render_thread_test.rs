@@ -1,6 +1,6 @@
 //! WgpuRenderThread 集成测试
 
-use lumino_ui::{ControlCommand, RenderParams, WgpuRenderStats};
+use lumino_ui::{ControlCommand, RenderColors, RenderParams, WgpuRenderStats};
 
 /// 测试 RenderParams 默认值
 #[test]
@@ -12,7 +12,7 @@ fn test_render_params_default() {
     assert_eq!(params.zoom, (0.1, 20.0));
     assert_eq!(params.keyboard_width, 60.0);
     assert_eq!(params.ruler_height, 30.0);
-    assert_eq!(params.background_color, [0.1, 0.1, 0.1, 1.0]);
+    assert_eq!(params.colors.background, [0.1, 0.1, 0.1, 1.0]);
     assert!(params.ruler_instances.is_empty());
     assert_eq!(params.ticks_per_measure, 7680);
     assert_eq!(params.ticks_per_beat, 1920);
@@ -33,14 +33,16 @@ fn test_render_params_clone() {
         zoom: (0.05, 15.0),
         keyboard_width: 80.0,
         ruler_height: 40.0,
-        background_color: [0.0, 0.0, 0.0, 1.0],
-        color_bg: [0.1, 0.1, 0.1, 1.0],
-        color_bg_black_key: [0.07, 0.07, 0.07, 1.0],
-        color_bar: [0.3, 0.3, 0.3, 1.0],
-        color_beat: [0.2, 0.2, 0.2, 1.0],
-        color_half_beat: [0.15, 0.15, 0.15, 1.0],
-        color_grid: [0.15, 0.15, 0.15, 1.0],
-        color_key_line: [0.15, 0.15, 0.15, 1.0],
+        colors: RenderColors {
+            background: [0.0, 0.0, 0.0, 1.0],
+            bg: [0.1, 0.1, 0.1, 1.0],
+            bg_black_key: [0.07, 0.07, 0.07, 1.0],
+            bar_line: [0.3, 0.3, 0.3, 1.0],
+            beat_line: [0.2, 0.2, 0.2, 1.0],
+            half_beat_line: [0.15, 0.15, 0.15, 1.0],
+            grid_line: [0.15, 0.15, 0.15, 1.0],
+            key_line: [0.15, 0.15, 0.15, 1.0],
+        },
         note_instances: Vec::new(),
         ruler_instances: Vec::new(),
         ticks_per_measure: 960,

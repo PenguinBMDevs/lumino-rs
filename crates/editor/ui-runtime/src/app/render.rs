@@ -112,8 +112,11 @@ impl NativeApp {
                     max_key_index: view.visible_key_count.saturating_sub(1) as f32,
                     time_signatures: es.data.time_signatures.clone(),
                     // 与 egui 深色底色区分，便于真机确认底层纹理确实来自 gfx。
-                    background_color: [0.07, 0.10, 0.16, 1.0],
-                    color_bg: [0.07, 0.10, 0.16, 1.0],
+                    colors: lumino_gfx::RenderColors {
+                        background: [0.07, 0.10, 0.16, 1.0],
+                        bg: [0.07, 0.10, 0.16, 1.0],
+                        ..Default::default()
+                    },
                     content_dirty: true,
                     ..Default::default()
                 }
@@ -123,8 +126,11 @@ impl NativeApp {
                 logical_size: (logical.x, logical.y),
                 scale_factor: ppp,
                 canvas_size: (logical.x, logical.y),
-                background_color: [0.07, 0.10, 0.16, 1.0],
-                color_bg: [0.07, 0.10, 0.16, 1.0],
+                colors: lumino_gfx::RenderColors {
+                    background: [0.07, 0.10, 0.16, 1.0],
+                    bg: [0.07, 0.10, 0.16, 1.0],
+                    ..Default::default()
+                },
                 content_dirty: true,
                 ..Default::default()
             })

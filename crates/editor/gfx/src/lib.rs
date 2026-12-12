@@ -105,7 +105,8 @@ pub use miditrail_renderer::{
     MiditrailNoteGpu, MiditrailRenderer, MiditrailUniformGpu, MiditrailViewMode, pack_color,
 };
 pub use render_thread::{
-    ArrangementParams, RenderParams, VideoExportParams, VideoExportStyle, WgpuRenderThread,
+    ArrangementParams, RenderColors, RenderParams, VideoExportParams, VideoExportStyle,
+    WgpuRenderThread,
 };
 /// MidiConsole 独立 GPU 渲染器。
 ///
