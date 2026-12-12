@@ -77,87 +77,10 @@ impl RunnerInner {
         // 交给 `load_parsed_midi`，最终以「不是 MIDI」失败。
         if path.is_dir() {
             tracing::info!("按工程文件夹加载：{:?}", path);
-            self.load_lmpj_project(path, None);
+            load_lmpj_project(self, path, None);
             return;
         }
-        self.handle_midi_or_archive(path);
-    }
-
-    /// 处理 MIDI 文件或压缩包文件的加载
-    fn handle_midi_or_archive(&self, path: PathBuf) {
-        match scan_file_for_midi(&path) {
-            ArchiveLoadResult::NotArchive => {
-                // 常规 MIDI / LMPJ 文件，直接加载
-                tracing::info!("常规 MIDI 文件，直接加载：{:?}", path);
-                self.load_midi_file(path);
-            }
-            ArchiveLoadResult::NoMidiFiles => {
-                // 压缩包但内部没有 MIDI 文件
-                tracing::warn!("压缩包中未找到 MIDI 文件：{:?}", path);
-                self.show_error_dialog(tr!(
-                    "本文件不支持加载，请检查文件格式！\n\n支持的格式：\n- MIDI 文件 (.mid / .midi)\n- Lumino 项目文件 (.lmpj)\n- 包含上述文件的压缩包 (.zip / .rar / .7z 等)"
-                ));
-            }
-            ArchiveLoadResult::SingleMidiFile(extracted) => {
-                // 压缩包中只有一个 MIDI 文件，自动解压并加载
-                let extracted_path = extracted.path().to_path_buf();
-                tracing::info!(
-                    "压缩包自动解压成功，加载 MIDI：{:?}（来自：{:?}）",
-                    extracted_path,
-                    path
-                );
-                self.load_midi_file_guarded(extracted_path, Some(extracted));
-            }
-            ArchiveLoadResult::MultipleMidiFiles(midi_list) => {
-                // 多个 MIDI 文件，显示列表供用户选择
-                tracing::info!(
-                    "压缩包中发现多个 MIDI 文件（{} 个），提示用户选择",
-                    midi_list.len()
-                );
-                self.handle_multiple_midi_in_archive(&path, midi_list);
-            }
-        }
-    }
-
-    /// 处理压缩包中有多个 MIDI 文件的情况
-    ///
-    /// TODO: 当前实现弹窗列出文件并自动选择第一个加载。
-    /// 未来应实现一个真正的选择对话框，让用户从中选择要加载的文件。
-    fn handle_multiple_midi_in_archive(&self, archive_path: &PathBuf, midi_list: Vec<String>) {
-        // 构建文件列表字符串
-        let file_list: String = midi_list
-            .iter()
-            .enumerate()
-            .map(|(i, name)| format!("{}. {}", i + 1, name))
-            .collect::<Vec<_>>()
-            .join("\n");
-
-        // 自动选择第一个 MIDI 文件加载
-        if let Some(first_midi) = midi_list.first() {
-            match extract_entry_with_tempdir(archive_path, first_midi) {
-                Ok(extracted) => {
-                    let extracted_path = extracted.path().to_path_buf();
-                    tracing::info!(
-                        "自动选择并加载第一个 MIDI 文件：{}（来自：{:?}）",
-                        first_midi,
-                        archive_path
-                    );
-                    self.show_info_dialog(&trf!(
-                        "该压缩包中包含多个 MIDI 文件：\n\n{file_list}\n\n已自动加载第一个文件：{first_midi}\n如需加载其他文件，请直接打开对应的 MIDI 文件。",
-                        file_list = file_list,
-                        first_midi = first_midi
-                    ));
-                    self.load_midi_file_guarded(extracted_path, Some(extracted));
-                }
-                Err(e) => {
-                    tracing::error!("提取 MIDI 文件失败：{e}");
-                    self.show_error_dialog(&trf!(
-                        "解压 MIDI 文件失败：{e}\n\n请尝试手动解压后加载。",
-                        e = e
-                    ));
-                }
-            }
-        }
+        handle_midi_or_archive(self, path);
     }
 
     /// 导入文件（支持 MIDI 文件和压缩包自动解压）
@@ -169,170 +92,7 @@ impl RunnerInner {
 
     /// 加载 MIDI 文件（后台异步加载）
     pub(crate) fn load_midi_file(&self, path: PathBuf) {
-        self.load_midi_file_guarded(path, None);
-    }
-
-    fn load_midi_file_guarded(&self, path: PathBuf, archive_guard: Option<ExtractedArchiveEntry>) {
-        if is_lmpj_path(&path) {
-            self.load_lmpj_project(path, archive_guard);
-            return;
-        }
-        if lumino_project::project::material::is_material_path(&path) {
-            self.load_material_project(path, archive_guard);
-            return;
-        }
-
-        tracing::info!("开始后台加载 MIDI 文件：{:?}", path);
-        // 看门狗在加载 MIDI 前确保已启动，并标记加载状态：看门狗只在
-        // 加载 MIDI 期间监控内存，内存超限直接终止进程；非加载场景一律不监控。
-        lumino_diagnostics::memory_monitor::watchdog::spawn_watchdog();
-        lumino_diagnostics::memory_monitor::midi_guard::set_midi_load_active(true);
-
-        let progress_cb = Arc::clone(&self.window_state.progress_cb);
-        tokio::spawn(async move {
-            let _archive_guard = archive_guard;
-            run_async_task(
-                lumino_midi_loader::loader::load_parsed_midi(path, Some(&progress_cb)),
-                |parsed| {
-                    // 加载结束（成功）清除加载状态，看门狗恢复休眠
-                    lumino_diagnostics::memory_monitor::midi_guard::set_midi_load_active(false);
-                    lumino_ui::event::Event::menu_file(
-                        lumino_ui::event::menu::file::Event::midi_parsed(std::sync::Arc::new(
-                            parsed,
-                        )),
-                    )
-                },
-                |e| {
-                    // 加载结束（失败）清除加载状态，看门狗恢复休眠
-                    lumino_diagnostics::memory_monitor::midi_guard::set_midi_load_active(false);
-                    lumino_ui::event::Event::menu_file(
-                        lumino_ui::event::menu::file::Event::midi_parse_error(e),
-                    )
-                },
-            )
-            .await;
-        });
-    }
-
-    /// 后台加载工程文件的公共骨架（素材 / LMPJ 共用）。
-    ///
-    /// 固定流程：看门狗启动 + 装载标记 → 0.3 进度 → 阻塞线程池解析 →
-    /// 成功发 `MidiParsed` 并回调附加事件 / 失败发 `MidiParseError`。
-    /// 差异由 `text`（文案）与两个闭包表达：`load` 产出解析结果与附加产物，
-    /// `on_success` 在 `MidiParsed` 之后补发自身事件（形状/洋葱皮）。
-    fn spawn_project_load<T, F, G>(
-        &self,
-        path: PathBuf,
-        archive_guard: Option<ExtractedArchiveEntry>,
-        text: ProjectLoadText,
-        load: F,
-        on_success: G,
-    ) where
-        T: Send + 'static,
-        F: FnOnce(
-                PathBuf,
-            )
-                -> Result<(lumino_midi_loader::ParsedMidi, T), lumino_export::ExportError>
-            + Send
-            + 'static,
-        G: FnOnce(T) + Send + 'static,
-    {
-        tracing::info!("开始后台加载{}：{:?}", text.start, path);
-        // 看门狗在加载前确保已启动，并标记加载状态（与 load_midi_file 一致）
-        lumino_diagnostics::memory_monitor::watchdog::spawn_watchdog();
-        lumino_diagnostics::memory_monitor::midi_guard::set_midi_load_active(true);
-        let progress_cb = Arc::clone(&self.window_state.progress_cb);
-        tokio::spawn(async move {
-            let _archive_guard = archive_guard;
-            progress_cb(text.loading, 0.3);
-            let path_for_blocking = path.clone();
-            let load_result = tokio::task::spawn_blocking(move || load(path_for_blocking)).await;
-
-            match load_result {
-                Ok(Ok((parsed, extras))) => {
-                    progress_cb(text.success, 1.0);
-                    lumino_diagnostics::memory_monitor::midi_guard::set_midi_load_active(false);
-                    lumino_ui::event::emit(lumino_ui::event::Event::menu_file(
-                        lumino_ui::event::menu::file::Event::MidiParsed(Arc::new(parsed)),
-                    ));
-                    on_success(extras);
-                }
-                Ok(Err(e)) => finish_project_load_error(&progress_cb, text.failed, e),
-                Err(e) => finish_project_load_error(&progress_cb, text.task_failed, e),
-            }
-        });
-    }
-
-    /// 加载素材文件（.lmmaterial，后台异步加载）
-    ///
-    /// 素材内部使用 lmpj 归档形式存储，加载后通过 metadata 的
-    /// `[material]` 段分辨素材文件与标准工程文件（非素材则拒绝加载）。
-    fn load_material_project(&self, path: PathBuf, archive_guard: Option<ExtractedArchiveEntry>) {
-        self.spawn_project_load(
-            path,
-            archive_guard,
-            ProjectLoadText {
-                start: "素材文件",
-                loading: tr!("正在加载素材"),
-                success: tr!("素材加载成功"),
-                failed: tr!("加载素材失败: {e}"),
-                task_failed: tr!("加载素材任务失败: {e}"),
-            },
-            |path_for_blocking| {
-                let project = lumino_export::load_project(&path_for_blocking)?;
-                // 从 metadata 分辨素材/工程：非素材文件拒绝按素材加载
-                if !project.metadata.is_material_file() {
-                    return Err(lumino_export::ExportError::FileFormat(trf!(
-                        "{path} 不是素材文件（.lmmaterial）",
-                        path = path_for_blocking.display()
-                    )));
-                }
-                let parsed = lumino_export::project_to_parsed_midi(&project, path_for_blocking)?;
-                Ok((parsed, ()))
-            },
-            |()| {},
-        );
-    }
-
-    /// 加载 LMPJ 工程文件（新格式或上一代兼容）
-    fn load_lmpj_project(&self, path: PathBuf, archive_guard: Option<ExtractedArchiveEntry>) {
-        self.spawn_project_load(
-            path,
-            archive_guard,
-            ProjectLoadText {
-                start: "LMPJ 工程",
-                loading: tr!("正在加载 LMPJ 工程"),
-                success: tr!("工程加载成功"),
-                failed: tr!("加载 LMPJ 工程失败: {e}"),
-                task_failed: tr!("加载 LMPJ 工程任务失败: {e}"),
-            },
-            |path_for_blocking| {
-                let project = lumino_export::load_project(&path_for_blocking)?;
-                // S0-5：形状对象随工程持久化，需在文档装载后灌回编辑器
-                let shapes = project.shapes.clone();
-                // 工程范围记忆：洋葱皮显示范围（缺字段 = 老工程 → 空串 = 默认全部）
-                let onion_skin_mode = project
-                    .metadata
-                    .settings
-                    .as_ref()
-                    .and_then(|s| s.onion_skin_mode.clone())
-                    .unwrap_or_default();
-                let parsed = lumino_export::project_to_parsed_midi(&project, path_for_blocking)?;
-                Ok::<_, lumino_export::ExportError>((parsed, (shapes, onion_skin_mode)))
-            },
-            |(shapes, onion_skin_mode)| {
-                // 形状必须在 MidiParsed 之后发：文档装载路径会清空形状存储，
-                // 顺序反了会把刚加载的形状再清掉。
-                lumino_ui::event::emit(lumino_ui::event::Event::menu_file(
-                    lumino_ui::event::menu::file::Event::ProjectShapes(shapes),
-                ));
-                // 洋葱皮显示范围同理放在最后：它只改工具栏状态，与文档装载无耦合，
-                // 但排在后面对调试顺序更直观（文档 → 形状 → 视图偏好）。
-                lumino_ui::event::emit(lumino_ui::event::Event::menu_file(
-                    lumino_ui::event::menu::file::Event::ProjectOnionSkinMode(onion_skin_mode),
-                ));
-            },
-        );
+        load_midi_file_guarded(self, path, None);
     }
 
     /// 将 MIDI 数据导入到编辑器
@@ -386,4 +146,257 @@ impl RunnerInner {
             tracing::warn!("Failed to create playback MIDI output connection");
         }
     }
+}
+
+/// 处理 MIDI 文件或压缩包文件的加载
+fn handle_midi_or_archive(inner: &RunnerInner, path: PathBuf) {
+    match scan_file_for_midi(&path) {
+        ArchiveLoadResult::NotArchive => {
+            // 常规 MIDI / LMPJ 文件，直接加载
+            tracing::info!("常规 MIDI 文件，直接加载：{:?}", path);
+            inner.load_midi_file(path);
+        }
+        ArchiveLoadResult::NoMidiFiles => {
+            // 压缩包但内部没有 MIDI 文件
+            tracing::warn!("压缩包中未找到 MIDI 文件：{:?}", path);
+            inner.show_error_dialog(tr!(
+                "本文件不支持加载，请检查文件格式！\n\n支持的格式：\n- MIDI 文件 (.mid / .midi)\n- Lumino 项目文件 (.lmpj)\n- 包含上述文件的压缩包 (.zip / .rar / .7z 等)"
+            ));
+        }
+        ArchiveLoadResult::SingleMidiFile(extracted) => {
+            // 压缩包中只有一个 MIDI 文件，自动解压并加载
+            let extracted_path = extracted.path().to_path_buf();
+            tracing::info!(
+                "压缩包自动解压成功，加载 MIDI：{:?}（来自：{:?}）",
+                extracted_path,
+                path
+            );
+            load_midi_file_guarded(inner, extracted_path, Some(extracted));
+        }
+        ArchiveLoadResult::MultipleMidiFiles(midi_list) => {
+            // 多个 MIDI 文件，显示列表供用户选择
+            tracing::info!(
+                "压缩包中发现多个 MIDI 文件（{} 个），提示用户选择",
+                midi_list.len()
+            );
+            handle_multiple_midi_in_archive(inner, &path, midi_list);
+        }
+    }
+}
+
+/// 处理压缩包中有多个 MIDI 文件的情况
+///
+/// TODO: 当前实现弹窗列出文件并自动选择第一个加载。
+/// 未来应实现一个真正的选择对话框，让用户从中选择要加载的文件。
+fn handle_multiple_midi_in_archive(
+    inner: &RunnerInner,
+    archive_path: &PathBuf,
+    midi_list: Vec<String>,
+) {
+    // 构建文件列表字符串
+    let file_list: String = midi_list
+        .iter()
+        .enumerate()
+        .map(|(i, name)| format!("{}. {}", i + 1, name))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    // 自动选择第一个 MIDI 文件加载
+    if let Some(first_midi) = midi_list.first() {
+        match extract_entry_with_tempdir(archive_path, first_midi) {
+            Ok(extracted) => {
+                let extracted_path = extracted.path().to_path_buf();
+                tracing::info!(
+                    "自动选择并加载第一个 MIDI 文件：{}（来自：{:?}）",
+                    first_midi,
+                    archive_path
+                );
+                inner.show_info_dialog(&trf!(
+                    "该压缩包中包含多个 MIDI 文件：\n\n{file_list}\n\n已自动加载第一个文件：{first_midi}\n如需加载其他文件，请直接打开对应的 MIDI 文件。",
+                    file_list = file_list,
+                    first_midi = first_midi
+                ));
+                load_midi_file_guarded(inner, extracted_path, Some(extracted));
+            }
+            Err(e) => {
+                tracing::error!("提取 MIDI 文件失败：{e}");
+                inner.show_error_dialog(&trf!(
+                    "解压 MIDI 文件失败：{e}\n\n请尝试手动解压后加载。",
+                    e = e
+                ));
+            }
+        }
+    }
+}
+
+fn load_midi_file_guarded(
+    inner: &RunnerInner,
+    path: PathBuf,
+    archive_guard: Option<ExtractedArchiveEntry>,
+) {
+    if is_lmpj_path(&path) {
+        load_lmpj_project(inner, path, archive_guard);
+        return;
+    }
+    if lumino_project::project::material::is_material_path(&path) {
+        load_material_project(inner, path, archive_guard);
+        return;
+    }
+
+    tracing::info!("开始后台加载 MIDI 文件：{:?}", path);
+    // 看门狗在加载 MIDI 前确保已启动，并标记加载状态：看门狗只在
+    // 加载 MIDI 期间监控内存，内存超限直接终止进程；非加载场景一律不监控。
+    lumino_diagnostics::memory_monitor::watchdog::spawn_watchdog();
+    lumino_diagnostics::memory_monitor::midi_guard::set_midi_load_active(true);
+
+    let progress_cb = Arc::clone(&inner.window_state.progress_cb);
+    tokio::spawn(async move {
+        let _archive_guard = archive_guard;
+        run_async_task(
+            lumino_midi_loader::loader::load_parsed_midi(path, Some(&progress_cb)),
+            |parsed| {
+                // 加载结束（成功）清除加载状态，看门狗恢复休眠
+                lumino_diagnostics::memory_monitor::midi_guard::set_midi_load_active(false);
+                lumino_ui::event::Event::menu_file(
+                    lumino_ui::event::menu::file::Event::midi_parsed(std::sync::Arc::new(parsed)),
+                )
+            },
+            |e| {
+                // 加载结束（失败）清除加载状态，看门狗恢复休眠
+                lumino_diagnostics::memory_monitor::midi_guard::set_midi_load_active(false);
+                lumino_ui::event::Event::menu_file(
+                    lumino_ui::event::menu::file::Event::midi_parse_error(e),
+                )
+            },
+        )
+        .await;
+    });
+}
+
+/// 后台加载工程文件的公共骨架（素材 / LMPJ 共用）。
+///
+/// 固定流程：看门狗启动 + 装载标记 → 0.3 进度 → 阻塞线程池解析 →
+/// 成功发 `MidiParsed` 并回调附加事件 / 失败发 `MidiParseError`。
+/// 差异由 `text`（文案）与两个闭包表达：`load` 产出解析结果与附加产物，
+/// `on_success` 在 `MidiParsed` 之后补发自身事件（形状/洋葱皮）。
+fn spawn_project_load<T, F, G>(
+    inner: &RunnerInner,
+    path: PathBuf,
+    archive_guard: Option<ExtractedArchiveEntry>,
+    text: ProjectLoadText,
+    load: F,
+    on_success: G,
+) where
+    T: Send + 'static,
+    F: FnOnce(PathBuf) -> Result<(lumino_midi_loader::ParsedMidi, T), lumino_export::ExportError>
+        + Send
+        + 'static,
+    G: FnOnce(T) + Send + 'static,
+{
+    tracing::info!("开始后台加载{}：{:?}", text.start, path);
+    // 看门狗在加载前确保已启动，并标记加载状态（与 load_midi_file 一致）
+    lumino_diagnostics::memory_monitor::watchdog::spawn_watchdog();
+    lumino_diagnostics::memory_monitor::midi_guard::set_midi_load_active(true);
+    let progress_cb = Arc::clone(&inner.window_state.progress_cb);
+    tokio::spawn(async move {
+        let _archive_guard = archive_guard;
+        progress_cb(text.loading, 0.3);
+        let path_for_blocking = path.clone();
+        let load_result = tokio::task::spawn_blocking(move || load(path_for_blocking)).await;
+
+        match load_result {
+            Ok(Ok((parsed, extras))) => {
+                progress_cb(text.success, 1.0);
+                lumino_diagnostics::memory_monitor::midi_guard::set_midi_load_active(false);
+                lumino_ui::event::emit(lumino_ui::event::Event::menu_file(
+                    lumino_ui::event::menu::file::Event::MidiParsed(Arc::new(parsed)),
+                ));
+                on_success(extras);
+            }
+            Ok(Err(e)) => finish_project_load_error(&progress_cb, text.failed, e),
+            Err(e) => finish_project_load_error(&progress_cb, text.task_failed, e),
+        }
+    });
+}
+
+/// 加载素材文件（.lmmaterial，后台异步加载）
+///
+/// 素材内部使用 lmpj 归档形式存储，加载后通过 metadata 的
+/// `[material]` 段分辨素材文件与标准工程文件（非素材则拒绝加载）。
+fn load_material_project(
+    inner: &RunnerInner,
+    path: PathBuf,
+    archive_guard: Option<ExtractedArchiveEntry>,
+) {
+    spawn_project_load(
+        inner,
+        path,
+        archive_guard,
+        ProjectLoadText {
+            start: "素材文件",
+            loading: tr!("正在加载素材"),
+            success: tr!("素材加载成功"),
+            failed: tr!("加载素材失败: {e}"),
+            task_failed: tr!("加载素材任务失败: {e}"),
+        },
+        |path_for_blocking| {
+            let project = lumino_export::load_project(&path_for_blocking)?;
+            // 从 metadata 分辨素材/工程：非素材文件拒绝按素材加载
+            if !project.metadata.is_material_file() {
+                return Err(lumino_export::ExportError::FileFormat(trf!(
+                    "{path} 不是素材文件（.lmmaterial）",
+                    path = path_for_blocking.display()
+                )));
+            }
+            let parsed = lumino_export::project_to_parsed_midi(&project, path_for_blocking)?;
+            Ok((parsed, ()))
+        },
+        |()| {},
+    );
+}
+
+/// 加载 LMPJ 工程文件（新格式或上一代兼容）
+fn load_lmpj_project(
+    inner: &RunnerInner,
+    path: PathBuf,
+    archive_guard: Option<ExtractedArchiveEntry>,
+) {
+    spawn_project_load(
+        inner,
+        path,
+        archive_guard,
+        ProjectLoadText {
+            start: "LMPJ 工程",
+            loading: tr!("正在加载 LMPJ 工程"),
+            success: tr!("工程加载成功"),
+            failed: tr!("加载 LMPJ 工程失败: {e}"),
+            task_failed: tr!("加载 LMPJ 工程任务失败: {e}"),
+        },
+        |path_for_blocking| {
+            let project = lumino_export::load_project(&path_for_blocking)?;
+            // S0-5：形状对象随工程持久化，需在文档装载后灌回编辑器
+            let shapes = project.shapes.clone();
+            // 工程范围记忆：洋葱皮显示范围（缺字段 = 老工程 → 空串 = 默认全部）
+            let onion_skin_mode = project
+                .metadata
+                .settings
+                .as_ref()
+                .and_then(|s| s.onion_skin_mode.clone())
+                .unwrap_or_default();
+            let parsed = lumino_export::project_to_parsed_midi(&project, path_for_blocking)?;
+            Ok::<_, lumino_export::ExportError>((parsed, (shapes, onion_skin_mode)))
+        },
+        |(shapes, onion_skin_mode)| {
+            // 形状必须在 MidiParsed 之后发：文档装载路径会清空形状存储，
+            // 顺序反了会把刚加载的形状再清掉。
+            lumino_ui::event::emit(lumino_ui::event::Event::menu_file(
+                lumino_ui::event::menu::file::Event::ProjectShapes(shapes),
+            ));
+            // 洋葱皮显示范围同理放在最后：它只改工具栏状态，与文档装载无耦合，
+            // 但排在后面对调试顺序更直观（文档 → 形状 → 视图偏好）。
+            lumino_ui::event::emit(lumino_ui::event::Event::menu_file(
+                lumino_ui::event::menu::file::Event::ProjectOnionSkinMode(onion_skin_mode),
+            ));
+        },
+    );
 }

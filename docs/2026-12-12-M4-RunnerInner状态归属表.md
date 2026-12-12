@@ -163,6 +163,10 @@
 再按 `device_scan` / `material` / `i2m` / `cloud` / `autosave` 服务迁方法；
 公开 API 迁移另立切片，不在状态收拢里夹带。
 
+**执行结果（2026-12-12）**：`open.rs` / `close.rs` 的方法全部是 `pub(super)` 事件入口，
+外移会牵动跨模块调用点，留给公开 API 切片；本轮只处理「私有 + 调用点同文件」的 helper，
+覆盖 10 个文件、78 个方法，`RunnerInner` 方法数 **272 → 194**。
+
 ---
 
 ## 5. 验收门禁
@@ -269,7 +273,40 @@ git diff --check
 
 ---
 
-## 11. 变更记录
+## 11. M4f 执行记录（2026-12-12）
+
+- 范围：10 个文件，78 个「私有 + 调用点同文件」helper 外移为同模块自由函数
+  （首参 `inner`）；`open.rs` / `close.rs` 全为 `pub(super)` 事件入口，未动。
+- 明细：
+
+  | 文件 | 外移 | 文件 | 外移 |
+  |---|---:|---|---:|
+  | `menu/window/collaboration.rs` | 15 | `lifecycle/dialog.rs` | 7 |
+  | `cloud.rs` | 11 | `menu/file/load.rs` | 6 |
+  | `inner/persist.rs` | 11 | `menu.rs` | 4 |
+  | `menu/file.rs` | 11 | `menu/window.rs` | 4 |
+  | `lifecycle/midi.rs` | 8 | `menu/window/track.rs` | 3 |
+
+- 两处按纪律保留为方法：
+  - `cloud::run_cloud_connect`：原 6 参数，外移后首参到 7 个，越过 DEBT-10 硬上限；
+  - `persist::apply_language_diff`：`inner` 只在 macOS 分支使用，自由函数会在其他平台
+    触发 `unused_variables`。
+- 一处顺带修正：`persist::apply_font_diff` 原本 `&self` 完全未使用，外移时直接去掉 receiver，
+  签名变为 `(diff, old, new)`。
+- 指标：`RunnerInner` 方法数 **272 → 194**（`debt_metrics`）；字段保持 **16**。
+  `src/runner` 公开 API 未变，所有被外移函数均为私有。
+- 全工作区门禁发现一处**既有** i18n 缺登记（非本轮引入）：
+  `video_clip_timeline.rs` 的 `"时长 {duration}s 位置 {position}s 缩放 {zoom}x {hint}"`
+  没有英文条目；已在 `i18n/catalog/ui_view/tail.rs` 补登并删除同位置已失效的旧键。
+- 验证：
+  - `cargo fmt --all -- --check`：通过；
+  - `cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_lines`：**0 warning**；
+  - `cargo nextest run -p lumino-rs --no-fail-fast`：**346 passed / 4 skipped**；
+  - `cargo nextest run --workspace --no-fail-fast`：**5372 passed / 33 skipped**。
+
+---
+
+## 12. 变更记录
 
 | 日期 | 内容 |
 |---|---|
@@ -279,3 +316,4 @@ git diff --check
 | 2026-12-12 | M4c ✅ 完成：`AutosaveState` 收拢 + 5 单测；字段 31 → 23（人工口径） |
 | 2026-12-12 | M4d ✅ 完成：`StartupState` + `UiTaskState` 收拢 + 6 单测；字段 23 → 19（人工口径） |
 | 2026-12-12 | M4e ✅ 完成：`SaveGateState` + `GpuCheckRuntime` 收拢 + 6 单测；字段 19 → 16（人工口径） |
+| 2026-12-12 | M4f ✅ 完成：78 个私有 helper 外移 + i18n 补登；方法 272 → 194 |

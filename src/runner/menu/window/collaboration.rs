@@ -15,19 +15,6 @@ use lumino_ui::state::root_state::CollaborationViewState;
 mod room_project;
 
 impl RunnerInner {
-    /// 同步「协作同步开关」到主窗口编辑器。
-    ///
-    /// 开启后 undo/redo 与变换类操作才会构建 `pending_collab_*` 广播数据；
-    /// 连接建立（认证/进出房间）时开启，断开/失败时关闭——未连接时跳过
-    /// 整轨 O(N) 对账与批量广播载荷构建（消费端 `is_connected` 本就会短路丢弃）。
-    fn set_editor_collab_sync(&mut self, enabled: bool) {
-        self.window_state
-            .window
-            .ui_mut()
-            .root_mut()
-            .set_collab_sync_enabled(enabled);
-    }
-
     /// 按事件种类分发协作事件：case 顺序与原实现逐项一致，且对枚举保持编译期穷尽。
     pub(crate) fn handle_collaboration_events(&mut self, window_event: Event) {
         use lumino_ui::event::window::collaboration::Event::*;
@@ -38,243 +25,266 @@ impl RunnerInner {
                 username,
                 password,
                 invite_code,
-            } => self.on_connect(host, port, username, password, invite_code),
-            CreateRoom { name } => self.on_create_room(name),
-            JoinRoom { invite_code } => self.on_join_room(invite_code),
-            Disconnect => self.on_disconnect(),
+            } => on_connect(self, host, port, username, password, invite_code),
+            CreateRoom { name } => on_create_room(self, name),
+            JoinRoom { invite_code } => on_join_room(self, invite_code),
+            Disconnect => on_disconnect(self),
             Authenticated {
                 user_id,
                 invite_code,
-            } => self.on_authenticated(user_id, invite_code),
+            } => on_authenticated(self, user_id, invite_code),
             RoomCreated {
                 room_name,
                 invite_code,
                 project_name,
                 project_hash: _,
-            } => self.on_room_created(room_name, invite_code, project_name),
+            } => on_room_created(self, room_name, invite_code, project_name),
             RoomJoined {
                 room_name,
                 invite_code,
                 user_count,
                 project_name: _,
                 project_hash,
-            } => self.on_room_joined(room_name, invite_code, user_count, project_hash),
-            Disconnected => self.on_disconnected(),
-            ConnectFailed { reason } => self.on_connect_failed(reason),
-            UserLeft { user_id } => self.on_user_left(user_id),
+            } => on_room_joined(self, room_name, invite_code, user_count, project_hash),
+            Disconnected => on_disconnected(self),
+            ConnectFailed { reason } => on_connect_failed(self, reason),
+            UserLeft { user_id } => on_user_left(self, user_id),
             MouseUpdate {
                 user_id,
                 x,
                 y,
                 color,
                 username,
-            } => self.on_mouse_update(user_id, x, y, color, username),
-            NoteUpdate { user_id, operation } => self.on_note_update(user_id, operation),
-            ProjectUpdate { user_id, update } => self.on_project_update(user_id, update),
+            } => on_mouse_update(self, user_id, x, y, color, username),
+            NoteUpdate { user_id, operation } => on_note_update(self, user_id, operation),
+            ProjectUpdate { user_id, update } => on_project_update(self, user_id, update),
             Selection {
                 user_id,
                 selection,
                 color,
-            } => self.on_selection(user_id, selection, color),
+            } => on_selection(self, user_id, selection, color),
         }
     }
+}
 
-    /// 请求连接协作服务器
-    fn on_connect(
-        &mut self,
-        host: String,
-        port: u16,
-        username: String,
-        password: String,
-        invite_code: Option<String>,
-    ) {
-        tracing::info!("请求连接协作服务器: {host}:{port}");
-        self.handle_collaboration_connect(host, port, username, password, None, invite_code);
+/// 同步「协作同步开关」到主窗口编辑器。
+///
+/// 开启后 undo/redo 与变换类操作才会构建 `pending_collab_*` 广播数据；
+/// 连接建立（认证/进出房间）时开启，断开/失败时关闭——未连接时跳过
+/// 整轨 O(N) 对账与批量广播载荷构建（消费端 `is_connected` 本就会短路丢弃）。
+fn set_editor_collab_sync(inner: &mut RunnerInner, enabled: bool) {
+    inner
+        .window_state
+        .window
+        .ui_mut()
+        .root_mut()
+        .set_collab_sync_enabled(enabled);
+}
+
+/// 请求连接协作服务器
+fn on_connect(
+    inner: &mut RunnerInner,
+    host: String,
+    port: u16,
+    username: String,
+    password: String,
+    invite_code: Option<String>,
+) {
+    tracing::info!("请求连接协作服务器: {host}:{port}");
+    inner.handle_collaboration_connect(host, port, username, password, None, invite_code);
+}
+
+/// 请求创建协作房间
+fn on_create_room(inner: &mut RunnerInner, name: String) {
+    tracing::info!("请求创建协作房间: {name}");
+    inner.handle_collaboration_create_room(name);
+}
+
+/// 请求加入协作房间
+fn on_join_room(inner: &mut RunnerInner, invite_code: String) {
+    tracing::info!("请求加入协作房间: {invite_code}");
+    inner.handle_collaboration_join_room(invite_code);
+}
+
+/// 请求断开协作连接
+fn on_disconnect(inner: &mut RunnerInner) {
+    tracing::info!("请求断开协作连接");
+    inner.handle_collaboration_disconnect();
+}
+
+/// 认证成功：回到连接中态，等待进入房间
+fn on_authenticated(inner: &mut RunnerInner, user_id: String, invite_code: String) {
+    tracing::info!("协作认证成功: user={user_id}, invite={invite_code}");
+    // 连接已建立（含自动重连后的再次认证）：开启编辑协作同步
+    set_editor_collab_sync(inner, true);
+    // 认证成功：保持连接中（即将进入房间）
+    inner.set_main_collab_view_state(CollaborationViewState::Connecting, None, None);
+}
+
+/// host 路径：进入房间态并在后台上传当前工程
+fn on_room_created(
+    inner: &mut RunnerInner,
+    room_name: String,
+    invite_code: String,
+    project_name: String,
+) {
+    tracing::info!("协作房间创建成功: {room_name}, invite={invite_code}");
+    set_editor_collab_sync(inner, true);
+    inner.set_main_collab_view_state(
+        CollaborationViewState::InRoom,
+        Some(invite_code.clone()),
+        Some(room_name.clone()),
+    );
+
+    // host 路径：上传当前工程到房间。
+    // 关键修复：在 UI 线程仅 Clone 可 Send 的 MidiDocument（tempo 已在
+    // document 内，无需另拷），真正的序列化与上传搬到后台线程，
+    // 避免大工程卡死主线程、进度条晚出。
+    let code = invite_code.clone();
+    let host = inner.collab_state.server_host.clone();
+    let port = inner.collab_state.server_port;
+    let name = if project_name.is_empty() {
+        room_name.clone()
+    } else {
+        project_name
+    };
+    let doc = {
+        let ui = inner.window_state.window.ui();
+        ui.root().editor.editor_state.data.document.clone()
+    };
+    let progress_cb = Arc::clone(&inner.window_state.progress_cb);
+    // 先弹进度对话框，立即给用户反馈（此时尚未开始序列化）
+    progress_cb(&trf!("正在准备协作工程 {name}…", name = name), 0.0);
+    tokio::spawn(upload_room_project(
+        code,
+        host,
+        port,
+        name,
+        doc,
+        progress_cb,
+    ));
+}
+
+/// joiner 路径：进入房间态并在后台比对/下载 host 工程
+fn on_room_joined(
+    inner: &mut RunnerInner,
+    room_name: String,
+    invite_code: String,
+    user_count: usize,
+    project_hash: String,
+) {
+    tracing::info!("已加入协作房间: {room_name}, invite={invite_code}, 用户数={user_count}");
+    set_editor_collab_sync(inner, true);
+    inner.set_main_collab_view_state(
+        CollaborationViewState::InRoom,
+        Some(invite_code.clone()),
+        Some(room_name.clone()),
+    );
+
+    // joiner 路径：比对工程哈希，不一致则下载并打开 host 工程。
+    // 关键修复：本地工程哈希比对也搬到后台线程（原 current_project_hash 在主线程同步
+    // 序列化大工程会卡死 UI），并弹出进度对话框避免「接收时未响应」的观感。
+    if project_hash.is_empty() {
+        tracing::warn!("协作: 房间无工程哈希，跳过下载");
+        return;
     }
+    let doc = {
+        let ui = inner.window_state.window.ui();
+        ui.root().editor.editor_state.data.document.clone()
+    };
+    let progress_cb = Arc::clone(&inner.window_state.progress_cb);
+    progress_cb(
+        &trf!("正在同步协作工程 {invite_code}…", invite_code = invite_code),
+        0.0,
+    );
+    let code = invite_code.clone();
+    let host = inner.collab_state.server_host.clone();
+    let port = inner.collab_state.server_port;
+    tokio::spawn(sync_room_project(
+        code,
+        host,
+        port,
+        doc,
+        project_hash,
+        progress_cb,
+    ));
+}
 
-    /// 请求创建协作房间
-    fn on_create_room(&mut self, name: String) {
-        tracing::info!("请求创建协作房间: {name}");
-        self.handle_collaboration_create_room(name);
-    }
+/// 连接断开：恢复本地零对账开销与可重试态
+fn on_disconnected(inner: &mut RunnerInner) {
+    tracing::info!("协作连接已断开");
+    // 断开：关闭编辑协作同步，恢复本地零对账开销
+    set_editor_collab_sync(inner, false);
+    // 回到可连接态，允许重试
+    inner.set_main_collab_view_state(CollaborationViewState::Connect, None, None);
+}
 
-    /// 请求加入协作房间
-    fn on_join_room(&mut self, invite_code: String) {
-        tracing::info!("请求加入协作房间: {invite_code}");
-        self.handle_collaboration_join_room(invite_code);
-    }
+/// 连接失败：恢复可重试态并展示原因
+fn on_connect_failed(inner: &mut RunnerInner, reason: String) {
+    tracing::error!("协作连接失败: {reason}");
+    // 连接失败：关闭编辑协作同步
+    set_editor_collab_sync(inner, false);
+    // 回到可连接态并展示原因，允许重试
+    inner.set_main_collab_view_state(CollaborationViewState::Connect, None, Some(reason));
+}
 
-    /// 请求断开协作连接
-    fn on_disconnect(&mut self) {
-        tracing::info!("请求断开协作连接");
-        self.handle_collaboration_disconnect();
-    }
+/// 远端用户离开：主窗口与对话框同时移除其光标
+fn on_user_left(inner: &mut RunnerInner, user_id: String) {
+    // 从主窗口与协作对话框移除远端光标
+    inner
+        .window_state
+        .window
+        .ui_mut()
+        .remove_remote_cursor(user_id.clone());
+    inner
+        .window_state
+        .dialog_manager
+        .forward_collaboration_user_left(user_id);
+}
 
-    /// 认证成功：回到连接中态，等待进入房间
-    fn on_authenticated(&mut self, user_id: String, invite_code: String) {
-        tracing::info!("协作认证成功: user={user_id}, invite={invite_code}");
-        // 连接已建立（含自动重连后的再次认证）：开启编辑协作同步
-        self.set_editor_collab_sync(true);
-        // 认证成功：保持连接中（即将进入房间）
-        self.set_main_collab_view_state(CollaborationViewState::Connecting, None, None);
-    }
+/// 远端鼠标更新：先更新主窗口，再同步到对话框
+fn on_mouse_update(
+    inner: &mut RunnerInner,
+    user_id: String,
+    x: f32,
+    y: f32,
+    color: String,
+    username: String,
+) {
+    tracing::trace!("协作鼠标更新: user={user_id}, ({x:.0},{y:.0})");
+    // 更新主窗口远端光标（编辑器画布渲染）
+    inner.window_state.window.ui_mut().update_remote_cursor(
+        user_id.clone(),
+        x,
+        y,
+        color.clone(),
+        username.clone(),
+    );
+    // 同步到协作对话框（对话框亦展示远端光标）
+    inner
+        .window_state
+        .dialog_manager
+        .forward_collaboration_cursor(user_id, x, y, color, username);
+}
 
-    /// host 路径：进入房间态并在后台上传当前工程
-    fn on_room_created(&mut self, room_name: String, invite_code: String, project_name: String) {
-        tracing::info!("协作房间创建成功: {room_name}, invite={invite_code}");
-        self.set_editor_collab_sync(true);
-        self.set_main_collab_view_state(
-            CollaborationViewState::InRoom,
-            Some(invite_code.clone()),
-            Some(room_name.clone()),
-        );
+/// 远端音符更新委托给专用处理器
+fn on_note_update(inner: &mut RunnerInner, user_id: String, operation: String) {
+    inner.handle_remote_note_update(user_id, operation);
+}
 
-        // host 路径：上传当前工程到房间。
-        // 关键修复：在 UI 线程仅 Clone 可 Send 的 MidiDocument（tempo 已在
-        // document 内，无需另拷），真正的序列化与上传搬到后台线程，
-        // 避免大工程卡死主线程、进度条晚出。
-        let code = invite_code.clone();
-        let host = self.collab_state.server_host.clone();
-        let port = self.collab_state.server_port;
-        let name = if project_name.is_empty() {
-            room_name.clone()
-        } else {
-            project_name
-        };
-        let doc = {
-            let ui = self.window_state.window.ui();
-            ui.root().editor.editor_state.data.document.clone()
-        };
-        let progress_cb = Arc::clone(&self.window_state.progress_cb);
-        // 先弹进度对话框，立即给用户反馈（此时尚未开始序列化）
-        progress_cb(&trf!("正在准备协作工程 {name}…", name = name), 0.0);
-        tokio::spawn(upload_room_project(
-            code,
-            host,
-            port,
-            name,
-            doc,
-            progress_cb,
-        ));
-    }
+/// 远端工程更新委托给专用处理器
+fn on_project_update(inner: &mut RunnerInner, user_id: String, update: String) {
+    inner.handle_remote_project_update(user_id, update);
+}
 
-    /// joiner 路径：进入房间态并在后台比对/下载 host 工程
-    fn on_room_joined(
-        &mut self,
-        room_name: String,
-        invite_code: String,
-        user_count: usize,
-        project_hash: String,
-    ) {
-        tracing::info!("已加入协作房间: {room_name}, invite={invite_code}, 用户数={user_count}");
-        self.set_editor_collab_sync(true);
-        self.set_main_collab_view_state(
-            CollaborationViewState::InRoom,
-            Some(invite_code.clone()),
-            Some(room_name.clone()),
-        );
-
-        // joiner 路径：比对工程哈希，不一致则下载并打开 host 工程。
-        // 关键修复：本地工程哈希比对也搬到后台线程（原 current_project_hash 在主线程同步
-        // 序列化大工程会卡死 UI），并弹出进度对话框避免「接收时未响应」的观感。
-        if project_hash.is_empty() {
-            tracing::warn!("协作: 房间无工程哈希，跳过下载");
-            return;
-        }
-        let doc = {
-            let ui = self.window_state.window.ui();
-            ui.root().editor.editor_state.data.document.clone()
-        };
-        let progress_cb = Arc::clone(&self.window_state.progress_cb);
-        progress_cb(
-            &trf!("正在同步协作工程 {invite_code}…", invite_code = invite_code),
-            0.0,
-        );
-        let code = invite_code.clone();
-        let host = self.collab_state.server_host.clone();
-        let port = self.collab_state.server_port;
-        tokio::spawn(sync_room_project(
-            code,
-            host,
-            port,
-            doc,
-            project_hash,
-            progress_cb,
-        ));
-    }
-
-    /// 连接断开：恢复本地零对账开销与可重试态
-    fn on_disconnected(&mut self) {
-        tracing::info!("协作连接已断开");
-        // 断开：关闭编辑协作同步，恢复本地零对账开销
-        self.set_editor_collab_sync(false);
-        // 回到可连接态，允许重试
-        self.set_main_collab_view_state(CollaborationViewState::Connect, None, None);
-    }
-
-    /// 连接失败：恢复可重试态并展示原因
-    fn on_connect_failed(&mut self, reason: String) {
-        tracing::error!("协作连接失败: {reason}");
-        // 连接失败：关闭编辑协作同步
-        self.set_editor_collab_sync(false);
-        // 回到可连接态并展示原因，允许重试
-        self.set_main_collab_view_state(CollaborationViewState::Connect, None, Some(reason));
-    }
-
-    /// 远端用户离开：主窗口与对话框同时移除其光标
-    fn on_user_left(&mut self, user_id: String) {
-        // 从主窗口与协作对话框移除远端光标
-        self.window_state
-            .window
-            .ui_mut()
-            .remove_remote_cursor(user_id.clone());
-        self.window_state
-            .dialog_manager
-            .forward_collaboration_user_left(user_id);
-    }
-
-    /// 远端鼠标更新：先更新主窗口，再同步到对话框
-    fn on_mouse_update(
-        &mut self,
-        user_id: String,
-        x: f32,
-        y: f32,
-        color: String,
-        username: String,
-    ) {
-        tracing::trace!("协作鼠标更新: user={user_id}, ({x:.0},{y:.0})");
-        // 更新主窗口远端光标（编辑器画布渲染）
-        self.window_state.window.ui_mut().update_remote_cursor(
-            user_id.clone(),
-            x,
-            y,
-            color.clone(),
-            username.clone(),
-        );
-        // 同步到协作对话框（对话框亦展示远端光标）
-        self.window_state
-            .dialog_manager
-            .forward_collaboration_cursor(user_id, x, y, color, username);
-    }
-
-    /// 远端音符更新委托给专用处理器
-    fn on_note_update(&mut self, user_id: String, operation: String) {
-        self.handle_remote_note_update(user_id, operation);
-    }
-
-    /// 远端工程更新委托给专用处理器
-    fn on_project_update(&mut self, user_id: String, update: String) {
-        self.handle_remote_project_update(user_id, update);
-    }
-
-    /// 应用远端选择高亮
-    fn on_selection(&mut self, user_id: String, selection: String, color: String) {
-        tracing::debug!("协作: 应用远端选择高亮 - 用户: {user_id}");
-        self.window_state
-            .window
-            .ui_mut()
-            .apply_remote_selection(user_id, selection, color);
-    }
+/// 应用远端选择高亮
+fn on_selection(inner: &mut RunnerInner, user_id: String, selection: String, color: String) {
+    tracing::debug!("协作: 应用远端选择高亮 - 用户: {user_id}");
+    inner
+        .window_state
+        .window
+        .ui_mut()
+        .apply_remote_selection(user_id, selection, color);
 }
 
 /// 后台上传房间工程：序列化 → 计算指纹 → 流式上传（纯数据任务，不触碰 UI）

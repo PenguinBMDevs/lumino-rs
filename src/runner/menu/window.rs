@@ -29,12 +29,12 @@ impl RunnerInner {
             WindowEvent::Collaboration(e) => self.handle_collaboration_events(e),
             WindowEvent::Sync(e) => self.handle_sync_events(e),
             WindowEvent::Track(e) => self.handle_track_events(e),
-            WindowEvent::GpuCheckRun => self.on_gpu_check_run_requested(),
+            WindowEvent::GpuCheckRun => on_gpu_check_run_requested(self),
             WindowEvent::GpuCheckFinished {
                 outcome,
                 detail,
                 fingerprint,
-            } => self.on_gpu_check_finished(outcome, detail, fingerprint),
+            } => on_gpu_check_finished(self, outcome, detail, fingerprint),
             WindowEvent::MidiPortLayoutChanged { max_port } => {
                 // 端口编辑改变文档 max_port：按新布局重建实时合成输出，
                 // 否则新端口事件会被旧通道空间静默丢弃。
@@ -74,56 +74,6 @@ impl RunnerInner {
         });
     }
 
-    /// 把手动检测结果回写到启动缓存（与启动门控共用 `Storage` 实例，见 `device_gate`）。
-    ///
-    /// 语义与启动门控一致：「最近一次检测结果」——通过则下次启动走指纹缓存命中，
-    /// 失败则下次启动重新全量检测（`cache_hit` 要求上次通过）。
-    ///
-    /// 回写失败只记 warn：磁盘异常不应影响用户已看到的检测结论。
-    fn persist_manual_gpu_check_cache(&mut self, fingerprint: Option<&str>, passed: bool) {
-        match self
-            .window_state
-            .storage
-            .persist_gpu_check_cache(fingerprint, passed)
-        {
-            Ok(()) => tracing::info!(
-                "手动 GPU 兼容性检测结果已写入缓存: passed={passed}, fingerprint={fingerprint:?}"
-            ),
-            Err(e) => tracing::warn!("手动 GPU 检测结果写入缓存失败（不影响结果展示）: {e}"),
-        }
-    }
-
-    /// 手动检测请求：由 Runner 单点裁决（在飞 / 冷却 / 会话锁定一律拒绝）。
-    ///
-    /// 拒绝后仍回推一次权威状态：按钮可用性由 Runner 决定，设置面板不再本地置
-    /// `Running`（否则关窗 / 开窗会让面板状态与真源分叉，形成二次点击缺口）。
-    fn on_gpu_check_run_requested(&mut self) {
-        if !self.gpu_check_runtime.state_mut().try_begin(Instant::now()) {
-            tracing::warn!("手动 GPU 检测请求被忽略：检测进行中 / 冷却中 / 会话已锁定");
-            self.sync_gpu_check_ui(true);
-            return;
-        }
-        self.sync_gpu_check_ui(true);
-        Self::spawn_gpu_compatibility_check();
-    }
-
-    /// 检测结果落地：先回写缓存，再推进状态机并刷新 UI。
-    ///
-    /// 先落盘再注入 UI：设置对话框可能尚未就绪（分帧初始化），
-    /// 但检测结果本身已经确定，缓存不应等待 UI。
-    fn on_gpu_check_finished(
-        &mut self,
-        outcome: GpuCheckOutcome,
-        detail: String,
-        fingerprint: Option<String>,
-    ) {
-        self.persist_manual_gpu_check_cache(fingerprint.as_deref(), outcome.is_passed());
-        self.gpu_check_runtime
-            .state_mut()
-            .finish(outcome, detail, Instant::now());
-        self.sync_gpu_check_ui(true);
-    }
-
     /// 逐帧维护 GPU 检测 UI：冷却到点推进 + 设置对话框（重）建时灌注一次。
     ///
     /// 同时结算检测结果的生命周期：设置对话框已切到非兼容性页时作废上一次结果。
@@ -136,54 +86,10 @@ impl RunnerInner {
         let now = Instant::now();
         if self.gpu_check_runtime.state_mut().tick(now) {
             tracing::info!("GPU 检测冷却结束，按钮恢复可用");
-            self.sync_gpu_check_ui(true);
+            sync_gpu_check_ui(self, true);
             return;
         }
-        self.sync_gpu_check_ui(false);
-    }
-
-    /// 把 Runner 侧的权威状态投影到设置对话框。
-    ///
-    /// `force=false` 仅在「设置对话框窗口刚创建 / 重开」时灌注一次（按窗口 id 去重），
-    /// 避免每帧无意义地置脏；`force=true` 用于状态刚变化后的立即刷新。
-    ///
-    /// 结果生命周期：只有兼容性页是当前页时才保留上一次检测信息。判定必须发生在
-    /// 窗口 id 去重**之前**——面板可能因为「已经灌注过」而早退，但结果仍必须消失，
-    /// 否则切回兼容性页会再次看到旧结果。
-    fn sync_gpu_check_ui(&mut self, force: bool) {
-        let current = self
-            .window_state
-            .dialog_manager
-            .first_dialog_id_of_type(DialogType::Settings);
-        let Some(window_id) = current else {
-            // 设置窗已关闭：清空记录，下次打开时重新灌注（含 Running / 冷却）
-            self.gpu_check_runtime.set_ui_window(None);
-            return;
-        };
-
-        let keeps_result =
-            keeps_gpu_check_result(self.window_state.dialog_manager.settings_selected_page());
-        let force = if !keeps_result && self.gpu_check_runtime.state_mut().clear_result() {
-            tracing::debug!("设置页已离开兼容性页，作废上一次 GPU 检测结果");
-            true
-        } else {
-            force
-        };
-
-        if !force && self.gpu_check_runtime.ui_window() == Some(window_id) {
-            return;
-        }
-        let now = Instant::now();
-        let state = self.gpu_check_runtime.state().ui_state();
-        let gate = self.gpu_check_runtime.state().retry_gate(now);
-        let applied = self
-            .window_state
-            .dialog_manager
-            .apply_gpu_check_state(state.clone(), gate);
-        // 注入失败（对话框 UI 尚未就绪）时不记录 id，下一帧继续重试
-        self.gpu_check_runtime
-            .set_ui_window(applied.then_some(window_id));
-        tracing::debug!("GPU 检测状态已注入设置面板: {state:?} / 重试门控 {gate:?}");
+        sync_gpu_check_ui(self, false);
     }
 
     /// 打开对话框并记录日志（保持「先日志后打开」顺序）。
@@ -221,6 +127,110 @@ impl RunnerInner {
         }
         true
     }
+}
+
+/// 把手动检测结果回写到启动缓存（与启动门控共用 `Storage` 实例，见 `device_gate`）。
+///
+/// 语义与启动门控一致：「最近一次检测结果」——通过则下次启动走指纹缓存命中，
+/// 失败则下次启动重新全量检测（`cache_hit` 要求上次通过）。
+///
+/// 回写失败只记 warn：磁盘异常不应影响用户已看到的检测结论。
+fn persist_manual_gpu_check_cache(
+    inner: &mut RunnerInner,
+    fingerprint: Option<&str>,
+    passed: bool,
+) {
+    match inner
+        .window_state
+        .storage
+        .persist_gpu_check_cache(fingerprint, passed)
+    {
+        Ok(()) => tracing::info!(
+            "手动 GPU 兼容性检测结果已写入缓存: passed={passed}, fingerprint={fingerprint:?}"
+        ),
+        Err(e) => tracing::warn!("手动 GPU 检测结果写入缓存失败（不影响结果展示）: {e}"),
+    }
+}
+
+/// 手动检测请求：由 Runner 单点裁决（在飞 / 冷却 / 会话锁定一律拒绝）。
+///
+/// 拒绝后仍回推一次权威状态：按钮可用性由 Runner 决定，设置面板不再本地置
+/// `Running`（否则关窗 / 开窗会让面板状态与真源分叉，形成二次点击缺口）。
+fn on_gpu_check_run_requested(inner: &mut RunnerInner) {
+    if !inner
+        .gpu_check_runtime
+        .state_mut()
+        .try_begin(Instant::now())
+    {
+        tracing::warn!("手动 GPU 检测请求被忽略：检测进行中 / 冷却中 / 会话已锁定");
+        sync_gpu_check_ui(inner, true);
+        return;
+    }
+    sync_gpu_check_ui(inner, true);
+    RunnerInner::spawn_gpu_compatibility_check();
+}
+
+/// 检测结果落地：先回写缓存，再推进状态机并刷新 UI。
+///
+/// 先落盘再注入 UI：设置对话框可能尚未就绪（分帧初始化），
+/// 但检测结果本身已经确定，缓存不应等待 UI。
+fn on_gpu_check_finished(
+    inner: &mut RunnerInner,
+    outcome: GpuCheckOutcome,
+    detail: String,
+    fingerprint: Option<String>,
+) {
+    persist_manual_gpu_check_cache(inner, fingerprint.as_deref(), outcome.is_passed());
+    inner
+        .gpu_check_runtime
+        .state_mut()
+        .finish(outcome, detail, Instant::now());
+    sync_gpu_check_ui(inner, true);
+}
+
+/// 把 Runner 侧的权威状态投影到设置对话框。
+///
+/// `force=false` 仅在「设置对话框窗口刚创建 / 重开」时灌注一次（按窗口 id 去重），
+/// 避免每帧无意义地置脏；`force=true` 用于状态刚变化后的立即刷新。
+///
+/// 结果生命周期：只有兼容性页是当前页时才保留上一次检测信息。判定必须发生在
+/// 窗口 id 去重**之前**——面板可能因为「已经灌注过」而早退，但结果仍必须消失，
+/// 否则切回兼容性页会再次看到旧结果。
+fn sync_gpu_check_ui(inner: &mut RunnerInner, force: bool) {
+    let current = inner
+        .window_state
+        .dialog_manager
+        .first_dialog_id_of_type(DialogType::Settings);
+    let Some(window_id) = current else {
+        // 设置窗已关闭：清空记录，下次打开时重新灌注（含 Running / 冷却）
+        inner.gpu_check_runtime.set_ui_window(None);
+        return;
+    };
+
+    let keeps_result =
+        keeps_gpu_check_result(inner.window_state.dialog_manager.settings_selected_page());
+    let force = if !keeps_result && inner.gpu_check_runtime.state_mut().clear_result() {
+        tracing::debug!("设置页已离开兼容性页，作废上一次 GPU 检测结果");
+        true
+    } else {
+        force
+    };
+
+    if !force && inner.gpu_check_runtime.ui_window() == Some(window_id) {
+        return;
+    }
+    let now = Instant::now();
+    let state = inner.gpu_check_runtime.state().ui_state();
+    let gate = inner.gpu_check_runtime.state().retry_gate(now);
+    let applied = inner
+        .window_state
+        .dialog_manager
+        .apply_gpu_check_state(state.clone(), gate);
+    // 注入失败（对话框 UI 尚未就绪）时不记录 id，下一帧继续重试
+    inner
+        .gpu_check_runtime
+        .set_ui_window(applied.then_some(window_id));
+    tracing::debug!("GPU 检测状态已注入设置面板: {state:?} / 重试门控 {gate:?}");
 }
 
 /// GPU 检测结果的生命周期判定。

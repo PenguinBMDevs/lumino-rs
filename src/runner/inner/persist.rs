@@ -153,311 +153,6 @@ impl RunnerInner {
         window.ui().root().editor.editor_state.auto_scroll.mode != old_mode
     }
 
-    /// 合成器后端变更：记日志并清除会话级覆盖、标记重建。
-    fn apply_synth_diff(
-        &mut self,
-        diff: &ConfigDiff,
-        old: &lumino_core::storage::config::UiConfig,
-        new: &lumino_ui::settings::SettingsPanel,
-    ) {
-        if diff.synth_changed {
-            tracing::info!(
-                "合成器设置已改变: backend {} -> {}, soundfont {} -> {}",
-                old.preferred_backend,
-                new.synth.backend,
-                display_or_empty(&old.soundfont_path),
-                display_or_empty(&new.synth.soundfont_path),
-            );
-            // AUD-011：用户显式改合成器设置即视为「重新选择」——清除 LGS 耗尽后
-            // 的会话级 CPU 覆盖，让新偏好真正生效（覆盖本身不写盘）。
-            self.midi_state.midi.clear_backend_override();
-            self.midi_state.midi.mark_for_reinit();
-        }
-    }
-
-    /// XSynth 参数变更：记日志并标记重建。
-    fn apply_xsynth_diff(
-        &mut self,
-        diff: &ConfigDiff,
-        old: &lumino_core::storage::config::UiConfig,
-        new: &lumino_ui::settings::SettingsPanel,
-    ) {
-        if diff.xsynth_changed {
-            tracing::info!(
-                "XSynth 参数已改变: buffer={:.1}ms-> {:.1}ms, sr={}-> {}, threads={}-> {}, voices={:?}-> {:?}, 全局上限={:?}-> {:?}, 软目标比例={:.3}-> {:.3}, 保险闸={}-> {}",
-                old.xsynth_buffer_ms,
-                new.synth.xsynth_buffer_ms,
-                old.xsynth_sample_rate,
-                new.synth.xsynth_sample_rate,
-                old.xsynth_threads,
-                new.synth.xsynth_threads,
-                old.xsynth_max_voices_per_key,
-                new.synth.xsynth_max_voices_per_key,
-                old.xsynth_global_voice_limit,
-                new.synth.xsynth_global_voice_limit,
-                old.xsynth_voice_target_ratio,
-                new.synth.xsynth_voice_target_ratio,
-                old.xsynth_soft_nps_gate,
-                new.synth.xsynth_soft_nps_gate,
-            );
-            self.midi_state.midi.mark_for_reinit();
-        }
-    }
-
-    /// LGS (GPU) 参数变更：记日志并标记重建。
-    fn apply_lgs_diff(
-        &mut self,
-        diff: &ConfigDiff,
-        old: &lumino_core::storage::config::UiConfig,
-        new: &lumino_ui::settings::SettingsPanel,
-    ) {
-        if diff.lgs_changed {
-            tracing::info!(
-                "LGS (GPU) 参数已改变: sample_rate {} -> {}, block_size {} -> {}, max_voices {} -> {}, 全局上限 {:?} -> {:?}, 防爆闸 {} -> {}, velocity_filter {} -> {}",
-                lgs_sample_rate_label(old.lgs_sample_rate),
-                lgs_sample_rate_label(new.synth.lgs_sample_rate),
-                old.lgs_block_size,
-                new.synth.lgs_block_size,
-                old.lgs_max_voices_per_key,
-                new.synth.lgs_max_voices_per_key,
-                old.lgs_global_voice_limit,
-                new.synth.lgs_global_voice_limit,
-                old.lgs_soft_nps_gate,
-                new.synth.lgs_soft_nps_gate,
-                old.lgs_velocity_filter_threshold,
-                new.synth.lgs_velocity_filter_threshold
-            );
-            self.midi_state.midi.mark_for_reinit();
-        }
-    }
-
-    /// WinMM 播表（输出设备）变更：记日志并标记重建。
-    fn apply_winmm_diff(
-        &mut self,
-        diff: &ConfigDiff,
-        old: &lumino_core::storage::config::UiConfig,
-        new: &lumino_ui::settings::SettingsPanel,
-    ) {
-        if diff.winmm_changed {
-            tracing::info!(
-                "WinMM 播表(输出设备)已改变: {:?} -> {:?}",
-                old.system_output_device_id,
-                new.midi.selected_winmm_output
-            );
-            self.midi_state.midi.mark_for_reinit();
-        }
-    }
-
-    /// 音频播放输出设备变更：记日志并标记重建。
-    fn apply_audio_output_diff(
-        &mut self,
-        diff: &ConfigDiff,
-        old: &lumino_core::storage::config::UiConfig,
-        new: &lumino_ui::settings::SettingsPanel,
-    ) {
-        if diff.audio_output_changed {
-            tracing::info!(
-                "音频播放输出设备已改变: {:?} -> {:?}",
-                old.audio_output_device,
-                new.synth.selected_audio_output_device
-            );
-            self.midi_state.midi.mark_for_reinit();
-        }
-    }
-
-    /// 音频引擎变更：记日志并标记重建。
-    fn apply_audio_engine_diff(
-        &mut self,
-        diff: &ConfigDiff,
-        old: &lumino_core::storage::config::UiConfig,
-        new: &lumino_ui::settings::SettingsPanel,
-    ) {
-        if diff.audio_engine_changed {
-            tracing::info!(
-                "音频引擎已改变: {:?} -> {:?}",
-                old.audio_engine,
-                new.synth.audio_engine
-            );
-            self.midi_state.midi.mark_for_reinit();
-        }
-    }
-
-    /// 标题栏设置变更：记日志并请求窗口重启。
-    fn apply_titlebar_diff(
-        &mut self,
-        diff: &ConfigDiff,
-        old: &lumino_core::storage::config::UiConfig,
-        new: &lumino_ui::settings::SettingsPanel,
-    ) {
-        if diff.titlebar_changed {
-            tracing::info!(
-                "标题栏设置已改变: native_titlebar {} -> {}",
-                old.use_native_titlebar,
-                new.synth.use_native_titlebar
-            );
-            self.window_state.needs_window_restart = true;
-        }
-    }
-
-    /// 字体设置变更：记日志（egui 版立即生效，无需重启）。
-    fn apply_font_diff(
-        &self,
-        diff: &ConfigDiff,
-        old: &lumino_core::storage::config::UiConfig,
-        new: &lumino_ui::settings::SettingsPanel,
-    ) {
-        if diff.font_changed {
-            tracing::info!(
-                "字体设置已改变（立即生效）: font_name {} -> {}, font_path {} -> {}",
-                display_or_empty(&old.program_font_name),
-                display_or_empty(&new.editing.program_font_name),
-                display_or_empty(&old.program_font_path),
-                display_or_empty(&new.editing.program_font_path),
-            );
-            // UI-001（egui 版）：字体由 `lumino_ui::font` 解析后交给
-            // `lumino_ui_egui::fonts::configure`，设置应用时立即重建字体表；
-            // 上一代 iced 渲染器时代「必须重启」的约束已随该层整体移除。
-        }
-    }
-
-    /// 界面语言变更：记日志并（macOS）显式重建原生菜单。
-    fn apply_language_diff(
-        &self,
-        diff: &ConfigDiff,
-        old: &lumino_core::storage::config::UiConfig,
-        new: &lumino_ui::settings::SettingsPanel,
-    ) {
-        if diff.language_changed {
-            tracing::info!(
-                "界面语言已改变: {} -> {}（偏好 {:?}）",
-                old.language,
-                new.display.language,
-                new.display.language_preference,
-            );
-            // macOS 原生菜单是 NSMenu（由系统 NSMenu 绘制，不经 egui），启动时静态构建、语言变更后
-            // 必须显式重建，否则菜单栏会停在旧语言（UI-018 缺陷 D-1）。
-            #[cfg(target_os = "macos")]
-            {
-                let recent = self
-                    .window_state
-                    .storage
-                    .config
-                    .get()
-                    .ui
-                    .recent_files
-                    .clone();
-                if let Err(e) = crate::platform::macos::init(new.display.language, &recent) {
-                    tracing::error!("重建 macOS 原生菜单失败: {:?}", e);
-                }
-            }
-        }
-    }
-
-    /// 把主题、语言与合成器相关字段写入配置（落盘前的内存同步，第一段）。
-    fn persist_synth_fields(
-        &mut self,
-        new: &lumino_ui::settings::SettingsPanel,
-        current_theme: &str,
-        language_from_env: bool,
-        diff: &ConfigDiff,
-    ) {
-        self.window_state.storage.config.patch(|config| {
-            config.ui.theme = current_theme.to_string();
-            // UI-018 + UI-020：语言字段落盘守卫。环境变量（LUMINO_LANG）只影响
-            // 本次启动：来源为 env 且用户本次未显式改语言时，`language` 与
-            // `language_preference` 都不写——`language` 必须一并守卫：老配置
-            // （preference=None）的解析会回退到该字段，单独放行仍会把 env 值
-            // 带到下次启动。非 env 来源或用户显式改语言时，照常写入
-            // 「跟随系统 / 固定语言」的**意图**（不写的话下次启动会退化成
-            // 「老配置保留」，用户选的「跟随系统」形同虚设）。
-            if should_persist_language(language_from_env, diff.language_changed) {
-                config.ui.language = new.display.language;
-                config.ui.language_preference = Some(new.display.language_preference);
-            }
-            config.ui.preferred_backend = new.synth.backend;
-            config.ui.audio_engine = new.synth.audio_engine;
-            config.ui.soundfont_path = new.synth.soundfont_path.clone();
-            config.ui.use_native_titlebar = new.synth.use_native_titlebar;
-            config.ui.program_font_name = new.editing.program_font_name.clone();
-            config.ui.program_font_path = new.editing.program_font_path.clone();
-            config.ui.selection_box_mode = new.editing.selection_box_mode;
-            config.ui.xsynth_buffer_ms = new.synth.xsynth_buffer_ms;
-            config.ui.xsynth_sample_rate = new.synth.xsynth_sample_rate;
-            config.ui.xsynth_threads = new.synth.xsynth_threads;
-            config.ui.xsynth_max_voices_per_key = new.synth.xsynth_max_voices_per_key;
-            config.ui.xsynth_global_voice_limit = new.synth.xsynth_global_voice_limit;
-            config.ui.xsynth_voice_target_ratio = new.synth.xsynth_voice_target_ratio;
-            config.ui.xsynth_soft_nps_gate = new.synth.xsynth_soft_nps_gate;
-            config.ui.lgs_block_size = new.synth.lgs_block_size;
-            config.ui.lgs_sample_rate = new.synth.lgs_sample_rate;
-            // REF-LGS-009：离线块长只影响导出，不触发实时管线重建（不进 lgs_changed）
-            config.ui.lgs_offline_block_size = new.synth.lgs_offline_block_size;
-            config.ui.lgs_max_voices_per_key = new.synth.lgs_max_voices_per_key;
-            config.ui.lgs_global_voice_limit = new.synth.lgs_global_voice_limit;
-            config.ui.lgs_soft_nps_gate = new.synth.lgs_soft_nps_gate;
-            config.ui.lgs_velocity_filter_threshold = new.synth.lgs_velocity_filter_threshold;
-            // GPU 指示器为纯显示项——只持久化，不进 lgs_changed（不触发后端重建）
-            config.ui.gpu_buffer_status_enabled = new.synth.gpu_buffer_status_enabled;
-            config.ui.gpu_governor_metrics_enabled = new.synth.gpu_governor_metrics_enabled;
-            config.ui.gpu_load_display = new.synth.gpu_load_display;
-        });
-    }
-
-    /// 把编辑、显示与兼容相关字段写入配置（落盘前的内存同步，第二段）。
-    fn persist_editor_fields(
-        &mut self,
-        new: &lumino_ui::settings::SettingsPanel,
-        persist_onion_backend: bool,
-    ) {
-        self.window_state.storage.config.patch(|config| {
-            config.ui.velocity_filter_threshold = new.midi.velocity_filter_threshold;
-            config.ui.eraser_behavior = new.editing.eraser_behavior;
-            config.ui.auto_scroll.mode = self
-                .window_state
-                .window
-                .ui()
-                .root()
-                .editor
-                .editor_state
-                .auto_scroll
-                .mode;
-            config.ui.auto_scroll.fixed_indicator_position = new.auto_scroll.fixed_position;
-            config.ui.auto_scroll.page_trigger_offset = new.auto_scroll.page_trigger_offset;
-            config.ui.auto_scroll.page_return_position = new.auto_scroll.page_return_position;
-            config.ui.icon_hidpi = new.display.icon_hidpi;
-            config.ui.enable_256key = new.display.enable_256key;
-            config.ui.note_count_display = new.display.note_count_display;
-            config.ui.velocity_curve_style = new.display.velocity_curve_style;
-            // 洋葱皮渲染后端：锁定/有 MIDI 文档时保留旧配置（见
-            // `should_persist_onion_backend`——锁定后运行时值本来也切不动）。
-            if persist_onion_backend {
-                config.ui.onion_skin_backend = new.onion_skin.backend;
-            }
-            config.ui.playback_key_colors_enabled = new.display.playback_key_colors_enabled;
-            config.ui.track_add_behavior = new.editing.track_add_behavior;
-            config.ui.selected_palette = new.display.selected_palette.clone();
-            config.ui.history_total_limit = new.editing.history_total_limit;
-            config.ui.history_entry_limit = new.editing.history_entry_limit;
-            config.ui.merge_window_ms = new.editing.merge_window_ms;
-            config.ui.intercept_notification_enabled = new.editing.intercept_notification_enabled;
-            config.ui.automation_line_thickness = new.editing.automation_line_thickness;
-            config.ui.tempo_max_bpm = new.editing.tempo_max_bpm;
-            config.ui.monitor_refresh_interval_ms = new.logging.monitor_refresh_interval_ms;
-            config.ui.first_screen_opacity = new.display.first_screen_opacity;
-            config.ui.log_retention_count = new.logging.log_retention_count;
-            config.ui.system_output_device_id = new.midi.selected_winmm_output;
-            config.ui.audio_output_device = new.synth.selected_audio_output_device.clone();
-            config.ui.gpu_check_on_startup = new.compat.check_on_startup;
-            config.ui.domino_clipboard_enabled = new.compat.domino_clipboard_enabled;
-            config.ui.gpu_warning_suppressed = Some(new.compat.warning_suppressed);
-            config.ui.autosave_enabled = new.editing.autosave_enabled;
-            // 间隔输入框原文非法时保留旧值（面板侧不做实时校验，落盘时统一 parse）
-            if let Some(v) = parse_autosave_interval_mins(&new.editing.autosave_interval_mins) {
-                config.ui.autosave_interval_mins = v;
-            }
-        });
-    }
-
     pub(crate) fn save_storage(&mut self) {
         // 快照取一次：面板与配置在本次保存期间不变，克隆解掉对 `self` 的借用，
         // 让下面的逐域副作用方法可安全地 `&mut self`。
@@ -492,20 +187,20 @@ impl RunnerInner {
             },
         };
         // 逐域应用：调用顺序即原 `if diff.x` 的执行顺序，不得调整。
-        self.apply_synth_diff(&diff, &old, &new);
-        self.apply_xsynth_diff(&diff, &old, &new);
-        self.apply_lgs_diff(&diff, &old, &new);
-        self.apply_winmm_diff(&diff, &old, &new);
-        self.apply_audio_output_diff(&diff, &old, &new);
-        self.apply_audio_engine_diff(&diff, &old, &new);
-        self.apply_titlebar_diff(&diff, &old, &new);
-        self.apply_font_diff(&diff, &old, &new);
+        apply_synth_diff(self, &diff, &old, &new);
+        apply_xsynth_diff(self, &diff, &old, &new);
+        apply_lgs_diff(self, &diff, &old, &new);
+        apply_winmm_diff(self, &diff, &old, &new);
+        apply_audio_output_diff(self, &diff, &old, &new);
+        apply_audio_engine_diff(self, &diff, &old, &new);
+        apply_titlebar_diff(self, &diff, &old, &new);
+        apply_font_diff(&diff, &old, &new);
         self.apply_language_diff(&diff, &old, &new);
         if current_theme != old.theme {
             tracing::info!("主题已改变: {} -> {}", old.theme, current_theme);
         }
-        self.persist_synth_fields(&new, &current_theme, language_from_env, &diff);
-        self.persist_editor_fields(&new, persist_onion_backend);
+        persist_synth_fields(self, &new, &current_theme, language_from_env, &diff);
+        persist_editor_fields(self, &new, persist_onion_backend);
         lumino_extras::palette::set_current_palette_by_name(&new.display.selected_palette);
         if let Err(e) = self.window_state.storage.config.save() {
             tracing::warn!("保存配置失败: {e}");
@@ -514,6 +209,315 @@ impl RunnerInner {
             tracing::warn!("保存UI状态失败: {e}");
         }
     }
+
+    /// 界面语言变更：记日志并（macOS）显式重建原生菜单。
+    ///
+    /// 保留为方法：`inner` 只在 macOS 分支使用，独立成自由函数会在其他平台
+    /// 触发 unused_variables。
+    fn apply_language_diff(
+        &self,
+        diff: &ConfigDiff,
+        old: &lumino_core::storage::config::UiConfig,
+        new: &lumino_ui::settings::SettingsPanel,
+    ) {
+        if diff.language_changed {
+            tracing::info!(
+                "界面语言已改变: {} -> {}（偏好 {:?}）",
+                old.language,
+                new.display.language,
+                new.display.language_preference,
+            );
+            // macOS 原生菜单是 NSMenu（由系统 NSMenu 绘制，不经 egui），启动时静态构建、语言变更后
+            // 必须显式重建，否则菜单栏会停在旧语言（UI-018 缺陷 D-1）。
+            #[cfg(target_os = "macos")]
+            {
+                let recent = self
+                    .window_state
+                    .storage
+                    .config
+                    .get()
+                    .ui
+                    .recent_files
+                    .clone();
+                if let Err(e) = crate::platform::macos::init(new.display.language, &recent) {
+                    tracing::error!("重建 macOS 原生菜单失败: {:?}", e);
+                }
+            }
+        }
+    }
+}
+
+// 逐域副作用步骤外移为模块级自由函数：`inner` 显式承载原先的 receiver，
+// 调用顺序即原 `if diff.x` 的执行顺序，不得调整。
+/// 合成器后端变更：记日志并清除会话级覆盖、标记重建。
+fn apply_synth_diff(
+    inner: &mut RunnerInner,
+    diff: &ConfigDiff,
+    old: &lumino_core::storage::config::UiConfig,
+    new: &lumino_ui::settings::SettingsPanel,
+) {
+    if diff.synth_changed {
+        tracing::info!(
+            "合成器设置已改变: backend {} -> {}, soundfont {} -> {}",
+            old.preferred_backend,
+            new.synth.backend,
+            display_or_empty(&old.soundfont_path),
+            display_or_empty(&new.synth.soundfont_path),
+        );
+        // AUD-011：用户显式改合成器设置即视为「重新选择」——清除 LGS 耗尽后
+        // 的会话级 CPU 覆盖，让新偏好真正生效（覆盖本身不写盘）。
+        inner.midi_state.midi.clear_backend_override();
+        inner.midi_state.midi.mark_for_reinit();
+    }
+}
+
+/// XSynth 参数变更：记日志并标记重建。
+fn apply_xsynth_diff(
+    inner: &mut RunnerInner,
+    diff: &ConfigDiff,
+    old: &lumino_core::storage::config::UiConfig,
+    new: &lumino_ui::settings::SettingsPanel,
+) {
+    if diff.xsynth_changed {
+        tracing::info!(
+            "XSynth 参数已改变: buffer={:.1}ms-> {:.1}ms, sr={}-> {}, threads={}-> {}, voices={:?}-> {:?}, 全局上限={:?}-> {:?}, 软目标比例={:.3}-> {:.3}, 保险闸={}-> {}",
+            old.xsynth_buffer_ms,
+            new.synth.xsynth_buffer_ms,
+            old.xsynth_sample_rate,
+            new.synth.xsynth_sample_rate,
+            old.xsynth_threads,
+            new.synth.xsynth_threads,
+            old.xsynth_max_voices_per_key,
+            new.synth.xsynth_max_voices_per_key,
+            old.xsynth_global_voice_limit,
+            new.synth.xsynth_global_voice_limit,
+            old.xsynth_voice_target_ratio,
+            new.synth.xsynth_voice_target_ratio,
+            old.xsynth_soft_nps_gate,
+            new.synth.xsynth_soft_nps_gate,
+        );
+        inner.midi_state.midi.mark_for_reinit();
+    }
+}
+
+/// LGS (GPU) 参数变更：记日志并标记重建。
+fn apply_lgs_diff(
+    inner: &mut RunnerInner,
+    diff: &ConfigDiff,
+    old: &lumino_core::storage::config::UiConfig,
+    new: &lumino_ui::settings::SettingsPanel,
+) {
+    if diff.lgs_changed {
+        tracing::info!(
+            "LGS (GPU) 参数已改变: sample_rate {} -> {}, block_size {} -> {}, max_voices {} -> {}, 全局上限 {:?} -> {:?}, 防爆闸 {} -> {}, velocity_filter {} -> {}",
+            lgs_sample_rate_label(old.lgs_sample_rate),
+            lgs_sample_rate_label(new.synth.lgs_sample_rate),
+            old.lgs_block_size,
+            new.synth.lgs_block_size,
+            old.lgs_max_voices_per_key,
+            new.synth.lgs_max_voices_per_key,
+            old.lgs_global_voice_limit,
+            new.synth.lgs_global_voice_limit,
+            old.lgs_soft_nps_gate,
+            new.synth.lgs_soft_nps_gate,
+            old.lgs_velocity_filter_threshold,
+            new.synth.lgs_velocity_filter_threshold
+        );
+        inner.midi_state.midi.mark_for_reinit();
+    }
+}
+
+/// WinMM 播表（输出设备）变更：记日志并标记重建。
+fn apply_winmm_diff(
+    inner: &mut RunnerInner,
+    diff: &ConfigDiff,
+    old: &lumino_core::storage::config::UiConfig,
+    new: &lumino_ui::settings::SettingsPanel,
+) {
+    if diff.winmm_changed {
+        tracing::info!(
+            "WinMM 播表(输出设备)已改变: {:?} -> {:?}",
+            old.system_output_device_id,
+            new.midi.selected_winmm_output
+        );
+        inner.midi_state.midi.mark_for_reinit();
+    }
+}
+
+/// 音频播放输出设备变更：记日志并标记重建。
+fn apply_audio_output_diff(
+    inner: &mut RunnerInner,
+    diff: &ConfigDiff,
+    old: &lumino_core::storage::config::UiConfig,
+    new: &lumino_ui::settings::SettingsPanel,
+) {
+    if diff.audio_output_changed {
+        tracing::info!(
+            "音频播放输出设备已改变: {:?} -> {:?}",
+            old.audio_output_device,
+            new.synth.selected_audio_output_device
+        );
+        inner.midi_state.midi.mark_for_reinit();
+    }
+}
+
+/// 音频引擎变更：记日志并标记重建。
+fn apply_audio_engine_diff(
+    inner: &mut RunnerInner,
+    diff: &ConfigDiff,
+    old: &lumino_core::storage::config::UiConfig,
+    new: &lumino_ui::settings::SettingsPanel,
+) {
+    if diff.audio_engine_changed {
+        tracing::info!(
+            "音频引擎已改变: {:?} -> {:?}",
+            old.audio_engine,
+            new.synth.audio_engine
+        );
+        inner.midi_state.midi.mark_for_reinit();
+    }
+}
+
+/// 标题栏设置变更：记日志并请求窗口重启。
+fn apply_titlebar_diff(
+    inner: &mut RunnerInner,
+    diff: &ConfigDiff,
+    old: &lumino_core::storage::config::UiConfig,
+    new: &lumino_ui::settings::SettingsPanel,
+) {
+    if diff.titlebar_changed {
+        tracing::info!(
+            "标题栏设置已改变: native_titlebar {} -> {}",
+            old.use_native_titlebar,
+            new.synth.use_native_titlebar
+        );
+        inner.window_state.needs_window_restart = true;
+    }
+}
+
+/// 字体设置变更：记日志（egui 版立即生效，无需重启）。
+fn apply_font_diff(
+    diff: &ConfigDiff,
+    old: &lumino_core::storage::config::UiConfig,
+    new: &lumino_ui::settings::SettingsPanel,
+) {
+    if diff.font_changed {
+        tracing::info!(
+            "字体设置已改变（立即生效）: font_name {} -> {}, font_path {} -> {}",
+            display_or_empty(&old.program_font_name),
+            display_or_empty(&new.editing.program_font_name),
+            display_or_empty(&old.program_font_path),
+            display_or_empty(&new.editing.program_font_path),
+        );
+        // UI-001（egui 版）：字体由 `lumino_ui::font` 解析后交给
+        // `lumino_ui_egui::fonts::configure`，设置应用时立即重建字体表；
+        // 上一代 iced 渲染器时代「必须重启」的约束已随该层整体移除。
+    }
+}
+
+/// 把主题、语言与合成器相关字段写入配置（落盘前的内存同步，第一段）。
+fn persist_synth_fields(
+    inner: &mut RunnerInner,
+    new: &lumino_ui::settings::SettingsPanel,
+    current_theme: &str,
+    language_from_env: bool,
+    diff: &ConfigDiff,
+) {
+    inner.window_state.storage.config.patch(|config| {
+        config.ui.theme = current_theme.to_string();
+        // UI-018 + UI-020：语言字段落盘守卫。环境变量（LUMINO_LANG）只影响
+        // 本次启动：来源为 env 且用户本次未显式改语言时，`language` 与
+        // `language_preference` 都不写——`language` 必须一并守卫：老配置
+        // （preference=None）的解析会回退到该字段，单独放行仍会把 env 值
+        // 带到下次启动。非 env 来源或用户显式改语言时，照常写入
+        // 「跟随系统 / 固定语言」的**意图**（不写的话下次启动会退化成
+        // 「老配置保留」，用户选的「跟随系统」形同虚设）。
+        if should_persist_language(language_from_env, diff.language_changed) {
+            config.ui.language = new.display.language;
+            config.ui.language_preference = Some(new.display.language_preference);
+        }
+        config.ui.preferred_backend = new.synth.backend;
+        config.ui.audio_engine = new.synth.audio_engine;
+        config.ui.soundfont_path = new.synth.soundfont_path.clone();
+        config.ui.use_native_titlebar = new.synth.use_native_titlebar;
+        config.ui.program_font_name = new.editing.program_font_name.clone();
+        config.ui.program_font_path = new.editing.program_font_path.clone();
+        config.ui.selection_box_mode = new.editing.selection_box_mode;
+        config.ui.xsynth_buffer_ms = new.synth.xsynth_buffer_ms;
+        config.ui.xsynth_sample_rate = new.synth.xsynth_sample_rate;
+        config.ui.xsynth_threads = new.synth.xsynth_threads;
+        config.ui.xsynth_max_voices_per_key = new.synth.xsynth_max_voices_per_key;
+        config.ui.xsynth_global_voice_limit = new.synth.xsynth_global_voice_limit;
+        config.ui.xsynth_voice_target_ratio = new.synth.xsynth_voice_target_ratio;
+        config.ui.xsynth_soft_nps_gate = new.synth.xsynth_soft_nps_gate;
+        config.ui.lgs_block_size = new.synth.lgs_block_size;
+        config.ui.lgs_sample_rate = new.synth.lgs_sample_rate;
+        // REF-LGS-009：离线块长只影响导出，不触发实时管线重建（不进 lgs_changed）
+        config.ui.lgs_offline_block_size = new.synth.lgs_offline_block_size;
+        config.ui.lgs_max_voices_per_key = new.synth.lgs_max_voices_per_key;
+        config.ui.lgs_global_voice_limit = new.synth.lgs_global_voice_limit;
+        config.ui.lgs_soft_nps_gate = new.synth.lgs_soft_nps_gate;
+        config.ui.lgs_velocity_filter_threshold = new.synth.lgs_velocity_filter_threshold;
+        // GPU 指示器为纯显示项——只持久化，不进 lgs_changed（不触发后端重建）
+        config.ui.gpu_buffer_status_enabled = new.synth.gpu_buffer_status_enabled;
+        config.ui.gpu_governor_metrics_enabled = new.synth.gpu_governor_metrics_enabled;
+        config.ui.gpu_load_display = new.synth.gpu_load_display;
+    });
+}
+
+/// 把编辑、显示与兼容相关字段写入配置（落盘前的内存同步，第二段）。
+fn persist_editor_fields(
+    inner: &mut RunnerInner,
+    new: &lumino_ui::settings::SettingsPanel,
+    persist_onion_backend: bool,
+) {
+    inner.window_state.storage.config.patch(|config| {
+        config.ui.velocity_filter_threshold = new.midi.velocity_filter_threshold;
+        config.ui.eraser_behavior = new.editing.eraser_behavior;
+        config.ui.auto_scroll.mode = inner
+            .window_state
+            .window
+            .ui()
+            .root()
+            .editor
+            .editor_state
+            .auto_scroll
+            .mode;
+        config.ui.auto_scroll.fixed_indicator_position = new.auto_scroll.fixed_position;
+        config.ui.auto_scroll.page_trigger_offset = new.auto_scroll.page_trigger_offset;
+        config.ui.auto_scroll.page_return_position = new.auto_scroll.page_return_position;
+        config.ui.icon_hidpi = new.display.icon_hidpi;
+        config.ui.enable_256key = new.display.enable_256key;
+        config.ui.note_count_display = new.display.note_count_display;
+        config.ui.velocity_curve_style = new.display.velocity_curve_style;
+        // 洋葱皮渲染后端：锁定/有 MIDI 文档时保留旧配置（见
+        // `should_persist_onion_backend`——锁定后运行时值本来也切不动）。
+        if persist_onion_backend {
+            config.ui.onion_skin_backend = new.onion_skin.backend;
+        }
+        config.ui.playback_key_colors_enabled = new.display.playback_key_colors_enabled;
+        config.ui.track_add_behavior = new.editing.track_add_behavior;
+        config.ui.selected_palette = new.display.selected_palette.clone();
+        config.ui.history_total_limit = new.editing.history_total_limit;
+        config.ui.history_entry_limit = new.editing.history_entry_limit;
+        config.ui.merge_window_ms = new.editing.merge_window_ms;
+        config.ui.intercept_notification_enabled = new.editing.intercept_notification_enabled;
+        config.ui.automation_line_thickness = new.editing.automation_line_thickness;
+        config.ui.tempo_max_bpm = new.editing.tempo_max_bpm;
+        config.ui.monitor_refresh_interval_ms = new.logging.monitor_refresh_interval_ms;
+        config.ui.first_screen_opacity = new.display.first_screen_opacity;
+        config.ui.log_retention_count = new.logging.log_retention_count;
+        config.ui.system_output_device_id = new.midi.selected_winmm_output;
+        config.ui.audio_output_device = new.synth.selected_audio_output_device.clone();
+        config.ui.gpu_check_on_startup = new.compat.check_on_startup;
+        config.ui.domino_clipboard_enabled = new.compat.domino_clipboard_enabled;
+        config.ui.gpu_warning_suppressed = Some(new.compat.warning_suppressed);
+        config.ui.autosave_enabled = new.editing.autosave_enabled;
+        // 间隔输入框原文非法时保留旧值（面板侧不做实时校验，落盘时统一 parse）
+        if let Some(v) = parse_autosave_interval_mins(&new.editing.autosave_interval_mins) {
+            config.ui.autosave_interval_mins = v;
+        }
+    });
 }
 
 /// AUD-003：LGS 采样率日志文案（0 = 跟随输出设备）。
