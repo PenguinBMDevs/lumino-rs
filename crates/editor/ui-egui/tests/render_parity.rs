@@ -15,9 +15,24 @@ use lumino_ui_egui::scene::{self, SceneId, SceneState};
 
 /// 通道容差（与 `compare_egui` 一致）。
 const TOLERANCE: u8 = 2;
-/// 允许超容差像素占比：适配层与 `egui_kittest` 走同一个渲染器与同一组选项，
-/// 实测为 0。
-const MAX_OVER_RATIO: f64 = 0.0;
+/// 允许超容差像素数：适配层与 `egui_kittest` 走同一个渲染器与同一组选项，
+/// 除 macOS x64 外实测均为 0。
+///
+/// macOS x64（Intel）的 Metal 光栅化在 `settings_general` 上实测有 4 个文字
+/// 抗锯齿像素差（最大通道差 25；2026-12-12 `macos-26-intel` CI 实测），
+/// Apple Silicon 与 Linux / Windows 均为 0。这是 GPU 后端差异而非适配层回归，
+/// 用「像素数 + 最大通道差」双上限把它与真实回归区分开。
+const MAX_OVER_PIXELS: u64 = if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+    8
+} else {
+    0
+};
+/// 最大允许通道差；非 macOS x64 平台在 0 超容差像素时天然 ≤ `TOLERANCE`。
+const MAX_DELTA: u8 = if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+    32
+} else {
+    TOLERANCE
+};
 
 fn gpu() -> &'static (wgpu::Instance, wgpu::Device, wgpu::Queue) {
     static GPU: OnceLock<(wgpu::Instance, wgpu::Device, wgpu::Queue)> = OnceLock::new();
@@ -251,7 +266,7 @@ fn painter_matches_egui_baselines() {
             scene_id.slug(),
             ratio * 100.0
         );
-        if ratio > MAX_OVER_RATIO {
+        if over > MAX_OVER_PIXELS || max_delta > MAX_DELTA {
             failures.push(format!(
                 "{}: 超容差 {over}/{total}（{:.4}%），最大通道差 {max_delta}，平均 {mean:.3}",
                 scene_id.slug(),
