@@ -9,6 +9,7 @@
 //! - `panel/file_pickers`: 系统文件对话框（与 上一代 无关）；
 //! - `tests`: 状态机单元测试。
 
+mod from_config;
 mod panel;
 #[cfg(test)]
 mod tests;
