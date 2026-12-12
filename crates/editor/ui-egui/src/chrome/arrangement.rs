@@ -90,15 +90,8 @@ pub enum ArrangementAction {
 /// 动作通道（一帧一条）。
 const ACTION_ID: &str = "lumino.arrangement.action";
 
-/// 记录本帧动作。
-pub fn push_action(ctx: &egui::Context, action: ArrangementAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<ArrangementAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录 / 取走本帧动作。
+crate::action_slot::define_action_channel!(ArrangementAction, ACTION_ID, overwrite);
 
 /// 绘制并处理输入（顶部标尺 + 左侧轨道列）。
 ///

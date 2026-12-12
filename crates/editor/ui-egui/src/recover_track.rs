@@ -57,15 +57,8 @@ pub enum RecoverTrackAction {
     CloseDialog,
 }
 
-/// 记录本帧动作（一帧只保留第一个）。
-pub fn push_action(ctx: &egui::Context, action: RecoverTrackAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<RecoverTrackAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(RecoverTrackAction, ACTION_ID);
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &RecoverTrackModel) {

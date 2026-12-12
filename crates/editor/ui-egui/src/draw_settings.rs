@@ -20,16 +20,8 @@ pub enum DrawSettingsAction {
     Close,
 }
 
-/// 记录本帧动作。
-pub fn push_action(ctx: &egui::Context, action: DrawSettingsAction) {
-    crate::action_slot::Slot::new(egui::Id::unique("lumino.draw-settings.action"))
-        .push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<DrawSettingsAction> {
-    crate::action_slot::Slot::new(egui::Id::unique("lumino.draw-settings.action")).take(ctx)
-}
+// 记录并取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(DrawSettingsAction, "lumino.draw-settings.action");
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &DrawSettingsModel) {

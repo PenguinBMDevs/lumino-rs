@@ -43,15 +43,8 @@ pub enum SaveConfirmAction {
     CloseWindow,
 }
 
-/// 记录本帧要回传给生产的动作（一帧只保留第一个）。
-pub fn push_action(ctx: &egui::Context, action: SaveConfirmAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<SaveConfirmAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧要回传给生产的动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(SaveConfirmAction, ACTION_ID);
 
 /// 便于测试：本帧记录的控件矩形（`dialog:save` / `dialog:discard` /
 /// `dialog:cancel` / `dialog:drag` / `dialog:close` / `dialog:max` / `dialog:min`）。

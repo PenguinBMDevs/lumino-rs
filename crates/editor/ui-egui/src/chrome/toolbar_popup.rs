@@ -209,15 +209,8 @@ pub enum ToolbarCommand {
     Tie,
 }
 
-/// 记录本帧要回传给生产的动作。
-pub fn push_action(ctx: &egui::Context, action: ToolbarAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<ToolbarAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录 / 取走本帧要回传给生产的动作。
+crate::action_slot::define_action_channel!(ToolbarAction, ACTION_ID, overwrite);
 
 /// 清空动作（每帧开始调用，避免陈旧动作被重复消费）。
 pub fn clear_action(ctx: &egui::Context) {

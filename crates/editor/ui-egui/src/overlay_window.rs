@@ -28,15 +28,8 @@ pub enum OverlayWindowAction {
 
 const ACTION_ID: &str = "lumino.overlay-window.action";
 
-/// 记录本帧动作（一帧一条）。
-pub fn push_action(ctx: &egui::Context, action: OverlayWindowAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<OverlayWindowAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧动作（后写覆盖先写）。
+crate::action_slot::define_action_channel!(OverlayWindowAction, ACTION_ID, overwrite);
 
 /// 内容区（扣掉自制标题栏 30px）。
 fn content_rect(ctx: &egui::Context, titlebar: bool) -> Rect {
