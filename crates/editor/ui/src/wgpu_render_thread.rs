@@ -6,5 +6,5 @@
 pub use lumino_gfx::ViewportParams;
 pub use lumino_gfx::render_thread::{
     ArrangementParams, ControlCommand, OnionParams, RenderColors, RenderCommand, RenderInstances,
-    RenderParams, RenderStats, TimeBaseParams, WgpuRenderThread,
+    RenderParams, RenderStats, RenderToggles, RollLayout, TimeBaseParams, WgpuRenderThread,
 };

@@ -269,7 +269,7 @@ impl LoopState {
         // 全屏瀑布流播放器模式：与钢琴卷帘完全隔离，跳过卷帘 3D 场景绘制
         // （网格/音符/洋葱皮的离屏绘制，最贵的 GPU 工作），解放 GPU。
         // 下方仍照常发布活体音符缓冲（note_data_pub）供播放器复用，禁止第二份拷贝。
-        if !params.skip_scene_render {
+        if !params.toggles.skip_scene {
             ensure_offscreen_textures_and_upload_notes(&mut PreviewUploadContext {
                 ctx,
                 channels,

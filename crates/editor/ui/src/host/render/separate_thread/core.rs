@@ -28,7 +28,7 @@
 //! 只有钢琴卷帘 / 工程走带由 gfx 离屏画布承载（`Root::editor_canvas_visible`）。
 //! 其余视图（音频/视频导出面板、渲染器入口、全屏瀑布流、分组关闭后的空白态）
 //! 仍逐帧发送参数——`note_data_pub` 是瀑布流 / 剪辑预览的唯一数据源，不能断流；
-//! 但 `RenderParams::skip_scene_render` 会跳过最贵的离屏场景绘制，且
+//! 但 `RenderParams::toggles.skip_scene` 会跳过最贵的离屏场景绘制，且
 //! `egui_editor_texture` 置空，不再把整窗纹理合成到面板下层。
 //!
 //! # 为什么不做「在途帧闸门」

@@ -174,7 +174,7 @@ pub fn draw_chrome(ui: &egui::Ui, view: &PianoRollView) {
         ruler_h,
     );
     // 标尺与键盘列 / 滚动条一样，始终由 egui 绘制（gfx `RulerRenderer` 在
-    // 卷帘模式被 `skip_roll_chrome` 跳过）。拍号分段由 `ruler::measure_labels`
+    // 卷帘模式被 `layout.skip_chrome` 跳过）。拍号分段由 `ruler::measure_labels`
     // 处理，不能再让位给 gfx——gfx 只画刻度线，没有小节号。
     ruler_cell(
         ui,

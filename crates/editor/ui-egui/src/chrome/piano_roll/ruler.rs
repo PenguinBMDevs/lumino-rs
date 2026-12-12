@@ -1,7 +1,7 @@
 //! 标尺小节号：支持拍号中途变化（与 gfx `generate_ruler_instances` 同口径）。
 //!
 //! egui 标尺是**唯一**的横向标尺绘制者（gfx `RulerRenderer` 在卷帘模式被
-//! `skip_roll_chrome` 跳过）。因此这里必须自己处理拍号分段，否则加载带
+//! `layout.skip_chrome` 跳过）。因此这里必须自己处理拍号分段，否则加载带
 //! 中途变拍的 MIDI 后小节号会消失。
 
 use super::PianoRollView;

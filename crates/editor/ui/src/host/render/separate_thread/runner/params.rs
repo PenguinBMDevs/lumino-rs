@@ -6,12 +6,12 @@ use crate::host::render::data::{GridColors, RenderData};
 use lumino_core::storage::config::OnionSkinBackend;
 use lumino_gfx::{
     ArrangementParams, ArrangementUniform, OnionParams, RenderColors, RenderInstances,
-    TimeBaseParams, ViewportParams,
+    RenderToggles, RollLayout, TimeBaseParams, ViewportParams,
 };
 
 /// VS cull 直绘的可见占比阈值（PREF-005）。
 ///
-/// 直绘占优条件为 `V > 0.85N`（见 `RenderParams::vs_cull_mode` 的实测表），
+/// 直绘占优条件为 `V > 0.85N`（见 `RenderParams::toggles.vs_cull` 的实测表），
 /// 这里取 0.9 留余量，避免在临界缩放来回切换。
 const VS_CULL_VISIBLE_FRACTION_THRESHOLD: f32 = 0.9;
 
@@ -160,12 +160,16 @@ impl Host {
             // 离屏场景闸门：按「画布是否真的可见」而不是只认瀑布流。
             // 导出面板 / 渲染器入口 / 卷帘关闭时，渲染线程只处理命令与音符缓冲
             // 发布（瀑布流预览依赖），跳过网格/音符/洋葱皮这块最贵的 GPU 工作。
-            skip_scene_render: !self.root.editor_canvas_visible(),
-            is_vertical_roll: self.root.editor.editor_state.is_vertical_roll,
-            skip_roll_chrome: piano_roll.is_some(),
+            layout: RollLayout {
+                vertical: self.root.editor.editor_state.is_vertical_roll,
+                skip_chrome: piano_roll.is_some(),
+            },
+            toggles: RenderToggles {
+                skip_scene: !self.root.editor_canvas_visible(),
+                subpixel_notes: subpixel_note_mode,
+                vs_cull: vs_cull_mode,
+            },
             content_dirty,
-            subpixel_note_mode,
-            vs_cull_mode,
             // CPU 洋葱皮（Q3 B）：只在 CPU 后端置位——渲染线程据此跳过 hires 贴图
             // 叠加层（半废稿本步不改造），并绘制 `onion.frame` 透明帧。
             onion: OnionParams {

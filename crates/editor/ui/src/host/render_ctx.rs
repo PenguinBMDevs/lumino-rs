@@ -201,9 +201,9 @@ impl RenderViewKey {
             ruler_height: params.viewport.ruler_height,
             max_key_index: params.viewport.max_key_index,
             ppq: params.time_base.ppq,
-            is_vertical_roll: params.is_vertical_roll,
+            is_vertical_roll: params.layout.vertical,
             is_arrangement_mode: params.arrangement.active,
-            skip_scene_render: params.skip_scene_render,
+            skip_scene_render: params.toggles.skip_scene,
             velocity_panel_rect: params.velocity_panel_rect,
             theme_colors: [
                 color_bits(params.colors.bg),

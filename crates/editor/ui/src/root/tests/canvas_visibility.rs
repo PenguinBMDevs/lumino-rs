@@ -2,7 +2,7 @@
 //!
 //! 背景：卷帘离屏纹理曾在切到导出面板 / 渲染器入口 / 关闭分组后继续渲染，
 //! 并被合成到面板下层。`Root::editor_canvas_visible` 是渲染线程
-//! `skip_scene_render` 与 UI 侧底层纹理合成的共同判据——本文件锁定各视图状态，
+//! `toggles.skip_scene` 与 UI 侧底层纹理合成的共同判据——本文件锁定各视图状态，
 //! 防止新增主区域面板时漏关画布。
 
 use crate::root::Root;

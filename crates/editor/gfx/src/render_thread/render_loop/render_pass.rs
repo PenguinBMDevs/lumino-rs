@@ -206,7 +206,7 @@ fn prepare_note_passes(
         max_key_index: params.viewport.max_key_index,
     });
 
-    if params.is_vertical_roll {
+    if params.layout.vertical {
         // 预览层纵向同样恒直绘（可见占比 ≈ 100%）：draw 侧已是
         // `draw_direct_vertical`（不读 cull 产出的可见索引/indirect），若此处仍走
         // `prepare_vertical_pass`，那趟 compute cull 就是**纯粹的每帧浪费**。
@@ -215,14 +215,14 @@ fn prepare_note_passes(
         renderers
             .onion_skin
             .prepare_vertical_pass(encoder, camera, queue);
-    } else if params.subpixel_note_mode {
+    } else if params.toggles.subpixel_notes {
         // 亚像素档位（PREF-004 P1）：主音符层走点图元直绘，可见性判定移入
         // `vs_point`，**跳过 cull pass**（真机 16M 全景：cull 1.60ms / draw 13.44ms）。
         // 预览层（`note`）实例数由 §18 视口窗口界定、可见占比 ≈ 100%，故同样直绘
         // 并跳过 cull pass（`prepare_direct` 只写相机 uniform）。
         renderers.note.prepare_direct(camera, queue);
         renderers.onion_skin.prepare_direct(camera, queue);
-    } else if has_depth && params.vs_cull_mode {
+    } else if has_depth && params.toggles.vs_cull {
         // UI 路径 + 近全量可见闸门（PREF-005）：主音符层取消 compute cull，改由
         // `vs_direct` 自判可见，并按 `instance_index` 升序（= `region_depth` 近→远序）
         // 绘制。**闸门是必需的**：直绘要为全部实例各跑一遍 VS（≈0.65 ns/实例），
@@ -336,7 +336,7 @@ fn draw_grid<'r>(
     params: &RenderParams,
     scissor: (u32, u32, u32, u32),
 ) {
-    // 叠加层接管卷帘骨架时（`skip_roll_chrome`）：网格绘制的裁剪区去掉
+    // 叠加层接管卷帘骨架时（`layout.skip_chrome`）：网格绘制的裁剪区去掉
     // 键盘列与标尺行，这两块由 egui 用同一套主题色绘制（键盘 / 标尺），
     // 中央网格线仍由本通道绘制，音符不受影响。
     let grid_scissor = skip_roll_chrome_scissor(
@@ -344,7 +344,7 @@ fn draw_grid<'r>(
         params.viewport.keyboard_width,
         params.viewport.ruler_height,
         params.viewport.scale_factor,
-        params.skip_roll_chrome && !params.is_vertical_roll,
+        params.layout.skip_chrome && !params.layout.vertical,
     );
     pass.set_scissor_rect(
         grid_scissor.0,
@@ -352,7 +352,7 @@ fn draw_grid<'r>(
         grid_scissor.2,
         grid_scissor.3,
     );
-    if params.is_vertical_roll {
+    if params.layout.vertical {
         targets.vertical_grid.draw(pass, 1);
     } else {
         targets.grid.draw(pass, 1);
@@ -369,16 +369,16 @@ fn draw_gpu_onion<'r>(
 ) {
     pass.set_scissor_rect(scissor.0, scissor.1, scissor.2, scissor.3);
     let onion_has_instances = targets.onion_skin.last_upload_count() > 0;
-    if params.is_vertical_roll {
+    if params.layout.vertical {
         targets
             .onion_skin
             .draw_vertical(pass, onion_has_instances, None);
-    } else if params.subpixel_note_mode {
+    } else if params.toggles.subpixel_notes {
         // 点图元直绘：每实例 1 顶点 1 点，不读可见索引缓冲（无 cull 输出）
         targets
             .onion_skin
             .draw_points(pass, onion_has_instances, None);
-    } else if has_depth && params.vs_cull_mode {
+    } else if has_depth && params.toggles.vs_cull {
         // VS cull 直绘：每 chunk 4 顶点 × chunk_len 实例，实例序 = 深度序
         targets
             .onion_skin
@@ -425,7 +425,7 @@ fn draw_notes<'r>(
 ) {
     if render_notes {
         pass.set_scissor_rect(scissor.0, scissor.1, scissor.2, scissor.3);
-        if params.is_vertical_roll {
+        if params.layout.vertical {
             // 预览层纵向同样走 VS 直绘（`note_vertical.wgsl::vs_direct`）：
             // 实例序 = 提交序 ⇒ 重叠预览矩形恒为「后来者居上」（§19.4 补齐）。
             targets.note.draw_direct_vertical(pass, true, Some(scissor));
@@ -446,10 +446,10 @@ fn draw_ruler(
     width: u32,
     height: u32,
 ) {
-    // 叠加层接管骨架时标尺由 egui 绘制（`skip_roll_chrome`），本通道不再提交
+    // 叠加层接管骨架时标尺由 egui 绘制（`layout.skip_chrome`），本通道不再提交
     // 标尺实例，避免同一行像素被两套渲染叠加。egui 标尺已支持拍号分段
     // （`ruler::measure_labels`），因此横向标尺不再有「让位给 gfx」的分支。
-    if !params.is_vertical_roll && !params.skip_roll_chrome {
+    if !params.layout.vertical && !params.layout.skip_chrome {
         let ruler_count = targets.ruler.instance_count();
         if ruler_count > 0 {
             pass.set_scissor_rect(0, 0, width, height);

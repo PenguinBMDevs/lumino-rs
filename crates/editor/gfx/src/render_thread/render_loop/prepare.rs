@@ -35,7 +35,7 @@ pub fn prepare_renderers(
     }
 
     // 准备网格渲染器（纵向转置版头部对齐键盘顶部，时间向上；纵向隐藏横向标尺故 ruler=0）
-    let is_vertical = params.is_vertical_roll;
+    let is_vertical = params.layout.vertical;
     let grid_params = crate::grid_renderer::GridPrepareParams {
         viewport_size: params.viewport.logical_size,
         scroll_x: params.viewport.scroll.0,
@@ -69,7 +69,7 @@ pub fn prepare_renderers(
     }
 
     // 准备标尺渲染器（纵向 wgpu 转置版已由网格着色器内置小节号文本，横向仍需 RulerRenderer）
-    if !params.arrangement.active && !params.is_vertical_roll {
+    if !params.arrangement.active && !params.layout.vertical {
         let ruler_params = crate::RulerPrepareParams {
             viewport_size: params.viewport.logical_size,
             ruler_height: params.viewport.ruler_height,

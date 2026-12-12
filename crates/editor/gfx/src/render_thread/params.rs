@@ -2,16 +2,20 @@ mod arrangement;
 mod colors;
 mod export;
 mod instances;
+mod layout;
 mod onion;
 mod time_base;
+mod toggles;
 mod viewport;
 
 pub use arrangement::ArrangementParams;
 pub use colors::RenderColors;
 pub use export::{VideoExportParams, VideoExportStyle};
 pub use instances::RenderInstances;
+pub use layout::RollLayout;
 pub use onion::OnionParams;
 pub use time_base::TimeBaseParams;
+pub use toggles::RenderToggles;
 pub use viewport::ViewportParams;
 
 /// 渲染参数 - 从 UI 线程传递到 WGPU 线程
@@ -31,19 +35,10 @@ pub struct RenderParams {
     pub velocity_panel_rect: Option<(f32, f32, f32, f32)>,
     /// 视频导出专属参数（预览路径不读取；风格三选一 + 瀑布流/MIDITrail uniforms）
     pub video_export: VideoExportParams,
-    /// 跳过钢琴卷帘 3D 场景绘制（仅发布活体音符缓冲），解放 GPU。
-    ///
-    /// 调用方按「编辑器画布是否可见」置位（`Root::editor_canvas_visible`）：
-    /// 全屏瀑布流、渲染器入口、音视频导出面板、卷帘关闭等一切画布不参与合成的
-    /// 状态都为 `true`。置位时渲染线程仍上传/发布音符缓冲（`note_data_pub`）供
-    /// 瀑布流 / 剪辑预览复用，但不再执行 `render_offscreen_pass`
-    /// （网格/音符/洋葱皮的离屏绘制），避免每帧空转绘制整张卷帘。
-    pub skip_scene_render: bool,
-    /// 纵向卷帘模式：网格与音符使用转置着色器（复用同 MIDI GPU 数据，瀑布流风格纵向流动）
-    pub is_vertical_roll: bool,
-    /// egui 叠加层接管卷帘骨架（键盘 / 标尺）时，gfx 只画网格线与音符：
-    /// 网格绘制的裁剪区去掉键盘列与标尺行，标尺实例也不再提交。
-    pub skip_roll_chrome: bool,
+    /// 卷帘布局开关
+    pub layout: RollLayout,
+    /// 渲染路径开关
+    pub toggles: RenderToggles,
     /// 本帧是否携带「必须在 present 前立即可见」的内容变化。
     ///
     /// 语义（2026-10-01 滚动拖拽全程卡顿修复）：
@@ -56,35 +51,6 @@ pub struct RenderParams {
     ///
     /// 默认 `true`：未知调用方（视频导出 / 测试）走保守的等待路径。
     pub content_dirty: bool,
-    /// 亚像素档位：主音符层改用点图元直绘（PREF-004 P1）。
-    ///
-    /// 由 UI 侧判定：`zoom_x × 吸附精度 < 1px`（最细可画音符也不足 1 像素）
-    /// 时置位——此时 quad 的形状/描边已无视觉意义，而每音符仍要付
-    /// 「4 顶点 + 2 三角形」的图元固定成本。置位后渲染线程：
-    /// 1. 主音符层走 `PointList` 管线（每实例 1 顶点 1 点）；
-    /// 2. 跳过 cull pass（可见性判定移入 `vs_point`），省掉全量读 + 可见索引写。
-    ///
-    /// 默认 `false`（保守走 quad + cull 路径）；仅横向卷帘生效。
-    pub subpixel_note_mode: bool,
-    /// VS cull 直绘开关（PREF-005），**严格闸门**：仅当预计可见音符占比
-    /// 高于阈值时才启用。
-    ///
-    /// 为什么必须闸门（真机实测，RTX 2060 / 1920×1080）：
-    /// compute cull 是**一趟 compute** 扫全量（≈0.10 ns/实例）后 `draw_indirect`
-    /// 只画可见实例；VS cull 直绘则是**顶点着色器为全部实例各跑一遍**
-    /// （≈0.65 ns/实例，含退化图元的几何装配）。二者成本不可类比：
-    ///
-    /// | 档位 | 可见 | cull 路径 | 直绘 | 结果 |
-    /// |---|---|---|---|---|
-    /// | 全景 | 全部 | 12.37ms | 10.90ms | 直绘快 ~12% |
-    /// | 放大 | 1.5 万 / 1600 万 | 1.35ms | 10.89ms | **直绘慢 8 倍** |
-    ///
-    /// 由 `0.65N < 0.10N + 0.65V` 得直绘占优条件 `V > 0.85N`（可见占比 > 85%）。
-    /// 因此 UI 侧按「可见 tick 比例 × 可见 key 比例」估算占比，超过阈值才置位。
-    /// 两条路径已由 `direct_tests` 证明**逐位像素等价**，故此处切换无视觉风险。
-    ///
-    /// 默认 `false`（保守走 cull 路径）；纵向卷帘与导出路径不生效。
-    pub vs_cull_mode: bool,
     /// 洋葱皮渲染参数（CPU 叠加帧 / 后端开关 / 全局显隐）
     pub onion: OnionParams,
 }
@@ -99,12 +65,9 @@ impl Default for RenderParams {
             arrangement: ArrangementParams::default(),
             velocity_panel_rect: None,
             video_export: VideoExportParams::default(),
-            skip_scene_render: false,
-            is_vertical_roll: false,
-            skip_roll_chrome: false,
+            layout: RollLayout::default(),
+            toggles: RenderToggles::default(),
             content_dirty: true,
-            subpixel_note_mode: false,
-            vs_cull_mode: false,
             onion: OnionParams::default(),
         }
     }
