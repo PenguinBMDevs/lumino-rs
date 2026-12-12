@@ -237,7 +237,7 @@ fn test_confirm_delete_removes_file() {
 
     root.apply_material_file_outcome(outcome);
     assert!(
-        root.material_requests.scan,
+        root.jobs.material_requests.scan,
         "删除成功后应请求重新扫描素材列表"
     );
 }
@@ -257,7 +257,10 @@ fn test_confirm_delete_wrong_index_ignored() {
 
     // 索引不匹配：防御性忽略（不排队）
     root.confirm_material_delete(1);
-    assert!(root.material_file_ops.is_empty(), "索引不匹配不应排队删除");
+    assert!(
+        root.jobs.material_file_ops.is_empty(),
+        "索引不匹配不应排队删除"
+    );
     assert!(file.exists(), "索引不匹配时不应删除文件");
     assert_eq!(root.right_sidebar.materials.pending_delete, Some(0));
 }

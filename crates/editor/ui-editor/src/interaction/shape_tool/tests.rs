@@ -518,7 +518,7 @@ fn test_shift_uses_raw_mouse_coords_for_square() {
         .set_shape_kind(ShapeKind::Rectangle);
     editor.editor_state.shape_tool.fill_enabled = false;
     // 模拟 host 通道：Shift 按下（released 路径读取 shift_pressed 决定约束）
-    editor.shift_pressed = true;
+    editor.modifiers.shift = true;
     // 起点 (0.0, 60.0)，Shift 拖到非网格坐标 (10.3, 63.7)（原始浮点）
     editor.handle_shape_tool_pressed(0.0, 60.0, true);
     editor.handle_shape_tool_moved(10.3, 63.7);

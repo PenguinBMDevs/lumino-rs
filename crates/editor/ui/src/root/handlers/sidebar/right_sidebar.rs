@@ -194,7 +194,7 @@ fn on_convert_clicked(root: &mut Root) -> bool {
     if let Some(preview) =
         crate::right_sidebar::I2mCacheEntry::lookup(&root.right_sidebar.i2m_cache, &cache_key)
     {
-        root.i2m_restore_tool = Some(root.toolbar.current_tool);
+        root.jobs.i2m_restore_tool = Some(root.toolbar.current_tool);
         root.finish_i2m_conversion(preview);
         tracing::info!("图片转 MIDI 命中缓存，跳过转换: {}", path.display());
         return true;
@@ -202,11 +202,11 @@ fn on_convert_clicked(root: &mut Root) -> bool {
     // 标记转换中：面板按钮禁用 + 编辑器进入等待框选阶段
     root.right_sidebar.converting = true;
     // 记录转换前的工具，√ 写入成功后还原
-    root.i2m_restore_tool = Some(root.toolbar.current_tool);
+    root.jobs.i2m_restore_tool = Some(root.toolbar.current_tool);
     root.editor.editor_state.image_to_midi.begin_converting();
     // 每次新任务换一块取消位，避免上一次的取消请求误伤本次转换。
     let cancel = root.right_sidebar.begin_i2m_conversion();
-    root.i2m_request = Some(crate::root::I2mConversionJob {
+    root.jobs.i2m_request = Some(crate::root::I2mConversionJob {
         path: path.clone(),
         config: root.right_sidebar.config.clone(),
         cache_key,
@@ -229,7 +229,7 @@ fn on_placement_cancel(root: &mut Root) -> bool {
     root.editor.editor_state.image_to_midi.cancel();
     root.right_sidebar.converting = false;
     // 还原工具：切回转换前的工具（与 √ 写入成功后行为一致）
-    if let Some(tool) = root.i2m_restore_tool.take() {
+    if let Some(tool) = root.jobs.i2m_restore_tool.take() {
         root.toolbar.current_tool = tool;
         root.editor.set_tool(tool);
     }

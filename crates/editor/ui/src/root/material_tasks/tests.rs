@@ -16,11 +16,11 @@ fn request_scan_sets_flag_and_scanning() {
     assert!(!root.right_sidebar.materials.scanning);
 
     root.request_material_scan();
-    assert!(root.material_requests.scan);
+    assert!(root.jobs.material_requests.scan);
     assert!(root.right_sidebar.materials.scanning);
 
     root.request_material_scan();
-    assert!(root.material_requests.scan, "重复请求不得清除请求位");
+    assert!(root.jobs.material_requests.scan, "重复请求不得清除请求位");
 }
 
 /// 取走请求后清空，Runner 可据此起线程。
@@ -32,7 +32,7 @@ fn take_requests_clears_flags() {
 
     let requests = root.take_material_requests();
     assert!(requests.scan && requests.import);
-    assert!(!root.material_requests.scan && !root.material_requests.import);
+    assert!(!root.jobs.material_requests.scan && !root.jobs.material_requests.import);
 }
 
 /// 注入扫描结果：写入列表并结束加载态。
@@ -61,7 +61,7 @@ fn imported_outcome_requests_rescan() {
     root.apply_material_import_outcome(MaterialImportOutcome::Imported);
 
     assert!(
-        root.material_requests.scan,
+        root.jobs.material_requests.scan,
         "导入成功后应请求重新扫描素材列表"
     );
     assert!(root.right_sidebar.materials.scanning);
@@ -77,6 +77,9 @@ fn failed_or_cancelled_outcome_does_not_request_rescan() {
     ] {
         let mut root = create_root();
         root.apply_material_import_outcome(outcome);
-        assert!(!root.material_requests.scan, "失败 / 取消不应请求重新扫描");
+        assert!(
+            !root.jobs.material_requests.scan,
+            "失败 / 取消不应请求重新扫描"
+        );
     }
 }

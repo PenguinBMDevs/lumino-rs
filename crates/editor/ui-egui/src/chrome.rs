@@ -7,6 +7,7 @@
 pub mod arrangement;
 mod bands;
 mod channels;
+mod frame;
 mod model;
 pub mod overflow;
 pub mod piano_roll;
@@ -23,15 +24,18 @@ pub use shell::{egg, first_screen, menu, popup_titlebar, statusbar, titlebar, to
 pub use arrangement::ArrangementAction;
 pub use bands::show_bands;
 pub use channels::{
-    CanvasHitModel, base_texture_active, set_area_palette, set_arrangement, set_base_texture,
-    set_bend_buttons, set_canvas_hit, set_curve_preview, set_editor_buttons, set_editor_overlay,
-    set_egg, set_first_screen, set_help_tip, set_i2m_region, set_marquee, set_mask_panel,
-    set_piano_roll_menu, set_remote_cursors, set_renderer_panel, set_shape_edit, set_shape_list,
-    set_shape_preview, set_text_tool, set_toast, set_velocity_panel, set_video_preview,
-    set_video_timeline, set_window_size, take_help_tip_action, take_mask_panel_action,
-    take_video_timeline_actions,
+    CanvasHitModel, base_texture_active, set_base_texture, set_window_size, take_help_tip_action,
+    take_mask_panel_action, take_video_timeline_actions,
 };
 pub(crate) use channels::{push_video_timeline_action, window_size};
+pub use frame::{
+    ChromeFrame, set_area_palette, set_arrangement, set_bend_buttons, set_canvas_hit,
+    set_chrome_frame, set_curve_preview, set_editor_buttons, set_editor_overlay, set_egg,
+    set_first_screen, set_help_tip, set_i2m_region, set_marquee, set_mask_panel,
+    set_piano_roll_menu, set_remote_cursors, set_renderer_panel, set_shape_edit, set_shape_list,
+    set_shape_preview, set_text_tool, set_toast, set_velocity_panel, set_video_preview,
+    set_video_timeline,
+};
 pub use model::{
     AboutModel, BatchEditFieldModel, BatchEditModel, BatchEditRowModel, BrushLevelModel,
     BrushSettingsModel, BrushTrackChoice, ChromeModel, CloudBrowserModel, CloudConnectModel,

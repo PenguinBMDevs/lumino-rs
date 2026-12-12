@@ -283,7 +283,7 @@ impl Editor {
         // DRAW-035B：多步跳转抑制逐步广播，结束时统一冲刷一次。
         // 深度用「始终配对」的加减（下方无提前 return），失败/中途拒绝路径同样
         // 复位并广播已发生的变更，避免吞广播或把会话永久留在批处理态。
-        self.collab_batch_depth += 1;
+        self.collab_batch.depth += 1;
         let ok = if target < view.current {
             let mut ok = true;
             for _ in target..view.current {
@@ -303,7 +303,7 @@ impl Editor {
             }
             ok
         };
-        self.collab_batch_depth = self.collab_batch_depth.saturating_sub(1);
+        self.collab_batch.depth = self.collab_batch.depth.saturating_sub(1);
         // 成功与中途失败都冲刷：队列里是已经发生的变更，不能丢
         flush_collab_sync(self);
         // 多步跳转的脏标记由 `mark_tracks_changed_after_history` 在生产者侧
@@ -412,17 +412,17 @@ fn invalidate_arrange_selection_after_history(editor: &mut Editor, op: &str) {
 
 /// 统一冲刷协作待广播队列（DRAW-035B）。
 ///
-/// 批处理期间（`collab_batch_depth > 0`，仅历史多步跳转使用）只累积不发射，
+/// 批处理期间（`collab_batch.depth > 0`，仅历史多步跳转使用）只累积不发射，
 /// 由批处理结束时统一调用本方法；因此「一次跳 N 步」只产生 **1 批**广播，
 /// 而不是逐步 undo/redo 的 N 批。单步 Ctrl+Z/Y 的 depth 恒为 0，
 /// 调用时序与改动前一致。
 fn flush_collab_sync(editor: &mut Editor) {
-    if editor.collab_batch_depth > 0 {
+    if editor.collab_batch.depth > 0 {
         return;
     }
     #[cfg(test)]
     {
-        editor.collab_broadcast_batches += 1;
+        editor.collab_batch.broadcasts += 1;
     }
     broadcast_pending_collab_sync(editor);
     broadcast_pending_collab_create_sync(editor);

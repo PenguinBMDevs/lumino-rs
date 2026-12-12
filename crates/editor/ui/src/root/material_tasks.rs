@@ -36,11 +36,11 @@ impl Root {
     /// 只置位并标记 `scanning`（面板显示加载态）；扫描由 Runner 执行，
     /// 结果经 [`Root::apply_material_entries`] 注入。重复请求幂等。
     pub fn request_material_scan(&mut self) {
-        if self.material_requests.scan {
+        if self.jobs.material_requests.scan {
             return;
         }
         self.right_sidebar.materials.scanning = true;
-        self.material_requests.scan = true;
+        self.jobs.material_requests.scan = true;
     }
 
     /// 请求导入本地素材文件。
@@ -48,15 +48,15 @@ impl Root {
     /// 对话框、格式校验与复制全部由 Runner 在后台线程完成，结果经
     /// [`Root::apply_material_import_outcome`] 注入；重复请求幂等。
     pub fn import_material_from_local(&mut self) {
-        if self.material_requests.import {
+        if self.jobs.material_requests.import {
             return;
         }
-        self.material_requests.import = true;
+        self.jobs.material_requests.import = true;
     }
 
     /// 取走待执行的素材任务（Runner 每帧调用一次）。
     pub fn take_material_requests(&mut self) -> MaterialRequests {
-        std::mem::take(&mut self.material_requests)
+        std::mem::take(&mut self.jobs.material_requests)
     }
 
     /// 注入素材扫描结果（Runner 后台扫描完成后调用）。
@@ -71,7 +71,7 @@ impl Root {
 
     /// 取走待执行的素材文件操作（重命名 / 删除；Runner 每帧调用一次）。
     pub fn take_material_file_ops(&mut self) -> Vec<MaterialFileOp> {
-        std::mem::take(&mut self.material_file_ops)
+        std::mem::take(&mut self.jobs.material_file_ops)
     }
 
     /// 注入素材文件操作结果（Runner 后台线程完成后调用）。

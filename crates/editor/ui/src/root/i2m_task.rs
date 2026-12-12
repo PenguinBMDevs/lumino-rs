@@ -27,7 +27,7 @@ pub struct I2mConversionJob {
 impl Root {
     /// 取走待执行的转换请求（Runner 每帧调用一次）。
     pub fn take_i2m_request(&mut self) -> Option<I2mConversionJob> {
-        self.i2m_request.take()
+        self.jobs.i2m_request.take()
     }
 
     /// Runner 注入结果：任务已取消时丢弃结果，不写缓存、不改编辑状态。
@@ -46,14 +46,14 @@ impl Root {
 
     /// 取消当前图片转 MIDI 转换：置位、清请求、退出转换态并还原工具。
     pub(crate) fn cancel_i2m_conversion(&mut self) {
-        if !self.right_sidebar.converting && self.i2m_request.is_none() {
+        if !self.right_sidebar.converting && self.jobs.i2m_request.is_none() {
             return;
         }
         self.right_sidebar.i2m_cancel.store(true, Ordering::Relaxed);
-        self.i2m_request = None;
+        self.jobs.i2m_request = None;
         self.right_sidebar.converting = false;
         self.editor.editor_state.image_to_midi.cancel();
-        if let Some(tool) = self.i2m_restore_tool.take() {
+        if let Some(tool) = self.jobs.i2m_restore_tool.take() {
             self.toolbar.current_tool = tool;
             self.editor.set_tool(tool);
         }
@@ -79,7 +79,7 @@ impl Root {
                 self.editor.editor_state.image_to_midi.cancel();
                 self.right_sidebar.converting = false;
                 // 转换失败：流程结束，清除原工具记录
-                self.i2m_restore_tool = None;
+                self.jobs.i2m_restore_tool = None;
                 tracing::error!("图片转 MIDI 转换失败: {err}");
             }
         }

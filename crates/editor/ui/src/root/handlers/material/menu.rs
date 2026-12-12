@@ -115,7 +115,8 @@ impl Root {
                 .push(ToastLevel::Error, tr!("内置素材不可重命名"));
             return;
         };
-        self.material_file_ops
+        self.jobs
+            .material_file_ops
             .push(crate::right_sidebar::MaterialFileOp::Rename {
                 old_path: old_path.clone(),
                 new_name,
@@ -151,7 +152,8 @@ impl Root {
             self.toast.push(ToastLevel::Error, tr!("内置素材不可删除"));
             return;
         };
-        self.material_file_ops
+        self.jobs
+            .material_file_ops
             .push(crate::right_sidebar::MaterialFileOp::Delete { path: path.clone() });
     }
 }

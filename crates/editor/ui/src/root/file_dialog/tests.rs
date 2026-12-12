@@ -24,7 +24,7 @@ fn request_queues_job_and_complete_writes_path() {
     root.request_path_dialog(PathDialogTask::AudioExportOutput, || {
         Some(PathBuf::from("new.wav"))
     });
-    assert_eq!(root.pending_path_dialog_jobs.len(), 1);
+    assert_eq!(root.jobs.pending_path_dialog_jobs.len(), 1);
 
     let jobs = root.take_path_dialog_jobs();
     assert!(root.take_path_dialog_jobs().is_empty(), "取走后队列应清空");
@@ -48,7 +48,7 @@ fn duplicate_request_keeps_only_latest() {
         Some(PathBuf::from("latest.mid"))
     });
 
-    assert_eq!(root.pending_path_dialog_jobs.len(), 1);
+    assert_eq!(root.jobs.pending_path_dialog_jobs.len(), 1);
     let jobs = root.take_path_dialog_jobs();
     run_job(&mut root, jobs.into_iter().next().expect("应保留一个任务"));
     assert_eq!(

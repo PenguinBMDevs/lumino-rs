@@ -52,11 +52,11 @@ impl Root {
             tracing::debug!("WinMM 播表扫描：当前后端非 System，跳过");
             return;
         }
-        if self.midi_scan_requests.winmm_outputs {
+        if self.jobs.midi_scan_requests.winmm_outputs {
             tracing::debug!("WinMM 播表扫描已在进行中，忽略重复请求");
             return;
         }
-        self.midi_scan_requests.winmm_outputs = true;
+        self.jobs.midi_scan_requests.winmm_outputs = true;
     }
 
     /// 请求枚举 MIDI 输入设备，由 Runner 在后台执行。
@@ -70,16 +70,16 @@ impl Root {
             self.settings.midi.selected_device = None;
             return;
         }
-        if self.midi_scan_requests.inputs {
+        if self.jobs.midi_scan_requests.inputs {
             tracing::debug!("MIDI 输入设备扫描已在进行中，忽略重复请求");
             return;
         }
-        self.midi_scan_requests.inputs = true;
+        self.jobs.midi_scan_requests.inputs = true;
     }
 
     /// 当前待执行的枚举请求（Runner 每帧读取，主窗与对话框各自持有）。
     pub fn midi_scan_requests(&self) -> MidiScanRequests {
-        self.midi_scan_requests
+        self.jobs.midi_scan_requests
     }
 
     /// 供 Runner 的枚举线程复用同一个输入 API（不新建 midir 客户端）。
@@ -95,7 +95,7 @@ impl Root {
     /// 返回列表或选中项是否变化（供 Host 判断是否需要置脏重绘）。已选设备
     /// 失效（拔掉 / 换端口）时回落到首个；`None` 表示无可用设备。
     pub fn apply_midi_devices(&mut self, devices: Vec<(u32, String)>) -> bool {
-        self.midi_scan_requests.inputs = false;
+        self.jobs.midi_scan_requests.inputs = false;
         tracing::info!("扫描到 {} 个 MIDI 输入设备", devices.len());
         let changed = self.settings.midi.devices != devices;
         self.settings.midi.devices = devices.clone();
@@ -120,7 +120,7 @@ impl Root {
     ///
     /// 返回列表或选中项是否变化（供 Host 判断是否需要置脏重绘）。
     pub fn apply_winmm_outputs(&mut self, list: Vec<(u32, String)>) -> bool {
-        self.midi_scan_requests.winmm_outputs = false;
+        self.jobs.midi_scan_requests.winmm_outputs = false;
         tracing::info!("扫描到 {} 个 WinMM 输出设备(播表)", list.len());
         let changed = self.settings.midi.winmm_outputs != list;
         self.settings.midi.winmm_outputs = list.clone();

@@ -29,7 +29,7 @@ fn request_slot_takes_once() {
     let mut root = create_root();
     assert!(root.take_i2m_request().is_none());
 
-    root.i2m_request = Some(crate::root::I2mConversionJob {
+    root.jobs.i2m_request = Some(crate::root::I2mConversionJob {
         path: std::path::PathBuf::from("image.png"),
         config: root.right_sidebar.config.clone(),
         cache_key: None,
@@ -73,13 +73,13 @@ fn success_writes_cache_and_enters_selection() {
 fn failure_cancels_conversion_state() {
     let mut root = create_root();
     root.right_sidebar.converting = true;
-    root.i2m_restore_tool = Some(crate::toolbar::Tool::Pencil);
+    root.jobs.i2m_restore_tool = Some(crate::toolbar::Tool::Pencil);
 
     root.apply_i2m_result(None, Err("decode failed".to_string()));
 
     assert!(!root.right_sidebar.converting, "失败后应退出转换态");
     assert!(
-        root.i2m_restore_tool.is_none(),
+        root.jobs.i2m_restore_tool.is_none(),
         "失败后不应保留工具还原记录"
     );
     assert_eq!(
@@ -93,7 +93,7 @@ fn failure_cancels_conversion_state() {
 fn cancel_discards_late_result() {
     let mut root = create_root();
     root.right_sidebar.converting = true;
-    root.i2m_restore_tool = Some(crate::toolbar::Tool::Pencil);
+    root.jobs.i2m_restore_tool = Some(crate::toolbar::Tool::Pencil);
     root.cancel_i2m_conversion();
     assert!(!root.right_sidebar.converting);
     assert!(root.right_sidebar.i2m_cancel.load(Ordering::Relaxed));

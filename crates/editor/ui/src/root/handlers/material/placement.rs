@@ -208,7 +208,7 @@ fn finish_placement_write(root: &mut Root) {
     root.editor.editor_state.image_to_midi.cancel();
     root.right_sidebar.converting = false;
     // 完全还原工具：切回转换前的工具（√ 写入成功后流程结束）
-    if let Some(tool) = root.i2m_restore_tool.take() {
+    if let Some(tool) = root.jobs.i2m_restore_tool.take() {
         root.toolbar.current_tool = tool;
         root.editor.set_tool(tool);
     }

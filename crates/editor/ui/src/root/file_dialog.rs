@@ -61,8 +61,10 @@ impl Root {
         task: PathDialogTask,
         open: impl FnOnce() -> Option<PathBuf> + Send + 'static,
     ) {
-        self.pending_path_dialog_jobs.retain(|job| job.task != task);
-        self.pending_path_dialog_jobs.push(PathDialogJob {
+        self.jobs
+            .pending_path_dialog_jobs
+            .retain(|job| job.task != task);
+        self.jobs.pending_path_dialog_jobs.push(PathDialogJob {
             task,
             open: Box::new(open),
         });
@@ -70,7 +72,7 @@ impl Root {
 
     /// 取走待执行的路径对话框任务（Runner 每帧调用一次）。
     pub fn take_path_dialog_jobs(&mut self) -> Vec<PathDialogJob> {
-        std::mem::take(&mut self.pending_path_dialog_jobs)
+        std::mem::take(&mut self.jobs.pending_path_dialog_jobs)
     }
 
     /// 注入路径对话框结果（Runner 在后台线程完成后调用）。

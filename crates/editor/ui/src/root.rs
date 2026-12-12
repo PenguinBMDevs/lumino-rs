@@ -32,6 +32,7 @@ mod editor_ops;
 mod file_dialog;
 pub mod handlers;
 mod i2m_task;
+mod jobs;
 mod mask_panel;
 mod material_tasks;
 mod memory;
@@ -98,18 +99,12 @@ pub struct Root {
     pub(crate) mask_panel: crate::root::mask_panel::MaskPanelState,
     /// 窗口最大化/还原保护标志，阻止路由意外切换
     pub window_resize_guard: bool,
-    /// 待执行的图片转 MIDI 转换（H-D1d：Root 只排队，Runner 起线程）
-    pub(crate) i2m_request: Option<I2mConversionJob>,
-    /// 待执行的素材后台任务（H-D1c：Root 只置位，Runner 后台扫描/导入）
-    pub(crate) material_requests: MaterialRequests,
-    /// 待执行的素材文件操作队列（H-D1c2：重命名/删除，Runner 后台线程执行）
-    pub(crate) material_file_ops: Vec<crate::right_sidebar::MaterialFileOp>,
-    /// 待执行的 MIDI 设备枚举请求（H-D1a：Root 只置位，Runner 后台枚举）
-    pub(crate) midi_scan_requests: MidiScanRequests,
-    /// 后台文件对话框任务队列（H-D1b：Root 只排队，Runner 起线程并注入结果）
-    pub(crate) pending_path_dialog_jobs: Vec<file_dialog::PathDialogJob>,
-    /// 图片转 MIDI 转换前的工具，√ 写入成功后还原
-    pub(crate) i2m_restore_tool: Option<lumino_message::Tool>,
+    /// 后台任务的排队状态（图片转 MIDI、素材任务、设备枚举、路径对话框）。
+    ///
+    /// 这组字段的共同点是：`Root` 只负责入队 / 取走，真正的执行在后台 Runner
+    /// 线程；它们与文档、视图状态无关，因此单独成组，避免 `Root` 继续膨胀成
+    /// 「什么都装」的容器。字段定义与各字段文档见 `jobs::BackgroundJobs`。
+    pub(crate) jobs: jobs::BackgroundJobs,
     /// 云存储 UI 状态（连接表单 / 文件浏览）
     pub cloud: crate::state::cloud_state::CloudUiState,
     /// 本地编辑临界区期间延迟的远端音符操作（防索引漂移；每帧补放）。
@@ -265,12 +260,7 @@ impl Root {
                 mixer_dialog: crate::root::mixer_dialog::MixerDialogState::default(),
                 mask_panel: crate::root::mask_panel::MaskPanelState::default(),
                 window_resize_guard: false,
-                i2m_request: None,
-                material_requests: MaterialRequests::default(),
-                material_file_ops: Vec::new(),
-                midi_scan_requests: MidiScanRequests::default(),
-                pending_path_dialog_jobs: Vec::new(),
-                i2m_restore_tool: None,
+                jobs: jobs::BackgroundJobs::default(),
                 cloud: crate::state::cloud_state::CloudUiState::default(),
                 deferred_remote_ops: Vec::new(),
                 recent_files: params.ui_config.recent_files.clone(),

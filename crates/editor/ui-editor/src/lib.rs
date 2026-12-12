@@ -40,9 +40,11 @@ pub mod zoom;
 mod arrangement_ops;
 mod auto_scroll;
 mod clipboard;
+mod collab_batch;
 mod coords;
 mod drag;
 mod interaction;
+mod modifier_state;
 mod note_flip;
 mod note_ops;
 mod note_split_glue;
@@ -200,25 +202,11 @@ pub struct Editor {
     /// 播放键色状态（颜色缓存 + 增量扫描，T-30 slice 4）。
     pub(crate) playback_key_state: impls::PlaybackKeyState,
 
-    /// 协作广播批处理嵌套深度（DRAW-035B）：> 0 时只累积待广播队列，
-    /// 回到 0 时统一冲刷一次（多步历史跳转的广播批次数 N → 1）。
-    pub(crate) collab_batch_depth: u32,
+    /// 协作广播的批次计账。
+    pub(crate) collab_batch: collab_batch::CollabBatchState,
 
-    /// 协作广播实际冲刷次数（仅测试计量：N 步跳转应为 1）
-    #[cfg(test)]
-    pub(crate) collab_broadcast_batches: u32,
-
-    /// Ctrl 键按下状态（窗口级 `CtrlKeyChanged` 消息驱动，可靠通道）
-    ///
-    /// 与 `GridInteractionState.control_pressed`（上一代 canvas 内事件，可能因焦点
-    /// 问题不送达）互为兜底：ruler/键盘区的 Ctrl+滚轮缩放以此字段为准。
-    ctrl_pressed: bool,
-
-    /// Shift 键按下状态（窗口级 `ShiftKeyChanged` 消息驱动，可靠通道）
-    ///
-    /// 与 `ctrl_pressed` 同构：拖拽绘制形状时实时约束为正图形（Shift），
-    /// 走 host 层可靠通道，避免 canvas 内 `ModifiersChanged` 事件因焦点问题不送达。
-    shift_pressed: bool,
+    /// 键盘修饰键的按下状态。
+    pub(crate) modifiers: modifier_state::ModifierState,
 
     /// 画刷工具配置（**全局绘制粗细** + 每层音轨分配）
     ///

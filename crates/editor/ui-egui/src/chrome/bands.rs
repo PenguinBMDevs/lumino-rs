@@ -6,14 +6,12 @@
 
 use egui::Panel;
 
+use crate::chrome::frame::chrome_frame;
 use crate::icons::IconCache;
 use crate::layout;
 use crate::theme;
 
-use super::channels::{
-    arrangement_model, base_texture, canvas_hit, first_screen_model, renderer_panel_model,
-    video_timeline, window_rect,
-};
+use super::channels::{base_texture, window_rect};
 use super::model::ChromeModel;
 use super::{
     arrangement, dialog_layer, first_screen, menu, overlays, panel_frame, piano_roll, sidebar,
@@ -60,6 +58,7 @@ fn show_background_layers(root: &mut egui::Ui, model: &ChromeModel, icons: &mut 
 
 /// 底层画布：整窗采样 `lumino-gfx` 的离屏纹理（取代 gfx → surface 的 blit）。
 fn show_base_texture(root: &mut egui::Ui) {
+    let frame = chrome_frame(root.ctx());
     // 必须最先画，后面的 band / 面板都在它上面。
     if let Some(id) = base_texture(root.ctx()) {
         root.painter().image(
@@ -70,7 +69,7 @@ fn show_base_texture(root: &mut egui::Ui) {
         );
         // 画布不是 widget：只登记 hover 响应，让 egui 拥有系统光标。
         // 按下 / 拖拽仍由宿主翻译成 `CanvasEvent`，这里不对点击做任何消费。
-        if let Some(hit) = canvas_hit(root.ctx()) {
+        if let Some(hit) = frame.canvas_hit.as_ref() {
             root.interact(
                 hit.rect,
                 egui::Id::unique("lumino.canvas.hit"),
@@ -86,7 +85,8 @@ fn show_base_texture(root: &mut egui::Ui) {
 /// 画在底层纹理之上、各 band 之下；按钮矩形登记为占用区，避免同一击
 /// 又落到下层画布。
 fn show_first_screen(root: &mut egui::Ui, model: &ChromeModel, icons: &mut IconCache) {
-    let blocked = if let Some(first) = first_screen_model(root.ctx()) {
+    let frame = chrome_frame(root.ctx());
+    let blocked = if let Some(first) = frame.first_screen.as_ref() {
         let full = window_rect(root);
         let left = model
             .sidebar
@@ -116,7 +116,7 @@ fn show_first_screen(root: &mut egui::Ui, model: &ChromeModel, icons: &mut IconC
                 (full.bottom() - layout::STATUSBAR_H).max(full.top() + top),
             ),
         );
-        first_screen::show(root, area, icons, &first)
+        first_screen::show(root, area, icons, first)
     } else {
         Vec::new()
     };
@@ -130,9 +130,10 @@ fn show_first_screen(root: &mut egui::Ui, model: &ChromeModel, icons: &mut IconC
 
 /// 走带标尺：`LUMINO_EGUI_ARRANGEMENT=0` 时回退 上一代。
 fn show_arrangement(root: &mut egui::Ui) {
+    let frame = chrome_frame(root.ctx());
     if arrangement_enabled()
-        && let Some(arrangement) = arrangement_model(root.ctx())
-        && let Some(action) = arrangement::show(root, root.max_rect(), &arrangement)
+        && let Some(arrangement) = frame.arrangement.as_ref()
+        && let Some(action) = arrangement::show(root, root.max_rect(), arrangement)
     {
         arrangement::push_action(root.ctx(), action);
     }
@@ -140,20 +141,22 @@ fn show_arrangement(root: &mut egui::Ui) {
 
 /// 渲染器入口面板（轨道占位 / 16:9 预览 / 时间轴卡片 / 导出设置）。
 fn show_renderer_panel(root: &mut egui::Ui) {
-    if let Some(panel) = renderer_panel_model(root.ctx()) {
-        crate::renderer_panel::show(root, &panel);
+    let frame = chrome_frame(root.ctx());
+    if let Some(panel) = frame.renderer_panel.as_ref() {
+        crate::renderer_panel::show(root, panel);
     }
 }
 
 /// 视频剪辑时间轴（渲染器入口面板内）。
 fn show_video_timeline(root: &mut egui::Ui, icons: &mut IconCache) {
+    let frame = chrome_frame(root.ctx());
     if !video_timeline_enabled() {
         return;
     }
-    let Some((rect, timeline)) = video_timeline(root.ctx()) else {
+    let Some((rect, timeline)) = frame.video_timeline.as_ref() else {
         return;
     };
-    crate::video_clip_timeline::show_title_row(root, &timeline, icons);
+    crate::video_clip_timeline::show_title_row(root, timeline, icons);
     if let Some(bar) = timeline.scrollbar
         && let Some(action) = crate::video_timeline_scrollbar::show(
             root,
@@ -166,10 +169,10 @@ fn show_video_timeline(root: &mut egui::Ui, icons: &mut IconCache) {
     {
         super::channels::push_video_timeline_action(root.ctx(), action);
     }
-    crate::video_clip_timeline::show(root, rect, &timeline);
+    crate::video_clip_timeline::show(root, *rect, timeline);
     // 时间轴由 egui 接管输入：整块占用，避免画布再处理一次。
-    menu::extend_blocked(root.ctx(), [rect]);
-    for action in crate::video_clip_timeline::interact(root, rect, &timeline) {
+    menu::extend_blocked(root.ctx(), [*rect]);
+    for action in crate::video_clip_timeline::interact(root, *rect, timeline) {
         super::channels::push_video_timeline_action(root.ctx(), action);
     }
 }
@@ -356,10 +359,11 @@ fn show_piano_roll_band(root: &mut egui::Ui, model: &ChromeModel) {
 /// 力度 / CC / Tempo 面板骨架：工具栏 + 网格 + 刻度标签。
 /// 数据曲线由 gfx 画进底层纹理；本层不铺背景（否则盖住曲线）。
 fn show_velocity_band(root: &mut egui::Ui) {
-    let Some(panel) = super::channels::velocity_panel_model(root.ctx()) else {
+    let frame = chrome_frame(root.ctx());
+    let Some(panel) = frame.velocity_panel.as_ref() else {
         return;
     };
-    let (action, blocked) = crate::velocity_panel::show(root, &panel);
+    let (action, blocked) = crate::velocity_panel::show(root, panel);
     if let Some(action) = action {
         crate::velocity_panel::push_action(root.ctx(), action);
     }
