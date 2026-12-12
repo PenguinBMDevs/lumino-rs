@@ -104,7 +104,7 @@ impl Host {
     /// 生成/复用 CPU 洋葱皮帧（每帧由 `collect_render_data` 调用）。
     ///
     /// 返回 `Some(frame)` 时调用方必须把它放进 `RenderData::cpu_onion_frame`，
-    /// 由 `build_render_params` 透传到 `RenderParams::cpu_onion_frame`。
+    /// 由 `build_render_params` 透传到 `RenderParams::onion.frame`。
     ///
     /// 帧自带 `dirty_rect`（区域重绘时为具体矩形，整帧/复用帧为 `None`），透传
     /// 时**不得剥离**——gfx 据此把整帧上传降成局部上传（Step 5b）。

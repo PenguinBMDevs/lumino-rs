@@ -296,11 +296,11 @@ fn draw_roll_pass(
     // CPU 洋葱皮透明叠加层（B 方案）：网格之上、GPU 洋葱皮与当前轨之前。
     // - 走带模式已在函数开头提前 `return`，本层结构上不会绘制；
     // - 管线携带只读 `DEPTH_FORMAT` 状态，只有带 depth attachment 的 UI 通道
-    //   可以绘制；导出通道无 depth，本步不接（`cpu_onion_frame` 恒 None），
+    //   可以绘制；导出通道无 depth，本步不接（`onion.frame` 恒 None），
     //   以 `has_depth` 兜底避免 wgpu 管线/通道不兼容校验；
-    // - `cpu_onion_frame` 为 `None`（默认）时整段跳过，零行为变化。
+    // - `onion.frame` 为 `None`（默认）时整段跳过，零行为变化。
     if env.config.depth_view.is_some()
-        && let Some(cpu_frame) = params.cpu_onion_frame.as_ref()
+        && let Some(cpu_frame) = params.onion.frame.as_ref()
     {
         // 受既有 canvas scissor 约束（与网格/音符同一剔除区域）
         render_pass.set_scissor_rect(scissor.0, scissor.1, scissor.2, scissor.3);
@@ -392,15 +392,15 @@ fn draw_waterfall<'r>(
     scissor: (u32, u32, u32, u32),
     coords: &[WaterfallTileCoord],
 ) {
-    // 洋葱皮全局开关关闭（`!params.onion_visible`）时整块跳过：高精度贴图
+    // 洋葱皮全局开关关闭（`!params.onion.visible`）时整块跳过：高精度贴图
     // 同样是「其它音轨的幽灵音符」，只藏 GPU 实例层会留下一份幽灵贴图
     // （用户要求「关闭就彻底关闭」）。贴图资源不卸载——关闭只是不画。
     //
-    // CPU 洋葱皮后端（`cpu_onion_active`）跳过本块：非当前轨的洋葱皮由 CPU
+    // CPU 洋葱皮后端（`params.onion.cpu_active`）跳过本块：非当前轨的洋葱皮由 CPU
     // 透明叠加层负责，hires 贴图再叠一层会**双重绘制**（互相遮挡、白付采样），
     // 且该叠加层是半废稿（Step 4/后续卡片整体改造）。默认 `false` → 行为不变。
-    if params.onion_visible
-        && !params.cpu_onion_active
+    if params.onion.visible
+        && !params.onion.cpu_active
         && let Some(waterfall) = targets.waterfall
     {
         pass.set_scissor_rect(scissor.0, scissor.1, scissor.2, scissor.3);

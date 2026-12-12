@@ -189,7 +189,7 @@ fn new_common_fields(
     // 高精度贴图叠加层的参数不再来自设置页（2026-11-05 删除全部 4 个旋钮）：
     // 该叠加层当前没有任何生成生产者，取库默认值 = 「允许生成 + 不限制显存」
     //（库默认 `gpu_mem_limit_mb = u32::MAX`，符合「不得限制 GPU 内存使用」硬约束）。
-    // 显隐的唯一真源仍是工具栏洋葱皮总开关（`RenderParams::onion_visible`）。
+    // 显隐的唯一真源仍是工具栏洋葱皮总开关（`RenderParams::onion.visible`）。
     let waterfall_config = lumino_gfx::TextureWaterfallConfig::default();
     let midi_hash = lumino_gfx::compute_waterfall_cache_hash(b"empty-project");
     let ppq = lumino_core::view_state::DEFAULT_PPQ;

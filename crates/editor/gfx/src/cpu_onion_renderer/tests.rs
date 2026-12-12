@@ -3,8 +3,8 @@
 //! 脏矩形局部上传的验收在 `tests/partial.rs`；两者共用 `tests/support.rs` 的
 //! 离屏目标与读回路径。
 
-use crate::RenderParams;
 use crate::constants::rendering::{DEPTH_FORMAT, is_depth_stencil_compatible};
+use crate::{OnionParams, RenderParams};
 
 use self::support::{TARGET_FORMAT, pixel, render_and_readback, transient_device};
 use super::{
@@ -17,7 +17,7 @@ use super::{
 fn cpu_onion_frame_defaults_to_none() {
     let params = RenderParams::default();
     assert!(
-        params.cpu_onion_frame.is_none(),
+        params.onion.frame.is_none(),
         "默认必须为 None：不接入时渲染行为零变化"
     );
 }
@@ -26,17 +26,21 @@ fn cpu_onion_frame_defaults_to_none() {
 fn cpu_onion_frame_defaults_to_none_and_literal_overrides() {
     let built = RenderParams::default();
     assert!(
-        built.cpu_onion_frame.is_none(),
+        built.onion.frame.is_none(),
         "默认值必须为 None（不得漂移成 Some）"
     );
 
     let frame = CpuOnionFrame::new(1, 2, 3, 4, vec![0u8; 3 * 4 * 4], 11);
     let params = RenderParams {
-        cpu_onion_frame: Some(frame.clone()),
+        onion: OnionParams {
+            frame: Some(frame.clone()),
+            ..Default::default()
+        },
         ..RenderParams::default()
     };
     let got = params
-        .cpu_onion_frame
+        .onion
+        .frame
         .as_ref()
         .expect("结构体字面量应把 CPU 洋葱皮帧带进 RenderParams");
     assert_eq!(got.version, 11);
@@ -45,13 +49,13 @@ fn cpu_onion_frame_defaults_to_none_and_literal_overrides() {
     // RenderParams 的 Clone / Debug 必须能处理 CpuOnionFrame（Debug 不打印像素）
     let cloned = params.clone();
     assert!(
-        cloned.cpu_onion_frame.is_some(),
+        cloned.onion.frame.is_some(),
         "RenderParams::clone 必须保留 CPU 洋葱皮帧"
     );
     let text = format!("{cloned:?}");
     assert!(
-        text.contains("cpu_onion_frame"),
-        "RenderParams Debug 必须包含 CPU 洋葱皮字段"
+        text.contains("onion"),
+        "RenderParams Debug 必须包含洋葱皮分组"
     );
 }
 

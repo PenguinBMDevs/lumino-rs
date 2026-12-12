@@ -72,7 +72,7 @@ impl Host {
     /// 任何一侧自行读 `Toolbar` 字段都会立刻变成第二真源：
     /// - GPU 实例层：`SetViewState.onion_visible` → shader 只画主音轨（数据不卸载）；
     /// - CPU 光栅层：`update_cpu_onion_frame` 返回 `None`（帧挂起、脏区保留）；
-    /// - hires 贴图层：`RenderParams::onion_visible` 跳过叠加层（贴图不卸载）。
+    /// - hires 贴图层：`RenderParams::onion.visible` 跳过叠加层（贴图不卸载）。
     pub(crate) fn onion_skin_visible(&self) -> bool {
         self.root.toolbar.onion_skin_enabled
     }

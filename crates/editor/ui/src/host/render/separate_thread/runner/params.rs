@@ -4,7 +4,7 @@ use crate::RenderParams;
 use crate::host::Host;
 use crate::host::render::data::{GridColors, RenderData};
 use lumino_core::storage::config::OnionSkinBackend;
-use lumino_gfx::{ArrangementParams, ArrangementUniform, RenderColors};
+use lumino_gfx::{ArrangementParams, ArrangementUniform, OnionParams, RenderColors};
 
 /// VS cull 直绘的可见占比阈值（PREF-005）。
 ///
@@ -155,13 +155,15 @@ impl Host {
             subpixel_note_mode,
             vs_cull_mode,
             // CPU 洋葱皮（Q3 B）：只在 CPU 后端置位——渲染线程据此跳过 hires 贴图
-            // 叠加层（半废稿本步不改造），并绘制 `cpu_onion_frame` 透明帧。
-            cpu_onion_frame: data.cpu_onion_frame,
-            cpu_onion_active: self.onion_skin_backend == OnionSkinBackend::Cpu,
-            // 洋葱皮全局开关（工具栏，默认关闭）：只闸渲染通道里的 hires 贴图
-            // 洋葱皮叠加层——GPU 实例层由 `SetViewState.onion_visible` 走 uniform，
-            // 两条路径都从同一真源取值，关闭即「彻底关闭」。
-            onion_visible: self.onion_skin_visible(),
+            // 叠加层（半废稿本步不改造），并绘制 `onion.frame` 透明帧。
+            onion: OnionParams {
+                frame: data.cpu_onion_frame,
+                cpu_active: self.onion_skin_backend == OnionSkinBackend::Cpu,
+                // 洋葱皮全局开关（工具栏，默认关闭）：只闸渲染通道里的 hires 贴图
+                // 洋葱皮叠加层——GPU 实例层由 `SetViewState.onion_visible` 走 uniform，
+                // 两条路径都从同一真源取值，关闭即「彻底关闭」。
+                visible: self.onion_skin_visible(),
+            },
             ticks_per_measure,
             ticks_per_beat,
             ..RenderParams::default()
