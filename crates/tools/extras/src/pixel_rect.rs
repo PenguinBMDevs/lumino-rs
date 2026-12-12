@@ -1,17 +1,19 @@
-//! CPU 洋葱皮与 GPU 上传共用的帧内像素矩形（单位：像素，左上角 + 尺寸）。
+//! 帧内像素矩形（单位：像素，左上角 + 尺寸）。
 //!
 //! 纯数据 + 纯几何，不依赖 GPU 与具体渲染后端，因此可以脱离设备单测。
 //!
 //! # 坐标口径
 //!
 //! 本类型描述的是**纹理/帧内部的像素区域**（帧内坐标，左上角 + 尺寸），与
-//! `CpuOnionFrame::x` / `CpuOnionFrame::y`（四边形在屏幕上的物理像素位置）
-//! 完全无关：后者决定「画到屏幕哪儿」，前者决定「重写纹理哪块像素」。
-//! 二者绝不能互相换算，否则脏区会随窗口位置漂移。
+//! 「四边形画到屏幕上的物理位置」完全无关：后者决定画到屏幕哪儿，前者决定
+//! 重写纹理哪块像素。二者绝不能互相换算，否则脏区会随窗口位置漂移。
+//!
+//! CPU 区域重绘与 GPU 局部上传通过别名引用本类型（[`crate::PixelRect`]），
+//! 保证两端的脏区几何只有这一份实现。
 
 /// 帧内像素矩形（左上角 + 尺寸，单位：像素）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct CpuOnionRect {
+pub struct PixelRect {
     /// 左上角 X（含）
     pub x: u32,
     /// 左上角 Y（含）
@@ -22,7 +24,7 @@ pub struct CpuOnionRect {
     pub height: u32,
 }
 
-impl CpuOnionRect {
+impl PixelRect {
     /// 构造矩形。
     #[must_use]
     pub const fn new(x: u32, y: u32, width: u32, height: u32) -> Self {
@@ -110,51 +112,61 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_cpu_onion_upload_rect_is_within_is_strict() {
-        assert!(CpuOnionRect::new(0, 0, 4, 4).is_within(4, 4));
-        assert!(CpuOnionRect::new(1, 1, 2, 2).is_within(4, 4));
+    fn test_pixel_rect_is_within_is_strict() {
+        assert!(PixelRect::new(0, 0, 4, 4).is_within(4, 4));
+        assert!(PixelRect::new(1, 1, 2, 2).is_within(4, 4));
         // 部分越界 → 否（脏区必须完整落在帧内，越界说明生产者自相矛盾）
-        assert!(!CpuOnionRect::new(2, 2, 4, 4).is_within(4, 4));
-        assert!(!CpuOnionRect::new(4, 0, 1, 1).is_within(4, 4));
+        assert!(!PixelRect::new(2, 2, 4, 4).is_within(4, 4));
+        assert!(!PixelRect::new(4, 0, 1, 1).is_within(4, 4));
         // 空矩形 → 否
-        assert!(!CpuOnionRect::new(0, 0, 0, 2).is_within(4, 4));
+        assert!(!PixelRect::new(0, 0, 0, 2).is_within(4, 4));
         // 尺寸为 0 的帧 → 否
-        assert!(!CpuOnionRect::new(0, 0, 1, 1).is_within(0, 0));
+        assert!(!PixelRect::new(0, 0, 1, 1).is_within(0, 0));
     }
 
     #[test]
-    fn test_cpu_onion_upload_rect_empty_and_area() {
-        assert!(CpuOnionRect::new(1, 2, 0, 5).is_empty());
-        assert!(CpuOnionRect::new(1, 2, 5, 0).is_empty());
-        assert!(!CpuOnionRect::new(1, 2, 3, 4).is_empty());
-        assert_eq!(CpuOnionRect::new(1, 2, 3, 4).area(), 12);
-        assert_eq!(CpuOnionRect::default().area(), 0);
+    fn test_pixel_rect_empty_and_area() {
+        assert!(PixelRect::new(1, 2, 0, 5).is_empty());
+        assert!(PixelRect::new(1, 2, 5, 0).is_empty());
+        assert!(!PixelRect::new(1, 2, 3, 4).is_empty());
+        assert_eq!(PixelRect::new(1, 2, 3, 4).area(), 12);
+        assert_eq!(PixelRect::default().area(), 0);
         assert_eq!(
-            CpuOnionRect::new(0, 0, u32::MAX, 2).area(),
+            PixelRect::new(0, 0, u32::MAX, 2).area(),
             u64::from(u32::MAX) * 2,
             "面积必须用 u64 承载，不能溢出 u32"
         );
     }
 
     #[test]
-    fn test_cpu_onion_upload_rect_clamp_clips_overflow() {
+    fn test_pixel_rect_clamp_clips_overflow() {
         // 右侧/下侧越界：裁剪而不是平移
-        let clamped = CpuOnionRect::new(2, 2, 4, 4)
+        let clamped = PixelRect::new(2, 2, 4, 4)
             .clamp_to(4, 4)
             .expect("部分越界应可裁剪");
-        assert_eq!(clamped, CpuOnionRect::new(2, 2, 2, 2));
+        assert_eq!(clamped, PixelRect::new(2, 2, 2, 2));
 
         // 完全在帧内：原样返回
-        let inner = CpuOnionRect::new(1, 1, 2, 2);
+        let inner = PixelRect::new(1, 1, 2, 2);
         assert_eq!(inner.clamp_to(4, 4), Some(inner));
 
         // 起点越界 / 空矩形 / 饱和溢出：一律 None
-        assert_eq!(CpuOnionRect::new(4, 0, 1, 1).clamp_to(4, 4), None);
-        assert_eq!(CpuOnionRect::new(0, 4, 1, 1).clamp_to(4, 4), None);
-        assert_eq!(CpuOnionRect::new(0, 0, 0, 0).clamp_to(4, 4), None);
+        assert_eq!(PixelRect::new(4, 0, 1, 1).clamp_to(4, 4), None);
+        assert_eq!(PixelRect::new(0, 4, 1, 1).clamp_to(4, 4), None);
+        assert_eq!(PixelRect::new(0, 0, 0, 0).clamp_to(4, 4), None);
         assert_eq!(
-            CpuOnionRect::new(u32::MAX, 0, u32::MAX, 1).clamp_to(4, 4),
+            PixelRect::new(u32::MAX, 0, u32::MAX, 1).clamp_to(4, 4),
             None
         );
+    }
+
+    #[test]
+    fn test_pixel_rect_union_covers_both() {
+        let a = PixelRect::new(10, 20, 5, 5);
+        let b = PixelRect::new(16, 10, 4, 4);
+        assert_eq!(a.union(b), PixelRect::new(10, 10, 10, 15));
+        let empty = PixelRect::new(3, 3, 0, 0);
+        assert_eq!(a.union(empty), a, "空矩形不得扩张并集");
+        assert_eq!(empty.union(a), a);
     }
 }

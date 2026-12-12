@@ -9,4 +9,4 @@
 //! 完全无关：后者决定「画到屏幕哪儿」，前者决定「重写纹理哪块像素」。
 //! 二者绝不能互相换算，否则脏区会随窗口位置漂移。
 
-pub use lumino_cpu_onion::CpuOnionRect as CpuOnionUploadRect;
+pub use lumino_extras::PixelRect as CpuOnionUploadRect;

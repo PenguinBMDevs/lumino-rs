@@ -6,10 +6,13 @@
 pub mod image_adjust;
 pub mod material;
 pub mod palette;
+pub mod pixel_rect;
 
 pub use image_adjust::{Adjust, adjust_bgra};
 
 pub use material::{EmbeddedMaterial, embedded_materials};
+
+pub use pixel_rect::PixelRect;
 
 pub use palette::{
     EmbeddedPalette, PALETTE_MANAGER, Palette, PaletteColor, PaletteManager, current_palette_idx,

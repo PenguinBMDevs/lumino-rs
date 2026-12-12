@@ -25,8 +25,8 @@ use lumino_midi_model::MidiDocument;
 
 use super::CpuOnionRenderer;
 use crate::{
-    band::BandStats, buffer::BandBuffer, camera::CanvasCamera, compose, frame::CpuFrame,
-    index::TrackIndex, rect::CpuOnionRect, slot::put_buffer,
+    CpuOnionRect, band::BandStats, buffer::BandBuffer, camera::CanvasCamera, compose,
+    frame::CpuFrame, index::TrackIndex, slot::put_buffer,
 };
 
 impl CpuOnionRenderer {
@@ -154,7 +154,7 @@ impl CpuOnionRenderer {
 
 #[cfg(test)]
 mod tests {
-    use crate::rect::CpuOnionRect;
+    use crate::CpuOnionRect;
 
     #[test]
     fn clamp_crops_out_of_bounds() {

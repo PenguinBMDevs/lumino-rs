@@ -45,7 +45,6 @@ mod band;
 mod buffer;
 mod compose;
 mod notes;
-mod rect;
 pub mod simd;
 mod slot;
 
@@ -56,5 +55,5 @@ pub use density::{
 };
 pub use frame::CpuFrame;
 pub use index::{LOOKBACK_TICKS, TrackIndex};
-pub use rect::CpuOnionRect;
+pub use lumino_extras::PixelRect as CpuOnionRect;
 pub use renderer::CpuOnionRenderer;
