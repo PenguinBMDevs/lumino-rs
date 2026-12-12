@@ -108,7 +108,7 @@ impl Root {
 /// 关卡顺序与原实现一致；CPU 拦截必须早于 `sidebar.update`（见下方原注释）。
 fn sidebar_early_handled(root: &mut Root, event: &sidebar::Event) -> Option<bool> {
     // 窗口最大化/还原期间阻止路由被意外切换
-    if root.window_resize_guard
+    if root.window_state.window_resize_guard
         && matches!(
             event,
             sidebar::Event::RouteUpdated(_) | sidebar::Event::GroupToggled(_)
@@ -151,11 +151,11 @@ fn sidebar_early_handled(root: &mut Root, event: &sidebar::Event) -> Option<bool
     ) {
         match event {
             sidebar::Event::MixerPanelToggled => {
-                root.mixer_panel.open = !root.mixer_panel.open;
+                root.mixer.panel.open = !root.mixer.panel.open;
             }
             // 主音量变化：更新状态并即时同步到播放引擎（全局缩放所有通道增益）。
             sidebar::Event::MixerPanelMasterVolumeChanged(v) => {
-                root.mixer_panel.master_volume = (*v).clamp(0, sidebar::MIXER_MAX_VOLUME);
+                root.mixer.panel.master_volume = (*v).clamp(0, sidebar::MIXER_MAX_VOLUME);
                 root.update_playback_track_mix();
             }
             _ => {}

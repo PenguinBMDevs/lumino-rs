@@ -13,7 +13,7 @@ impl Host {
         self.process_pending_events();
 
         // 清除窗口最大化/还原保护标志（已在 handle_sidebar_event 中阻止路由切换）
-        self.root.window_resize_guard = false;
+        self.root.window_state.window_resize_guard = false;
 
         // 剪辑面板独立传输时钟推进（秒域，与下方卷帘播放状态互不相干）
         let frame_now = std::time::Instant::now();

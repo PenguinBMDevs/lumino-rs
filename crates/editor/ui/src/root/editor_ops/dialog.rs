@@ -33,7 +33,7 @@ impl Root {
 
     /// 获取当前是否应该渲染预览音符
     pub fn should_render_preview_note(&self) -> bool {
-        !self.state.is_menu_open && !self.is_progress_window
+        !self.state.is_menu_open && !self.window_state.is_progress_window
     }
 
     /// 更新编辑器鼠标位置

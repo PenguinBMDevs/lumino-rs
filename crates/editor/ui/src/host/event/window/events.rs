@@ -117,7 +117,7 @@ impl Host {
 fn handle_resized_event(root: &mut Host) {
     // 最大化/还原时设置保护标志，防止路由被意外切换
     // 后续在 process_frame_preparation 中清除
-    root.root.window_resize_guard = true;
+    root.root.window_state.window_resize_guard = true;
     root.route_message(message::Window::maximized(
         root.window_ctx.window.is_maximized(),
     ));

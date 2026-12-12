@@ -38,8 +38,8 @@ impl Root {
     pub(crate) fn shows_first_screen(&self) -> bool {
         self.state.current_mode == crate::titlebar::mode_toggle::AppMode::Editor
             && !self.state.is_dialog_window
-            && !self.is_progress_window
-            && !self.is_device_warning_window
+            && !self.window_state.is_progress_window
+            && !self.window_state.is_device_warning_window
             && !self.editor_canvas_visible()
             && !self.is_renderer_entry_active()
             && !self.sidebar.audio_export_visible

@@ -17,7 +17,7 @@ impl Root {
     /// 不含几何：对话框自己按客户端尺寸布局。`scroll_x` 恒为 0——横向滚动
     /// 是对话框本地状态（`MixerDialogState::scroll_x`），不跟随主窗口。
     pub fn mixer_snapshot(&self) -> Option<MixerModel> {
-        if !self.mixer_panel.open {
+        if !self.mixer.panel.open {
             return None;
         }
 
@@ -51,7 +51,7 @@ impl Root {
 
         let master = Some(MixerStrip {
             name: "Master".to_string(),
-            volume: (self.mixer_panel.master_volume as f32 / 127.0).clamp(0.0, 1.0),
+            volume: (self.mixer.panel.master_volume as f32 / 127.0).clamp(0.0, 1.0),
             pan: 0.0,
             muted: false,
             soloed: false,
@@ -78,8 +78,8 @@ impl Root {
 
     /// 对话框窗口本帧的整窗模型（标题栏 + 数据 + 本地滚动）。
     pub(crate) fn mixer_dialog_model(&self) -> MixerDialogModel {
-        let mut mixer = self.mixer_dialog.model.clone();
-        mixer.scroll_x = self.mixer_dialog.scroll_x;
+        let mut mixer = self.mixer.dialog.model.clone();
+        mixer.scroll_x = self.mixer.dialog.scroll_x;
         MixerDialogModel {
             titlebar: !self.settings.synth.use_native_titlebar,
             mixer,

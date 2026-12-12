@@ -39,6 +39,7 @@ mod memory;
 mod midi_scan;
 mod mixer_dialog;
 mod mixer_panel;
+mod mixer_ui;
 mod state;
 pub(crate) mod video_clip_math;
 
@@ -46,6 +47,7 @@ pub(crate) mod video_clip_math;
 /// 供根 crate 的视频导出计数器直接调用，避免同算法双份维护。
 pub use video_clip_math::ticks_to_seconds;
 mod view;
+mod window_state;
 
 pub use editor_ops::dialog::{ProjectSettingsDialogData, ProjectSettingsSnapshot};
 pub use file_dialog::{PathDialogJob, PathDialogTask};
@@ -75,10 +77,11 @@ pub struct Root {
     /// `Box<dyn MessageHandler>` 链带来的重复堆分配。分派前用 `take` 取出，
     /// 若期间发生重入分派会自动新建临时链，不改变分派顺序与处理结果。
     pub(crate) message_router: Option<handlers::MessageRouter>,
-    pub(crate) progress: Option<(String, f64)>,
-    pub(crate) is_progress_window: bool,
-    /// 是否为设备检查警告窗（首启 GPU 兼容性失败提示）
-    pub(crate) is_device_warning_window: bool,
+    /// 窗口种类与瞬时状态（进度 / 设备告警 / 最大化还原保护）。
+    ///
+    /// 这组字段回答的是「当前这个 OS 窗口是什么、正在显示什么」，与 MIDI 文档、
+    /// 编辑状态、视图缩放无关，因此单独成组。字段定义见 `window_state::WindowState`。
+    pub(crate) window_state: window_state::WindowState,
     /// UI 状态
     pub(crate) state: RootState,
     /// 播放状态（播放管理器、Tempo 变化、MIDI 输出等）
@@ -91,14 +94,13 @@ pub struct Root {
     pub recording: editor::recording::RecordingState,
     /// Toast 通知管理器（用于编辑拦截/操作反馈等临时通知）
     pub toast: crate::toast::ToastManager,
-    /// 混音台主窗口镜像状态（是否请求打开独立窗口 + 主音量）
-    pub(crate) mixer_panel: crate::root::mixer_panel::MixerPanelState,
-    /// 混音台**对话框**本地状态（快照 / 滚动 / 待回放动作）
-    pub(crate) mixer_dialog: crate::root::mixer_dialog::MixerDialogState,
+    /// 混音台的 UI 状态（面板开关 + 主音量 + 对话框模型 / 滚动 / 待回放动作）。
+    ///
+    /// 面板与对话框只在混音台打开时一起生效，分开存放会让「面板打开了但对话框
+    /// 模型还是上一帧的」这类半状态成为可能。字段定义见 `mixer_ui::MixerUi`。
+    pub(crate) mixer: mixer_ui::MixerUi,
     /// 遮罩参数面板（DRAW-010）：右键「遮罩设置…」打开
     pub(crate) mask_panel: crate::root::mask_panel::MaskPanelState,
-    /// 窗口最大化/还原保护标志，阻止路由意外切换
-    pub window_resize_guard: bool,
     /// 后台任务的排队状态（图片转 MIDI、素材任务、设备枚举、路径对话框）。
     ///
     /// 这组字段的共同点是：`Root` 只负责入队 / 取走，真正的执行在后台 Runner
@@ -244,9 +246,12 @@ impl Root {
                 window: window::Window::new(&params.theme),
                 settings: settings::SettingsPanel::new(&params.ui_config),
                 message_router: None,
-                progress: None,
-                is_progress_window: params.is_progress_window,
-                is_device_warning_window: params.device_warning_detail.is_some(),
+                window_state: window_state::WindowState {
+                    progress: None,
+                    is_progress_window: params.is_progress_window,
+                    is_device_warning_window: params.device_warning_detail.is_some(),
+                    window_resize_guard: false,
+                },
                 state,
                 playback: crate::state::playback_state::PlaybackState::new(),
                 visual: lumino_ui_core::visual_state::VisualState::new(
@@ -256,10 +261,8 @@ impl Root {
                 midi: crate::state::midi_state::MidiConnectionState::new(),
                 recording: editor::recording::RecordingState::new(),
                 toast: crate::toast::ToastManager::new(),
-                mixer_panel: crate::root::mixer_panel::MixerPanelState::default(),
-                mixer_dialog: crate::root::mixer_dialog::MixerDialogState::default(),
+                mixer: mixer_ui::MixerUi::default(),
                 mask_panel: crate::root::mask_panel::MaskPanelState::default(),
-                window_resize_guard: false,
                 jobs: jobs::BackgroundJobs::default(),
                 cloud: crate::state::cloud_state::CloudUiState::default(),
                 deferred_remote_ops: Vec::new(),

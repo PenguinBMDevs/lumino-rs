@@ -9,9 +9,9 @@ impl Root {
     /// 更新进度提示（None 表示清除）
     pub(super) fn handle_progress(&mut self, progress: &Option<(String, f64)>) -> bool {
         if let Some((ref msg, p)) = *progress {
-            self.progress = Some((msg.clone(), p));
+            self.window_state.set_progress(msg.clone(), p);
         } else {
-            self.progress = None;
+            self.window_state.clear_progress();
         }
         true
     }

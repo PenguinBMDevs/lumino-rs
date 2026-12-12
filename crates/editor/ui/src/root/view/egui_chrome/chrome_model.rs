@@ -38,7 +38,7 @@ impl Root {
         if self.state.is_dialog_window {
             return dialog_window_model(self);
         }
-        if self.is_progress_window || self.is_device_warning_window {
+        if self.window_state.shows_notice() {
             return progress_or_warning_model(self);
         }
         main_window_model(self, viewport_width)
@@ -68,8 +68,9 @@ fn progress_or_warning_model(root: &Root) -> ChromeModel {
         });
     // 这两类窗口没有 `DialogType`，内容由 egui 单独绘制（上一代 不再 present）。
     let titlebar = !root.settings.synth.use_native_titlebar;
-    let dialog = if root.is_progress_window {
+    let dialog = if root.window_state.is_progress_window {
         let (message, progress) = root
+            .window_state
             .progress
             .as_ref()
             .map(|(m, p)| (m.clone(), *p))
@@ -113,7 +114,7 @@ fn main_window_model(root: &Root, viewport_width: f32) -> ChromeModel {
     // 播放器组按钮的点亮态由 `waterfall` 直接传入（与 `current_mode` 同源）。
     let mut sidebar = root
         .sidebar
-        .egui_model(language, root.mixer_panel.open, chrome.waterfall);
+        .egui_model(language, root.mixer.panel.open, chrome.waterfall);
     if let Some(model) = sidebar.as_mut() {
         model.roll_bar_visible = !chrome.waterfall && root.sidebar.is_piano_roll_panel();
     }

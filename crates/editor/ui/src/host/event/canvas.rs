@@ -25,8 +25,8 @@ impl Host {
     /// 与导出面板没有钢琴卷帘画布。
     pub(crate) fn canvas_input_active(&self) -> bool {
         !self.root.state.is_dialog_window
-            && !self.root.is_progress_window
-            && !self.root.is_device_warning_window
+            && !self.root.window_state.is_progress_window
+            && !self.root.window_state.is_device_warning_window
             && !self.root.is_arrangement_mode()
             && self.root.state.current_mode != crate::titlebar::mode_toggle::AppMode::Waterfall
             && self.root.sidebar.piano_roll_visible
