@@ -44,7 +44,7 @@ impl RunnerInner {
                 .then(|| now + Duration::from_millis(Self::EXPORT_PROGRESS_POLL_MS)),
             // GPU 检测超时冷却：到点必须唤醒一次，否则按钮要等下次鼠标移动才恢复
             // （`Wait` 模式下没有周期 tick，冷却结束这件事本身不会产生事件）。
-            self.gpu_check.next_wake(now),
+            self.gpu_check_runtime.state().next_wake(now),
             // 周期自动保存：到点必须唤醒一次（Wait 模式下定时器本身不产生事件）。
             // 未启用时下一次触发时刻为 None，不产生任何额外唤醒。
             self.autosave.next_deadline(),

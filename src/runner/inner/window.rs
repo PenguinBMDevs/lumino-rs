@@ -109,8 +109,8 @@ impl RunnerInner {
             event_loop,
             ui_state,
             &config.ui,
-            Arc::clone(&self.saving),
-            Arc::clone(&self.cloud_saving),
+            Arc::clone(self.save_gate.saving()),
+            Arc::clone(self.save_gate.cloud_saving()),
         ) {
             Ok(new_window) => {
                 // 替换窗口管理器

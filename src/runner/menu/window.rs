@@ -98,7 +98,7 @@ impl RunnerInner {
     /// 拒绝后仍回推一次权威状态：按钮可用性由 Runner 决定，设置面板不再本地置
     /// `Running`（否则关窗 / 开窗会让面板状态与真源分叉，形成二次点击缺口）。
     fn on_gpu_check_run_requested(&mut self) {
-        if !self.gpu_check.try_begin(Instant::now()) {
+        if !self.gpu_check_runtime.state_mut().try_begin(Instant::now()) {
             tracing::warn!("手动 GPU 检测请求被忽略：检测进行中 / 冷却中 / 会话已锁定");
             self.sync_gpu_check_ui(true);
             return;
@@ -118,7 +118,9 @@ impl RunnerInner {
         fingerprint: Option<String>,
     ) {
         self.persist_manual_gpu_check_cache(fingerprint.as_deref(), outcome.is_passed());
-        self.gpu_check.finish(outcome, detail, Instant::now());
+        self.gpu_check_runtime
+            .state_mut()
+            .finish(outcome, detail, Instant::now());
         self.sync_gpu_check_ui(true);
     }
 
@@ -132,7 +134,7 @@ impl RunnerInner {
     /// 控制流计算才不会继续用过期 deadline 唤醒事件循环。
     pub(crate) fn about_to_wait_gpu_check(&mut self) {
         let now = Instant::now();
-        if self.gpu_check.tick(now) {
+        if self.gpu_check_runtime.state_mut().tick(now) {
             tracing::info!("GPU 检测冷却结束，按钮恢复可用");
             self.sync_gpu_check_ui(true);
             return;
@@ -155,31 +157,32 @@ impl RunnerInner {
             .first_dialog_id_of_type(DialogType::Settings);
         let Some(window_id) = current else {
             // 设置窗已关闭：清空记录，下次打开时重新灌注（含 Running / 冷却）
-            self.gpu_check_ui_window = None;
+            self.gpu_check_runtime.set_ui_window(None);
             return;
         };
 
         let keeps_result =
             keeps_gpu_check_result(self.window_state.dialog_manager.settings_selected_page());
-        let force = if !keeps_result && self.gpu_check.clear_result() {
+        let force = if !keeps_result && self.gpu_check_runtime.state_mut().clear_result() {
             tracing::debug!("设置页已离开兼容性页，作废上一次 GPU 检测结果");
             true
         } else {
             force
         };
 
-        if !force && self.gpu_check_ui_window == Some(window_id) {
+        if !force && self.gpu_check_runtime.ui_window() == Some(window_id) {
             return;
         }
         let now = Instant::now();
-        let state = self.gpu_check.ui_state();
-        let gate = self.gpu_check.retry_gate(now);
+        let state = self.gpu_check_runtime.state().ui_state();
+        let gate = self.gpu_check_runtime.state().retry_gate(now);
         let applied = self
             .window_state
             .dialog_manager
             .apply_gpu_check_state(state.clone(), gate);
         // 注入失败（对话框 UI 尚未就绪）时不记录 id，下一帧继续重试
-        self.gpu_check_ui_window = applied.then_some(window_id);
+        self.gpu_check_runtime
+            .set_ui_window(applied.then_some(window_id));
         tracing::debug!("GPU 检测状态已注入设置面板: {state:?} / 重试门控 {gate:?}");
     }
 

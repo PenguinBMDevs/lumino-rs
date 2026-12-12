@@ -82,13 +82,15 @@
 | | ~~`cloud_status`~~ | 已收进 `CloudState.status` | 跟随进程 | M4b |
 | | ~~`cloud_intent`~~ | 已收进 `CloudState.ui.intent` | 跟随会话 | M4b |
 | | ~~`cloud_alert_shown`~~ | 已收进 `CloudState.ui.alert_shown` | 跟随会话 | M4b |
-| **`save_gate`（新）** | `saving` | 本地保存进行中，与 `WindowManager` 共享 | 跟随任务 | **M4e 收拢** |
-| | `cloud_saving` | 云上传进行中，与 `WindowManager` 共享 | 跟随任务 | M4e |
+| **`save_gate`（新）** | `save_gate` | `SaveGateState`：本地保存 / 云上传共享标志 | 跟随任务 | **M4e ✅ 完成** |
+| | ~~`saving`~~ | 已收进 `SaveGateState.saving` | 跟随任务 | M4e |
+| | ~~`cloud_saving`~~ | 已收进 `SaveGateState.cloud_saving` | 跟随任务 | M4e |
 | **`close_flow`（新）** | `pending_close_action` | 保存确认挂起的关闭类动作 | 跟随一次关闭请求 | **M4a ✅ 完成** |
 | | `run_pending_after_save` | 保存完成后是否继续挂起动作 | 跟随一次关闭请求 | M4a |
-| **`gpu_check_runtime`（新）** | `gpu_check` | GPU 检测会话状态（在飞/冷却/锁定/结果） | 跟随会话 | M4e 收拢 |
-| | `gpu_check_ui_window` | 已灌注状态的设置窗 id | 跟随窗口 | M4e |
-| | `gpu_stats_last_poll` | GPU 缓冲状态轮询节流时刻 | 跟随进程 | M4e |
+| **`gpu_check_runtime`（新）** | `gpu_check_runtime` | `GpuCheckRuntime`：会话 + 灌注窗口 + 轮询节流 | 跟随进程 | **M4e ✅ 完成** |
+| | ~~`gpu_check`~~ | 已收进 `GpuCheckRuntime.state` | 跟随会话 | M4e |
+| | ~~`gpu_check_ui_window`~~ | 已收进 `GpuCheckRuntime.ui_window` | 跟随窗口 | M4e |
+| | ~~`gpu_stats_last_poll`~~ | 已收进 `GpuCheckRuntime.stats_last_poll` | 跟随进程 | M4e |
 | `midi_output_retry` | `midi_output_retry` | 播放输出创建失败的自愈重试状态 | 跟随进程 | 保留 |
 | **`autosave`（新）** | `autosave` | `AutosaveState`：排程 + 在飞/清理/失败/可信标志 + 恢复瞬态 | 跟随进程 | **M4c ✅ 完成** |
 | | ~~`autosave_next`~~ | 已收进 `AutosaveState.next` | 跟随会话 | M4c |
@@ -247,7 +249,27 @@ git diff --check
 
 ---
 
-## 10. 变更记录
+## 10. M4e 执行记录（2026-12-12）
+
+- 新增 `src/runner/inner/save_gate.rs`：`SaveGateState` + 3 个单测。
+- 新增 `src/runner/inner/gpu_check_runtime.rs`：`GpuCheckRuntime` + 3 个单测。
+- `saving` / `cloud_saving` → `SaveGateState`；`gpu_check` / `gpu_check_ui_window` /
+  `gpu_stats_last_poll` → `GpuCheckRuntime`；合计 5 → 2。
+- 字段数：人工口径 **19 → 16**（`debt_metrics` 的 `wide_structs` 已不再收录 `RunnerInner`，
+  说明其字段数低于脚本宽表阈值）。方法数仍 **272**。
+- 边界保持：
+  - `SaveGateState` 在窗口初始化前构造，`WindowManager` 与 `RunnerInner` 克隆同一份
+    `Arc<AtomicBool>`，关闭拦截与保存任务共享真值；
+  - `GpuCheckState` 本身未改，只换访问路径；统计轮询仍用 `elapsed()` 判定、
+    轮询后立即 `Instant::now()`，与旧代码逐分支一致。
+- 验证：
+  - `cargo fmt --all -- --check`：通过；
+  - `cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_lines`：**0 warning**；
+  - `cargo nextest run -p lumino-rs --no-fail-fast`：**346 passed / 4 skipped**。
+
+---
+
+## 11. 变更记录
 
 | 日期 | 内容 |
 |---|---|
@@ -256,3 +278,4 @@ git diff --check
 | 2026-12-12 | M4b ✅ 完成：`CloudState` 收拢 + 6 单测；字段 34 → 31（人工口径） |
 | 2026-12-12 | M4c ✅ 完成：`AutosaveState` 收拢 + 5 单测；字段 31 → 23（人工口径） |
 | 2026-12-12 | M4d ✅ 完成：`StartupState` + `UiTaskState` 收拢 + 6 单测；字段 23 → 19（人工口径） |
+| 2026-12-12 | M4e ✅ 完成：`SaveGateState` + `GpuCheckRuntime` 收拢 + 6 单测；字段 19 → 16（人工口径） |

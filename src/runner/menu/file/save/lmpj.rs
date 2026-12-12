@@ -223,8 +223,8 @@ impl RunnerInner {
         };
 
         // 标记保存进行中（保存期间禁止关闭软件）
-        self.saving.store(true, Ordering::SeqCst);
-        let saving = Arc::clone(&self.saving);
+        self.save_gate.saving().store(true, Ordering::SeqCst);
+        let saving = Arc::clone(self.save_gate.saving());
         let cb = Arc::clone(&self.window_state.progress_cb);
         tokio::spawn(async move {
             cb(tr!("正在保存 LMPJ 文件"), 0.3);

@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use winit::event_loop::ControlFlow;
-use winit::window::WindowId;
 
 use super::dialog_manager::DialogManager;
 use super::file_handler::FileHandler;
@@ -25,6 +24,7 @@ mod cloud_state;
 mod collab;
 mod crash_log;
 mod device_scan;
+mod gpu_check_runtime;
 mod i2m;
 mod lgs_reconnect;
 mod material;
@@ -32,6 +32,7 @@ mod path_dialogs;
 mod pending_close;
 mod persist;
 mod reconnect;
+mod save_gate;
 mod session;
 mod startup_state;
 mod test;
@@ -42,7 +43,9 @@ pub(crate) use autosave_state::AutosaveState;
 pub(crate) use close_flow::CloseFlowState;
 pub(crate) use cloud_state::CloudState;
 pub(crate) use collab::CollaborationStatus;
+pub(crate) use gpu_check_runtime::GpuCheckRuntime;
 pub(crate) use pending_close::PendingCloseAction;
+pub(crate) use save_gate::SaveGateState;
 pub(crate) use session::SessionTracker;
 pub(crate) use startup_state::StartupState;
 pub(crate) use test::TestModeState;
@@ -215,32 +218,24 @@ pub(crate) struct RunnerInner {
     /// `cloud` 业务锁只由后台线程持有（DEBT-06 #123），UI 只读 `status` 快照，
     /// 永不等待跨网络 IO 的业务锁。
     pub(crate) cloud: CloudState,
-    /// 本地保存进行中标志（异步保存任务开始时置 true，结束置 false）。
-    /// 保存期间禁止关闭软件，关闭请求转为 `pending_close` 延迟处理。
-    pub(crate) saving: std::sync::Arc<AtomicBool>,
-    /// 云端上传进行中标志（保存到云/自动回传期间置 true）
-    pub(crate) cloud_saving: std::sync::Arc<AtomicBool>,
+    /// 保存门状态：本地保存 / 云上传进行中标志。
+    ///
+    /// 两个 `Arc<AtomicBool>` 与 `WindowManager`（关闭拦截）共享，本对象只持
+    /// 同一份句柄；保存期间禁止关闭软件，关闭请求转为 `pending_close` 延迟处理。
+    pub(crate) save_gate: SaveGateState,
     /// 关闭 / 打开 / 退出操作被保存确认对话框挂起时的流程状态。
     ///
     /// 用户在工程有未保存更改时触发「关闭工程 / 打开另一个工程 / 新建 / 退出」
     /// 或点击窗口关闭按钮，Runner 会先弹出保存确认对话框，并将动作暂存在此；
     /// 待用户在对话框中选择「保存 / 关闭（放弃）」后执行，选择「取消」则清空。
     pub(crate) close_flow: CloseFlowState,
-    /// 手动 GPU 检测会话状态（唯一真源：在飞 / 冷却 / 会话锁定 + 最近一次结果）。
+    /// GPU 检测运行时状态：会话真值 + 灌注窗口 + 统计轮询节流。
     ///
-    /// 设置面板只是它的投影——面板每次打开都会重建，故瞬态不能放面板内。
+    /// 设置面板只是会话状态的投影——面板每次打开都会重建，故瞬态不能放面板内。
     /// 检测结果只在兼容性页可见时保留，离开该页由 `clear_result` 作废。
-    pub(crate) gpu_check: crate::runner::gpu_check::GpuCheckState,
-    /// 已灌注 GPU 检测状态的设置对话框窗口。
-    ///
-    /// 用来识别「设置对话框被重开」：窗口 id 变化即重新灌注一次（含 `Running` 与
-    /// 冷却 / 锁定）。关窗后置 `None`；重开时面板落在常规页，上一次结果按
-    /// 「只在兼容性页驻留」的规则被作废，冷却 / 锁定与在飞状态照常重放。
-    pub(crate) gpu_check_ui_window: Option<WindowId>,
+    pub(crate) gpu_check_runtime: GpuCheckRuntime,
     /// #127：播放输出创建失败后的自愈重试状态（启动即失败时立即武装）。
     pub(crate) midi_output_retry: MidiOutputRetry,
-    /// GPU 缓冲状态上次轮询时刻（250ms 节流，避免每帧取快照）。
-    pub(crate) gpu_stats_last_poll: std::time::Instant,
     /// 周期自动保存与恢复流程状态。
     ///
     /// 聚合写入排程、在飞 / 待清理 / 失败标志、恢复候选与退出保留决策；
@@ -274,11 +269,9 @@ impl Runner {
         Self::apply_ui_language(&storage);
 
         // 保存进行中标志：WindowManager（关闭拦截）与 RunnerInner（保存任务）共享
-        let saving = Arc::new(AtomicBool::new(false));
-        let cloud_saving = Arc::new(AtomicBool::new(false));
+        let save_gate = SaveGateState::default();
 
-        let (window_state, midi) =
-            Self::init_window_state(event_loop, storage, &saving, &cloud_saving)?;
+        let (window_state, midi) = Self::init_window_state(event_loop, storage, &save_gate)?;
 
         let collaboration_status = CollaborationStatus::Disconnected;
 
@@ -329,7 +322,7 @@ impl Runner {
             file_state,
             collab_state,
             test_state,
-            (saving, cloud_saving),
+            save_gate,
         )?;
 
         // 为播放引擎创建输出连接（#127：启动失败转入自愈重试）
@@ -389,8 +382,7 @@ impl Runner {
     fn init_window_state(
         event_loop: &winit::event_loop::ActiveEventLoop,
         storage: storage::Storage,
-        saving: &Arc<AtomicBool>,
-        cloud_saving: &Arc<AtomicBool>,
+        save_gate: &SaveGateState,
     ) -> Result<(WindowState, MidiManager), InitError> {
         let config = storage.config.get();
         let ui_state = storage.ui_state.get();
@@ -400,8 +392,8 @@ impl Runner {
             event_loop,
             ui_state,
             &config.ui,
-            Arc::clone(saving),
-            Arc::clone(cloud_saving),
+            Arc::clone(save_gate.saving()),
+            Arc::clone(save_gate.cloud_saving()),
         )
         .map_err(|e| InitError::Window(e.to_string()))?;
 
@@ -457,17 +449,16 @@ impl Runner {
 
     /// 装配 `RunnerInner`：领域状态已就绪，这里补齐会话、云、自动保存与 GPU 字段。
     ///
-    /// `save` 是 `(saving, cloud_saving)` 两个保存进行中标志——它们同时被
-    /// `WindowManager`（关闭拦截）与本结构（保存任务）共享，成对传递以守参数上限。
+    /// `save_gate` 持有与 `WindowManager`（关闭拦截）共享的两个保存进行中标志；
+    /// 构造发生在窗口初始化之前，因此这里拿到的是同一份 `Arc` 句柄。
     fn assemble_inner(
         window_state: WindowState,
         midi_state: MidiState,
         file_state: FileState,
         collab_state: CollabState,
         test_state: TestState,
-        save: (Arc<AtomicBool>, Arc<AtomicBool>),
+        save_gate: SaveGateState,
     ) -> Result<RunnerInner, InitError> {
-        let (saving, cloud_saving) = save;
         Ok(RunnerInner {
             window_state,
             midi_state,
@@ -489,13 +480,10 @@ impl Runner {
                     crate::runner::cloud::CloudStatusSnapshot::default(),
                 )),
             ),
-            saving,
-            cloud_saving,
+            save_gate,
             close_flow: CloseFlowState::default(),
-            gpu_check: crate::runner::gpu_check::GpuCheckState::default(),
-            gpu_check_ui_window: None,
+            gpu_check_runtime: GpuCheckRuntime::default(),
             midi_output_retry: MidiOutputRetry::default(),
-            gpu_stats_last_poll: std::time::Instant::now(),
             autosave: AutosaveState::default(),
             startup: StartupState::default(),
             ui_tasks: UiTaskState::default(),
@@ -506,11 +494,11 @@ impl Runner {
 impl RunnerInner {
     /// 本地保存是否进行中
     pub(crate) fn is_saving(&self) -> bool {
-        self.saving.load(std::sync::atomic::Ordering::SeqCst)
+        self.save_gate.is_saving()
     }
 
     /// 云端上传是否进行中
     pub(crate) fn is_cloud_saving(&self) -> bool {
-        self.cloud_saving.load(std::sync::atomic::Ordering::SeqCst)
+        self.save_gate.is_cloud_saving()
     }
 }

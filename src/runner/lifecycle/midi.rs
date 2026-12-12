@@ -248,10 +248,13 @@ impl RunnerInner {
     /// 快照为无锁 relaxed 原子读取（不触碰音频线程）；非 LGS 后端 / 后端未就绪
     /// （含端口布局重建窗口期）推 `None`，由 UI 隐藏指示器。
     fn tick_gpu_buffer_status(&mut self) {
-        if self.gpu_stats_last_poll.elapsed() < GPU_STATS_POLL_INTERVAL {
+        if !self
+            .gpu_check_runtime
+            .stats_poll_due(GPU_STATS_POLL_INTERVAL)
+        {
             return;
         }
-        self.gpu_stats_last_poll = Instant::now();
+        self.gpu_check_runtime.mark_stats_polled();
         let stats = self.midi_state.midi.gpu_buffer_stats();
         self.window_state
             .window
