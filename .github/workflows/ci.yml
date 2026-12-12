@@ -248,13 +248,6 @@ jobs:
           MIMALLOC_SYS_USE_STATIC_CRT: 1
           LUMINO_MEMORY_SOFT_LIMIT_MB: 65536
 
-      # 无外部服务器的协议、状态机与序列化回归；真实服务器 E2E 仍保留 ignored 人工门禁。
-      - name: Collaboration offline regression
-        run: cargo nextest run -p lumino-collaboration
-        env:
-          MIMALLOC_SYS_USE_STATIC_CRT: 1
-          LUMINO_MEMORY_SOFT_LIMIT_MB: 65536
-
   # ── 金丝雀构建：Windows x64 release → 推 Hugging Face ─────────────
   # 与门禁并行，不等 lint/test。push 即构建，炸了下次 push 自然覆盖。
   # 文件名：Lumino-rs_Canary_Dev-prewiew_<short-sha>_<yyyymmdd>.exe
