@@ -162,6 +162,9 @@ fn lookup_runner_menu_2(zh: &str) -> Option<&'static str> {
         "导出失败：计数器模式缺少字体渲染器（内部错误）" => {
             Some("Export failed: counter mode is missing its font renderer (internal error)")
         }
+        "导出失败：计数器配置与渲染器不一致（内部错误）" => {
+            Some("Export failed: counter configuration and renderer do not match (internal error)")
+        }
         "导出失败：NoteRectangle 模式不应进入 CPU 渲染分支（内部错误）" => {
             Some(
                 "Export failed: NoteRectangle mode must not enter the CPU rendering branch (internal error)",
@@ -187,11 +190,17 @@ fn lookup_runner_menu_3(zh: &str) -> Option<&'static str> {
         "导出失败：数据曲线模式缺少渲染器（内部错误）" => {
             Some("Export failed: data curve mode is missing its renderer (internal error)")
         }
+        "导出失败：数据曲线配置与渲染器不一致（内部错误）" => Some(
+            "Export failed: data curve configuration and renderer do not match (internal error)",
+        ),
         "导出失败：MidiConsole 模式缺少渲染器（内部错误）" => {
             Some("Export failed: MidiConsole mode is missing its renderer (internal error)")
         }
         "导出失败：MidiConsole 模式缺少渲染配置（内部错误）" => Some(
             "Export failed: MidiConsole mode is missing its render configuration (internal error)",
+        ),
+        "导出失败：MidiConsole 配置与渲染器不一致（内部错误）" => Some(
+            "Export failed: MidiConsole configuration and renderer do not match (internal error)",
         ),
 
         "导出失败：帧通道通信错误" => {
@@ -199,6 +208,9 @@ fn lookup_runner_menu_3(zh: &str) -> Option<&'static str> {
         }
         "导出失败：当前渲染模式不应进入此分支（内部错误）" => Some(
             "Export failed: the current render mode must not enter this branch (internal error)",
+        ),
+        "导出失败：当前渲染模式不应进入 CPU 渲染分支（内部错误）" => Some(
+            "Export failed: the current render mode must not enter the CPU rendering branch (internal error)",
         ),
 
         "导出失败：帧数据通道关闭" => Some("Export failed: frame data channel closed"),
