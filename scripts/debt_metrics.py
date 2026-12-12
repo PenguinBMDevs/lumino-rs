@@ -65,6 +65,138 @@ def is_test_file(path: Path, text: str) -> bool:
     return "test" in name or "/tests/" in posix
 
 
+def strip_rust_noise(text: str) -> str:
+    """把注释、字符串与字符字面量替换成空格，保留换行与代码花括号。
+
+    目的：后面对花括号配平时，字符串里的 `{{` / `}}`（`format!`、`write!`、
+    WGSL 片段）和注释里的花括号不能参与计数，否则会一路配到文件尾。
+    换行原样保留，因此替换后的行号与原文件一一对应。
+    """
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        # 行注释
+        if text.startswith("//", i):
+            while i < n and text[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+        # 块注释（Rust 允许嵌套）
+        if text.startswith("/*", i):
+            depth = 1
+            out.append("  ")
+            i += 2
+            while i < n and depth > 0:
+                if text.startswith("/*", i):
+                    depth += 1
+                    out.append("  ")
+                    i += 2
+                elif text.startswith("*/", i):
+                    depth -= 1
+                    out.append("  ")
+                    i += 2
+                else:
+                    out.append("\n" if text[i] == "\n" else " ")
+                    i += 1
+            continue
+        # 原始字符串 r"…" / r#"…"# / br#"…"#
+        raw = re.match(r'(?:br|rb|r)(#*)"', text[i:])
+        if raw and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            closer = '"' + raw.group(1)
+            end = text.find(closer, i + raw.end())
+            end = n if end == -1 else end + len(closer)
+            for k in range(i, end):
+                out.append("\n" if text[k] == "\n" else " ")
+            i = end
+            continue
+        # 普通字符串
+        if text[i] == '"':
+            out.append(" ")
+            i += 1
+            while i < n:
+                if text[i] == "\\" and i + 1 < n:
+                    out.append("\n" if text[i] == "\n" else " ")
+                    out.append("\n" if text[i + 1] == "\n" else " ")
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if text[i] == "\n" else " ")
+                i += 1
+            continue
+        # 字符字面量（`'{'`）与生命周期（`'a`）区分：前者三段闭合
+        if text[i] == "'" and i + 2 < n and text[i + 2] == "'":
+            out.append("   ")
+            i += 3
+            continue
+        # 转义字符字面量 `'\n'`
+        if text[i] == "'" and i + 1 < n and text[i + 1] == "\\":
+            end = i + 2
+            while end < n and text[end] != "'":
+                end += 1
+            if end < n:
+                out.extend(" " * (end - i + 1))
+                i = end + 1
+                continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+def inline_test_line_set(text: str) -> set:
+    """返回被内联 `#[cfg(test)]` 模块覆盖的 1-based 行号集合。
+
+    `is_test_file` 只按路径判定整文件；本函数补上「生产文件底部挂着
+    `#[cfg(test)] mod tests { … }`」这一半——否则测试行会被算进生产行数。
+    """
+    lines = strip_rust_noise(text).split("\n")
+    covered = set()
+    i = 0
+    while i < len(lines):
+        if not re.match(r"^\s*#\[cfg\(\s*test\s*\)\]", lines[i]):
+            i += 1
+            continue
+        # 跳过紧跟在属性后面的其它属性，定位真正的声明行。
+        decl = i + 1
+        while decl < len(lines) and lines[decl].lstrip().startswith("#["):
+            decl += 1
+        # `#[cfg(test)] mod tests;` 是**外部测试文件声明**（无块），
+        # 交给 `is_test_file` 按路径判定即可；若不在这里短路，配平会一路
+        # 找到后面第一个生产函数的花括号，把生产代码误判成测试。
+        if decl < len(lines) and re.match(
+            r"^\s*(pub\s+)?mod\s+[A-Za-z_][A-Za-z0-9_]*\s*;", lines[decl]
+        ):
+            i = decl + 1
+            continue
+        depth = 0
+        started = False
+        j = i
+        while j < len(lines):
+            if "{" in lines[j]:
+                started = True
+            depth += lines[j].count("{") - lines[j].count("}")
+            if started and depth <= 0:
+                break
+            j += 1
+        if started and j < len(lines):
+            covered.update(range(i + 1, j + 2))
+            i = j + 1
+        else:
+            i += 1
+    return covered
+
+
+def production_line_count(path: Path, text: str) -> int:
+    """生产行数 = 总行数 − 内联测试模块行数。整文件测试返回 0。"""
+    if is_test_file(path, text):
+        return 0
+    return count_lines(path) - len(inline_test_line_set(text))
+
+
+
 def scan_functions(text: str):
     """返回 (函数名, 起始行, 行数)。花括号配平，跳过字符串。"""
     lines = text.split("\n")
@@ -172,10 +304,25 @@ def collect(root: Path, feature_keywords):
         text = path.read_text(encoding="utf-8", errors="replace")
         lines = count_lines(path)
         test = is_test_file(path, text)
-        files.append({"path": rel, "lines": lines, "test": test})
+        covered = inline_test_line_set(text)
+        prod_lines = 0 if test else lines - len(covered)
+        files.append(
+            {
+                "path": rel,
+                "lines": lines,
+                "production_lines": prod_lines,
+                "test": test,
+            }
+        )
 
         funcs.extend(
-            {"path": rel, "name": name, "line": line, "lines": size, "test": test}
+            {
+                "path": rel,
+                "name": name,
+                "line": line,
+                "lines": size,
+                "test": test or line in covered,
+            }
             for name, line, size in scan_functions(text)
         )
 
@@ -213,7 +360,13 @@ def summary(data):
         "test_files_over_800": sorted(
             [f for f in tests if f["lines"] > TEST_FILE_LIMIT], key=lambda f: -f["lines"]
         ),
-        "production_files_over_600": len([f for f in prod if f["lines"] > FILE_LIMIT]),
+        "production_files_over_600": len(
+            [f for f in prod if f["production_lines"] > FILE_LIMIT]
+        ),
+        "production_files_over_600_list": sorted(
+            [f for f in prod if f["production_lines"] > FILE_LIMIT],
+            key=lambda f: -f["production_lines"],
+        ),
         "functions_over_100": sorted(
             [f for f in funcs if f["lines"] > FUNCTION_LIMIT and not f["test"]],
             key=lambda f: -f["lines"],
@@ -237,9 +390,13 @@ def render_markdown(s):
     out.append(f"- 生产 `>{FILE_LIMIT}` 行文件：{s['production_files_over_600']}")
     out.append(f"- `>200` 行函数：{len(s['functions_over_200'])}；`>100` 行函数：{len(s['functions_over_100'])}")
     out.append("\n## 生产 `>600` 行文件\n")
-    for f in s["files_over_600"]:
-        if not f["test"]:
-            out.append(f"- {f['lines']:>5}  `{f['path']}`")
+    for f in s["production_files_over_600_list"]:
+        note = (
+            f"（总 {f['lines']}，含内联测试 {f['lines'] - f['production_lines']} 行）"
+            if f["lines"] != f["production_lines"]
+            else ""
+        )
+        out.append(f"- {f['production_lines']:>5}  `{f['path']}`{note}")
     out.append("\n## 测试 `>800` 行文件\n")
     for f in s["test_files_over_800"]:
         out.append(f"- {f['lines']:>5}  `{f['path']}`")

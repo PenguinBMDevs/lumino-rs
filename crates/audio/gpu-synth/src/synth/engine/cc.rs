@@ -13,9 +13,8 @@ impl GpuSynth {
                 let _ = sr;
             }
             0x47 => {
-                // Resonance (CC71): unused by the SF2 voice path in XSynth
-                // (voice resonance comes from the soundfont), but tracked for
-                // completeness.
+                // 共振（CC71）：LGS 的共振来自 SF2 zone，不映射该 CC；
+                // 收到即丢弃，不跟踪、不影响合成。
                 let _ = value;
             }
             // ---- RPN / NRPN selection + Data Entry (pitch-critical) ----

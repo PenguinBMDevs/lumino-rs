@@ -145,7 +145,7 @@ pub struct GpuSynth {
     sf: Option<SoundFont>,
 
     // GPU buffers
-    /// REF-LGS-010: 每块上传的动态声部参数（紧凑声部顺序，44 B/声部）。
+    /// REF-LGS-010: 每块上传的动态声部参数（紧凑声部顺序，52 B/声部）。
     params_dyn_buf: GrowableBuffer,
     /// REF-LGS-010: 静态声部参数表（槽位索引，只在分配槽位时写）。
     params_static_buf: GrowableBuffer,
