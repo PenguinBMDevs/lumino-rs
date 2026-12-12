@@ -4,7 +4,7 @@ use crate::gpu_resource_tracker::TrackedBuffer;
 
 impl MiditrailRenderer {
     /// 首帧全量播种：常驻缓冲一次上传 + cull 世代递增（桶下次提取时构建）。    ///
-    /// 调用方（导出 handler）在 `params.note_instances` 非空时调用；后续空帧跳过。
+    /// 调用方（导出 handler）在 `params.instances.notes` 非空时调用；后续空帧跳过。
     pub fn seed_resident(
         &mut self,
         device: &wgpu::Device,

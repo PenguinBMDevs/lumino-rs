@@ -471,7 +471,7 @@ fn draw_cc_bar(
         pass.set_scissor_rect(vscissor_x, vscissor_y, vscissor_w, vscissor_h);
         targets
             .cc_bar
-            .draw(pass, params.cc_bar_instances.len() as u32);
+            .draw(pass, params.instances.cc_bars.len() as u32);
     }
 }
 

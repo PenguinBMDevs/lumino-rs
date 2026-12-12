@@ -6,7 +6,9 @@
 //!（与旧窗口收集同谓词、同序，像素等价 harness 保证）。legacy 回退路径
 //!（cull 不可用）消费首帧全量（已排序，回退正确）。
 
-use lumino_gfx::{RenderParams, TimeBaseParams, VideoExportParams, VideoExportStyle};
+use lumino_gfx::{
+    RenderInstances, RenderParams, TimeBaseParams, VideoExportParams, VideoExportStyle,
+};
 
 use super::{WaterfallRenderInput, collect_all_notes, pack_note_instances};
 
@@ -71,7 +73,10 @@ pub(crate) fn build_waterfall_render_params(input: WaterfallRenderInput) -> Rend
             waterfall_current_tick: tick,
             ..VideoExportParams::default()
         },
-        note_instances: std::mem::take(note_instances_out),
+        instances: RenderInstances {
+            notes: std::mem::take(note_instances_out),
+            ..Default::default()
+        },
         ..Default::default()
     }
 }

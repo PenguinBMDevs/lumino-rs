@@ -200,12 +200,13 @@ fn test_waterfall_collect_all_first_frame_full_then_skip() {
         "瀑布流标志"
     );
     assert_eq!(
-        params.note_instances.len(),
+        params.instances.notes.len(),
         4,
         "首帧全量：不过滤窗口（视口前后 + 跨视口全保留），只滤越界 key"
     );
     let keys_starts: Vec<(u32, f32)> = params
-        .note_instances
+        .instances
+        .notes
         .iter()
         .map(|n| (n.key_color & 0xFF, n.start_length[0]))
         .collect();
@@ -231,7 +232,7 @@ fn test_waterfall_collect_all_first_frame_full_then_skip() {
         collect_all: false,
     });
     assert!(
-        params2.note_instances.is_empty(),
+        params2.instances.notes.is_empty(),
         "稳态帧跳过收集（渲染侧 cull）"
     );
     assert_eq!(
@@ -295,7 +296,7 @@ fn test_miditrail_collect_all_first_frame_full_then_skip() {
         !params.video_export.miditrail_3d_notes,
         "开关默认关闭（平面）透传渲染参数"
     );
-    assert_eq!(params.note_instances.len(), 3, "首帧全量：视口前后全保留");
+    assert_eq!(params.instances.notes.len(), 3, "首帧全量：视口前后全保留");
     assert!(
         params.video_export.miditrail_ticks_per_second > 0.0,
         "光晕时间基准照常计算"
@@ -319,7 +320,7 @@ fn test_miditrail_collect_all_first_frame_full_then_skip() {
         collect_all: false,
     });
     assert!(
-        params2.note_instances.is_empty(),
+        params2.instances.notes.is_empty(),
         "稳态帧跳过收集（渲染侧 cull + 回读）"
     );
     assert!(

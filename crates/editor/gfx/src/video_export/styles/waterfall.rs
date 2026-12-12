@@ -108,7 +108,7 @@ fn encode_waterfall_pass(
     renderer: &mut WaterfallRenderer,
     uniform: &WaterfallUniformGpu,
 ) -> wgpu::CommandEncoder {
-    let notes = &params.note_instances;
+    let notes = &params.instances.notes;
 
     // cull 窗口与 UI 收集同公式（`waterfall_viewport_span` 共享，保证谓词一致）。
     let tick = params.video_export.waterfall_current_tick;

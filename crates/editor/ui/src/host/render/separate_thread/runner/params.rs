@@ -5,7 +5,8 @@ use crate::host::Host;
 use crate::host::render::data::{GridColors, RenderData};
 use lumino_core::storage::config::OnionSkinBackend;
 use lumino_gfx::{
-    ArrangementParams, ArrangementUniform, OnionParams, RenderColors, TimeBaseParams,
+    ArrangementParams, ArrangementUniform, OnionParams, RenderColors, RenderInstances,
+    TimeBaseParams,
 };
 
 /// VS cull 直绘的可见占比阈值（PREF-005）。
@@ -135,7 +136,11 @@ impl Host {
                 time_signatures: self.root.editor.editor_state.data.time_signatures.clone(),
             },
             max_key_index: base.max_key_index,
-            ruler_instances: data.ruler_instances,
+            instances: RenderInstances {
+                ruler_ticks: data.ruler_instances,
+                cc_bars: data.cc_bar_instances,
+                ..RenderInstances::default()
+            },
             arrangement: ArrangementParams {
                 active: base.is_arrangement_mode,
                 overlay_instances: data.arrangement_overlay_instances,
@@ -149,7 +154,6 @@ impl Host {
                 uniform: arrangement_uniform,
                 ..ArrangementParams::default()
             },
-            cc_bar_instances: data.cc_bar_instances,
             velocity_panel_rect,
             // 离屏场景闸门：按「画布是否真的可见」而不是只认瀑布流。
             // 导出面板 / 渲染器入口 / 卷帘关闭时，渲染线程只处理命令与音符缓冲

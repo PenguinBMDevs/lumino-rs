@@ -11,7 +11,7 @@
 //! 回读 V×16B），UI 侧 collect/sort/pack 稳态归零。
 
 use lumino_gfx::{
-    RenderParams, TimeBaseParams, VideoExportParams, VideoExportStyle,
+    RenderInstances, RenderParams, TimeBaseParams, VideoExportParams, VideoExportStyle,
     miditrail_renderer::MiditrailViewMode,
 };
 use lumino_message::events::window::video::MiditrailViewMode as EventViewMode;
@@ -104,7 +104,10 @@ pub(crate) fn build_miditrail_render_params(input: MiditrailRenderInput) -> Rend
             fps,
             ..VideoExportParams::default()
         },
-        note_instances: std::mem::take(note_instances_out),
+        instances: RenderInstances {
+            notes: std::mem::take(note_instances_out),
+            ..Default::default()
+        },
         ..Default::default()
     }
 }

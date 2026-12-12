@@ -58,6 +58,6 @@ pub mod theme {
 pub(crate) use lumino_ui_core::{Message, Theme};
 pub use state::root_state::CollaborationViewState;
 pub use wgpu_render_thread::{
-    ArrangementParams, ControlCommand, OnionParams, RenderColors, RenderParams,
+    ArrangementParams, ControlCommand, OnionParams, RenderColors, RenderInstances, RenderParams,
     RenderStats as WgpuRenderStats, TimeBaseParams, WgpuRenderThread,
 };

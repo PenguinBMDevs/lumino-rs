@@ -42,7 +42,7 @@ pub(in crate::video_export) fn handle_piano_roll_frame(
         tracing::info!(
             "视频帧诊断[{}]: note_instances={}, viewport={}x{}, scroll=({},{})",
             diag_idx,
-            params.note_instances.len(),
+            params.instances.notes.len(),
             params.viewport_size.0,
             params.viewport_size.1,
             params.scroll.0,
@@ -123,9 +123,9 @@ fn prepare_video_frame(
         } else {
             let export_note_pristine = frame.renderers.note.gpu_instance_count() == 0
                 && frame.renderers.note.last_upload_count() == 0;
-            if export_note_pristine && !params.note_instances.is_empty() {
+            if export_note_pristine && !params.instances.notes.is_empty() {
                 frame.renderers.note.upload_instances(
-                    &params.note_instances,
+                    &params.instances.notes,
                     &ctx.device,
                     &ctx.queue,
                 );
@@ -212,9 +212,10 @@ fn finish_video_frame(
     let current_key_colors = crate::profiling::tracy_zone!("gfx.export.key_colors", {
         collect_piano_key_colors(ctx, params, frame)
     });
-    // 可见实例数（钢琴卷帘直绑时 params.note_instances 为 0，取常驻缓冲计数）
+    // 可见实例数（钢琴卷帘直绑时 params.instances.notes 为 0，取常驻缓冲计数）
     let visible_notes = params
-        .note_instances
+        .instances
+        .notes
         .len()
         .max(frame.renderers.note.gpu_instance_count());
     crate::profiling::tracy_plot!("gfx.visible_notes", visible_notes);

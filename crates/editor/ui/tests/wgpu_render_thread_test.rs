@@ -13,7 +13,7 @@ fn test_render_params_default() {
     assert_eq!(params.keyboard_width, 60.0);
     assert_eq!(params.ruler_height, 30.0);
     assert_eq!(params.colors.background, [0.1, 0.1, 0.1, 1.0]);
-    assert!(params.ruler_instances.is_empty());
+    assert!(params.instances.ruler_ticks.is_empty());
     assert_eq!(params.time_base.ticks_per_measure, 7680);
     assert_eq!(params.time_base.ticks_per_beat, 1920);
     assert_eq!(params.canvas_offset, (0.0, 0.0));
@@ -43,8 +43,6 @@ fn test_render_params_clone() {
             grid_line: [0.15, 0.15, 0.15, 1.0],
             key_line: [0.15, 0.15, 0.15, 1.0],
         },
-        note_instances: Vec::new(),
-        ruler_instances: Vec::new(),
         time_base: lumino_gfx::TimeBaseParams {
             ppq: 960.0,
             ticks_per_measure: 960,
@@ -60,7 +58,6 @@ fn test_render_params_clone() {
             uniform: lumino_gfx::ArrangementUniform::default(),
             ..Default::default()
         },
-        cc_bar_instances: Vec::new(),
         velocity_panel_rect: None,
         ..Default::default()
     };

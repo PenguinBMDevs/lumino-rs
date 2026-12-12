@@ -1,14 +1,14 @@
-use crate::{CcBarInstance, NoteInstance, RulerTickInstance};
-
 mod arrangement;
 mod colors;
 mod export;
+mod instances;
 mod onion;
 mod time_base;
 
 pub use arrangement::ArrangementParams;
 pub use colors::RenderColors;
 pub use export::{VideoExportParams, VideoExportStyle};
+pub use instances::RenderInstances;
 pub use onion::OnionParams;
 pub use time_base::TimeBaseParams;
 
@@ -31,10 +31,8 @@ pub struct RenderParams {
     pub ruler_height: f32,
     /// 网格 / 卷帘 / 标尺颜色集合
     pub colors: RenderColors,
-    /// 音符实例
-    pub note_instances: Vec<NoteInstance>,
-    /// 标尺刻度实例
-    pub ruler_instances: Vec<RulerTickInstance>,
+    /// GPU 实例列表（音符 / 标尺刻度 / CC 柱）
+    pub instances: RenderInstances,
     /// 时间基（PPQ / 每小节与每拍 tick 数 / 拍号变化）
     pub time_base: TimeBaseParams,
     /// Canvas 偏移
@@ -45,8 +43,6 @@ pub struct RenderParams {
     pub max_key_index: f32,
     /// 走带视图渲染参数（覆盖层/泳道映射/uniform）
     pub arrangement: ArrangementParams,
-    /// CC 柱状条实例（力度面板所有模式：Velocity/CC/Bend）
-    pub cc_bar_instances: Vec<CcBarInstance>,
     /// 力度面板区域 (x, y, width, height) — 屏幕坐标，用于 scissor
     pub velocity_panel_rect: Option<(f32, f32, f32, f32)>,
     /// 视频导出专属参数（预览路径不读取；风格三选一 + 瀑布流/MIDITrail uniforms）
@@ -120,14 +116,12 @@ impl Default for RenderParams {
             keyboard_width: 60.0,
             ruler_height: 30.0,
             colors: RenderColors::default(),
-            note_instances: Vec::new(),
-            ruler_instances: Vec::new(),
+            instances: RenderInstances::default(),
             time_base: TimeBaseParams::default(),
             canvas_offset: (0.0, 0.0),
             canvas_size: (800.0, 600.0),
             max_key_index: 127.0,
             arrangement: ArrangementParams::default(),
-            cc_bar_instances: Vec::new(),
             velocity_panel_rect: None,
             video_export: VideoExportParams::default(),
             skip_scene_render: false,

@@ -246,8 +246,8 @@ mod tests {
     fn test_view_key_ignores_derived_instance_vectors() {
         let base = RenderParams::default();
         let mut with_notes = base.clone();
-        with_notes.note_instances.push(inst(0.0));
-        with_notes.note_instances.push(inst(480.0));
+        with_notes.instances.notes.push(inst(0.0));
+        with_notes.instances.notes.push(inst(480.0));
 
         assert_eq!(
             RenderViewKey::from_params(&base),

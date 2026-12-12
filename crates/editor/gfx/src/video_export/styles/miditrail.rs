@@ -150,8 +150,8 @@ fn prepare_miditrail_frame(
     };
 
     // 常驻：非空帧播种（首帧全量；后续帧为空，跳过零上传）。
-    if !params.note_instances.is_empty() {
-        renderer.seed_resident(&ctx.device, &ctx.queue, &params.note_instances);
+    if !params.instances.notes.is_empty() {
+        renderer.seed_resident(&ctx.device, &ctx.queue, &params.instances.notes);
     }
     // 3D 音符开关（默认关 = 平面）：只切换音符 draw 的索引缓冲，实例/顺序/管线不动。
     renderer.flat_notes = !params.video_export.miditrail_3d_notes;
@@ -277,14 +277,14 @@ fn render_legacy_path(
         }
         Err(e) => {
             tracing::error!("Miditrail cull 失败，回退所带音符: {e}");
-            let n = params.note_instances.len();
+            let n = params.instances.notes.len();
             let t_tail = std::time::Instant::now();
             renderer.render_from_instances(
                 &ctx.device,
                 &ctx.queue,
                 encoder,
                 uniform,
-                &params.note_instances,
+                &params.instances.notes,
             );
             let tail_us = t_tail.elapsed().as_micros() as u64;
             ("legacy-fallback", n, 0, 0, tail_us)
