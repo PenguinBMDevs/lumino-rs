@@ -54,8 +54,8 @@ fn lookup_view_6(zh: &str) -> Option<&'static str> {
         // ── 视频剪辑剪辑带（`view/video_clip/timeline.rs`、`timeline_canvas/draw.rs`）──
         "剪辑带" => Some("Clip Timeline"),
 
-        "时长 {dur}s  位置 {pos}s  缩放 {zoom}x   空格 播放/暂停" => {
-            Some("Duration {dur}s  Position {pos}s  Zoom {zoom}x   Space Play/Pause")
+        "时长 {duration}s  位置 {position}s  缩放 {zoom}x   {hint}" => {
+            Some("Duration {duration}s  Position {position}s  Zoom {zoom}x   {hint}")
         }
         "视频" => Some("Video"),
 
