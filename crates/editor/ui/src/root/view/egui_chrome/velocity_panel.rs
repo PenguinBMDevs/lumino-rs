@@ -4,6 +4,7 @@ mod automation;
 
 use lumino_core::i18n::main_translations;
 use lumino_ui_editor::velocity::EditMode;
+use lumino_ui_editor::velocity::HIT_RADIUS;
 use lumino_ui_editor::velocity::VelocityPanel;
 use lumino_ui_editor::velocity::layout::{
     bend_value_to_y, generate_tempo_levels, tempo_bpm_to_y, velocity_to_y,
@@ -41,7 +42,8 @@ impl Root {
             view.ppq as f32,
         );
 
-        let (velocity_editing, velocity_points) = build_velocity_points_model(self, is_velocity);
+        let (velocity_editing, velocity_points) =
+            build_velocity_points_model(self, is_velocity, canvas);
         let (has_selection, selected_notes) = build_selection_model(self);
         let (tempo_editing, tempo_points) = build_tempo_points_model(self, is_tempo);
         let (eraser_tool, automation_editing, automation) =
@@ -398,19 +400,50 @@ fn velocity_panel_header(
     (mode_label, cc_mode, cc_selected, info)
 }
 
-/// 力度模式 + 曲线工具 → egui 接管力度编辑，并给出力度点快照。
-fn build_velocity_points_model(root: &Root, is_velocity: bool) -> (bool, Vec<VelocityPointModel>) {
+/// 力度模式 + 曲线工具 → egui 接管力度编辑，并给出可见力度点快照。
+fn build_velocity_points_model(
+    root: &Root,
+    is_velocity: bool,
+    canvas: egui::Rect,
+) -> (bool, Vec<VelocityPointModel>) {
     let velocity_editing =
         is_velocity && root.editor.editor_state.current_tool() == lumino_message::Tool::Curve;
     let velocity_points = if velocity_editing {
-        VelocityPanel::build_velocity_points(root.editor.editor_state.data.current_track_notes())
-            .into_iter()
-            .map(|point| VelocityPointModel {
-                note_index: point.note_index,
-                tick: point.tick,
-                velocity: point.velocity,
-            })
-            .collect()
+        let view = &root.editor.editor_state.view;
+        // tick→x 映射取自 ui-egui 的 draw.rs / input.rs：
+        //   x_local = tick * zoom_x - scroll_x + keyboard_width（相对 canvas 左边缘）
+        // 反解 x_local ∈ [0, canvas.width()] 得可见 tick 闭区间。
+        let visible_ticks = if view.zoom_x <= 0.0
+            || !view.zoom_x.is_finite()
+            || canvas.width() <= 0.0
+            || canvas.height() <= 0.0
+        {
+            None
+        } else {
+            let min_tick = (view.scroll_x - view.keyboard_width) / view.zoom_x;
+            let max_tick = (view.scroll_x - view.keyboard_width + canvas.width()) / view.zoom_x;
+            if !min_tick.is_finite() || !max_tick.is_finite() {
+                None
+            } else {
+                // 两侧各留余量，避免边缘点被裁掉后曲线断裂：
+                // 余量 = max(命中半径 HIT_RADIUS 换算的 tick 数, 2.0 tick)。
+                // 用命中半径而非点位半径：画布外但仍在命中范围内的点必须保留，
+                // 否则「画布边缘内 10px 可点中」的交互会与改动前不一致。
+                let margin = (HIT_RADIUS / view.zoom_x).max(2.0);
+                Some((min_tick - margin, max_tick + margin))
+            }
+        };
+        VelocityPanel::build_velocity_points(
+            root.editor.editor_state.data.current_track_notes(),
+            visible_ticks,
+        )
+        .into_iter()
+        .map(|point| VelocityPointModel {
+            note_index: point.note_index,
+            tick: point.tick,
+            velocity: point.velocity,
+        })
+        .collect()
     } else {
         Vec::new()
     };

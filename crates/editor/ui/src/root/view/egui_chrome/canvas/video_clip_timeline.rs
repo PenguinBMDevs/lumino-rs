@@ -57,16 +57,15 @@ impl Root {
             );
         let content_w =
             content_secs * lumino_ui_egui::video_clip_timeline::PIXELS_PER_SEC * clip.zoom;
-        let language = self.settings.display.language;
         let title = lumino_core::tr!("剪辑带").to_string();
-        let info = format!(
-            "时长 {:.1}s  位置 {:.1}s  缩放 {:.1}x   {}",
-            duration_secs,
-            clip.clip_position_secs,
-            clip.zoom,
-            lumino_core::tr!("空格 播放/暂停")
+        // 数值先各自格式化再交给 `trf!`：宏只支持 `{ident}` 占位符，不认识 `{:.1}`。
+        let info = lumino_core::trf!(
+            "时长 {duration}s  位置 {position}s  缩放 {zoom}x   {hint}",
+            duration = format!("{duration_secs:.1}"),
+            position = format!("{:.1}", clip.clip_position_secs),
+            zoom = format!("{:.1}", clip.zoom),
+            hint = lumino_core::tr!("空格 播放/暂停"),
         );
-        let _ = language;
         Some((
             bounds,
             VideoTimelineModel {

@@ -207,22 +207,7 @@ fn list_rows(ui: &mut egui::Ui, rect: egui::Rect, model: &RecoverTrackModel) {
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::top_down(Align::Min)),
-    );
-    {
-        let scroll = &mut child.spacing_mut().scroll;
-        scroll.bar_width = 8.0;
-        scroll.bar_inner_margin = 0.0;
-        scroll.bar_outer_margin = 0.0;
-        scroll.floating = false;
-    }
-    let visuals = child.visuals_mut();
-    visuals.widgets.inactive.fg_stroke.color = theme::selected_bg();
-    visuals.widgets.hovered.fg_stroke.color = theme::hover_border();
-    visuals.widgets.active.fg_stroke.color = theme::active_bg();
+    let mut child = crate::widgets::scroll_child(ui, rect);
 
     if model.entries.is_empty() {
         let mut empty = ui.new_child(

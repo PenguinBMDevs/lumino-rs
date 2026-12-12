@@ -28,23 +28,11 @@ const PERCENT_H: f32 = 16.0;
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &ExportProgressModel) {
-    crate::skin::prepare(ui);
-
-    let rect = ui.max_rect();
-    let body = crate::layout::body_rect(rect, model.titlebar);
-    ui.painter().rect_filled(body, 0, theme::base_bg());
-    let inner = body.shrink(PAD);
-    if inner.width() <= 0.0 || inner.height() <= 0.0 {
+    let Some(inner) = crate::widgets::dialog_frame(ui, model.titlebar, PAD, TITLE_H, &model.title)
+    else {
         return;
-    }
+    };
 
-    label_block(
-        ui,
-        Rect::from_min_size(inner.min, Vec2::new(inner.width(), TITLE_H)),
-        &model.title,
-        18.0,
-        theme::text(),
-    );
     label_block(
         ui,
         Rect::from_min_size(

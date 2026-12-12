@@ -90,24 +90,52 @@ impl VelocityPanel {
     }
 
     /// 构建力度点数据（直接遍历 document 当前轨，避免 clone）。
+    ///
+    /// # 参数
+    /// * `notes` — 当前音轨的音符列表
+    /// * `visible_ticks` — 可选的可见 tick **闭区间**：
+    ///   `None` 表示不过滤（返回全集，保持历史行为）；
+    ///   `Some((min, max))` 表示只保留 `start_tick` 落在 `[min, max]` 内的音符。
+    ///   过滤发生在全集 `enumerate()` 之后，因此 `note_index` 始终是全集下标。
+    ///
+    /// # 返回
+    /// 按 `(tick, note_index)` 非降序排列的力度点。
     pub fn build_velocity_points(
         notes: &lumino_midi_loader::ChunkedList<lumino_midi_loader::NoteEvent>,
+        visible_ticks: Option<(f32, f32)>,
     ) -> Vec<VelocityPoint> {
-        let mut points: Vec<VelocityPoint> = Vec::with_capacity(notes.len());
+        // 过滤后点数通常远小于全集，交给 Vec 按需增长；不过滤时全集长度是精确上限。
+        let mut points: Vec<VelocityPoint> = match visible_ticks {
+            Some(_) => Vec::new(),
+            None => Vec::with_capacity(notes.len()),
+        };
         for (i, n) in notes.iter().enumerate() {
+            let tick = n.start_tick as f32;
+            if let Some((min_tick, max_tick)) = visible_ticks
+                && (tick < min_tick || tick > max_tick)
+            {
+                continue;
+            }
             points.push(VelocityPoint {
                 note_index: i,
-                tick: n.start_tick as f32,
+                tick,
                 velocity: n.velocity,
                 length: (n.end_tick - n.start_tick) as f32,
             });
         }
-        points.sort_by(|a, b| {
+        // 与排序共用同一比较表达式（逐字等价），先 O(n) 检查有序性；已有序则跳过排序。
+        let compare = |a: &VelocityPoint, b: &VelocityPoint| {
             a.tick
                 .partial_cmp(&b.tick)
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then_with(|| a.note_index.cmp(&b.note_index))
-        });
+        };
+        let already_sorted = points
+            .windows(2)
+            .all(|pair| compare(&pair[0], &pair[1]) != std::cmp::Ordering::Greater);
+        if !already_sorted {
+            points.sort_by(|a, b| compare(a, b));
+        }
         points
     }
 

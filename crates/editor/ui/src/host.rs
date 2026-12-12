@@ -16,6 +16,7 @@
 
 use std::time::Instant;
 
+use crate::root::handlers::dispatch;
 use crate::statusbar::performance::CpuMonitor;
 use crate::{message, root, settings};
 
@@ -351,15 +352,9 @@ impl Host {
         if !self.window_ctx.is_mouse_pressed {
             self.root.cancel_stale_material_follow();
         }
-        if let message::Message::Batch(messages) = message {
-            for message in messages {
-                self.route_message(message);
-            }
-            return;
-        }
-        if !self.root.try_handle_direct(&message) {
-            self.message_router.route(&mut self.root, message);
-        }
+        // 与 Root::update 共用同一套「展开 Batch → 直接处理 → 路由」分派语义，
+        // 两个字段分别可变借用，复用 Host 常驻的处理器链。
+        dispatch(&mut self.root, &mut self.message_router, message);
     }
 }
 

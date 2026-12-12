@@ -56,24 +56,12 @@ pub fn take_action(ctx: &egui::Context) -> Option<SpeedChangeAction> {
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &SpeedChangeModel) {
-    crate::skin::prepare(ui);
-
-    let rect = ui.max_rect();
     // 顶部 30px 自制标题栏由 egui 绘制（`chrome::popup_titlebar`），本模块让出该区域。
-    let body = crate::layout::body_rect(rect, model.titlebar);
-    ui.painter().rect_filled(body, 0, theme::base_bg());
-    let inner = body.shrink(PAD);
-    if inner.width() <= 0.0 || inner.height() <= 0.0 {
+    let Some(inner) = crate::widgets::dialog_frame(ui, model.titlebar, PAD, TITLE_H, &model.title)
+    else {
         return;
-    }
+    };
 
-    label_block(
-        ui,
-        Rect::from_min_size(inner.min, Vec2::new(inner.width(), TITLE_H)),
-        &model.title,
-        18.0,
-        theme::text(),
-    );
     factor_row(ui, inner, model);
     label_block(
         ui,

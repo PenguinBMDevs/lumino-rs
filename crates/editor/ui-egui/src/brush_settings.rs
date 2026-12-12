@@ -129,22 +129,7 @@ pub fn show(ui: &mut egui::Ui, model: &BrushSettingsModel) {
 
 /// 逐层列表（可滚动，行距 8）。
 fn level_list(ui: &mut egui::Ui, rect: egui::Rect, model: &BrushSettingsModel) {
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::top_down(Align::Min)),
-    );
-    {
-        let scroll = &mut child.spacing_mut().scroll;
-        scroll.bar_width = 8.0;
-        scroll.bar_inner_margin = 0.0;
-        scroll.bar_outer_margin = 0.0;
-        scroll.floating = false;
-    }
-    let visuals = child.visuals_mut();
-    visuals.widgets.inactive.fg_stroke.color = theme::selected_bg();
-    visuals.widgets.hovered.fg_stroke.color = theme::hover_border();
-    visuals.widgets.active.fg_stroke.color = theme::active_bg();
+    let mut child = crate::widgets::scroll_child(ui, rect);
 
     egui::ScrollArea::vertical()
         .id_salt("lumino.brush-settings.levels")

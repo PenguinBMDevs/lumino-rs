@@ -68,6 +68,12 @@ pub struct Root {
     pub arrangement_view: editor::arrangement::ArrangementView,
     pub(crate) window: window::Window,
     pub(crate) settings: settings::SettingsPanel,
+    /// 懒创建、跨消息复用的消息分派链（7 个处理器）。
+    ///
+    /// 首次分派时由 `None` 创建，之后跨消息复用，避免每条消息都重建
+    /// `Box<dyn MessageHandler>` 链带来的重复堆分配。分派前用 `take` 取出，
+    /// 若期间发生重入分派会自动新建临时链，不改变分派顺序与处理结果。
+    pub(crate) message_router: Option<handlers::MessageRouter>,
     pub(crate) progress: Option<(String, f64)>,
     pub(crate) is_progress_window: bool,
     /// 是否为设备检查警告窗（首启 GPU 兼容性失败提示）
@@ -242,6 +248,7 @@ impl Root {
                 arrangement_view: editor::arrangement::ArrangementView::new(),
                 window: window::Window::new(&params.theme),
                 settings: settings::SettingsPanel::new(&params.ui_config),
+                message_router: None,
                 progress: None,
                 is_progress_window: params.is_progress_window,
                 is_device_warning_window: params.device_warning_detail.is_some(),

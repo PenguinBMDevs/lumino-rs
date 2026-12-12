@@ -1,6 +1,7 @@
 //! 曲线工具盒（锚点/曲线/控制柄/矢量填充/悬浮按钮）渲染层测试
 
 use super::*;
+use crate::grid::confirm_buttons::BUTTON_SIZE;
 use crate::tests::test_helpers::seed_notes;
 use lumino_core::Tool;
 use lumino_editor_state::{BezierAnchor, LineToolInteraction};

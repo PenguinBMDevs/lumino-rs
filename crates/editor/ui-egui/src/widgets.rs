@@ -430,3 +430,87 @@ pub fn centered_icon(
     );
     child.add(image);
 }
+
+/// 可滚动列表的公共子 `Ui` 脚手架。
+///
+/// 统一创建 `top_down(Align::Min)` 布局的子 `Ui`，配置非浮动滚动条
+/// （宽 8、内外边距均为 0），并把 `inactive / hovered / active` 三种状态
+/// 的前景色分别设为 `theme::selected_bg()` / `theme::hover_border()` /
+/// `theme::active_bg()`。返回拥有所有权的子 `Ui`，调用方按需以 `&mut`
+/// 形式传给 `ScrollArea::show`。
+///
+/// # 参数
+/// * `ui` — 父级 `Ui`。
+/// * `rect` — 子 `Ui` 的最大矩形（即列表区矩形）。
+///
+/// # 返回值
+/// 配置完成的子 `Ui`；调用方继续使用其子级绘制列表内容。
+pub fn scroll_child(ui: &mut egui::Ui, rect: Rect) -> egui::Ui {
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    {
+        let scroll = &mut child.spacing_mut().scroll;
+        scroll.bar_width = 8.0;
+        scroll.bar_inner_margin = 0.0;
+        scroll.bar_outer_margin = 0.0;
+        scroll.floating = false;
+    }
+    let visuals = child.visuals_mut();
+    visuals.widgets.inactive.fg_stroke.color = theme::selected_bg();
+    visuals.widgets.hovered.fg_stroke.color = theme::hover_border();
+    visuals.widgets.active.fg_stroke.color = theme::active_bg();
+    child
+}
+
+/// 对话框通用外框脚手架：准备皮肤、绘制整窗底色、裁出内容区并绘制标题。
+///
+/// 供使用 `crate::layout::body_rect` 让出标题栏的弹窗对话框复用，保证
+/// 底色、内边距、非法尺寸提前返回以及标题绘制逐像素一致。标题沿用各
+/// 对话框内 `label_block` 的画法：固定矩形 + 左对齐子 `Ui` + `truncate`。
+///
+/// # 参数
+/// * `ui` — 对话框客户端区域的 `Ui`。
+/// * `titlebar` — 是否让出顶部标题栏，原样传给 `layout::body_rect`。
+/// * `pad` — 整窗内边距，用于从 `body` 收缩出内容区。
+/// * `title_h` — 标题标签所占矩形的高度。
+/// * `title` — 标题文本。
+///
+/// # 返回值
+/// 成功时返回内容区矩形 `inner`；当宽或高小于等于 0 时返回 `None`，
+/// 调用方应据此提前返回，不再绘制其余内容。
+pub fn dialog_frame(
+    ui: &mut egui::Ui,
+    titlebar: bool,
+    pad: f32,
+    title_h: f32,
+    title: &str,
+) -> Option<Rect> {
+    crate::skin::prepare(ui);
+
+    let rect = ui.max_rect();
+    let body = crate::layout::body_rect(rect, titlebar);
+    ui.painter().rect_filled(body, 0, theme::base_bg());
+    let inner = body.shrink(pad);
+    if inner.width() <= 0.0 || inner.height() <= 0.0 {
+        return None;
+    }
+
+    // 标题画法与对话框内的 label_block 完全一致，避免任何像素级偏差。
+    let mut title_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_size(
+                inner.min,
+                Vec2::new(inner.width(), title_h),
+            ))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    title_ui.add(
+        egui::Label::new(RichText::new(title).size(18.0).color(theme::text()))
+            .selectable(false)
+            .truncate(),
+    );
+    Some(inner)
+}
