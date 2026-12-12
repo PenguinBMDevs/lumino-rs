@@ -153,22 +153,21 @@ src/                                     主 crate
 | 命令 | 结果 |
 |---|---|
 | `cargo check --workspace` | 通过 |
-| `cargo check -p lumino-rs --all-targets` | 通过 |
-| `cargo clippy -p lumino-gfx --all-targets -- -D warnings -A clippy::too_many_lines` | 0 warning |
-| `cargo clippy -p lumino-rs --all-targets -- -D warnings -A clippy::too_many_lines` | 0 warning |
+| `cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_lines` | 0 warning |
 | `cargo fmt --all -- --check` | exit 0 |
-| `cargo nextest run -p lumino-gfx --no-fail-fast` | 316 passed, 5 skipped |
-| `cargo nextest run -p lumino-rs --no-fail-fast` | 316 passed, 4 skipped |
+| `cargo nextest run -p lumino-gfx -p lumino-ui -p lumino-ui-egui -p lumino-ui-runtime -p lumino-rs --no-fail-fast` | 2021 passed, 13 skipped |
 
 MidiConsole 专项 6 测试：preview PNG、BGRA 通道一致、ExportPipeline 逐字节 parity、
 CRT uniform 契约、Uniforms 64 字节、常量锁定。
 
 ## 五、遗留与下一阶段
 
-1. **RenderParams 继续收缩**：44 → 23。已收敛 `ArrangementParams`（走带）、
-   `RenderColors`（颜色 8 字段）、`OnionParams`（洋葱皮 3 字段）、
-   `TimeBaseParams`（时间基 4 字段）、`RenderInstances`（实例列表 3 字段）；
-   剩余 viewport/渲染开关仍平铺，可按同样方式继续拆。
+1. **RenderParams 拆分完成**：44 → 11。已收敛 `ArrangementParams`（走带）、
+   `RenderColors`（颜色）、`OnionParams`（洋葱皮）、`TimeBaseParams`（时间基）、
+   `RenderInstances`（实例列表）、`ViewportParams`（视口/几何/键范围）、
+   `RollLayout`（纵向/骨架）与 `RenderToggles`（场景/亚像素/VS cull）。
+   剩余 `content_dirty`（帧状态）与 `velocity_panel_rect`（面板矩形）保持平铺，
+   不再为了数字继续拆。
 2. **CPU/GPU 视觉差异**：CRT 参数已统一，但 GPU 字形图集是 20×40 预烘焙后
    线性采样，CPU 按 `cell_h` 现场栅格化，两者不是逐像素等价。
    当前契约是「GPU 加速近似」；若需要严格等价，需统一图集分辨率/采样策略
@@ -191,6 +190,12 @@ CRT uniform 契约、Uniforms 64 字节、常量锁定。
   `TimeBaseParams`（时间基 4 字段收敛）。
 - `crates/editor/gfx/src/render_thread/params/instances.rs`：
   `RenderInstances`（实例列表 3 字段收敛）。
+- `crates/editor/gfx/src/render_thread/params/viewport.rs`：
+  `ViewportParams`（视口/几何/键范围 10 字段收敛）。
+- `crates/editor/gfx/src/render_thread/params/layout.rs`：
+  `RollLayout`（纵向卷帘 / 骨架跳过）。
+- `crates/editor/gfx/src/render_thread/params/toggles.rs`：
+  `RenderToggles`（场景跳过 / 亚像素 / VS cull）。
 - `crates/editor/gfx/src/render_thread/commands.rs`：
   `ControlCommand::RenderMidiConsoleFrame`。
 - `crates/editor/gfx/src/video_export/styles/midi_console*`：MidiConsole 渲染器；
