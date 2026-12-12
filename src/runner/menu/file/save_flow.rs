@@ -32,7 +32,7 @@ impl RunnerInner {
 
         // 保存确认对话框选择「保存」后，保存完成即继续挂起的关闭动作
         // （关闭工程 / 打开另一个工程 / 退出）。无挂起动作时为空操作。
-        if self.run_pending_after_save {
+        if self.close_flow.should_run_after_save() {
             self.finish_pending_close_action();
         }
 
@@ -46,10 +46,9 @@ impl RunnerInner {
         tracing::error!("保存失败：{msg}");
         // 保存确认对话框选择「保存」但保存失败：放弃挂起的关闭动作，
         // 避免卡在半关闭状态或强制关闭未保存的工程。
-        if self.run_pending_after_save {
+        if self.close_flow.should_run_after_save() {
             tracing::warn!("保存确认：保存失败，放弃挂起的关闭操作");
-            self.pending_close_action = None;
-            self.run_pending_after_save = false;
+            self.close_flow.clear();
         }
         let language = self.window_state.window.ui().settings().display.language;
         let fail_msg = format!(

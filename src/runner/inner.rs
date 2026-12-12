@@ -19,6 +19,7 @@ pub use lumino_midi_loader::ParsedMidi;
 
 // ── 子模块 ──────────────────────────────────────────────────────────────
 
+mod close_flow;
 mod collab;
 mod crash_log;
 mod device_scan;
@@ -33,6 +34,7 @@ mod session;
 mod test;
 mod window;
 
+pub(crate) use close_flow::CloseFlowState;
 pub(crate) use collab::CollaborationStatus;
 pub(crate) use pending_close::PendingCloseAction;
 pub(crate) use session::SessionTracker;
@@ -223,17 +225,12 @@ pub(crate) struct RunnerInner {
     pub(crate) saving: std::sync::Arc<AtomicBool>,
     /// 云端上传进行中标志（保存到云/自动回传期间置 true）
     pub(crate) cloud_saving: std::sync::Arc<AtomicBool>,
-    /// 关闭/打开/退出操作被保存确认对话框挂起时的待执行动作。
+    /// 关闭 / 打开 / 退出操作被保存确认对话框挂起时的流程状态。
     ///
     /// 用户在工程有未保存更改时触发「关闭工程 / 打开另一个工程 / 新建 / 退出」
-    /// 或点击窗口关闭按钮，Runner 会先弹出保存确认对话框，并将本动作暂存；
+    /// 或点击窗口关闭按钮，Runner 会先弹出保存确认对话框，并将动作暂存在此；
     /// 待用户在对话框中选择「保存 / 关闭（放弃）」后执行，选择「取消」则清空。
-    pub(crate) pending_close_action: Option<PendingCloseAction>,
-    /// 保存确认对话框选择「保存」后，是否在执行保存完成后继续挂起的关闭动作。
-    ///
-    /// 仅当 `pending_close_action.is_some()` 且用户选择「保存」时为 true；
-    /// 保存任务完成后（`handle_save_completed`）据此继续原动作。
-    pub(crate) run_pending_after_save: bool,
+    pub(crate) close_flow: CloseFlowState,
     /// 手动 GPU 检测会话状态（唯一真源：在飞 / 冷却 / 会话锁定 + 最近一次结果）。
     ///
     /// 设置面板只是它的投影——面板每次打开都会重建，故瞬态不能放面板内。
@@ -534,8 +531,7 @@ impl Runner {
             cloud_alert_shown: false,
             saving,
             cloud_saving,
-            pending_close_action: None,
-            run_pending_after_save: false,
+            close_flow: CloseFlowState::default(),
             gpu_check: crate::runner::gpu_check::GpuCheckState::default(),
             gpu_check_ui_window: None,
             midi_output_retry: MidiOutputRetry::default(),

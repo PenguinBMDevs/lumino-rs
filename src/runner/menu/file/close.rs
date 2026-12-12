@@ -84,7 +84,7 @@ impl RunnerInner {
         event_loop: &ActiveEventLoop,
     ) {
         // 保存确认对话框已挂起（或正在初始化）：忽略重复触发，避免堆叠
-        if self.pending_close_action.is_some()
+        if self.close_flow.is_pending()
             || self
                 .window_state
                 .dialog_manager
@@ -96,7 +96,7 @@ impl RunnerInner {
 
         if self.window_state.window.ui().root().is_project_modified() {
             tracing::debug!("工程存在未保存更改，弹出保存确认对话框：{:?}", action);
-            self.pending_close_action = Some(action);
+            self.close_flow.request(action);
             self.window_state
                 .dialog_manager
                 .open_dialog(DialogType::SaveConfirm);
@@ -137,8 +137,8 @@ impl RunnerInner {
     pub(crate) fn handle_save_confirm_result(&mut self, choice: SaveConfirmAction) {
         match choice {
             SaveConfirmAction::Save => {
-                let had_pending = self.pending_close_action.is_some();
-                self.run_pending_after_save = had_pending;
+                // 武装「保存完成后继续」：仅当存在挂起动作时置位
+                self.close_flow.arm_after_save();
                 // 执行保存（异步；完成后 handle_save_completed 继续原动作）
                 let started = self.handle_save_file();
                 if started {
@@ -148,19 +148,17 @@ impl RunnerInner {
                     // 保存未启动（用户取消保存对话框 / 保存进行中被拒绝）：
                     // 视为取消关闭操作，清空挂起状态，绝不强制关闭工程。
                     tracing::info!("保存确认：保存未启动，放弃关闭操作");
-                    self.pending_close_action = None;
-                    self.run_pending_after_save = false;
+                    self.close_flow.clear();
                 }
             }
             SaveConfirmAction::Discard => {
                 // 放弃更改：直接执行挂起的关闭动作（Exit/WindowClose 转为 close_pending）
-                self.run_pending_after_save = false;
+                // take_pending 会一并清除「保存完成后继续」标志
                 self.execute_pending_close_action();
             }
             SaveConfirmAction::Cancel => {
                 // 取消关闭操作：清空挂起状态，继续编辑
-                self.pending_close_action = None;
-                self.run_pending_after_save = false;
+                self.close_flow.clear();
                 tracing::info!("保存确认：用户取消关闭操作");
             }
         }
@@ -171,11 +169,9 @@ impl RunnerInner {
     /// 供「放弃更改」与「保存完成后」复用。`Exit` / `WindowClose` 转为 `close_pending`，
     /// 由 `about_to_wait` 在下一帧退出事件循环（无 `event_loop` 上下文时使用此路径）。
     fn execute_pending_close_action(&mut self) {
-        let action = match self.pending_close_action.take() {
-            Some(action) => action,
-            None => return,
+        let Some(action) = self.close_flow.take_pending() else {
+            return;
         };
-        self.run_pending_after_save = false;
         match action {
             PendingCloseAction::CloseProject => self.handle_close_project(),
             PendingCloseAction::NewProject => self.handle_new_file(),
