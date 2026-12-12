@@ -2,6 +2,10 @@
 //!
 //! 不启动窗口/GUI；用空命令接收端模拟渲染线程，只验证导出线程自产的
 //! CPU 帧（MidiConsole CPU 后端）能走完编码、收尾并落盘。
+//!
+//! ffmpeg 是运行时外部依赖（不在 Rust 工具链内），缺失时本测试**跳过而不是失败**：
+//! CI runner 与开发者机器未必安装 ffmpeg，缺它属于环境不具备，不是回归。
+//! ci.yml 的 Ubuntu test job 显式安装 ffmpeg，保留至少一个平台的端到端覆盖。
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -38,6 +42,14 @@ fn make_doc() -> lumino_midi_loader::MidiDocument {
 
 #[test]
 fn cpu_midi_console_export_writes_mp4() {
+    if !lumino_export::video::is_ffmpeg_available() {
+        eprintln!(
+            "跳过 cpu_midi_console_export_writes_mp4：未找到 ffmpeg（PATH 或程序目录）。\
+             需要真实编码覆盖时请安装 ffmpeg；缺失不作为测试失败。"
+        );
+        return;
+    }
+
     let output =
         std::env::temp_dir().join(format!("lumino_export_smoke_{}.mp4", std::process::id()));
     let _ = std::fs::remove_file(&output);

@@ -120,6 +120,8 @@ jobs:
           # 只装 libvulkan-dev（头文件 + loader）而没有 ICD 时 runner 上枚举不到 Vulkan
           # 适配器，wgpu 会静默退到 GLES；而 wgpu-hal 的 GLES adapter context 是
           # try_lock + panic（"Could not lock adapter context"），并行测试必然假死失败。
+          # ffmpeg：CPU 导出冒烟测试（video_export_handler::memory_task::export_smoke）
+          # 走真实 ffmpeg 编码落盘；其余平台不装，测试自行跳过（见该文件头注释）。
           sudo apt-get install -y \
             mesa-vulkan-drivers \
             libssl-dev \
@@ -130,7 +132,8 @@ jobs:
             libfontconfig-dev \
             libfreetype6-dev \
             libxkbcommon-dev \
-            libegl1-mesa-dev
+            libegl1-mesa-dev \
+            ffmpeg
 
       # 只打印枚举结果，不参与判定：下次若再出现「无适配器 / 回退 GLES」，
       # 日志里直接能看到后端与驱动，不必再靠 wgpu-hal 的 panic 栈反推。
