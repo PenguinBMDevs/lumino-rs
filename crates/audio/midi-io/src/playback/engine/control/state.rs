@@ -1,6 +1,7 @@
 //! 状态管理（update 管线）
 
-use lumino_midi_model::multi_port::PercussionTracker;
+use lumino_midi_model::multi_port::{CHANNELS_PER_PORT, PercussionTracker};
+use lumino_midi_model::sysex::ModalityCommand;
 
 use super::super::MidiMessage;
 use super::core::PlaybackEngine;
@@ -54,6 +55,9 @@ impl PlaybackEngine {
 
         // 临时取出 messages 避免 &mut self + &mut self.reused_messages 双重借用
         let mut messages = std::mem::take(&mut self.reused_messages);
+        // REND-007：SysEx 指令最先派发——模态/复位必须先于同 tick 的音符与控制事件
+        // （统一排序规则，与导出链同口径）。
+        self.process_sysex(current_tick, &mut messages);
         self.process_streaming_tracks(current_tick, late_bound, &mut messages);
         self.process_midi_events(current_tick, &mut messages);
         self.last_processed_tick = current_tick;
@@ -79,6 +83,65 @@ impl PlaybackEngine {
         }
 
         &mut self.reused_messages
+    }
+
+    /// 处理 SysEx 指令时间线（REND-007）。
+    ///
+    /// 游标推进到 `current_tick`；产出指令的条目派生
+    /// [`MidiMessage::ChannelReset`] / [`MidiMessage::PercussionMode`]，
+    /// 被解释器忽略的条目不派生任何消息（忽略原因已在解释阶段计数）。
+    pub(super) fn process_sysex(&mut self, current_tick: f32, messages: &mut Vec<MidiMessage>) {
+        while self.sysex_cursor < self.sys_ex.len() {
+            let entry = &self.sys_ex[self.sysex_cursor];
+            if entry.tick as f32 > current_tick {
+                break;
+            }
+            if entry.tick as f32 >= self.last_processed_tick {
+                if let Some(command) = entry.command {
+                    Self::push_sysex_command(command, &mut self.percussion, messages);
+                }
+                // REND-007 透传：所有条目都派生（含被解释器忽略的），外部设备可能原生支持。
+                messages.push(MidiMessage::SysEx {
+                    port: entry.port,
+                    bytes: entry.raw.clone(),
+                });
+            }
+            self.sysex_cursor += 1;
+        }
+    }
+
+    /// 展开一条 SysEx 指令为派生消息并同步模态跟踪器。
+    ///
+    /// - `Reset`：端口块逐通道派生复位 + **显式重发默认模态**（每端口 ch9 为鼓），
+    ///   不赌合成器的复位是否清模态；
+    /// - `SetPercussion`：派生目标通道的模态切换。
+    #[inline]
+    fn push_sysex_command(
+        command: ModalityCommand,
+        percussion: &mut PercussionTracker,
+        messages: &mut Vec<MidiMessage>,
+    ) {
+        match command {
+            ModalityCommand::Reset { port } => {
+                // CHANNELS_PER_PORT 为 u16 常量 16，转 u8 迭代范围远小于上限。
+                for channel in 0..CHANNELS_PER_PORT as u8 {
+                    let global = global_channel_for_track(port, channel);
+                    messages.push(MidiMessage::ChannelReset { channel: global });
+                    messages.push(MidiMessage::PercussionMode {
+                        channel: global,
+                        on: channel == 9,
+                    });
+                }
+            }
+            ModalityCommand::SetPercussion { port, channel, on } => {
+                let global = global_channel_for_track(port, channel);
+                messages.push(MidiMessage::PercussionMode {
+                    channel: global,
+                    on,
+                });
+            }
+        }
+        percussion.apply_command(command);
     }
 
     /// 处理全部音轨的事件（直接从 `MidiDocument` 音符切片流式读取）

@@ -11,6 +11,7 @@ mod loop_wrap_bench;
 mod percussion_reset;
 mod port_space;
 mod scheduling;
+mod sysex;
 mod track_end;
 mod track_rules;
 

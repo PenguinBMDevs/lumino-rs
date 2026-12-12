@@ -6,13 +6,14 @@
 //!   （= MIDI 文件）内的相对顺序，不再按 kind 强制 CC→PC→PB
 
 use lumino_midi_loader::MidiDocument;
+use lumino_midi_model::sysex::{IgnoreCounts, SysExEntry, interpret_document_sys_ex};
 
 /// 合并事件（8 字节对齐）
 #[derive(Debug, Clone, Copy)]
 #[repr(C)]
 pub(crate) struct MergedEvent {
     pub(crate) tick: u32,
-    /// 0=NoteOn, 1=NoteOff, 2=CC, 3=PC, 4=PB
+    /// 0=NoteOn, 1=NoteOff, 2=CC, 3=PC, 4=PB, 5=SysEx 指令（REND-007）
     pub(crate) kind: u8,
     pub(crate) channel: u8,
     /// 来源轨道的 MIDI 端口（FF 21，默认 0；REND-002 多端口映射）。
@@ -21,6 +22,19 @@ pub(crate) struct MergedEvent {
     pub(crate) port: u8,
     pub(crate) param1: u8,
     pub(crate) param2: u16,
+}
+
+/// SysEx 指令事件（REND-007）：`param1 << 16 | param2` = 侧表索引。
+///
+/// 变长 SysEx 字节装不进定长 `MergedEvent`，故指令条目存侧表、事件只带索引。
+pub(crate) const KIND_SYSEX: u8 = 5;
+
+/// 侧表索引上限（24 位：`param1` 8 位 + `param2` 16 位）。
+const MAX_SYSEX_INDEX: u32 = 0x00FF_FFFF;
+
+/// 从 SysEx 事件取出侧表索引。
+pub(crate) fn sysex_index_of(event: &MergedEvent) -> u32 {
+    (u32::from(event.param1) << 16) | u32::from(event.param2)
 }
 
 /// MidiDocEventStream — 流式迭代 MidiDocument 中的事件
@@ -34,15 +48,21 @@ pub(crate) struct MergedEvent {
 /// 旧实现每轨仅跟踪一个 `(idx, bool)`，发射 `A On(0)` 后游标指向 `A Off(10)`，
 /// 导致 `B On(5)` 被掩盖、推迟到 10 才触发（和弦变琶音）。新实现预排序保证
 /// 时值精确，代价为一次 O(N log N) 排序（N=2*notes+controls，對 100K 音符约 200K 事件可接受）。
+///
+/// REND-007：SysEx 模态/复位指令以侧表 + 索引事件并入同一时间线（优先级最高）。
 pub(crate) struct MidiDocEventStream {
     events: Vec<MergedEvent>,
+    /// SysEx 指令侧表（只存**产出指令**的条目；被忽略的已在解释阶段计数）。
+    sysex: Vec<SysExEntry>,
+    /// 解释阶段忽略计数（可观测性，不静默）。
+    sysex_ignored: IgnoreCounts,
     cursor: usize,
 }
 
 impl MidiDocEventStream {
     pub fn new(doc: &MidiDocument) -> Self {
         let total_notes: usize = doc.notes.iter().map(|v| v.len()).sum();
-        let total = total_notes * 2 + doc.control_events.len();
+        let total = total_notes * 2 + doc.control_events.len() + doc.sys_ex.len();
         let mut events = Vec::with_capacity(total);
 
         // 展开所有音符为 NoteOn/NoteOff；端口取来源轨道（FF 21）
@@ -102,20 +122,52 @@ impl MidiDocEventStream {
             }
         }
 
-        // 按 (tick, 分组) 稳定排序：NoteOff(1) > 控制事件(2) > NoteOn(3)。
+        // REND-007：SysEx 模态/复位指令并入时间线（只取产出指令的条目）。
+        let timeline = interpret_document_sys_ex(&doc.sys_ex, |track| doc.track_port(track));
+        let sysex_ignored = timeline.ignored;
+        let mut sysex: Vec<SysExEntry> = Vec::new();
+        for entry in timeline.entries {
+            if entry.command.is_none() {
+                // 被忽略的条目不进事件流（忽略原因已在解释阶段计数）。
+                continue;
+            }
+            let Ok(index) = u32::try_from(sysex.len()) else {
+                break;
+            };
+            if index > MAX_SYSEX_INDEX {
+                break;
+            }
+            events.push(MergedEvent {
+                tick: entry.tick,
+                kind: KIND_SYSEX,
+                channel: 0,
+                port: entry.port,
+                param1: (index >> 16) as u8,
+                param2: (index & 0xFFFF) as u16,
+            });
+            sysex.push(entry);
+        }
+
+        // 按 (tick, 分组) 稳定排序：SysEx 指令(0) > NoteOff(1) > 控制事件(2) > NoteOn(3)。
         // 控制事件（CC/PC/PB）之间**保持文档（= MIDI 文件）序**：同一 tick 的
         // PB 与 RPN/DataEntry 的顺序由素材自身决定（2026-10-02 决策：遵循
         // MIDI 本身顺序）。此前按 CC < PC < PB 的 kind 优先级会把 PB 挪到同
         // tick 的 CC 之后，在"灵敏度变更 + PB"同 tick 时改变弯音结果（实测
         // 98k 个 PB 中有 7 个因此产生 >1 半音、最大 62 半音的偏差）。
+        //
+        // REND-007 统一规则：模态/复位指令先于同 tick 的 CC/NoteOn——与方案 B
+        // 「先 SetPercussionMode 再转发触发 CC」的既有契约同源，避免 fork 在错误
+        // 模态下消费同 tick 的控制器事件。
         events.sort_by(|a, b| {
             let pa = match a.kind {
+                KIND_SYSEX => 0,
                 1 => 1,
                 2..=4 => 2,
                 0 => 3,
                 _ => 4,
             };
             let pb = match b.kind {
+                KIND_SYSEX => 0,
                 1 => 1,
                 2..=4 => 2,
                 0 => 3,
@@ -124,11 +176,26 @@ impl MidiDocEventStream {
             a.tick.cmp(&b.tick).then(pa.cmp(&pb))
         });
 
-        Self { events, cursor: 0 }
+        Self {
+            events,
+            sysex,
+            sysex_ignored,
+            cursor: 0,
+        }
     }
 
     pub fn total_events(&self) -> usize {
         self.events.len()
+    }
+
+    /// 按索引取回 SysEx 指令条目（索引来自 [`sysex_index_of`]）。
+    pub fn sysex_entry(&self, index: u32) -> Option<&SysExEntry> {
+        self.sysex.get(index as usize)
+    }
+
+    /// SysEx 解释阶段的忽略计数（不静默丢弃）。
+    pub fn sysex_ignored(&self) -> IgnoreCounts {
+        self.sysex_ignored
     }
 
     /// 获取下一个事件
@@ -378,5 +445,96 @@ mod tests {
             vec![6, 101, 100],
             "同 tick 控制事件按文件序输出：当前**不**做 RPN 选择/数据的二级重排"
         );
+    }
+
+    // ── REND-007 S2：SysEx 侧表与同 tick 排序 ────────────────────────
+
+    /// GS Reset 字节样本（Roland 校验和 41）。
+    const GS_RESET: &[u8] = &[
+        0xF0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7F, 0x00, 0x41, 0xF7,
+    ];
+    /// GM System On 字节样本。
+    const GM_ON: &[u8] = &[0xF0, 0x7E, 0x7F, 0x09, 0x01, 0xF7];
+    /// XG Drum Setup（整体不支持，应落忽略桶）。
+    const XG_DRUM_SETUP: &[u8] = &[0xF0, 0x43, 0x10, 0x4C, 0x30, 0x0A, 0x00, 0x40, 0xF7];
+
+    /// 单音符文档（tick 0 起、10 止）+ 指定 SysEx。
+    fn doc_with_sys_ex(sys_ex: Vec<(u32, u16, Vec<u8>)>) -> MidiDocument {
+        let mut doc = make_doc(vec![vec![NoteEvent::new(0, 10, 60, 100, 0)]], 10);
+        doc.sys_ex = sys_ex;
+        doc
+    }
+
+    #[test]
+    fn sysex_event_precedes_same_tick_note() {
+        let doc = doc_with_sys_ex(vec![(0, 0, GS_RESET.to_vec())]);
+        let mut stream = MidiDocEventStream::new(&doc);
+
+        let kinds: Vec<u8> = std::iter::from_fn(|| stream.next_event())
+            .map(|event| event.kind)
+            .collect();
+
+        assert_eq!(
+            kinds,
+            vec![KIND_SYSEX, 0, 1],
+            "同 tick 的模态/复位事件必须先于 NoteOn（统一排序规则）"
+        );
+    }
+
+    #[test]
+    fn sysex_entries_keep_file_order_within_tick() {
+        let doc = doc_with_sys_ex(vec![(0, 0, GS_RESET.to_vec()), (0, 0, GM_ON.to_vec())]);
+        let mut stream = MidiDocEventStream::new(&doc);
+
+        let first = stream.next_event().expect("首条 SysEx");
+        let second = stream.next_event().expect("次条 SysEx");
+        let first_raw = stream
+            .sysex_entry(sysex_index_of(&first))
+            .map(|e| e.raw.clone());
+        let second_raw = stream
+            .sysex_entry(sysex_index_of(&second))
+            .map(|e| e.raw.clone());
+
+        assert_eq!(first_raw, Some(GS_RESET.to_vec()), "同 tick 保持文件序");
+        assert_eq!(second_raw, Some(GM_ON.to_vec()), "同 tick 保持文件序");
+    }
+
+    #[test]
+    fn ignored_sysex_does_not_enter_stream() {
+        let doc = doc_with_sys_ex(vec![(0, 0, XG_DRUM_SETUP.to_vec())]);
+        let stream = MidiDocEventStream::new(&doc);
+
+        assert_eq!(
+            stream.total_events(),
+            2,
+            "被忽略的 SysEx 不进事件流（只有音符 on/off）"
+        );
+        assert_eq!(
+            stream.sysex_ignored().unknown_message,
+            1,
+            "忽略原因必须计数，不静默"
+        );
+    }
+
+    #[test]
+    fn sysex_index_roundtrips_for_large_tables() {
+        let sys_ex: Vec<(u32, u16, Vec<u8>)> = (0_u32..300)
+            .map(|i| (i * 10, 0, GS_RESET.to_vec()))
+            .collect();
+        let doc = doc_with_sys_ex(sys_ex);
+        let mut stream = MidiDocEventStream::new(&doc);
+
+        let mut seen = 0_u32;
+        while let Some(event) = stream.next_event() {
+            if event.kind != KIND_SYSEX {
+                continue;
+            }
+            let entry = stream
+                .sysex_entry(sysex_index_of(&event))
+                .expect("索引应可取回条目");
+            assert_eq!(entry.tick, event.tick, "第 {seen} 条 tick 应一致");
+            seen += 1;
+        }
+        assert_eq!(seen, 300, "全部指令条目都应可按索引取回");
     }
 }

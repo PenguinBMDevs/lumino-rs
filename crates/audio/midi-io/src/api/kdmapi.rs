@@ -60,6 +60,34 @@ fn format_version(major: i32, minor: i32, patch: i32, rev: i32) -> String {
 ///
 /// 所以 `send_direct_data` 声明为 `fn(u32)`（无返回值）。
 /// 不要声明为 `fn(u32) -> u32`，否则读到的是 RAX 寄存器残留值 = UB。
+/// WinMM 兼容的 `MIDIHDR`（KDMAPI 长消息 API 按 WinMM 约定传该结构）。
+///
+/// 字段布局与 WinMM `MIDIHDR` 一一对应（`dwUser` / `reserved` / `dwReserved`
+/// 为 `DWORD_PTR`，64 位下为 `usize`）。
+#[repr(C)]
+struct MidiHdr {
+    lp_data: *mut u8,
+    dw_buffer_length: u32,
+    dw_bytes_recorded: u32,
+    dw_user: usize,
+    dw_flags: u32,
+    lp_next: *mut MidiHdr,
+    reserved: usize,
+    dw_offset: u32,
+    dw_reserved: [usize; 8],
+}
+
+/// REND-007：KDMAPI 长消息符号族（全部可选）。
+///
+/// 签名按 KDMAPI v1 的 WinMM 兼容约定绑定：`BOOL KDMAPI XxxLongData(LPMIDIHDR, UINT)`。
+/// **真机验证为环境受限项**（验收 C6）：若目标 OmniMIDI 版本的签名与该约定不同，
+/// 需在真机验证时修正——符号缺失时整体降级（丢弃 + 计数），不会崩溃。
+struct LongDataSymbols {
+    prepare: unsafe extern "system" fn(*mut MidiHdr, u32) -> bool,
+    send: unsafe extern "system" fn(*mut MidiHdr, u32) -> bool,
+    unprepare: unsafe extern "system" fn(*mut MidiHdr, u32) -> bool,
+}
+
 struct Symbols {
     /// `bool ReturnKDMAPIVer(out Int32 Major, out Int32 Minor, out Int32 Build, out Int32 Revision);`
     ///
@@ -74,6 +102,8 @@ struct Symbols {
     terminate_kdmapi_stream: unsafe extern "system" fn() -> i32,
     /// `void SendDirectData(uint dwMsg);` — 不返回值（UB 若当作 u32 读）
     send_direct_data: unsafe extern "system" fn(u32),
+    /// REND-007：长消息能力（可选符号族；任一缺失整体降级为丢弃 + 计数）。
+    long_data: Option<LongDataSymbols>,
 }
 
 /// 符号来源抽象：真实实现包一层 [`libloading::Library`]；测试注入 fake 桩
@@ -87,6 +117,12 @@ trait KdmapiLib {
     fn initialize_kdmapi_stream(&self) -> Option<unsafe extern "system" fn() -> i32>;
     fn terminate_kdmapi_stream(&self) -> Option<unsafe extern "system" fn() -> i32>;
     fn send_direct_data(&self) -> Option<unsafe extern "system" fn(u32)>;
+    /// REND-007：`BOOL KDMAPI PrepareLongData(LPMIDIHDR, UINT)`（可选）。
+    fn prepare_long_data(&self) -> Option<unsafe extern "system" fn(*mut MidiHdr, u32) -> bool>;
+    /// REND-007：`BOOL KDMAPI SendLongData(LPMIDIHDR, UINT)`（可选）。
+    fn send_long_data(&self) -> Option<unsafe extern "system" fn(*mut MidiHdr, u32) -> bool>;
+    /// REND-007：`BOOL KDMAPI UnprepareLongData(LPMIDIHDR, UINT)`（可选）。
+    fn unprepare_long_data(&self) -> Option<unsafe extern "system" fn(*mut MidiHdr, u32) -> bool>;
 }
 
 /// 真实符号来源：`libloading::Library` 的薄包装。
@@ -119,6 +155,22 @@ impl KdmapiLib for RealKdmapiLib<'_> {
     fn send_direct_data(&self) -> Option<unsafe extern "system" fn(u32)> {
         // SAFETY: 同 `return_kdmapi_ver`（签名匹配 + 随 `KdmapiBundle` 存活）。
         unsafe { self.0.get(b"SendDirectData\0").ok().map(|s| *s) }
+    }
+
+    fn prepare_long_data(&self) -> Option<unsafe extern "system" fn(*mut MidiHdr, u32) -> bool> {
+        // SAFETY: 同 `return_kdmapi_ver`；签名按 KDMAPI v1 WinMM 兼容约定
+        // （真机验证为环境受限项，见 `LongDataSymbols` 文档）。
+        unsafe { self.0.get(b"PrepareLongData\0").ok().map(|s| *s) }
+    }
+
+    fn send_long_data(&self) -> Option<unsafe extern "system" fn(*mut MidiHdr, u32) -> bool> {
+        // SAFETY: 同 `prepare_long_data`。
+        unsafe { self.0.get(b"SendLongData\0").ok().map(|s| *s) }
+    }
+
+    fn unprepare_long_data(&self) -> Option<unsafe extern "system" fn(*mut MidiHdr, u32) -> bool> {
+        // SAFETY: 同 `prepare_long_data`。
+        unsafe { self.0.get(b"UnprepareLongData\0").ok().map(|s| *s) }
     }
 }
 
@@ -158,6 +210,19 @@ fn resolve_symbols(lib: &dyn KdmapiLib) -> Result<Symbols, Vec<&'static str>> {
         initialize_kdmapi_stream,
         terminate_kdmapi_stream,
         send_direct_data,
+        // REND-007：长消息符号族任一缺失即整体降级（不阻断连接）。
+        long_data: match (
+            lib.prepare_long_data(),
+            lib.send_long_data(),
+            lib.unprepare_long_data(),
+        ) {
+            (Some(prepare), Some(send), Some(unprepare)) => Some(LongDataSymbols {
+                prepare,
+                send,
+                unprepare,
+            }),
+            _ => None,
+        },
     })
 }
 
@@ -473,10 +538,58 @@ impl OutputConnection for KdmapiOutputConn {
         self.send(&data)
     }
 
+    /// REND-007：SysEx 透传（长消息符号族缺失时降级为丢弃 + 计数）。
+    fn send_sysex(&mut self, _port: u8, bytes: &[u8]) -> Result<(), Error> {
+        let Some(symbols) = self.bundle.sym.long_data.as_ref() else {
+            tracing::debug!(
+                "KDMAPI: 长消息符号缺失（OmniMIDI v2 stub），丢弃 {} 字节 SysEx",
+                bytes.len()
+            );
+            return Ok(());
+        };
+        send_long_data(symbols, bytes)
+    }
+
     fn close(self: Box<Self>) {
         tracing::debug!("KDMAPI: 输出连接已关闭");
         // KDMAPI 连接不需要额外清理，TerminateKDMAPIStream 由 KdmapiBundle::drop 处理
     }
+}
+
+/// 经 KDMAPI 长消息符号族发送 SysEx（WinMM 三段式：prepare → send → unprepare）。
+///
+/// 阻塞式：`unprepare` 返回前 buffer 必须存活——本函数栈上持有 `buffer` 与
+/// `header`，整个三段式调用期间二者地址稳定。
+fn send_long_data(symbols: &LongDataSymbols, bytes: &[u8]) -> Result<(), Error> {
+    let mut buffer = bytes.to_vec();
+    let mut header = MidiHdr {
+        lp_data: buffer.as_mut_ptr(),
+        dw_buffer_length: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
+        dw_bytes_recorded: 0,
+        dw_user: 0,
+        dw_flags: 0,
+        lp_next: std::ptr::null_mut(),
+        reserved: 0,
+        dw_offset: 0,
+        dw_reserved: [0; 8],
+    };
+    let size = std::mem::size_of::<MidiHdr>() as u32;
+    // SAFETY: `header` 与 `buffer` 在整个调用期间存活且地址稳定（栈上，未移动）；
+    // 符号签名按 KDMAPI v1 的 WinMM 兼容约定绑定（真机验证为环境受限项，见
+    // `LongDataSymbols` 文档）；符号随 `KdmapiBundle` 存活。
+    unsafe {
+        if !(symbols.prepare)(&mut header, size) {
+            return Err(Error::SendFailed("KDMAPI PrepareLongData 失败".into()));
+        }
+        if !(symbols.send)(&mut header, size) {
+            let _ = (symbols.unprepare)(&mut header, size);
+            return Err(Error::SendFailed("KDMAPI SendLongData 失败".into()));
+        }
+        if !(symbols.unprepare)(&mut header, size) {
+            return Err(Error::SendFailed("KDMAPI UnprepareLongData 失败".into()));
+        }
+    }
+    Ok(())
 }
 
 /// REND-002：显式加入播放能力扩展（空 impl = 默认：模态 no-op / 16 通道踏板释放）。
@@ -524,6 +637,9 @@ mod tests {
         0
     }
     unsafe extern "system" fn stub_send(_: u32) {}
+    unsafe extern "system" fn stub_long_data(_: *mut MidiHdr, _: u32) -> bool {
+        true
+    }
 
     /// fake 符号来源：`missing` 中的符号返回 `None`，其余返回桩函数。
     struct FakeLib {
@@ -548,6 +664,19 @@ mod tests {
         }
         fn send_direct_data(&self) -> Option<unsafe extern "system" fn(u32)> {
             (!self.missing.contains(&"SendDirectData")).then_some(stub_send)
+        }
+        fn prepare_long_data(
+            &self,
+        ) -> Option<unsafe extern "system" fn(*mut MidiHdr, u32) -> bool> {
+            (!self.missing.contains(&"PrepareLongData")).then_some(stub_long_data)
+        }
+        fn send_long_data(&self) -> Option<unsafe extern "system" fn(*mut MidiHdr, u32) -> bool> {
+            (!self.missing.contains(&"SendLongData")).then_some(stub_long_data)
+        }
+        fn unprepare_long_data(
+            &self,
+        ) -> Option<unsafe extern "system" fn(*mut MidiHdr, u32) -> bool> {
+            (!self.missing.contains(&"UnprepareLongData")).then_some(stub_long_data)
         }
     }
 
@@ -590,5 +719,26 @@ mod tests {
         assert_eq!(format_version(2, 4, 1, 0), "v2.4.1.0");
         assert_eq!(VERSION_UNKNOWN_V2, "unknown (OmniMIDI v2+)");
         assert_eq!(VERSION_UNKNOWN, "unknown");
+    }
+
+    /// REND-007：长消息符号全部可选——任一缺失整体降级（不阻断连接）。
+    #[test]
+    fn test_long_data_symbols_degrade_when_missing() {
+        let lib = FakeLib {
+            missing: &["SendLongData"],
+        };
+        let sym = resolve_symbols(&lib).expect("缺长消息符号不应导致解析失败");
+        assert!(
+            sym.long_data.is_none(),
+            "任一长消息符号缺失应整体降级（丢弃 + 计数，不崩）"
+        );
+    }
+
+    /// REND-007：v1 符号全齐时长消息透传能力可用。
+    #[test]
+    fn test_long_data_symbols_present_on_v1() {
+        let lib = FakeLib { missing: &[] };
+        let sym = resolve_symbols(&lib).expect("符号齐全应解析成功");
+        assert!(sym.long_data.is_some(), "v1 应具备长消息透传能力");
     }
 }

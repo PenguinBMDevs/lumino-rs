@@ -21,7 +21,7 @@ use super::config::AudioRenderConfig;
 use super::engine::AudioEngine;
 use super::event::MidiEventProcessor;
 use super::event_kind::{build_track_event_kind, compute_total_tick};
-use super::event_stream::MidiDocEventStream;
+use super::event_stream::{KIND_SYSEX, MidiDocEventStream, sysex_index_of};
 use super::render_driver::{ProgressPump, RenderDriver};
 use super::report::warn_port_overflow;
 use super::sink_factory::create_output_sink;
@@ -254,11 +254,34 @@ pub(super) fn run_document_render(
     let mut stream = MidiDocEventStream::new(doc);
     let total_events = stream.total_events();
 
+    // REND-007：被忽略的 SysEx 必须可见（不静默丢弃）。
+    let ignored = stream.sysex_ignored();
+    if ignored.total() > 0 {
+        tracing::warn!(
+            "[REND-007] 内存导出：{} 条 SysEx 未解释（未知厂商 {} / 未知消息 {} / 校验和 {} / 截断 {} / 非 SysEx {}）",
+            ignored.total(),
+            ignored.unknown_vendor,
+            ignored.unknown_message,
+            ignored.bad_checksum,
+            ignored.truncated,
+            ignored.not_sys_ex
+        );
+    }
+
     info!("文档流式渲染循环开始 ({} 事件)...", total_events);
 
     while let Some(event) = stream.next_event() {
         let tick = event.tick as u64;
         pump.on_event(tick)?;
+
+        // REND-007：SysEx 指令走独立派发路径（不进 TrackEventKind 转换）。
+        if event.kind == KIND_SYSEX {
+            if let Some(entry) = stream.sysex_entry(sysex_index_of(&event)) {
+                driver.dispatch_sysex(tick, entry)?;
+                pump.count_event();
+            }
+            continue;
+        }
 
         if let Some(kind) = build_track_event_kind(&event) {
             driver.dispatch(tick, &kind, event.port)?;

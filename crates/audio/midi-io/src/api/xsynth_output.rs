@@ -230,6 +230,17 @@ impl PlaybackOutput for XSynthOutputConn {
         Ok(())
     }
 
+    /// 通道全复位（REND-007 SysEx Reset 派生）：下发合成层逐通道 SystemReset。
+    ///
+    /// 模态默认值由引擎随复位一并派生 `PercussionMode`（不赌 SystemReset 是否清模态）。
+    fn reset_channel(&mut self, ch: u16) -> Result<(), Error> {
+        self.send_event(SynthEvent::Channel(
+            u32::from(ch),
+            ChannelEvent::Audio(ChannelAudioEvent::SystemReset),
+        ));
+        Ok(())
+    }
+
     /// 暂停清理：释放全部全局通道的延音踏板（多端口下覆盖所有端口通道）。
     fn release_all_dampers(&mut self) -> Result<(), Error> {
         self.send_event(SynthEvent::AllChannels(ChannelEvent::Audio(

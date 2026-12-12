@@ -42,6 +42,7 @@ impl PlaybackEngine {
         }
         self.control_event_cursor = 0;
         self.midi_event_cursor = 0;
+        self.sysex_cursor = 0;
         self.pending_chase.clear();
         self.last_processed_tick = 0.0;
         // 注意：此处不清掉 document，只清空“进度”，下次从停止态起播时

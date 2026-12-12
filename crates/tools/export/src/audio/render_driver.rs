@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use midly::TrackEventKind;
 
 use lumino_midi_model::multi_port::MAX_PORTS;
+use lumino_midi_model::sysex::SysExEntry;
 
 use crate::error::ExportResult;
 
@@ -134,6 +135,18 @@ impl<'p, 'a> RenderDriver<'p, 'a> {
         self.cursor
             .add_rendered(self.processor.dispatch_event(kind, port)?);
         Ok(())
+    }
+
+    /// 投递一条 SysEx 指令：先按块游标推进时间，再派发指令（REND-007）。
+    ///
+    /// 指令端口已按产品上限折叠，故不计入端口折叠告警。
+    pub(super) fn dispatch_sysex(&mut self, tick: u64, entry: &SysExEntry) -> ExportResult<()> {
+        let frame = self.processor.frame_at_tick(tick);
+        let advance = self.cursor.frames_before(frame);
+        if advance > 0 {
+            self.processor.render_frames(advance)?;
+        }
+        self.processor.dispatch_sysex(entry)
     }
 
     /// 收尾：补齐到最后一个事件的精确帧（输出长度与逐事件旧实现一致），
