@@ -80,6 +80,9 @@ mod enqueue;
 mod style_renderers;
 mod task;
 
+#[cfg(test)]
+mod export_smoke;
+
 use style_renderers::StyleRenderers;
 
 pub(super) use task::run_video_export_task;
