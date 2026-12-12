@@ -67,8 +67,8 @@ pub fn execute_render_pass(
         return;
     };
 
-    let width = params.viewport_size.0.max(1);
-    let height = params.viewport_size.1.max(1);
+    let width = params.viewport.size.0.max(1);
+    let height = params.viewport.size.1.max(1);
 
     // 优先使用 ensure_textures 缓存的 texture view；未命中时退化为每帧创建
     let mut fresh_view: Option<wgpu::TextureView> = None;
@@ -144,13 +144,12 @@ fn draw_arrangement(
     puffin::profile_scope!("arrangement::render_pass");
     // 排列模式同样需要 scissor rect 剔除，避免渲染视口外音符
     let (width, height) = config.size;
-    let arr_scissor_x =
-        ((config.params.canvas_offset.0 * config.params.scale_factor) as u32).min(width);
-    let arr_scissor_y =
-        ((config.params.canvas_offset.1 * config.params.scale_factor) as u32).min(height);
-    let arr_scissor_w = ((config.params.canvas_size.0 * config.params.scale_factor) as u32)
+    let viewport = &config.params.viewport;
+    let arr_scissor_x = ((viewport.canvas_offset.0 * viewport.scale_factor) as u32).min(width);
+    let arr_scissor_y = ((viewport.canvas_offset.1 * viewport.scale_factor) as u32).min(height);
+    let arr_scissor_w = ((viewport.canvas_size.0 * viewport.scale_factor) as u32)
         .min(width.saturating_sub(arr_scissor_x));
-    let arr_scissor_h = ((config.params.canvas_size.1 * config.params.scale_factor) as u32)
+    let arr_scissor_h = ((viewport.canvas_size.1 * viewport.scale_factor) as u32)
         .min(height.saturating_sub(arr_scissor_y));
 
     // GPU 裁剪计算 pass：全量单次分发覆盖整份共享缓冲，输出可见实例索引 +
@@ -191,14 +190,20 @@ fn prepare_note_passes(
 ) {
     // 钢琴卷帘模式：正常渲染（纵向头部对齐键盘顶部，向远离键盘方向递增，复用同 GPU 数据）
     let camera = CameraUniform::new(CameraParams {
-        scroll: [params.scroll.0, params.scroll.1],
-        zoom: [params.zoom.0, params.zoom.1],
-        viewport: [params.logical_size.0, params.logical_size.1],
-        offset: [params.canvas_offset.0, params.canvas_offset.1],
-        canvas_size: [params.canvas_size.0, params.canvas_size.1],
-        keyboard_width: params.keyboard_width,
-        ruler_height: params.ruler_height,
-        max_key_index: params.max_key_index,
+        scroll: [params.viewport.scroll.0, params.viewport.scroll.1],
+        zoom: [params.viewport.zoom.0, params.viewport.zoom.1],
+        viewport: [
+            params.viewport.logical_size.0,
+            params.viewport.logical_size.1,
+        ],
+        offset: [
+            params.viewport.canvas_offset.0,
+            params.viewport.canvas_offset.1,
+        ],
+        canvas_size: [params.viewport.canvas_size.0, params.viewport.canvas_size.1],
+        keyboard_width: params.viewport.keyboard_width,
+        ruler_height: params.viewport.ruler_height,
+        max_key_index: params.viewport.max_key_index,
     });
 
     if params.is_vertical_roll {
@@ -271,14 +276,14 @@ fn draw_roll_pass(
 
     // 计算裁剪区域
     let params = env.config.params;
-    let scale = params.scale_factor;
+    let scale = params.viewport.scale_factor;
     let (width, height) = env.config.size;
-    let scissor_x = ((params.canvas_offset.0 * scale) as u32).min(width);
-    let scissor_y = ((params.canvas_offset.1 * scale) as u32).min(height);
+    let scissor_x = ((params.viewport.canvas_offset.0 * scale) as u32).min(width);
+    let scissor_y = ((params.viewport.canvas_offset.1 * scale) as u32).min(height);
     let scissor_width =
-        ((params.canvas_size.0 * scale) as u32).min(width.saturating_sub(scissor_x));
+        ((params.viewport.canvas_size.0 * scale) as u32).min(width.saturating_sub(scissor_x));
     let scissor_height =
-        ((params.canvas_size.1 * scale) as u32).min(height.saturating_sub(scissor_y));
+        ((params.viewport.canvas_size.1 * scale) as u32).min(height.saturating_sub(scissor_y));
     let scissor = (scissor_x, scissor_y, scissor_width, scissor_height);
 
     let targets = DrawTargets {
@@ -336,9 +341,9 @@ fn draw_grid<'r>(
     // 中央网格线仍由本通道绘制，音符不受影响。
     let grid_scissor = skip_roll_chrome_scissor(
         scissor,
-        params.keyboard_width,
-        params.ruler_height,
-        params.scale_factor,
+        params.viewport.keyboard_width,
+        params.viewport.ruler_height,
+        params.viewport.scale_factor,
         params.skip_roll_chrome && !params.is_vertical_roll,
     );
     pass.set_scissor_rect(
@@ -462,7 +467,7 @@ fn draw_cc_bar(
     height: u32,
 ) {
     if let Some((vx, vy, vw, vh)) = params.velocity_panel_rect {
-        let scale = params.scale_factor;
+        let scale = params.viewport.scale_factor;
         let vscissor_x = ((vx * scale) as u32).min(width);
         let vscissor_y = ((vy * scale) as u32).min(height);
         let vscissor_w = ((vw * scale) as u32).min(width.saturating_sub(vscissor_x));

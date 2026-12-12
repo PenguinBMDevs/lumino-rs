@@ -8,6 +8,7 @@
 
 use lumino_gfx::{
     RenderInstances, RenderParams, TimeBaseParams, VideoExportParams, VideoExportStyle,
+    ViewportParams,
 };
 
 use super::{WaterfallRenderInput, collect_all_notes, pack_note_instances};
@@ -57,16 +58,19 @@ pub(crate) fn build_waterfall_render_params(input: WaterfallRenderInput) -> Rend
     }
 
     RenderParams {
-        viewport_size: (width.max(1), height.max(1)),
-        logical_size: (waterfall_width, waterfall_height),
-        scale_factor: 1.0,
+        viewport: ViewportParams {
+            size: (width.max(1), height.max(1)),
+            logical_size: (waterfall_width, waterfall_height),
+            scale_factor: 1.0,
+            canvas_size: (waterfall_width, waterfall_height),
+            max_key_index: (key_count.saturating_sub(1)) as f32,
+            ..ViewportParams::default()
+        },
         time_base: TimeBaseParams {
             ppq: ppq as f32,
             time_signatures: document.time_signatures.clone(),
             ..Default::default()
         },
-        max_key_index: (key_count.saturating_sub(1)) as f32,
-        canvas_size: (waterfall_width, waterfall_height),
         video_export: VideoExportParams {
             style: VideoExportStyle::Waterfall,
             waterfall_speed: waterfall_scroll_speed.max(0.1),

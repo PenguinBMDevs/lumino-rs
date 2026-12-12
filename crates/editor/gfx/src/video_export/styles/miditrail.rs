@@ -133,7 +133,7 @@ fn prepare_miditrail_frame(
     let uniform = MiditrailUniformGpu {
         tick: params.video_export.miditrail_current_tick,
         ppq: params.time_base.ppq as u32,
-        key_count: (params.max_key_index + 1.0) as u32,
+        key_count: (params.viewport.max_key_index + 1.0) as u32,
         frame_width: width,
         frame_height: height,
         kb_height,
@@ -158,7 +158,7 @@ fn prepare_miditrail_frame(
     let geo_label = if renderer.flat_notes { "quad" } else { "box" };
     // cull 窗口与 UI 收集同公式（`miditrail_viewport_span` 共享，保证谓词一致）。
     let tick = params.video_export.miditrail_current_tick;
-    let key_count = (params.max_key_index + 1.0).max(1.0) as usize;
+    let key_count = (params.viewport.max_key_index + 1.0).max(1.0) as usize;
     let tick_end = tick.saturating_add(miditrail_viewport_span(
         params.time_base.ppq as u32,
         params.video_export.miditrail_speed,

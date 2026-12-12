@@ -4,9 +4,9 @@ use super::{ControlCommand, RenderCommand, RenderParams, RenderStats};
 #[test]
 fn test_render_params_default() {
     let params = RenderParams::default();
-    assert_eq!(params.viewport_size, (800, 600));
-    assert_eq!(params.keyboard_width, 60.0);
-    assert_eq!(params.ruler_height, 30.0);
+    assert_eq!(params.viewport.size, (800, 600));
+    assert_eq!(params.viewport.keyboard_width, 60.0);
+    assert_eq!(params.viewport.ruler_height, 30.0);
 }
 
 #[test]

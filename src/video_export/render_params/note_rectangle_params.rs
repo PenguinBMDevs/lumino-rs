@@ -1,6 +1,8 @@
 //! NoteRectangle 模式共享的 RenderParams 构建（内存模式与流式模式共用）
 
-use lumino_gfx::{RenderInstances, RenderParams, TimeBaseParams, calculate_border_width};
+use lumino_gfx::{
+    RenderInstances, RenderParams, TimeBaseParams, ViewportParams, calculate_border_width,
+};
 
 use super::{NoteRectangleParamsInput, pack_note_instances, sort_visible_notes};
 
@@ -56,13 +58,18 @@ pub(crate) fn build_note_rectangle_params_from_visible(
     let canvas_size = (rect_width, rect_height);
 
     RenderParams {
-        viewport_size: (width.max(1), height.max(1)),
-        logical_size: (rect_width, rect_height),
-        scale_factor: 1.0,
-        scroll: (scroll_x, scroll_y),
-        zoom: (zoom_x, zoom_y),
-        keyboard_width,
-        ruler_height,
+        viewport: ViewportParams {
+            size: (width.max(1), height.max(1)),
+            logical_size: (rect_width, rect_height),
+            scale_factor: 1.0,
+            scroll: (scroll_x, scroll_y),
+            zoom: (zoom_x, zoom_y),
+            keyboard_width,
+            ruler_height,
+            canvas_size,
+            max_key_index,
+            ..ViewportParams::default()
+        },
         instances: RenderInstances {
             notes: std::mem::take(note_instances_out),
             ruler_ticks: Vec::new(),
@@ -73,8 +80,6 @@ pub(crate) fn build_note_rectangle_params_from_visible(
             time_signatures: time_signatures.to_vec(),
             ..Default::default()
         },
-        max_key_index,
-        canvas_size,
         ..Default::default()
     }
 }

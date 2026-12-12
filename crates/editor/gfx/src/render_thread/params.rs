@@ -4,6 +4,7 @@ mod export;
 mod instances;
 mod onion;
 mod time_base;
+mod viewport;
 
 pub use arrangement::ArrangementParams;
 pub use colors::RenderColors;
@@ -11,36 +12,19 @@ pub use export::{VideoExportParams, VideoExportStyle};
 pub use instances::RenderInstances;
 pub use onion::OnionParams;
 pub use time_base::TimeBaseParams;
+pub use viewport::ViewportParams;
 
 /// 渲染参数 - 从 UI 线程传递到 WGPU 线程
 #[derive(Debug, Clone)]
 pub struct RenderParams {
-    /// 物理视口大小
-    pub viewport_size: (u32, u32),
-    /// 逻辑视口大小
-    pub logical_size: (f32, f32),
-    /// 缩放因子
-    pub scale_factor: f32,
-    /// 滚动位置 (x, y)
-    pub scroll: (f32, f32),
-    /// 缩放 (x, y)
-    pub zoom: (f32, f32),
-    /// 键盘宽度
-    pub keyboard_width: f32,
-    /// 标尺高度
-    pub ruler_height: f32,
+    /// 视口与卷帘几何（屏幕映射、滚动缩放、键盘/标尺尺寸与键范围）
+    pub viewport: ViewportParams,
     /// 网格 / 卷帘 / 标尺颜色集合
     pub colors: RenderColors,
     /// GPU 实例列表（音符 / 标尺刻度 / CC 柱）
     pub instances: RenderInstances,
     /// 时间基（PPQ / 每小节与每拍 tick 数 / 拍号变化）
     pub time_base: TimeBaseParams,
-    /// Canvas 偏移
-    pub canvas_offset: (f32, f32),
-    /// Canvas 大小
-    pub canvas_size: (f32, f32),
-    /// 最大键索引 (visible_key_count - 1)
-    pub max_key_index: f32,
     /// 走带视图渲染参数（覆盖层/泳道映射/uniform）
     pub arrangement: ArrangementParams,
     /// 力度面板区域 (x, y, width, height) — 屏幕坐标，用于 scissor
@@ -108,19 +92,10 @@ pub struct RenderParams {
 impl Default for RenderParams {
     fn default() -> Self {
         Self {
-            viewport_size: (800, 600),
-            logical_size: (800.0, 600.0),
-            scale_factor: 1.0,
-            scroll: (0.0, 0.0),
-            zoom: (0.1, 20.0),
-            keyboard_width: 60.0,
-            ruler_height: 30.0,
+            viewport: ViewportParams::default(),
             colors: RenderColors::default(),
             instances: RenderInstances::default(),
             time_base: TimeBaseParams::default(),
-            canvas_offset: (0.0, 0.0),
-            canvas_size: (800.0, 600.0),
-            max_key_index: 127.0,
             arrangement: ArrangementParams::default(),
             velocity_panel_rect: None,
             video_export: VideoExportParams::default(),

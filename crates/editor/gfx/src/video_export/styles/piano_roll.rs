@@ -43,10 +43,10 @@ pub(in crate::video_export) fn handle_piano_roll_frame(
             "视频帧诊断[{}]: note_instances={}, viewport={}x{}, scroll=({},{})",
             diag_idx,
             params.instances.notes.len(),
-            params.viewport_size.0,
-            params.viewport_size.1,
-            params.scroll.0,
-            params.scroll.1,
+            params.viewport.size.0,
+            params.viewport.size.1,
+            params.viewport.scroll.0,
+            params.viewport.scroll.1,
         );
     }
 
@@ -263,13 +263,13 @@ fn collect_piano_key_colors(
     params: &RenderParams,
     frame: &mut RenderFrameState<'_>,
 ) -> Option<[u8; 1024]> {
-    let zoom_x = params.zoom.0.max(f32::EPSILON);
-    let tick = (params.scroll.0 / zoom_x).max(0.0) as u32;
+    let zoom_x = params.viewport.zoom.0.max(f32::EPSILON);
+    let tick = (params.viewport.scroll.0 / zoom_x).max(0.0) as u32;
     // 可见内容区宽度扣除键盘条带（与渲染视口同源；active 谓词只看 tick_start，
     // 此处让 counts/total 也同源，便于将来 FILL 复用同一 CullWindow）。
-    let content_width = (params.viewport_size.0 as f32 - params.keyboard_width).max(1.0);
+    let content_width = (params.viewport.size.0 as f32 - params.viewport.keyboard_width).max(1.0);
     let tick_span = (content_width / zoom_x).max(1.0) as u32;
-    let key_count = (params.max_key_index + 1.0).max(1.0) as usize;
+    let key_count = (params.viewport.max_key_index + 1.0).max(1.0) as usize;
     // 直绑 onion 缓冲：注入其内容世代（识别等长原地改写，见 BucketSource::epoch 契约）；
     // 上传回退路径：清除外部世代，回落到内部 seq（上传时 mark_resident_updated）。
     let onion = frame.onion_source.clone();

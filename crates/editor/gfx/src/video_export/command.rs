@@ -223,8 +223,8 @@ fn handle_video_frame_inner(
         return;
     }
 
-    let width = params.viewport_size.0.max(1);
-    let height = params.viewport_size.1.max(1);
+    let width = params.viewport.size.0.max(1);
+    let height = params.viewport.size.1.max(1);
 
     // 瀑布流 / MIDITrail / 钢琴卷帘三选一（替代原来的双布尔，排除同时为真）
     match params.video_export.style {

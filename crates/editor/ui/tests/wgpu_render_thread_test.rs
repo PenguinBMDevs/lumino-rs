@@ -7,32 +7,37 @@ use lumino_ui::{ControlCommand, RenderColors, RenderParams, WgpuRenderStats};
 fn test_render_params_default() {
     let params = RenderParams::default();
 
-    assert_eq!(params.viewport_size, (800, 600));
-    assert_eq!(params.scroll, (0.0, 0.0));
-    assert_eq!(params.zoom, (0.1, 20.0));
-    assert_eq!(params.keyboard_width, 60.0);
-    assert_eq!(params.ruler_height, 30.0);
+    assert_eq!(params.viewport.size, (800, 600));
+    assert_eq!(params.viewport.scroll, (0.0, 0.0));
+    assert_eq!(params.viewport.zoom, (0.1, 20.0));
+    assert_eq!(params.viewport.keyboard_width, 60.0);
+    assert_eq!(params.viewport.ruler_height, 30.0);
     assert_eq!(params.colors.background, [0.1, 0.1, 0.1, 1.0]);
     assert!(params.instances.ruler_ticks.is_empty());
     assert_eq!(params.time_base.ticks_per_measure, 7680);
     assert_eq!(params.time_base.ticks_per_beat, 1920);
-    assert_eq!(params.canvas_offset, (0.0, 0.0));
-    assert_eq!(params.canvas_size, (800.0, 600.0));
+    assert_eq!(params.viewport.canvas_offset, (0.0, 0.0));
+    assert_eq!(params.viewport.canvas_size, (800.0, 600.0));
     assert_eq!(params.time_base.ppq, 1920.0);
-    assert_eq!(params.max_key_index, 127.0);
+    assert_eq!(params.viewport.max_key_index, 127.0);
 }
 
 /// 测试 RenderParams 克隆
 #[test]
 fn test_render_params_clone() {
     let params = RenderParams {
-        viewport_size: (1920, 1080),
-        logical_size: (1920.0, 1080.0),
-        scale_factor: 1.0,
-        scroll: (100.0, 200.0),
-        zoom: (0.05, 15.0),
-        keyboard_width: 80.0,
-        ruler_height: 40.0,
+        viewport: lumino_gfx::ViewportParams {
+            size: (1920, 1080),
+            logical_size: (1920.0, 1080.0),
+            scale_factor: 1.0,
+            scroll: (100.0, 200.0),
+            zoom: (0.05, 15.0),
+            keyboard_width: 80.0,
+            ruler_height: 40.0,
+            canvas_offset: (10.0, 20.0),
+            canvas_size: (1000.0, 800.0),
+            max_key_index: 127.0,
+        },
         colors: RenderColors {
             background: [0.0, 0.0, 0.0, 1.0],
             bg: [0.1, 0.1, 0.1, 1.0],
@@ -49,9 +54,6 @@ fn test_render_params_clone() {
             ticks_per_beat: 240,
             ..Default::default()
         },
-        canvas_offset: (10.0, 20.0),
-        canvas_size: (1000.0, 800.0),
-        max_key_index: 127.0,
         arrangement: lumino_gfx::ArrangementParams {
             overlay_instances: Vec::new(),
             overlay_back_len: 0,
@@ -64,13 +66,16 @@ fn test_render_params_clone() {
 
     let cloned = params.clone();
 
-    assert_eq!(cloned.viewport_size, params.viewport_size);
-    assert_eq!(cloned.scroll, params.scroll);
-    assert_eq!(cloned.zoom, params.zoom);
-    assert_eq!(cloned.keyboard_width, params.keyboard_width);
-    assert_eq!(cloned.ruler_height, params.ruler_height);
-    assert_eq!(cloned.canvas_offset, params.canvas_offset);
-    assert_eq!(cloned.canvas_size, params.canvas_size);
+    assert_eq!(cloned.viewport.size, params.viewport.size);
+    assert_eq!(cloned.viewport.scroll, params.viewport.scroll);
+    assert_eq!(cloned.viewport.zoom, params.viewport.zoom);
+    assert_eq!(
+        cloned.viewport.keyboard_width,
+        params.viewport.keyboard_width
+    );
+    assert_eq!(cloned.viewport.ruler_height, params.viewport.ruler_height);
+    assert_eq!(cloned.viewport.canvas_offset, params.viewport.canvas_offset);
+    assert_eq!(cloned.viewport.canvas_size, params.viewport.canvas_size);
 }
 
 /// 测试 WgpuRenderStats 默认值

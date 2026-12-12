@@ -6,7 +6,7 @@ use crate::host::render::data::{GridColors, RenderData};
 use lumino_core::storage::config::OnionSkinBackend;
 use lumino_gfx::{
     ArrangementParams, ArrangementUniform, OnionParams, RenderColors, RenderInstances,
-    TimeBaseParams,
+    TimeBaseParams, ViewportParams,
 };
 
 /// VS cull 直绘的可见占比阈值（PREF-005）。
@@ -110,15 +110,18 @@ impl Host {
         );
 
         RenderParams {
-            viewport_size: (base.width, base.height),
-            logical_size: (data.viewport_size.width, data.viewport_size.height),
-            scale_factor: self.render_ctx.viewport.scale_factor(),
-            scroll: data.scroll,
-            zoom: data.zoom,
-            keyboard_width: view.keyboard_width,
-            ruler_height: view.ruler_height,
-            canvas_offset: (view.canvas_offset.0, view.canvas_offset.1),
-            canvas_size: (view.canvas_size.0, view.canvas_size.1),
+            viewport: ViewportParams {
+                size: (base.width, base.height),
+                logical_size: (data.viewport_size.width, data.viewport_size.height),
+                scale_factor: self.render_ctx.viewport.scale_factor(),
+                scroll: data.scroll,
+                zoom: data.zoom,
+                keyboard_width: view.keyboard_width,
+                ruler_height: view.ruler_height,
+                canvas_offset: (view.canvas_offset.0, view.canvas_offset.1),
+                canvas_size: (view.canvas_size.0, view.canvas_size.1),
+                max_key_index: base.max_key_index,
+            },
             colors: RenderColors {
                 background: [base.bg_r, base.bg_g, base.bg_b, base.bg_a],
                 bg: base.colors.bg,
@@ -135,7 +138,6 @@ impl Host {
                 ticks_per_beat,
                 time_signatures: self.root.editor.editor_state.data.time_signatures.clone(),
             },
-            max_key_index: base.max_key_index,
             instances: RenderInstances {
                 ruler_ticks: data.ruler_instances,
                 cc_bars: data.cc_bar_instances,

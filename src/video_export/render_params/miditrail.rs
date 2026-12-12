@@ -12,7 +12,7 @@
 
 use lumino_gfx::{
     RenderInstances, RenderParams, TimeBaseParams, VideoExportParams, VideoExportStyle,
-    miditrail_renderer::MiditrailViewMode,
+    ViewportParams, miditrail_renderer::MiditrailViewMode,
 };
 use lumino_message::events::window::video::MiditrailViewMode as EventViewMode;
 
@@ -83,16 +83,19 @@ pub(crate) fn build_miditrail_render_params(input: MiditrailRenderInput) -> Rend
         .max(1.0) as f32;
 
     RenderParams {
-        viewport_size: (width.max(1), height.max(1)),
-        logical_size: (miditrail_width, miditrail_height),
-        scale_factor: 1.0,
+        viewport: ViewportParams {
+            size: (width.max(1), height.max(1)),
+            logical_size: (miditrail_width, miditrail_height),
+            scale_factor: 1.0,
+            canvas_size: (miditrail_width, miditrail_height),
+            max_key_index: (key_count.saturating_sub(1)) as f32,
+            ..ViewportParams::default()
+        },
         time_base: TimeBaseParams {
             ppq: ppq as f32,
             time_signatures: document.time_signatures.clone(),
             ..Default::default()
         },
-        max_key_index: (key_count.saturating_sub(1)) as f32,
-        canvas_size: (miditrail_width, miditrail_height),
         video_export: VideoExportParams {
             style: VideoExportStyle::Miditrail,
             miditrail_speed: miditrail_speed.max(0.1),

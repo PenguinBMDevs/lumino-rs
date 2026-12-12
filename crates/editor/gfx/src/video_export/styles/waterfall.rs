@@ -89,7 +89,7 @@ fn waterfall_uniform(params: &RenderParams, width: u32, height: u32) -> Waterfal
     WaterfallUniformGpu {
         tick: params.video_export.waterfall_current_tick,
         ppq: params.time_base.ppq as u32,
-        key_count: (params.max_key_index + 1.0) as u32,
+        key_count: (params.viewport.max_key_index + 1.0) as u32,
         frame_width: width,
         frame_height: height,
         kb_height,
@@ -112,7 +112,7 @@ fn encode_waterfall_pass(
 
     // cull 窗口与 UI 收集同公式（`waterfall_viewport_span` 共享，保证谓词一致）。
     let tick = params.video_export.waterfall_current_tick;
-    let key_count = (params.max_key_index + 1.0).max(1.0) as usize;
+    let key_count = (params.viewport.max_key_index + 1.0).max(1.0) as usize;
     let tick_end = tick.saturating_add(waterfall_viewport_span(
         params.time_base.ppq as u32,
         params.video_export.waterfall_speed,

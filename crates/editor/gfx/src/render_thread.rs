@@ -31,7 +31,7 @@ pub use crate::video_export::ExportPipeline;
 pub use commands::{ControlCommand, FrameSender, RenderCommand, VideoFrameMessage};
 pub use params::{
     ArrangementParams, OnionParams, RenderColors, RenderInstances, RenderParams, TimeBaseParams,
-    VideoExportParams, VideoExportStyle,
+    VideoExportParams, VideoExportStyle, ViewportParams,
 };
 pub use stats::RenderStats;
 pub use thread::WgpuRenderThread;

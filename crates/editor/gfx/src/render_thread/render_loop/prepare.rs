@@ -37,16 +37,16 @@ pub fn prepare_renderers(
     // 准备网格渲染器（纵向转置版头部对齐键盘顶部，时间向上；纵向隐藏横向标尺故 ruler=0）
     let is_vertical = params.is_vertical_roll;
     let grid_params = crate::grid_renderer::GridPrepareParams {
-        viewport_size: params.logical_size,
-        scroll_x: params.scroll.0,
-        scroll_y: params.scroll.1,
-        zoom_x: params.zoom.0,
-        zoom_y: params.zoom.1,
-        keyboard_width: params.keyboard_width,
+        viewport_size: params.viewport.logical_size,
+        scroll_x: params.viewport.scroll.0,
+        scroll_y: params.viewport.scroll.1,
+        zoom_x: params.viewport.zoom.0,
+        zoom_y: params.viewport.zoom.1,
+        keyboard_width: params.viewport.keyboard_width,
         ruler_height: if is_vertical {
             0.0
         } else {
-            params.ruler_height
+            params.viewport.ruler_height
         },
         color_bg: params.colors.bg,
         color_bg_black_key: params.colors.bg_black_key,
@@ -56,10 +56,10 @@ pub fn prepare_renderers(
         color_grid: params.colors.grid_line,
         color_key_line: params.colors.key_line,
         ppq: params.time_base.ppq,
-        max_key_index: params.max_key_index,
-        canvas_offset_x: params.canvas_offset.0,
-        canvas_offset_y: params.canvas_offset.1,
-        canvas_size: params.canvas_size,
+        max_key_index: params.viewport.max_key_index,
+        canvas_offset_x: params.viewport.canvas_offset.0,
+        canvas_offset_y: params.viewport.canvas_offset.1,
+        canvas_size: params.viewport.canvas_size,
         time_signatures: params.time_base.time_signatures.clone(),
     };
     if is_vertical {
@@ -71,11 +71,11 @@ pub fn prepare_renderers(
     // 准备标尺渲染器（纵向 wgpu 转置版已由网格着色器内置小节号文本，横向仍需 RulerRenderer）
     if !params.arrangement.active && !params.is_vertical_roll {
         let ruler_params = crate::RulerPrepareParams {
-            viewport_size: params.logical_size,
-            ruler_height: params.ruler_height,
-            keyboard_width: params.keyboard_width,
-            scroll_x: params.scroll.0,
-            zoom_x: params.zoom.0,
+            viewport_size: params.viewport.logical_size,
+            ruler_height: params.viewport.ruler_height,
+            keyboard_width: params.viewport.keyboard_width,
+            scroll_x: params.viewport.scroll.0,
+            zoom_x: params.viewport.zoom.0,
             ticks_per_measure: params.time_base.ticks_per_measure,
             ticks_per_beat: params.time_base.ticks_per_beat,
             ppq: params.time_base.ppq as u32,
@@ -91,7 +91,7 @@ pub fn prepare_renderers(
             device,
             queue,
             &params.instances.cc_bars,
-            params.logical_size,
+            params.viewport.logical_size,
         );
     }
 

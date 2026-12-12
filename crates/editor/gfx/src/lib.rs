@@ -106,7 +106,7 @@ pub use miditrail_renderer::{
 };
 pub use render_thread::{
     ArrangementParams, OnionParams, RenderColors, RenderInstances, RenderParams, TimeBaseParams,
-    VideoExportParams, VideoExportStyle, WgpuRenderThread,
+    VideoExportParams, VideoExportStyle, ViewportParams, WgpuRenderThread,
 };
 /// MidiConsole 独立 GPU 渲染器。
 ///

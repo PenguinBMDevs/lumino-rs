@@ -190,16 +190,16 @@ impl RenderViewKey {
     /// 从渲染参数提取指纹。
     pub(crate) fn from_params(params: &lumino_gfx::RenderParams) -> Self {
         Self {
-            scroll: params.scroll,
-            zoom: params.zoom,
-            logical_size: params.logical_size,
-            viewport_size: params.viewport_size,
-            scale_factor: params.scale_factor,
-            canvas_offset: params.canvas_offset,
-            canvas_size: params.canvas_size,
-            keyboard_width: params.keyboard_width,
-            ruler_height: params.ruler_height,
-            max_key_index: params.max_key_index,
+            scroll: params.viewport.scroll,
+            zoom: params.viewport.zoom,
+            logical_size: params.viewport.logical_size,
+            viewport_size: params.viewport.size,
+            scale_factor: params.viewport.scale_factor,
+            canvas_offset: params.viewport.canvas_offset,
+            canvas_size: params.viewport.canvas_size,
+            keyboard_width: params.viewport.keyboard_width,
+            ruler_height: params.viewport.ruler_height,
+            max_key_index: params.viewport.max_key_index,
             ppq: params.time_base.ppq,
             is_vertical_roll: params.is_vertical_roll,
             is_arrangement_mode: params.arrangement.active,
@@ -263,7 +263,7 @@ mod tests {
         let base = RenderParams::default();
 
         let mut scrolled = base.clone();
-        scrolled.scroll = (base.scroll.0 + 1.0, base.scroll.1);
+        scrolled.viewport.scroll = (base.viewport.scroll.0 + 1.0, base.viewport.scroll.1);
         assert_ne!(
             RenderViewKey::from_params(&base),
             RenderViewKey::from_params(&scrolled),
@@ -271,7 +271,7 @@ mod tests {
         );
 
         let mut zoomed = base.clone();
-        zoomed.zoom = (base.zoom.0, base.zoom.1 * 2.0);
+        zoomed.viewport.zoom = (base.viewport.zoom.0, base.viewport.zoom.1 * 2.0);
         assert_ne!(
             RenderViewKey::from_params(&base),
             RenderViewKey::from_params(&zoomed),
@@ -287,7 +287,7 @@ mod tests {
         );
 
         let mut resized = base.clone();
-        resized.viewport_size = (base.viewport_size.0 + 16, base.viewport_size.1);
+        resized.viewport.size = (base.viewport.size.0 + 16, base.viewport.size.1);
         assert_ne!(
             RenderViewKey::from_params(&base),
             RenderViewKey::from_params(&resized),
