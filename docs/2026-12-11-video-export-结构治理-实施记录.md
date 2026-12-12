@@ -165,9 +165,10 @@ CRT uniform 契约、Uniforms 64 字节、常量锁定。
 
 ## 五、遗留与下一阶段
 
-1. **RenderParams 继续收缩**：44 → 28。已收敛 `ArrangementParams`（走带）、
-   `RenderColors`（颜色 8 字段）、`OnionParams`（洋葱皮 3 字段）；
-   剩余 viewport/时间基/渲染开关/实例列表仍平铺，可按同样方式继续拆。
+1. **RenderParams 继续收缩**：44 → 23。已收敛 `ArrangementParams`（走带）、
+   `RenderColors`（颜色 8 字段）、`OnionParams`（洋葱皮 3 字段）、
+   `TimeBaseParams`（时间基 4 字段）、`RenderInstances`（实例列表 3 字段）；
+   剩余 viewport/渲染开关仍平铺，可按同样方式继续拆。
 2. **CPU/GPU 视觉差异**：CRT 参数已统一，但 GPU 字形图集是 20×40 预烘焙后
    线性采样，CPU 按 `cell_h` 现场栅格化，两者不是逐像素等价。
    当前契约是「GPU 加速近似」；若需要严格等价，需统一图集分辨率/采样策略
@@ -186,6 +187,10 @@ CRT uniform 契约、Uniforms 64 字节、常量锁定。
   `RenderColors`（颜色 8 字段收敛）。
 - `crates/editor/gfx/src/render_thread/params/onion.rs`：
   `OnionParams`（洋葱皮 3 字段收敛）。
+- `crates/editor/gfx/src/render_thread/params/time_base.rs`：
+  `TimeBaseParams`（时间基 4 字段收敛）。
+- `crates/editor/gfx/src/render_thread/params/instances.rs`：
+  `RenderInstances`（实例列表 3 字段收敛）。
 - `crates/editor/gfx/src/render_thread/commands.rs`：
   `ControlCommand::RenderMidiConsoleFrame`。
 - `crates/editor/gfx/src/video_export/styles/midi_console*`：MidiConsole 渲染器；
