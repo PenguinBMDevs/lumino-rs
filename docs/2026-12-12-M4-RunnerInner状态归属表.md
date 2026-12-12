@@ -82,23 +82,24 @@
 | | ~~`cloud_status`~~ | 已收进 `CloudState.status` | 跟随进程 | M4b |
 | | ~~`cloud_intent`~~ | 已收进 `CloudState.ui.intent` | 跟随会话 | M4b |
 | | ~~`cloud_alert_shown`~~ | 已收进 `CloudState.ui.alert_shown` | 跟随会话 | M4b |
-| **`save_gate`（新）** | `saving` | 本地保存进行中，与 `WindowManager` 共享 | 跟随任务 | **M4f 收拢** |
-| | `cloud_saving` | 云上传进行中，与 `WindowManager` 共享 | 跟随任务 | M4f |
+| **`save_gate`（新）** | `saving` | 本地保存进行中，与 `WindowManager` 共享 | 跟随任务 | **M4e 收拢** |
+| | `cloud_saving` | 云上传进行中，与 `WindowManager` 共享 | 跟随任务 | M4e |
 | **`close_flow`（新）** | `pending_close_action` | 保存确认挂起的关闭类动作 | 跟随一次关闭请求 | **M4a ✅ 完成** |
 | | `run_pending_after_save` | 保存完成后是否继续挂起动作 | 跟随一次关闭请求 | M4a |
 | **`gpu_check_runtime`（新）** | `gpu_check` | GPU 检测会话状态（在飞/冷却/锁定/结果） | 跟随会话 | M4e 收拢 |
 | | `gpu_check_ui_window` | 已灌注状态的设置窗 id | 跟随窗口 | M4e |
 | | `gpu_stats_last_poll` | GPU 缓冲状态轮询节流时刻 | 跟随进程 | M4e |
 | `midi_output_retry` | `midi_output_retry` | 播放输出创建失败的自愈重试状态 | 跟随进程 | 保留 |
-| **`autosave`（新）** | `autosave_next` | 下一次周期自动保存时刻 | 跟随会话 | **M4c 收拢** |
-| | `autosave_in_flight` | 周期写入进行中（共享 `Arc<AtomicBool>`） | 跟随任务 | M4c |
-| | `autosave_cleanup_pending` | 退出时自动保存完成后删除 | 跟随退出 | M4c |
-| | `autosave_recovery` | 待决的自动保存恢复候选 | 跟随启动 | M4c |
-| | `autosave_failed` | 后台写入失败标记 | 跟随任务 | M4c |
-| | `autosave_notice_shown` | 失败提示是否已显示 | 跟随会话 | M4c |
-| | `autosave_prompt_pending` | 恢复对话框已弹出、结果未回 | 跟随启动 | M4c |
-| | `autosave_preserve_on_exit` | 用户关掉恢复询问，退出时保留文件 | 跟随退出 | M4c |
-| | `autosave_main_trusted` | main 文件本会话是否可信 | 跟随会话 | M4c |
+| **`autosave`（新）** | `autosave` | `AutosaveState`：排程 + 在飞/清理/失败/可信标志 + 恢复瞬态 | 跟随进程 | **M4c ✅ 完成** |
+| | ~~`autosave_next`~~ | 已收进 `AutosaveState.next` | 跟随会话 | M4c |
+| | ~~`autosave_in_flight`~~ | 已收进 `AutosaveState.in_flight` | 跟随任务 | M4c |
+| | ~~`autosave_cleanup_pending`~~ | 已收进 `AutosaveState.cleanup_pending` | 跟随退出 | M4c |
+| | ~~`autosave_recovery`~~ | 已收进 `AutosaveState.recovery` | 跟随启动 | M4c |
+| | ~~`autosave_failed`~~ | 已收进 `AutosaveState.failed` | 跟随任务 | M4c |
+| | ~~`autosave_notice_shown`~~ | 已收进 `AutosaveState.notice_shown` | 跟随会话 | M4c |
+| | ~~`autosave_prompt_pending`~~ | 已收进 `AutosaveState.prompt_pending` | 跟随启动 | M4c |
+| | ~~`autosave_preserve_on_exit`~~ | 已收进 `AutosaveState.preserve_on_exit` | 跟随退出 | M4c |
+| | ~~`autosave_main_trusted`~~ | 已收进 `AutosaveState.main_trusted` | 跟随会话 | M4c |
 | **`startup`（新）** | `startup_prompt_at` | 启动提示延迟到首帧之后 | 跟随启动 | **M4d 收拢** |
 | | `pending_crash_notice` | 待处理崩溃日志提示 | 跟随启动 | M4d |
 | | `pending_autosave_prompt` | 待处理自动保存恢复提示 | 跟随启动 | M4d |
@@ -206,10 +207,30 @@ git diff --check
 
 ---
 
-## 8. 变更记录
+## 8. M4c 执行记录（2026-12-12）
+
+- 新增 `src/runner/inner/autosave_state.rs`：`AutosaveState` + 5 个单元测试。
+- 9 个裸字段 → 1 个 `AutosaveState`；`Arc<AtomicBool>` 只收句柄，后台任务仍持同一真值。
+- 三条数据安全路径的判定集中到状态对象：
+  - 失败提示：`take_failure_notice` 负责「清后台标志 + 每会话只提示一次」；
+  - 恢复流程：`set_recovery` / `take_recovery` / `mark_prompt_pending` / `dismiss_prompt`；
+  - 退出清理：`has_unresolved_recovery` 覆盖「加载中 / 对话框未回 / 关窗未决定」。
+- 字段数：`debt_metrics` 口径 **31 → 23**；人工口径 **31 → 23**。方法数仍 **272**。
+- 行为等价性：`take_failure_notice` 与旧 `swap && !notice_shown` 逐分支一致；
+  `has_unresolved_recovery` 是原 5 条件中 3 个自动保存条件的等价布尔或，
+  另 2 个启动条件（`pending_autosave_prompt` / `startup_prompt_at`）留在 M4d。
+- 验证：
+  - `cargo fmt --all -- --check`：通过；
+  - `cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_lines`：**0 warning**；
+  - `cargo nextest run -p lumino-rs --no-fail-fast`：**334 passed / 4 skipped**。
+
+---
+
+## 9. 变更记录
 
 | 日期 | 内容 |
 |---|---|
 | 2026-12-12 | 初版：35 字段 / 266 方法基线、16 组归属、M4a–M4f 切片顺序 |
 | 2026-12-12 | M4a ✅ 完成：`CloseFlowState` 抽取 + 5 单测；字段 35 → 34（人工口径） |
 | 2026-12-12 | M4b ✅ 完成：`CloudState` 收拢 + 6 单测；字段 34 → 31（人工口径） |
+| 2026-12-12 | M4c ✅ 完成：`AutosaveState` 收拢 + 5 单测；字段 31 → 23（人工口径） |

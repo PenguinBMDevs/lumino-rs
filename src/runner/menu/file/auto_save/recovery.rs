@@ -62,7 +62,7 @@ impl RunnerInner {
 
         // 应用内对话框：只排队建窗，用户选择后由
         // `resolve_autosave_prompt` 继续（不阻塞事件循环）。
-        self.autosave_prompt_pending = true;
+        self.autosave.mark_prompt_pending();
         self.window_state
             .dialog_manager
             .open_autosave_recover(candidate.display().to_string(), modified_at);
@@ -70,11 +70,11 @@ impl RunnerInner {
 
     /// 应用内恢复对话框的结果（Runner 结果分派入口）。
     pub(crate) fn resolve_autosave_prompt(&mut self, action: AutosaveRecoverAction) {
-        if !self.autosave_prompt_pending {
+        if !self.autosave.is_prompt_pending() {
             tracing::debug!("自动保存恢复对话框结果到达，但当前没有待处理的询问");
             return;
         }
-        self.autosave_prompt_pending = false;
+        self.autosave.clear_prompt_pending();
 
         let main = autosave_path();
         let backup = autosave_backup_path();
@@ -89,12 +89,11 @@ impl RunnerInner {
     /// 与「不恢复」区分：误关窗口不应导致自动保存被改名（那会让用户下次
     /// 启动再也看不到候选）。文件保留，下次启动继续询问。
     pub(crate) fn dismiss_autosave_prompt(&mut self) {
-        if self.autosave_prompt_pending {
+        if self.autosave.is_prompt_pending() {
             tracing::info!("自动保存恢复对话框被关闭，保留文件待下次启动询问");
         }
-        self.autosave_prompt_pending = false;
         // 未做决定 = 文件仍是用户唯一副本：正常退出不得清理。
-        self.autosave_preserve_on_exit = true;
+        self.autosave.dismiss_prompt();
     }
 
     /// 执行用户选择：恢复或放弃。
@@ -104,7 +103,7 @@ impl RunnerInner {
         if restore {
             let candidate = source.path(&main, &backup);
             tracing::info!("用户选择恢复自动保存: {:?}", candidate);
-            self.autosave_recovery = Some(AutosaveRecovery {
+            self.autosave.set_recovery(AutosaveRecovery {
                 main,
                 backup,
                 using_backup: source.is_backup(),
@@ -126,7 +125,7 @@ impl RunnerInner {
     ///
     /// 把恢复内容明确降级为“未保存工程”，并建立 backup 快照。
     pub(crate) fn finish_autosave_recovery(&mut self) {
-        let Some(recovery) = self.autosave_recovery.take() else {
+        let Some(recovery) = self.autosave.take_recovery() else {
             return;
         };
 
@@ -150,7 +149,8 @@ impl RunnerInner {
             &to.path(&recovery.main, &recovery.backup),
         );
         // 本次写入的 main 已确认可信，允许后续轮换覆盖 backup。
-        self.autosave_main_trusted
+        self.autosave
+            .main_trusted()
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
@@ -159,7 +159,7 @@ impl RunnerInner {
     /// 主文件失败 → 改名 `*-lost-*` 并尝试 backup；备份也失败 → 保留两份
     /// `lost` 文件，提示一次后结束。绝不覆盖损坏文件。
     pub(crate) fn handle_autosave_load_failed(&mut self) {
-        let Some(recovery) = self.autosave_recovery.take() else {
+        let Some(recovery) = self.autosave.take_recovery() else {
             return;
         };
 
@@ -173,9 +173,10 @@ impl RunnerInner {
                     recovery.backup
                 );
                 // 损坏的 main 不可信：禁止它在下一次写入时覆盖有效 backup。
-                self.autosave_main_trusted
+                self.autosave
+                    .main_trusted()
                     .store(false, std::sync::atomic::Ordering::SeqCst);
-                self.autosave_recovery = Some(AutosaveRecovery {
+                self.autosave.set_recovery(AutosaveRecovery {
                     main: recovery.main,
                     backup: recovery.backup.clone(),
                     using_backup: true,
@@ -189,7 +190,8 @@ impl RunnerInner {
                     &recovery.main
                 };
                 let lost = rename_to_unique(source, plan::LOST_TAG);
-                self.autosave_main_trusted
+                self.autosave
+                    .main_trusted()
                     .store(false, std::sync::atomic::Ordering::SeqCst);
                 self.notify_autosave_lost(lost.as_deref().unwrap_or(source));
                 tracing::error!("自动保存不可恢复（主/备份均已失败）: {:?}", source);

@@ -72,8 +72,7 @@ impl RunnerInner {
     /// 真正写入。未启用时清空排程，`control_flow` 不再产生额外唤醒。
     pub(crate) fn autosave_tick(&mut self) {
         // 写入失败每会话只提示一次；后台任务只置位，不直接碰 UI。
-        if self.autosave_failed.swap(false, Ordering::SeqCst) && !self.autosave_notice_shown {
-            self.autosave_notice_shown = true;
+        if self.autosave.take_failure_notice() {
             self.window_state
                 .window
                 .ui_mut()
@@ -85,18 +84,19 @@ impl RunnerInner {
             (ui.autosave_enabled, ui.effective_autosave_interval_mins())
         };
         if !enabled {
-            self.autosave_next = None;
+            self.autosave.set_next_deadline(None);
             return;
         }
 
         let now = Instant::now();
-        if self.autosave_next.is_some_and(|deadline| now < deadline) {
+        if !self.autosave.is_schedule_due(now) {
             return;
         }
-        self.autosave_next = Some(next_autosave_at(now, interval_mins));
+        self.autosave
+            .set_next_deadline(Some(next_autosave_at(now, interval_mins)));
 
         let modified = self.window_state.window.ui().root().is_project_modified();
-        let in_flight = self.autosave_in_flight.load(Ordering::SeqCst);
+        let in_flight = self.autosave.in_flight().load(Ordering::SeqCst);
         let saving = self.is_saving();
         let cloud_saving = self.is_cloud_saving();
         if !autosave_due(true, modified, in_flight, saving, cloud_saving) {
@@ -110,21 +110,21 @@ impl RunnerInner {
 
     /// 正常退出时清理自动保存文件。
     ///
-    /// 若写入任务仍在飞，置 `autosave_cleanup_pending`，由任务完成后删除，
+    /// 若写入任务仍在飞，置「完成后删除」标志，由任务完成后删除，
     /// 避免在写盘中途删除后又被原子替换重新创建。
     pub(crate) fn cleanup_autosave_on_exit(&self) {
         // 恢复加载/启动提示尚未处理时关闭：保留文件，避免把唯一副本删掉。
-        if self.autosave_recovery.is_some()
+        if self.autosave.has_unresolved_recovery()
             || self.pending_autosave_prompt
-            || self.autosave_prompt_pending
-            || self.autosave_preserve_on_exit
             || self.startup_prompt_at.is_some()
         {
             tracing::info!("正常退出：自动保存恢复尚未完成，保留文件");
             return;
         }
-        if self.autosave_in_flight.load(Ordering::SeqCst) {
-            self.autosave_cleanup_pending.store(true, Ordering::SeqCst);
+        if self.autosave.in_flight().load(Ordering::SeqCst) {
+            self.autosave
+                .cleanup_pending()
+                .store(true, Ordering::SeqCst);
             // 备份不参与本次写入，可立即删除；主文件由写入任务完成后删除。
             let backup = autosave_backup_path();
             if backup.exists() {

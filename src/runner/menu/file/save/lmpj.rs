@@ -134,23 +134,23 @@ impl RunnerInner {
     /// 周期自动保存：快照后后台组包并写入独立文件。
     ///
     /// 不设置 `saving` 标志、不发进度事件、不触碰用户 `.lmpj` 源文件。
-    /// `autosave_in_flight` 在快照前置位，防上轮写入与本轮快照重叠。
+    /// 自动保存在飞标志在快照前置位，防上轮写入与本轮快照重叠。
     pub(crate) fn spawn_autosave_lmpj(&self, path: PathBuf) -> bool {
-        if self.autosave_in_flight.swap(true, Ordering::SeqCst) {
+        if self.autosave.in_flight().swap(true, Ordering::SeqCst) {
             return false;
         }
 
         let Some(snapshot) = self.snapshot_lmpj_project(&path) else {
-            self.autosave_in_flight.store(false, Ordering::SeqCst);
+            self.autosave.in_flight().store(false, Ordering::SeqCst);
             return false;
         };
 
-        let in_flight = Arc::clone(&self.autosave_in_flight);
-        let cleanup_pending = Arc::clone(&self.autosave_cleanup_pending);
-        let failed = Arc::clone(&self.autosave_failed);
+        let in_flight = Arc::clone(self.autosave.in_flight());
+        let cleanup_pending = Arc::clone(self.autosave.cleanup_pending());
+        let failed = Arc::clone(self.autosave.failed());
         // DEBT-12：只有「本会话已确认可信」的 main 才允许轮换覆盖 backup。
         // 损坏的 main 在恢复失败路径已置 false，因此不会污染有效备份。
-        let trusted = Arc::clone(&self.autosave_main_trusted);
+        let trusted = Arc::clone(self.autosave.main_trusted());
         let trusted_for_task = Arc::clone(&trusted);
         let backup_path = crate::runner::menu::file::auto_save::autosave_backup_path();
         let path_for_log = path.clone();

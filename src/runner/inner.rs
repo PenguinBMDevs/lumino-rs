@@ -19,6 +19,7 @@ pub use lumino_midi_loader::ParsedMidi;
 
 // ── 子模块 ──────────────────────────────────────────────────────────────
 
+mod autosave_state;
 mod close_flow;
 mod cloud_state;
 mod collab;
@@ -35,6 +36,7 @@ mod session;
 mod test;
 mod window;
 
+pub(crate) use autosave_state::AutosaveState;
 pub(crate) use close_flow::CloseFlowState;
 pub(crate) use cloud_state::CloudState;
 pub(crate) use collab::CollaborationStatus;
@@ -243,39 +245,17 @@ pub(crate) struct RunnerInner {
     pub(crate) midi_output_retry: MidiOutputRetry,
     /// GPU 缓冲状态上次轮询时刻（250ms 节流，避免每帧取快照）。
     pub(crate) gpu_stats_last_poll: std::time::Instant,
-    /// 周期自动保存下一次触发时刻（由 `autosave_tick` 维护，`control_flow` 合并唤醒）。
-    pub(crate) autosave_next: Option<std::time::Instant>,
-    /// 周期自动保存写入任务进行中标志（防上轮写入与本轮快照重叠）。
-    pub(crate) autosave_in_flight: std::sync::Arc<AtomicBool>,
-    /// 退出时若自动保存仍在飞，标记“完成后删除”，避免正常退出留下过期文件。
-    pub(crate) autosave_cleanup_pending: std::sync::Arc<AtomicBool>,
-    /// 正在进行的自动保存恢复（主/备份候选；加载成功或失败后消费）。
-    pub(crate) autosave_recovery: Option<crate::runner::menu::file::auto_save::AutosaveRecovery>,
-    /// 自动保存写入失败标记（后台任务置位，主线程每会话提示一次）。
-    pub(crate) autosave_failed: std::sync::Arc<AtomicBool>,
-    /// 自动保存失败提示是否已显示（每会话只提示一次）。
-    pub(crate) autosave_notice_shown: bool,
+    /// 周期自动保存与恢复流程状态。
+    ///
+    /// 聚合写入排程、在飞 / 待清理 / 失败标志、恢复候选与退出保留决策；
+    /// 后台只持有 `Arc<AtomicBool>`，主线程通过状态对象的方法迁移瞬态。
+    pub(crate) autosave: AutosaveState,
     /// 启动提示延迟到首帧之后，避免原生模态框在窗口绘制前阻塞事件循环。
     pub(crate) startup_prompt_at: Option<std::time::Instant>,
     /// 启动时待处理的崩溃日志提示。
     pub(crate) pending_crash_notice: bool,
     /// 启动时待处理的自动保存恢复提示。
     pub(crate) pending_autosave_prompt: bool,
-    /// 应用内恢复对话框已弹出、等待用户选择（DEBT-12）。
-    ///
-    /// 与 `pending_autosave_prompt` 的区别：后者是「还没弹」，本字段是「已弹出、
-    /// 结果未回」。退出清理必须两者都检查，否则会在用户决策前删掉文件。
-    pub(crate) autosave_prompt_pending: bool,
-    /// 恢复询问被用户关闭（未做决定）：正常退出必须**保留**自动保存文件。
-    ///
-    /// 误关窗口不该等于「放弃恢复」——否则关窗 + 正常退出会把用户唯一一份
-    /// 崩溃前内容删掉，下次启动再也看不到候选。
-    pub(crate) autosave_preserve_on_exit: bool,
-    /// 主自动保存文件是否「本会话已确认可信」（DEBT-12）。
-    ///
-    /// 只有可信的 main 才允许在下次写入前轮换为 backup；损坏的 main 在改名
-    /// `*-lost-*` 时同步置 false，防止覆盖有效备份。
-    pub(crate) autosave_main_trusted: Arc<AtomicBool>,
     /// 「退回抽屉」待回填的数据（DEBT-14）
     ///
     /// 主窗口只把 payload 放进自己的 RootState；Runner 每帧取走，抽屉窗口
@@ -533,18 +513,10 @@ impl Runner {
             gpu_check_ui_window: None,
             midi_output_retry: MidiOutputRetry::default(),
             gpu_stats_last_poll: std::time::Instant::now(),
-            autosave_next: None,
-            autosave_in_flight: Arc::new(AtomicBool::new(false)),
-            autosave_cleanup_pending: Arc::new(AtomicBool::new(false)),
-            autosave_recovery: None,
-            autosave_failed: Arc::new(AtomicBool::new(false)),
-            autosave_notice_shown: false,
+            autosave: AutosaveState::default(),
             startup_prompt_at: None,
             pending_crash_notice: false,
             pending_autosave_prompt: false,
-            autosave_prompt_pending: false,
-            autosave_preserve_on_exit: false,
-            autosave_main_trusted: Arc::new(AtomicBool::new(false)),
             pending_drawer_return: None,
             mixer_open_requested: false,
         })

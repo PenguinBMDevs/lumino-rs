@@ -228,7 +228,7 @@ impl RunnerInner {
                 // 加载失败：丢弃候选路径，避免把打不开的文件写进历史。
                 self.file_state.pending_open_path = None;
                 tracing::error!("MIDI 文件解析失败：{}", err);
-                if self.autosave_recovery.is_some() {
+                if self.autosave.recovery().is_some() {
                     self.handle_autosave_load_failed();
                     return;
                 }
@@ -246,7 +246,7 @@ impl RunnerInner {
         // 只有「用户从打开对话框选择」的加载才进历史：候选路径由
         // `OpenFileSelected` 设置，自动保存恢复/云下载/命令行加载均不设置。
         // 自动保存恢复的 `MidiParsed` 不消费候选（它属于用户的在飞打开）。
-        if self.autosave_recovery.is_none()
+        if self.autosave.recovery().is_none()
             && let Some(path) = self.file_state.pending_open_path.take()
         {
             self.remember_recent_file(path);
@@ -344,7 +344,7 @@ impl RunnerInner {
 
         // 自动保存恢复必须覆盖上面的 clean：恢复内容不是用户主动
         // 保存的源文件，必须按未保存工程处理并建立 backup 快照。
-        if self.autosave_recovery.is_some() {
+        if self.autosave.recovery().is_some() {
             self.finish_autosave_recovery();
         }
     }

@@ -46,8 +46,8 @@ impl RunnerInner {
             // （`Wait` 模式下没有周期 tick，冷却结束这件事本身不会产生事件）。
             self.gpu_check.next_wake(now),
             // 周期自动保存：到点必须唤醒一次（Wait 模式下定时器本身不产生事件）。
-            // 未启用时 `autosave_next` 为 None，不产生任何额外唤醒。
-            self.autosave_next,
+            // 未启用时下一次触发时刻为 None，不产生任何额外唤醒。
+            self.autosave.next_deadline(),
             self.startup_prompt_at,
             // MIDI 设备枚举在飞：50ms 轮询一次结果（替代迁移前 Host 的定时重绘）。
             self.midi_state.device_scan.next_wake(now),
