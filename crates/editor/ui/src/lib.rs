@@ -59,5 +59,5 @@ pub(crate) use lumino_ui_core::{Message, Theme};
 pub use state::root_state::CollaborationViewState;
 pub use wgpu_render_thread::{
     ArrangementParams, ControlCommand, OnionParams, RenderColors, RenderParams,
-    RenderStats as WgpuRenderStats, WgpuRenderThread,
+    RenderStats as WgpuRenderStats, TimeBaseParams, WgpuRenderThread,
 };

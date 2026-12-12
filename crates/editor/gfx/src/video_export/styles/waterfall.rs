@@ -88,7 +88,7 @@ fn waterfall_uniform(params: &RenderParams, width: u32, height: u32) -> Waterfal
     // 注意：使用 waterfall_current_tick（MIDI tick 值），而非 scroll.0（像素位置 = tick * zoom_x）
     WaterfallUniformGpu {
         tick: params.video_export.waterfall_current_tick,
-        ppq: params.ppq as u32,
+        ppq: params.time_base.ppq as u32,
         key_count: (params.max_key_index + 1.0) as u32,
         frame_width: width,
         frame_height: height,
@@ -114,7 +114,7 @@ fn encode_waterfall_pass(
     let tick = params.video_export.waterfall_current_tick;
     let key_count = (params.max_key_index + 1.0).max(1.0) as usize;
     let tick_end = tick.saturating_add(waterfall_viewport_span(
-        params.ppq as u32,
+        params.time_base.ppq as u32,
         params.video_export.waterfall_speed,
     ));
 

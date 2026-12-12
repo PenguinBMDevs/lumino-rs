@@ -4,11 +4,13 @@ mod arrangement;
 mod colors;
 mod export;
 mod onion;
+mod time_base;
 
 pub use arrangement::ArrangementParams;
 pub use colors::RenderColors;
 pub use export::{VideoExportParams, VideoExportStyle};
 pub use onion::OnionParams;
+pub use time_base::TimeBaseParams;
 
 /// 渲染参数 - 从 UI 线程传递到 WGPU 线程
 #[derive(Debug, Clone)]
@@ -33,18 +35,12 @@ pub struct RenderParams {
     pub note_instances: Vec<NoteInstance>,
     /// 标尺刻度实例
     pub ruler_instances: Vec<RulerTickInstance>,
-    /// 每小节 tick 数
-    pub ticks_per_measure: u32,
-    /// 每拍 tick 数
-    pub ticks_per_beat: u32,
-    /// 拍号变化列表 (tick, 分子, 分母)
-    pub time_signatures: Vec<(u32, u8, u8)>,
+    /// 时间基（PPQ / 每小节与每拍 tick 数 / 拍号变化）
+    pub time_base: TimeBaseParams,
     /// Canvas 偏移
     pub canvas_offset: (f32, f32),
     /// Canvas 大小
     pub canvas_size: (f32, f32),
-    /// 分辨率 (Pulses Per Quarter note)
-    pub ppq: f32,
     /// 最大键索引 (visible_key_count - 1)
     pub max_key_index: f32,
     /// 走带视图渲染参数（覆盖层/泳道映射/uniform）
@@ -126,16 +122,13 @@ impl Default for RenderParams {
             colors: RenderColors::default(),
             note_instances: Vec::new(),
             ruler_instances: Vec::new(),
-            ticks_per_measure: 7680,
-            ticks_per_beat: 1920,
+            time_base: TimeBaseParams::default(),
             canvas_offset: (0.0, 0.0),
             canvas_size: (800.0, 600.0),
-            ppq: 1920.0,
             max_key_index: 127.0,
             arrangement: ArrangementParams::default(),
             cc_bar_instances: Vec::new(),
             velocity_panel_rect: None,
-            time_signatures: vec![(0, 4, 4)],
             video_export: VideoExportParams::default(),
             skip_scene_render: false,
             is_vertical_roll: false,

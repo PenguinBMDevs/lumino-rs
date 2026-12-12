@@ -127,12 +127,12 @@ fn prepare_miditrail_frame(
     let ticks_per_second = if params.video_export.miditrail_ticks_per_second > 0.0 {
         params.video_export.miditrail_ticks_per_second
     } else {
-        params.ppq.max(1.0) * 2.0
+        params.time_base.ppq.max(1.0) * 2.0
     };
 
     let uniform = MiditrailUniformGpu {
         tick: params.video_export.miditrail_current_tick,
-        ppq: params.ppq as u32,
+        ppq: params.time_base.ppq as u32,
         key_count: (params.max_key_index + 1.0) as u32,
         frame_width: width,
         frame_height: height,
@@ -160,7 +160,7 @@ fn prepare_miditrail_frame(
     let tick = params.video_export.miditrail_current_tick;
     let key_count = (params.max_key_index + 1.0).max(1.0) as usize;
     let tick_end = tick.saturating_add(miditrail_viewport_span(
-        params.ppq as u32,
+        params.time_base.ppq as u32,
         params.video_export.miditrail_speed,
         params.video_export.miditrail_z_far,
     ));

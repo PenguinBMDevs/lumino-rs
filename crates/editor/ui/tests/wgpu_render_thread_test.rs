@@ -14,11 +14,11 @@ fn test_render_params_default() {
     assert_eq!(params.ruler_height, 30.0);
     assert_eq!(params.colors.background, [0.1, 0.1, 0.1, 1.0]);
     assert!(params.ruler_instances.is_empty());
-    assert_eq!(params.ticks_per_measure, 7680);
-    assert_eq!(params.ticks_per_beat, 1920);
+    assert_eq!(params.time_base.ticks_per_measure, 7680);
+    assert_eq!(params.time_base.ticks_per_beat, 1920);
     assert_eq!(params.canvas_offset, (0.0, 0.0));
     assert_eq!(params.canvas_size, (800.0, 600.0));
-    assert_eq!(params.ppq, 1920.0);
+    assert_eq!(params.time_base.ppq, 1920.0);
     assert_eq!(params.max_key_index, 127.0);
 }
 
@@ -45,11 +45,14 @@ fn test_render_params_clone() {
         },
         note_instances: Vec::new(),
         ruler_instances: Vec::new(),
-        ticks_per_measure: 960,
-        ticks_per_beat: 240,
+        time_base: lumino_gfx::TimeBaseParams {
+            ppq: 960.0,
+            ticks_per_measure: 960,
+            ticks_per_beat: 240,
+            ..Default::default()
+        },
         canvas_offset: (10.0, 20.0),
         canvas_size: (1000.0, 800.0),
-        ppq: 960.0,
         max_key_index: 127.0,
         arrangement: lumino_gfx::ArrangementParams {
             overlay_instances: Vec::new(),

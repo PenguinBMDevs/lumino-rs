@@ -4,5 +4,5 @@
 
 pub use lumino_gfx::render_thread::{
     ArrangementParams, ControlCommand, OnionParams, RenderColors, RenderCommand, RenderParams,
-    RenderStats, WgpuRenderThread,
+    RenderStats, TimeBaseParams, WgpuRenderThread,
 };

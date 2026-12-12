@@ -295,7 +295,7 @@ fn collect_piano_key_colors(
     };
     // 钢琴卷帘不使用光晕（`[128,256)` 段），仅传合理值避免除零/NaN
     let active_params = CullActiveParams {
-        ticks_per_second: params.ppq.max(1.0) * 2.0,
+        ticks_per_second: params.time_base.ppq.max(1.0) * 2.0,
         fps: params.video_export.fps.max(1.0),
     };
     match frame.renderers.piano_key_cull.extract_count(

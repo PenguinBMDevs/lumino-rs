@@ -1,6 +1,6 @@
 //! NoteRectangle 模式共享的 RenderParams 构建（内存模式与流式模式共用）
 
-use lumino_gfx::{RenderParams, calculate_border_width};
+use lumino_gfx::{RenderParams, TimeBaseParams, calculate_border_width};
 
 use super::{NoteRectangleParamsInput, pack_note_instances, sort_visible_notes};
 
@@ -65,10 +65,13 @@ pub(crate) fn build_note_rectangle_params_from_visible(
         ruler_height,
         note_instances: std::mem::take(note_instances_out),
         ruler_instances: Vec::new(),
-        ppq: ppq as f32,
+        time_base: TimeBaseParams {
+            ppq: ppq as f32,
+            time_signatures: time_signatures.to_vec(),
+            ..Default::default()
+        },
         max_key_index,
         canvas_size,
-        time_signatures: time_signatures.to_vec(),
         ..Default::default()
     }
 }

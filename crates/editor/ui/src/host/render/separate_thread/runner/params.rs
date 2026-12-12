@@ -4,7 +4,9 @@ use crate::RenderParams;
 use crate::host::Host;
 use crate::host::render::data::{GridColors, RenderData};
 use lumino_core::storage::config::OnionSkinBackend;
-use lumino_gfx::{ArrangementParams, ArrangementUniform, OnionParams, RenderColors};
+use lumino_gfx::{
+    ArrangementParams, ArrangementUniform, OnionParams, RenderColors, TimeBaseParams,
+};
 
 /// VS cull 直绘的可见占比阈值（PREF-005）。
 ///
@@ -126,10 +128,14 @@ impl Host {
                 grid_line: base.colors.grid_line,
                 key_line: base.colors.key_line,
             },
-            ppq: ppq_f32,
+            time_base: TimeBaseParams {
+                ppq: ppq_f32,
+                ticks_per_measure,
+                ticks_per_beat,
+                time_signatures: self.root.editor.editor_state.data.time_signatures.clone(),
+            },
             max_key_index: base.max_key_index,
             ruler_instances: data.ruler_instances,
-            time_signatures: self.root.editor.editor_state.data.time_signatures.clone(),
             arrangement: ArrangementParams {
                 active: base.is_arrangement_mode,
                 overlay_instances: data.arrangement_overlay_instances,
@@ -164,8 +170,6 @@ impl Host {
                 // 两条路径都从同一真源取值，关闭即「彻底关闭」。
                 visible: self.onion_skin_visible(),
             },
-            ticks_per_measure,
-            ticks_per_beat,
             ..RenderParams::default()
         }
     }

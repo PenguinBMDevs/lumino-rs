@@ -108,9 +108,12 @@ impl NativeApp {
                     ruler_height: view.ruler_height,
                     canvas_offset: (es.canvas.offset_x, es.canvas.offset_y),
                     canvas_size: (es.canvas.size_x, es.canvas.size_y),
-                    ppq: view.ppq as f32,
+                    time_base: lumino_gfx::TimeBaseParams {
+                        ppq: view.ppq as f32,
+                        time_signatures: es.data.time_signatures.clone(),
+                        ..Default::default()
+                    },
                     max_key_index: view.visible_key_count.saturating_sub(1) as f32,
-                    time_signatures: es.data.time_signatures.clone(),
                     // 与 egui 深色底色区分，便于真机确认底层纹理确实来自 gfx。
                     colors: lumino_gfx::RenderColors {
                         background: [0.07, 0.10, 0.16, 1.0],

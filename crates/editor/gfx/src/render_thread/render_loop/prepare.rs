@@ -55,12 +55,12 @@ pub fn prepare_renderers(
         color_half_beat: params.colors.half_beat_line,
         color_grid: params.colors.grid_line,
         color_key_line: params.colors.key_line,
-        ppq: params.ppq,
+        ppq: params.time_base.ppq,
         max_key_index: params.max_key_index,
         canvas_offset_x: params.canvas_offset.0,
         canvas_offset_y: params.canvas_offset.1,
         canvas_size: params.canvas_size,
-        time_signatures: params.time_signatures.clone(),
+        time_signatures: params.time_base.time_signatures.clone(),
     };
     if is_vertical {
         renderers.vertical_grid.prepare(queue, &grid_params);
@@ -76,10 +76,10 @@ pub fn prepare_renderers(
             keyboard_width: params.keyboard_width,
             scroll_x: params.scroll.0,
             zoom_x: params.zoom.0,
-            ticks_per_measure: params.ticks_per_measure,
-            ticks_per_beat: params.ticks_per_beat,
-            ppq: params.ppq as u32,
-            time_signatures: params.time_signatures.clone(),
+            ticks_per_measure: params.time_base.ticks_per_measure,
+            ticks_per_beat: params.time_base.ticks_per_beat,
+            ppq: params.time_base.ppq as u32,
+            time_signatures: params.time_base.time_signatures.clone(),
         };
         renderers.ruler.prepare(device, queue, &ruler_params);
     }

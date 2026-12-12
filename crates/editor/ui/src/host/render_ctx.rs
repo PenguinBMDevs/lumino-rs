@@ -200,7 +200,7 @@ impl RenderViewKey {
             keyboard_width: params.keyboard_width,
             ruler_height: params.ruler_height,
             max_key_index: params.max_key_index,
-            ppq: params.ppq,
+            ppq: params.time_base.ppq,
             is_vertical_roll: params.is_vertical_roll,
             is_arrangement_mode: params.arrangement.active,
             skip_scene_render: params.skip_scene_render,
