@@ -424,3 +424,118 @@ fn make_short_doc() -> MidiDocument {
         track_max_end_ticks: vec![],
     }
 }
+
+/// CPU 与 GPU 两种 MidiConsole 栅格路径的视觉容差测试。
+///
+/// 两条路径不是逐像素等价：CPU 按 `cell_h` 现场用 ab_glyph 栅格化，
+/// GPU 用 20×40 预烘焙图集 + 线性采样。本测试锁定「同一网格、同一 tick
+/// 下整体亮度/布局不漂移」的契约，而不是逐像素相等。
+#[test]
+fn test_cpu_gpu_visual_tolerance() {
+    use lumino_gfx::midiconsole_renderer::MidiconsoleRenderer as GpuMidiConsoleRenderer;
+
+    /// 创建独立测试设备；无可用适配器时返回 `None`（CI 无 GPU 时跳过）。
+    fn test_gpu_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = futures::executor::block_on(
+            instance.request_adapter(&wgpu::RequestAdapterOptions::default()),
+        )
+        .ok()?;
+        let (device, queue) =
+            futures::executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                label: Some("midiconsole_tolerance"),
+                required_features: adapter.features() & wgpu::Features::default(),
+                required_limits: wgpu::Limits::default(),
+                memory_hints: wgpu::MemoryHints::default(),
+                trace: wgpu::Trace::Off,
+                experimental_features: wgpu::ExperimentalFeatures::disabled(),
+            }))
+            .ok()?;
+        Some((device, queue))
+    }
+
+    let Some((device, queue)) = test_gpu_device() else {
+        eprintln!("跳过 CPU/GPU 容差测试：无可用 GPU 适配器");
+        return;
+    };
+
+    let doc = make_doc();
+    let cfg = MidiConsoleRenderConfig::from(&MidiConsoleConfig::default());
+    let cell = 10u32;
+    let width = COLS * cell;
+    let height = ROWS * (cell * 2);
+    const TICK: u32 = 960;
+    const PPQ: u32 = 480;
+    const FPS: u32 = 60;
+
+    // 两个独立状态机从同一文档、同一 tick 各推进一帧，保证网格输入一致。
+    let mut cpu_renderer = MidiConsoleRenderer::new(&doc, &cfg);
+    let mut cell_renderer = MidiConsoleRenderer::new(&doc, &cfg);
+    let mut cpu_frame = vec![0u8; (width * height * 4) as usize];
+    render_midicomsole_frame(MidiConsoleFrameArgs {
+        renderer: &mut cpu_renderer,
+        frame: &mut cpu_frame,
+        frame_width: width,
+        frame_height: height,
+        document: &doc,
+        tick: TICK,
+        ppq: PPQ,
+        fps: FPS,
+    });
+
+    let cells = build_midi_console_cells(&mut cell_renderer, &doc, TICK, PPQ, FPS);
+    let mut gpu_renderer = GpuMidiConsoleRenderer::new(&device, &queue, width, height);
+    let mut gpu_frame = vec![0u8; (width * height * 4) as usize];
+    assert!(
+        gpu_renderer.render_to_bgra_into(&device, &queue, &cells, TICK, &mut gpu_frame),
+        "GPU MidiConsole 读回应成功"
+    );
+
+    let mut sum_abs = 0u64;
+    let mut max_diff = 0u8;
+    let mut over_64 = 0usize;
+    let mut cpu_lit = 0usize;
+    let mut gpu_lit = 0usize;
+    let cpu_pixels = cpu_frame.as_chunks::<4>().0;
+    let gpu_pixels = gpu_frame.as_chunks::<4>().0;
+    for (cpu, gpu) in cpu_pixels.iter().zip(gpu_pixels) {
+        for channel in 0..3 {
+            let diff = cpu[channel].abs_diff(gpu[channel]);
+            sum_abs += diff as u64;
+            max_diff = max_diff.max(diff);
+            if diff > 64 {
+                over_64 += 1;
+            }
+        }
+        if cpu[0] > 8 || cpu[1] > 8 || cpu[2] > 8 {
+            cpu_lit += 1;
+        }
+        if gpu[0] > 8 || gpu[1] > 8 || gpu[2] > 8 {
+            gpu_lit += 1;
+        }
+    }
+    let pixel_count = (width * height) as u64;
+    let mean_abs = sum_abs as f64 / (pixel_count * 3) as f64;
+    let over_64_ratio = over_64 as f64 / (pixel_count * 3) as f64;
+    let lit_ratio = cpu_lit as f64 / gpu_lit.max(1) as f64;
+    eprintln!(
+        "MidiConsole CPU/GPU diff: mean_abs={mean_abs:.2}, max={max_diff}, \
+         over64={over_64_ratio:.4}, lit_cpu={cpu_lit}, lit_gpu={gpu_lit}, lit_ratio={lit_ratio:.3}"
+    );
+
+    // 2026-12-12 实测（当前测试机）：mean_abs=5.05，over64=2.64%，
+    // lit_ratio=1.000。阈值留约 2 倍余量，锁「整体亮度/布局不漂移」，
+    // 不锁字形边缘逐像素相等（CPU 现场栅格化 vs GPU 图集线性采样）。
+    assert!(
+        mean_abs < 8.0,
+        "CPU/GPU 平均通道差过大：{mean_abs:.2}（实测基线 5.05）"
+    );
+    assert!(
+        over_64_ratio < 0.05,
+        "CPU/GPU 大差异像素占比过高：{over_64_ratio:.4}（实测基线 0.0264）"
+    );
+    assert!(
+        (0.9..=1.1).contains(&lit_ratio),
+        "CPU/GPU 亮像素数量级不一致：{lit_ratio:.3}（实测基线 1.000）"
+    );
+}
