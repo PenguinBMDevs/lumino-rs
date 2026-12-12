@@ -66,10 +66,13 @@ jobs:
           components: clippy, rustfmt
 
       # 全量刷新：故意不 restore，从零构建，避免把日常 CI 的中间态带进新缓存。
+      # 与 ci.yml 的 clippy 门禁保持同一口径：too_many_lines 是尺寸告警而非门禁，
+      # 否则存量尺寸告警会在缓存刷新里被 -D warnings 打成错误，导致 lint 缓存永远
+      # 无法重建（2026-12-12 六平台全部因此失败）。
       - name: Build lint artifacts
         run: |
           cargo check --workspace
-          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_lines
 
       - name: Push lint cache
         if: ${{ success() }}
