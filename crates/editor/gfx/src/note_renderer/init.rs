@@ -1,3 +1,4 @@
+use super::buffer::RenderBindGroupInputs;
 use super::types::CameraUniform;
 use crate::epoch::GpuEpoch;
 use crate::gpu_resource_tracker::TrackedBuffer;
@@ -413,16 +414,16 @@ impl NoteRenderer {
     ) -> (Vec<wgpu::BindGroup>, Vec<wgpu::BindGroup>) {
         // 创建渲染 bind groups（按 chunk 分块，避免大 source buffer 整体绑定超限）
         // binding 3 = 本 chunk 的 cull uniform 槽位（chunk_start 全局基准）
-        let render_bind_groups = Self::create_render_bind_groups(
+        let render_bind_groups = Self::create_render_bind_groups(RenderBindGroupInputs {
             device,
-            &layouts.render,
-            buffers.viewport_buffer.inner(),
-            buffers.view_state_buffer.inner(),
-            buffers.gpu_note_buffer.buffer(),
-            buffers.visible_instance_buffer.inner(),
-            buffers.cull_uniform_buffer.inner(),
-            &buffers.chunk_layout,
-        );
+            layout: &layouts.render,
+            viewport_buffer: buffers.viewport_buffer.inner(),
+            view_state_buffer: buffers.view_state_buffer.inner(),
+            instance_buffer: buffers.gpu_note_buffer.buffer(),
+            visible_instance_buffer: buffers.visible_instance_buffer.inner(),
+            cull_uniform_buffer: buffers.cull_uniform_buffer.inner(),
+            chunk_layout: &buffers.chunk_layout,
+        });
 
         // 创建计算 bind groups（初始无实例数据，绑定切片按 buffer 容量划分）
         let cull_bind_groups = Self::build_cull_bind_groups(

@@ -6,6 +6,26 @@ use crate::note_renderer::NoteRenderer;
 /// 可见索引缓冲每个元素的字节数（u32）
 const VISIBLE_INDEX_SIZE: usize = std::mem::size_of::<u32>();
 
+/// 渲染绑定组创建所需的全部输入（命名参数打包，替代原有 8 个位置参数）。
+pub(super) struct RenderBindGroupInputs<'a> {
+    /// wgpu 设备，用于创建绑定组。
+    pub(super) device: &'a wgpu::Device,
+    /// 渲染绑定组布局。
+    pub(super) layout: &'a wgpu::BindGroupLayout,
+    /// 视口 uniform 缓冲，绑定为 binding 0。
+    pub(super) viewport_buffer: &'a wgpu::Buffer,
+    /// 视图状态 uniform 缓冲，绑定为 binding 1。
+    pub(super) view_state_buffer: &'a wgpu::Buffer,
+    /// 音符实例缓冲，按 chunk 切片绑定为 binding 2。
+    pub(super) instance_buffer: &'a wgpu::Buffer,
+    /// 可见索引缓冲，仅用于推导分区容量，不作为渲染 binding。
+    pub(super) visible_instance_buffer: &'a wgpu::Buffer,
+    /// cull uniform 缓冲，按 chunk 槽位绑定为 binding 3。
+    pub(super) cull_uniform_buffer: &'a wgpu::Buffer,
+    /// chunk 分层布局，决定 chunk 数量与切片偏移。
+    pub(super) chunk_layout: &'a ChunkLayout,
+}
+
 impl NoteRenderer {
     /// 创建可见索引缓冲区（cull 输出 / 渲染顶点输入）
     ///
@@ -80,18 +100,21 @@ impl NoteRenderer {
     /// 使深度跨 chunk 连续（chunk 局部索引重置不再造成深度别名/平局）。
     /// 直接复用 cull uniform buffer，零额外分配；uniform 数据由
     /// `write_cull_uniforms` 在每次 `update_cull_info` 时写入。
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn create_render_bind_groups(
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        viewport_buffer: &wgpu::Buffer,
-        view_state_buffer: &wgpu::Buffer,
-        instance_buffer: &wgpu::Buffer,
-        visible_instance_buffer: &wgpu::Buffer,
-        cull_uniform_buffer: &wgpu::Buffer,
-        chunk_layout: &ChunkLayout,
+        inputs: RenderBindGroupInputs<'_>,
     ) -> Vec<wgpu::BindGroup> {
         puffin::profile_function!();
+        // 解构命名参数，后续函数体逻辑保持原样。
+        let RenderBindGroupInputs {
+            device,
+            layout,
+            viewport_buffer,
+            view_state_buffer,
+            instance_buffer,
+            visible_instance_buffer,
+            cull_uniform_buffer,
+            chunk_layout,
+        } = inputs;
         let instance_size = std::mem::size_of::<NoteInstance>() as u64;
         let visible_capacity_instances =
             (visible_instance_buffer.size() / VISIBLE_INDEX_SIZE as u64) as usize;

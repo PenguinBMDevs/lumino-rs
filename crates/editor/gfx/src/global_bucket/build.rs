@@ -4,7 +4,9 @@
 //! pass 间零回读、零 CPU 参与；尾声一次 1KB 回读算全局 `key_offsets`。
 //! 音符字节永不回读、永不二次上传。
 
-use super::support::{make_bind_group, new_storage_buffer, readback_u256, storage_entry};
+use super::support::{
+    BindGroupBuffers, make_bind_group, new_storage_buffer, readback_u256, storage_entry,
+};
 use super::{
     GlobalBucketError, GlobalBucketIndex, HIST_BYTES, HIST_LEN, KEY_BUCKETS, OFFSETS_LEN,
     exclusive_prefix, sort_passes,
@@ -388,22 +390,26 @@ fn make_bind_groups(
     let bg_a2b = make_bind_group(
         device,
         &set.layout,
-        args.notes,
-        args.idx_a,
-        args.idx_b,
-        args.tile_buf,
-        args.params_buf,
-        args.key_hist,
+        &BindGroupBuffers {
+            notes: args.notes,
+            indices_in: args.idx_a,
+            indices_out: args.idx_b,
+            tile_buf: args.tile_buf,
+            params: args.params_buf,
+            key_hist: args.key_hist,
+        },
     );
     let bg_b2a = make_bind_group(
         device,
         &set.layout,
-        args.notes,
-        args.idx_b,
-        args.idx_a,
-        args.tile_buf,
-        args.params_buf,
-        args.key_hist,
+        &BindGroupBuffers {
+            notes: args.notes,
+            indices_in: args.idx_b,
+            indices_out: args.idx_a,
+            tile_buf: args.tile_buf,
+            params: args.params_buf,
+            key_hist: args.key_hist,
+        },
     );
     (bg_a2b, bg_b2a)
 }

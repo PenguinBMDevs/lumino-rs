@@ -1,3 +1,4 @@
+use super::buffer::RenderBindGroupInputs;
 use super::chunk::MAX_CHUNKS;
 use super::types::{CameraUniform, CullUniform};
 use crate::note_renderer::NoteRenderer;
@@ -222,16 +223,16 @@ impl NoteRenderer {
             self.cull_uniform_buffer_size,
             &self.cull_bind_group_layout,
         );
-        self.render_bind_groups = Self::create_render_bind_groups(
+        self.render_bind_groups = Self::create_render_bind_groups(RenderBindGroupInputs {
             device,
-            &self.render_bind_group_layout,
-            self.viewport_buffer.inner(),
-            self.view_state_buffer.inner(),
-            source,
-            self.visible_instance_buffer.inner(),
-            self.cull_uniform_buffer.inner(),
-            &self.chunk_layout,
-        );
+            layout: &self.render_bind_group_layout,
+            viewport_buffer: self.viewport_buffer.inner(),
+            view_state_buffer: self.view_state_buffer.inner(),
+            instance_buffer: source,
+            visible_instance_buffer: self.visible_instance_buffer.inner(),
+            cull_uniform_buffer: self.cull_uniform_buffer.inner(),
+            chunk_layout: &self.chunk_layout,
+        });
 
         // 每 chunk 写入 uniform 条目（chunk_start / chunk_count）
         self.write_cull_uniforms(queue, current_count);

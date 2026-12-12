@@ -160,7 +160,7 @@ cargo clippy --fix
 - Spell `config` and `response` in full; do not introduce new `cfg` / `resp`
 - No new type suffixes such as `tick_u32` / `key_u8`, and no new non-mathematical single-letter names
 - Renaming a persisted field requires `#[serde(alias = "...")]`, a legacy-project regression run and a
-  format decision; the DSP read-only zone is never renamed
+  format decision; the DSP review-gated zone is never renamed
 - These are review conventions, not a CI gate: `similar_names` is deliberately not enabled in
   `[workspace.lints.clippy]`, where only `mod_module_files` and `unwrap_used` are denied
 
@@ -240,25 +240,33 @@ Split by responsibility, never by line count:
 - The full task list, baselines and burn-down tables live in
   `docs/2026-11-26-DEBT-10-结构减法与尺寸治理.md`.
 
-## DSP Read-Only Zone & AI Rules
+## DSP Review-Gated Zone & AI Rules
 
-> **Status: authoritative and self-contained (v1.4, 2026-11-25).** This section is the single
+> **Status: authoritative and self-contained (v1.5, 2026-12-12).** This section is the single
 > source of truth for DSP work and applies to every AI collaborator, including subagents. It
 > absorbed the former rule document and its rationale document under `docs/`; those files are kept
 > as background reading only and must not be treated as a second source of truth. This section
 > supplements the rest of this file: where the two conflict, the stricter rule wins.
+>
+> v1.5 (2026-12-12): level A is no longer a blanket "do not write" zone. A level-A change requires
+> an independent reviewer sub agent (reviewer model chosen by the user) to review the scope and
+> return an explicit verdict before the first edit; see §4.
 
 ### 0. General
 
-The DSP real-time kernels and the export limiter are a **read-only zone**. For this zone an AI
-agent's default action is to **read**, never to **write**.
+The DSP real-time kernels and the export limiter are a **review-gated zone**. For this zone an AI
+agent's default action is to **read**; writes are allowed only through the independent-review
+procedure in §4.
 
-Whenever a task requires touching the read-only zone — including "behavior-preserving" refactors —
-the agent must stop and tell the user why the change is needed, which lines are affected, what the
-impact is, and how to prove nothing broke. Nothing may be written before the user explicitly
-agrees.
+Whenever a task requires touching the review-gated zone — including "behavior-preserving" refactors —
+the agent must stop before the first edit, state the affected files and lines, and dispatch an
+independent reviewer sub agent to review the scope and the parity plan. Ask the user which model to
+use for the reviewer when the session allows interaction; if the user has no preference or the
+session is non-interactive, choose the strongest available chat model and state the choice. The
+reviewer must not be the implementing agent or a session that shares the implementation context.
+Nothing may be written before the reviewer returns an explicit `APPROVE`.
 
-"Changing it without telling the user" is the single hard veto in these rules.
+"Changing it without independent review" is the single hard veto in these rules.
 
 **Entry gate.** Before the first edit of any task that touches `crates/audio/gpu-synth`,
 `crates/tools/export/src/audio`, `crates/audio/midi-io` audio behavior, or playback/export audio
@@ -334,7 +342,7 @@ directions under discussion. Agents may participate, at these levels:
 - clip-addressed playback/export: level B or stricter; touches the playback engine and export
   pipeline, so a design and a parity plan are mandatory before any code.
 
-None of this work may touch the read-only zone below.
+None of this work may touch the review-gated zone below without the §4 review.
 
 The performance gain comes from indexing and culling, not from the name: per-time-range indexes,
 iterating only the ranges a block covers, and excluding frozen/offline content at load time all
@@ -346,9 +354,10 @@ semantics), how overlapping clips order events and merge CC, and how SMF import/
 back to tracks. Activation sets additionally need the ghost-state fix above: events skipped while
 muted leave the channel's controller state stale, so unmute must rebuild it explicitly.
 
-### 1. Read-only zone (level A)
+### 1. Review-gated zone (level A)
 
-The agent must **not modify** the following paths; reading, analysis and reports are fine:
+The following paths are level A. They may be modified only through the independent-review procedure
+in §4; reading, analysis and reports are fine:
 
 ```
 crates/audio/gpu-synth/src/gpu/shaders/render.wgsl
@@ -411,7 +420,8 @@ crates/tools/export/src/audio/block_scheduler.rs
 ```
 
 Level B means "affects sound, but can be verified deterministically". If the agent cannot
-produce an executable parity plan, treat the change as level A (plan only, do not touch).
+produce an executable parity plan, treat the change as level A and run the §4 review before
+touching it.
 
 ### 3. Autonomous zone (level C)
 
@@ -432,32 +442,42 @@ file is called, the delivery notes must list the affected level-A files.
 
 ### 4. Fixed procedure when a level-A change is needed
 
-1. **Stop writing.** Reading code, running benchmarks and analysis are fine; modifying
-   level-A files is not.
-2. **Report to the user**, including: files and lines, why it cannot be avoided, alternatives,
-   expected impact (output, block size, listening risk), verification plan (materials,
-   hashes, A/B runs).
-3. **Wait for explicit approval.** Do not modify anything before the user says yes or
-   proposes an alternative.
-4. **Provide evidence afterwards**: bit-exact hashes, `lgs_ab.py` results, relevant nextest
-   summaries, and the exact passages that need human listening checks.
+1. **Stop before the first edit.** Reading code, running benchmarks and analysis are fine;
+   modifying level-A files before review is not.
+2. **Write the review request**: files and lines, why it cannot be avoided, alternatives, expected
+   impact (output, block size, listening risk), verification plan (materials, hashes, A/B runs),
+   and the exact diff or edit plan.
+3. **Ask which model to use for the independent reviewer** when the session allows interaction. If
+   the user has no preference or the session is non-interactive, choose the strongest available
+   chat model and state the choice. Do not use the implementing model/session as the reviewer.
+4. **Dispatch the reviewer sub agent** with the request, the proposed diff or precise edit plan, the
+   forbidden list in §5, and the acceptance model in §7. The reviewer must not edit code; it returns
+   `APPROVE` or `REJECT` with reasons, residual risks, and the evidence it expects.
+5. **Proceed only on `APPROVE`.** On `REJECT`, report the verdict and stop, or revise the plan and
+   re-review. Self-approval is forbidden.
+6. **Provide evidence afterwards**: bit-exact hashes, `lgs_ab.py` results, relevant nextest
+   summaries, and the exact passages that need human listening checks. Attach the reviewer verdict
+   to the delivery notes.
 
-Report template:
+Review template:
 
 ```
-[DSP read-only request]
+[DSP review request]
 Goal: <one line>
 Files to change: <file:line> (level A)
 Why it cannot be avoided: <explanation>
 Alternatives: <or "none">
 Impact: <output / block size / listening / performance>
 Verification: <hashes + A/B + listening passages>
-Awaiting approval: yes
+Reviewer model: <provider/model chosen by the user>
+Verdict: APPROVE | REJECT
+Reviewer reasons: <scope, risks, required evidence>
 ```
 
 ### 5. Explicitly forbidden
 
-- modifying the read-only zone without telling the user;
+- modifying the review-gated zone without independent review;
+- acting as the reviewer for your own level-A change;
 - smuggling level-A edits in as "bug fixes", "formatting" or "warning cleanup";
 - bundling level-A edits into an unrelated PR;
 - raising `STATES_SYNC_EVERY`, or letting voices resume from stale state in any way;
@@ -606,8 +626,8 @@ future maintainers.
 1. Write the spec first, not the code — e.g. "how should CC91 depth map to a parameter", "how does
    ProgramChange route when one SF2 holds several presets". Cross-backend semantics are confirmed
    by a human and drafted by an agent.
-2. Implement: human for level A, agent for level C, agent drafts plus line-by-line human review for
-   level B.
+2. Implement: level A only after the independent reviewer in §4 returns `APPROVE`; agent for
+   level C; agent drafts plus line-by-line human review for level B.
 3. Acceptance always includes three things: golden-hash bit-exactness, the `lgs_ab.py` 2% gate, and
    a human listening spot check on real material. Missing one means not done.
 4. Record the reason, the impact surface and the parity data in the card and the docs, so the next
@@ -615,7 +635,7 @@ future maintainers.
 
 ### 11. Cost of crossing the boundary
 
-Modifying the realtime kernel without telling anyone: at best bit-exactness is lost and every
+Modifying the realtime kernel without independent review: at best bit-exactness is lost and every
 performance number loses its reference; at worst a soundfont develops intermittent clicks or cut
 notes, and diagnosis drifts toward rendering, drivers or the user's device; in the worst case a
 lock or allocation reaches the realtime thread, producing sustained dropouts on low-end machines
@@ -632,7 +652,7 @@ cheaper.
 
 **Humans own "does it sound right" and "what is the product"; agents own "how do we prove it stays
 right".** Anything that both affects sound and cannot be proven automatically belongs to the
-read-only zone; anything that changes the product's identity (effects chain, VST host, routing
+review-gated zone; anything that changes the product's identity (effects chain, VST host, routing
 matrix) needs a human decision rather than an incidental improvement.
 
 ## IDE Settings

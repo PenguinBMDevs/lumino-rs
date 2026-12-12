@@ -219,10 +219,12 @@ fn content(ui: &mut egui::Ui, model: &SaveConfirmModel) {
         ui,
         Rect::from_min_size(egui::pos2(start_x, y), Vec2::new(button_w, button_h)),
         &model.save,
-        palette.primary,
-        palette.primary_hover,
-        theme::on_accent(),
-        palette.primary_border,
+        DialogButtonStyle {
+            fill: palette.primary,
+            hover: palette.primary_hover,
+            text_color: theme::on_accent(),
+            border: palette.primary_border,
+        },
         "dialog:save",
     );
     if save.clicked() {
@@ -235,10 +237,12 @@ fn content(ui: &mut egui::Ui, model: &SaveConfirmModel) {
             Vec2::new(button_w, button_h),
         ),
         &model.close,
-        palette.secondary,
-        palette.secondary_hover,
-        palette.text,
-        palette.secondary_border,
+        DialogButtonStyle {
+            fill: palette.secondary,
+            hover: palette.secondary_hover,
+            text_color: palette.text,
+            border: palette.secondary_border,
+        },
         "dialog:discard",
     );
     if discard.clicked() {
@@ -251,10 +255,12 @@ fn content(ui: &mut egui::Ui, model: &SaveConfirmModel) {
             Vec2::new(button_w, button_h),
         ),
         &model.cancel,
-        palette.secondary,
-        palette.secondary_hover,
-        palette.text,
-        palette.secondary_border,
+        DialogButtonStyle {
+            fill: palette.secondary,
+            hover: palette.secondary_hover,
+            text_color: palette.text,
+            border: palette.secondary_border,
+        },
         "dialog:cancel",
     );
     if cancel.clicked() {
@@ -262,16 +268,27 @@ fn content(ui: &mut egui::Ui, model: &SaveConfirmModel) {
     }
 }
 
+/// 对话框按钮的配色样式。
+///
+/// 将填充、悬停、文字与边框颜色收敛为一个值，避免调用处出现过多颜色参数。
+#[derive(Clone, Copy)]
+struct DialogButtonStyle {
+    /// 按钮默认填充色。
+    fill: Color32,
+    /// 鼠标悬停时的填充色。
+    hover: Color32,
+    /// 按钮文字颜色。
+    text_color: Color32,
+    /// 按钮边框颜色。
+    border: Color32,
+}
+
 /// 对话框按钮：`90×35`、圆角 4、1px 边框、悬停换底色。
-#[allow(clippy::too_many_arguments)]
 fn button(
     ui: &mut egui::Ui,
     rect: Rect,
     text: &str,
-    fill: Color32,
-    hover: Color32,
-    text_color: Color32,
-    border: Color32,
+    style: DialogButtonStyle,
     key: &str,
 ) -> egui::Response {
     record_rect(ui.ctx(), key, rect);
@@ -279,8 +296,12 @@ fn button(
     ui.painter().rect(
         rect,
         CornerRadius::same(4),
-        if response.hovered() { hover } else { fill },
-        Stroke::new(1.0, border),
+        if response.hovered() {
+            style.hover
+        } else {
+            style.fill
+        },
+        Stroke::new(1.0, style.border),
         egui::StrokeKind::Inside,
     );
     crate::text::paint_truncated(
@@ -289,7 +310,7 @@ fn button(
         Align2::CENTER_CENTER,
         text,
         theme::font::LABEL,
-        text_color,
+        style.text_color,
         (rect.width() - 10.0).max(1.0),
     );
     response
