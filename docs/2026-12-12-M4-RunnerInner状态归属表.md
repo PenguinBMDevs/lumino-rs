@@ -100,12 +100,14 @@
 | | ~~`autosave_prompt_pending`~~ | 已收进 `AutosaveState.prompt_pending` | 跟随启动 | M4c |
 | | ~~`autosave_preserve_on_exit`~~ | 已收进 `AutosaveState.preserve_on_exit` | 跟随退出 | M4c |
 | | ~~`autosave_main_trusted`~~ | 已收进 `AutosaveState.main_trusted` | 跟随会话 | M4c |
-| **`startup`（新）** | `startup_prompt_at` | 启动提示延迟到首帧之后 | 跟随启动 | **M4d 收拢** |
-| | `pending_crash_notice` | 待处理崩溃日志提示 | 跟随启动 | M4d |
-| | `pending_autosave_prompt` | 待处理自动保存恢复提示 | 跟随启动 | M4d |
-| **`ui_tasks`（新）** | `pending_recover_track_entries` | 找回删除音轨对话框的待填充条目 | 跟随对话框 | **M4d 收拢** |
-| | `pending_drawer_return` | 退回抽屉待回填数据 | 跟随窗口 | M4d |
-| | `mixer_open_requested` | 混音台打开请求已发出 | 跟随窗口 | M4d |
+| **`startup`（新）** | `startup` | `StartupState`：首帧后执行的崩溃/恢复提示 | 跟随启动 | **M4d ✅ 完成** |
+| | ~~`startup_prompt_at`~~ | 已收进 `StartupState.prompt_at` | 跟随启动 | M4d |
+| | ~~`pending_crash_notice`~~ | 已收进 `StartupState.pending_crash_notice` | 跟随启动 | M4d |
+| | ~~`pending_autosave_prompt`~~ | 已收进 `StartupState.pending_autosave_prompt` | 跟随启动 | M4d |
+| **`ui_tasks`（新）** | `ui_tasks` | `UiTaskState`：找回音轨条目、抽屉回填、混音台开窗 | 跟随窗口操作 | **M4d ✅ 完成** |
+| | ~~`pending_recover_track_entries`~~ | 已收进 `UiTaskState.recover_track_entries` | 跟随对话框 | M4d |
+| | ~~`pending_drawer_return`~~ | 已收进 `UiTaskState.drawer_return` | 跟随窗口 | M4d |
+| | ~~`mixer_open_requested`~~ | 已收进 `UiTaskState.mixer_open_requested` | 跟随窗口 | M4d |
 
 > `pending_recover_track_entries` 与 `autosave_prompt_pending` 都是"对话框已弹/待填"状态，
 > 但前者属于 UI 任务、后者属于自动保存恢复，不要合并。
@@ -226,7 +228,26 @@ git diff --check
 
 ---
 
-## 9. 变更记录
+## 9. M4d 执行记录（2026-12-12）
+
+- 新增 `src/runner/inner/startup_state.rs`：`StartupState` + `StartupPrompts` + 3 个单测。
+- 新增 `src/runner/inner/ui_task_state.rs`：`UiTaskState` + 3 个单测。
+- 3 个启动字段 → `StartupState`；3 个 UI 任务字段 → `UiTaskState`；合计 6 → 2。
+- 字段数：`debt_metrics` 口径 **23 → 19**；人工口径 **23 → 19**。方法数仍 **272**。
+- 行为等价性：
+  - `take_due` 与旧「截止时刻判断 + 逐项清标志」逐分支一致，未到点不消费；
+  - 退出清理的 `pending_autosave_prompt || startup_prompt_at.is_some()` 收为
+    `StartupState::is_scheduled()`；两个标志只由 `schedule` 置位、只由 `take_due` 清空，
+    因此「有待处理自动保存提示 ⇒ 有排程」恒成立；
+  - 抽屉回填改为「无待回填时才从 UI 取走」，与旧赋值语义一致。
+- 验证：
+  - `cargo fmt --all -- --check`：通过；
+  - `cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_lines`：**0 warning**；
+  - `cargo nextest run -p lumino-rs --no-fail-fast`：**340 passed / 4 skipped**。
+
+---
+
+## 10. 变更记录
 
 | 日期 | 内容 |
 |---|---|
@@ -234,3 +255,4 @@ git diff --check
 | 2026-12-12 | M4a ✅ 完成：`CloseFlowState` 抽取 + 5 单测；字段 35 → 34（人工口径） |
 | 2026-12-12 | M4b ✅ 完成：`CloudState` 收拢 + 6 单测；字段 34 → 31（人工口径） |
 | 2026-12-12 | M4c ✅ 完成：`AutosaveState` 收拢 + 5 单测；字段 31 → 23（人工口径） |
+| 2026-12-12 | M4d ✅ 完成：`StartupState` + `UiTaskState` 收拢 + 6 单测；字段 23 → 19（人工口径） |

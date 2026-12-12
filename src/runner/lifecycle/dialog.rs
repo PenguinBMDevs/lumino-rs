@@ -56,15 +56,17 @@ impl RunnerInner {
     /// `RootState.shape_drawer_return`，这里每帧取走并转发。
     /// 抽屉未打开时先打开并暂存，窗口就绪后的下一帧再推（不重复开窗）。
     pub(crate) fn sync_shape_drawer_return(&mut self) {
-        if self.pending_drawer_return.is_none() {
-            self.pending_drawer_return = self
+        if !self.ui_tasks.is_drawer_return_pending()
+            && let Some(payload) = self
                 .window_state
                 .window
                 .ui_mut()
                 .root_mut()
-                .take_shape_drawer_return();
+                .take_shape_drawer_return()
+        {
+            self.ui_tasks.set_drawer_return(payload);
         }
-        let Some(payload) = self.pending_drawer_return.take() else {
+        let Some(payload) = self.ui_tasks.take_drawer_return() else {
             return;
         };
 
@@ -88,7 +90,7 @@ impl RunnerInner {
             let dir = crate::storage::config_dir().join("shapes");
             self.window_state.dialog_manager.open_shape_drawer(dir);
         }
-        self.pending_drawer_return = Some(payload);
+        self.ui_tasks.set_drawer_return(payload);
     }
 
     /// 处理对话框窗口事件
@@ -115,7 +117,7 @@ impl RunnerInner {
                 lumino_ui::host::update_root_if_changed(ui, |root| root.set_mixer_open(false));
                 // 允许用户关掉后立刻再点开：不复位会让 `sync_mixer_dialog` 误以为
                 // 本轮请求已发出而拒绝重建窗口。
-                self.mixer_open_requested = false;
+                self.ui_tasks.clear_mixer_open_requested();
             }
         }
 
@@ -374,7 +376,7 @@ impl RunnerInner {
                 "找回删除音轨：永久删除后重新扫描，剩余缓存 {} 个",
                 entries.len()
             );
-            self.pending_recover_track_entries = Some(entries);
+            self.ui_tasks.set_recover_track_entries(entries);
         }
     }
 }

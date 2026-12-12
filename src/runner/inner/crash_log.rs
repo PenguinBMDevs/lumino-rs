@@ -12,27 +12,20 @@ impl RunnerInner {
     /// 把启动提示排到首帧之后：原生模态框不能在 `resumed` 里同步弹出，
     /// 否则主窗口还没绘制就被阻塞，用户看到白屏且无法交互。
     pub(crate) fn schedule_startup_prompts(&mut self) {
-        self.pending_crash_notice = true;
-        self.pending_autosave_prompt = true;
-        self.startup_prompt_at = Some(Instant::now() + Duration::from_millis(350));
+        self.startup
+            .schedule(Instant::now() + Duration::from_millis(350));
     }
 
     /// 首帧之后执行排队的启动提示（每项内部会自行判断文件是否存在）。
     pub(crate) fn run_startup_prompts(&mut self) {
-        let Some(deadline) = self.startup_prompt_at else {
+        let Some(prompts) = self.startup.take_due(Instant::now()) else {
             return;
         };
-        if Instant::now() < deadline {
-            return;
-        }
-        self.startup_prompt_at = None;
 
-        if self.pending_crash_notice {
-            self.pending_crash_notice = false;
+        if prompts.crash_notice {
             self.notify_pending_crash_logs();
         }
-        if self.pending_autosave_prompt {
-            self.pending_autosave_prompt = false;
+        if prompts.autosave_prompt {
             self.prompt_autosave_recovery();
         }
     }

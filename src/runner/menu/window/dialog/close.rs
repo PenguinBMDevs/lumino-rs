@@ -58,7 +58,7 @@ impl RunnerInner {
     pub(super) fn on_close_recover_track(&mut self) {
         self.close_dialog_traced(DialogType::RecoverTrack, "找回删除音轨");
         // 清空 pending（防止对话框已关闭后 pending 残留）
-        self.pending_recover_track_entries = None;
+        self.ui_tasks.clear_recover_track_entries();
     }
 
     pub(super) fn on_abort_audio_export(&mut self) {

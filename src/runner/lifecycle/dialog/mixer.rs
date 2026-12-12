@@ -21,7 +21,7 @@ impl RunnerInner {
             .is_open_or_pending(DialogType::Mixer);
 
         if !desired {
-            self.mixer_open_requested = false;
+            self.ui_tasks.clear_mixer_open_requested();
             if pending {
                 // 用户在窗口初始化完成前再次点路由栏：排队/分帧中的窗口也必须撤掉，
                 // 否则会在下一帧「凭空」弹出来。
@@ -35,11 +35,11 @@ impl RunnerInner {
         if !pending {
             // 已发过请求但窗口不存在（初始化失败 / 被外部销毁）：不要逐帧重建，
             // 等用户关掉再打开（`desired` 回落时复位）才重试。
-            if self.mixer_open_requested {
+            if self.ui_tasks.is_mixer_open_requested() {
                 return;
             }
             tracing::info!("打开混音台独立窗口");
-            self.mixer_open_requested = true;
+            self.ui_tasks.mark_mixer_open_requested();
             self.window_state
                 .dialog_manager
                 .open_dialog(DialogType::Mixer);

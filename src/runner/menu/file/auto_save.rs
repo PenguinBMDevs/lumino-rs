@@ -114,10 +114,7 @@ impl RunnerInner {
     /// 避免在写盘中途删除后又被原子替换重新创建。
     pub(crate) fn cleanup_autosave_on_exit(&self) {
         // 恢复加载/启动提示尚未处理时关闭：保留文件，避免把唯一副本删掉。
-        if self.autosave.has_unresolved_recovery()
-            || self.pending_autosave_prompt
-            || self.startup_prompt_at.is_some()
-        {
+        if self.autosave.has_unresolved_recovery() || self.startup.is_scheduled() {
             tracing::info!("正常退出：自动保存恢复尚未完成，保留文件");
             return;
         }

@@ -206,7 +206,7 @@ impl RunnerInner {
     /// - 若对话框尚未就绪 → 保留 pending，下一帧重试
     /// - 若没有 pending → 立即返回
     pub(crate) fn try_fill_recover_track_entries(&mut self) {
-        let entries = match self.pending_recover_track_entries.take() {
+        let entries = match self.ui_tasks.take_recover_track_entries() {
             Some(e) => e,
             None => return,
         };
@@ -234,7 +234,7 @@ impl RunnerInner {
             }
             None => {
                 // 对话框尚未就绪，保留 pending 下一帧重试
-                self.pending_recover_track_entries = Some(entries);
+                self.ui_tasks.set_recover_track_entries(entries);
             }
         }
     }

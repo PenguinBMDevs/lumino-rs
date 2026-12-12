@@ -164,7 +164,7 @@ impl RunnerInner {
         // 对话框 UI 就绪后在 about_to_wait 中通过 try_fill_recover_track_entries 注入
         let entries = self.scan_recover_track_entries();
         tracing::info!("找回删除音轨：扫描到 {} 个已删除音轨缓存", entries.len());
-        self.pending_recover_track_entries = Some(entries);
+        self.ui_tasks.set_recover_track_entries(entries);
         self.window_state.dialog_manager.open_recover_track();
     }
 }

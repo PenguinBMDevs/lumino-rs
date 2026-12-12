@@ -48,7 +48,7 @@ impl RunnerInner {
             // 周期自动保存：到点必须唤醒一次（Wait 模式下定时器本身不产生事件）。
             // 未启用时下一次触发时刻为 None，不产生任何额外唤醒。
             self.autosave.next_deadline(),
-            self.startup_prompt_at,
+            self.startup.deadline(),
             // MIDI 设备枚举在飞：50ms 轮询一次结果（替代迁移前 Host 的定时重绘）。
             self.midi_state.device_scan.next_wake(now),
             // 素材扫描 / 导入在飞：同样 50ms 轮询（H-D1c）。

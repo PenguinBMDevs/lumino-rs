@@ -33,7 +33,9 @@ mod pending_close;
 mod persist;
 mod reconnect;
 mod session;
+mod startup_state;
 mod test;
+mod ui_task_state;
 mod window;
 
 pub(crate) use autosave_state::AutosaveState;
@@ -42,7 +44,9 @@ pub(crate) use cloud_state::CloudState;
 pub(crate) use collab::CollaborationStatus;
 pub(crate) use pending_close::PendingCloseAction;
 pub(crate) use session::SessionTracker;
+pub(crate) use startup_state::StartupState;
 pub(crate) use test::TestModeState;
+pub(crate) use ui_task_state::UiTaskState;
 
 // ── 错误类型 ────────────────────────────────────────────────────────────
 
@@ -211,14 +215,6 @@ pub(crate) struct RunnerInner {
     /// `cloud` 业务锁只由后台线程持有（DEBT-06 #123），UI 只读 `status` 快照，
     /// 永不等待跨网络 IO 的业务锁。
     pub(crate) cloud: CloudState,
-    /// 找回删除音轨对话框的待填充条目列表
-    ///
-    /// 用户请求打开对话框时，Runner 先扫描缓存目录得到条目列表存于此字段，
-    /// 在 `about_to_wait` 中检测对话框 UI 就绪后填充并清空。对话框分帧
-    /// 初始化（窗口 → GFX → UI）导致打开请求与 UI 就绪之间有数帧延迟，
-    /// 此字段作为缓冲。
-    pub(crate) pending_recover_track_entries:
-        Option<Vec<lumino_ui::event::window::track::RecoverTrackEntryPayload>>,
     /// 本地保存进行中标志（异步保存任务开始时置 true，结束置 false）。
     /// 保存期间禁止关闭软件，关闭请求转为 `pending_close` 延迟处理。
     pub(crate) saving: std::sync::Arc<AtomicBool>,
@@ -250,22 +246,10 @@ pub(crate) struct RunnerInner {
     /// 聚合写入排程、在飞 / 待清理 / 失败标志、恢复候选与退出保留决策；
     /// 后台只持有 `Arc<AtomicBool>`，主线程通过状态对象的方法迁移瞬态。
     pub(crate) autosave: AutosaveState,
-    /// 启动提示延迟到首帧之后，避免原生模态框在窗口绘制前阻塞事件循环。
-    pub(crate) startup_prompt_at: Option<std::time::Instant>,
-    /// 启动时待处理的崩溃日志提示。
-    pub(crate) pending_crash_notice: bool,
-    /// 启动时待处理的自动保存恢复提示。
-    pub(crate) pending_autosave_prompt: bool,
-    /// 「退回抽屉」待回填的数据（DEBT-14）
-    ///
-    /// 主窗口只把 payload 放进自己的 RootState；Runner 每帧取走，抽屉窗口
-    /// 未打开时先暂存在这里并触发打开，窗口就绪后推给它。
-    pub(crate) pending_drawer_return: Option<lumino_core::shape::DrawerInsert>,
-    /// 混音台窗口本轮「打开请求」是否已发出。
-    ///
-    /// 防止窗口创建 / 初始化失败时 `sync_mixer_dialog` 每帧重发请求形成建窗循环；
-    /// 用户把开关关掉再打开（`desired == false`）后复位，可重试。
-    pub(crate) mixer_open_requested: bool,
+    /// 启动提示延迟状态：崩溃日志与自动保存恢复都排到首帧之后。
+    pub(crate) startup: StartupState,
+    /// 主线程 UI 任务状态：找回音轨条目、抽屉回填、混音台开窗请求。
+    pub(crate) ui_tasks: UiTaskState,
 }
 
 // ── impl Runner ─────────────────────────────────────────────────────────
@@ -493,7 +477,6 @@ impl Runner {
             collab_state,
             test_state,
             session_tracker: SessionTracker::new(),
-            pending_recover_track_entries: None,
             // 云存储管理器：配置与 config.json 同目录（cloud.json）
             // 配置解析失败已在 CloudConfigStore 内回退默认，此处失败仅剩
             // tokio Runtime 创建失败（内存不足等不可恢复错误）——传播为 InitError，
@@ -514,11 +497,8 @@ impl Runner {
             midi_output_retry: MidiOutputRetry::default(),
             gpu_stats_last_poll: std::time::Instant::now(),
             autosave: AutosaveState::default(),
-            startup_prompt_at: None,
-            pending_crash_notice: false,
-            pending_autosave_prompt: false,
-            pending_drawer_return: None,
-            mixer_open_requested: false,
+            startup: StartupState::default(),
+            ui_tasks: UiTaskState::default(),
         })
     }
 }
