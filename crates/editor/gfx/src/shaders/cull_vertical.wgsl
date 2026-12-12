@@ -1,8 +1,9 @@
 // 纵向卷帘音符裁剪 compute 着色器 — 变体入口。
 //
-// 本文件只保留 `main`：公共声明位于 `common/note_cull_common.wgsl`，编译期由
-// `crate::shader::CULL_SHADER_VERTICAL_WGSL` 通过 `concat!` 拼在本文件之前；
-// 单独解析本文件会因缺少声明而失败。
+// 本文件只保留 `main`：数据布局与深度/取色契约在 `common/note_contract.wgsl`，
+// 轨道闸门在 `common/view_state_gate.wgsl`，裁剪专属声明在
+// `common/note_cull_common.wgsl`；编译期由 `crate::shader::CULL_SHADER_VERTICAL_WGSL`
+// 通过 `concat!` 依次拼在本文件之前；单独解析本文件会因缺少声明而失败。
 // 复用横向的 NoteInstance 布局与 workgroup 批量原子，仅裁剪几何转置：
 //   横向：screen_x = tick*zoom_x + kb, screen_y = (max_key - key)*zoom_y + ruler
 //   纵向：screen_x = key*zoom_y, screen_y = grid_bottom - (tick+len)*zoom + scroll

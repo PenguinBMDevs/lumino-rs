@@ -21,8 +21,10 @@ GPU buffer 持有**所有轨全部音符**：`NoteInstance.border_width` 低 16 
 `ViewState.onion_visible`（2026-11-04）是工具栏的洋葱皮全局开关：关闭时**只画主音轨**，
 GPU 常驻实例数据不卸载、段表不失效，重新打开只需把该 uniform 字写回 1 ⇒ 零重传、
 即时生效（用户硬约束：GPU 模式下关闭洋葱皮不卸载数据，只是不显示）。三条顶点入口
-（`vs_main` / `vs_direct` / `vs_point`）共用同一谓词 `is_main || (onion_enabled(track_enc) && !is_muted)`
-——改一处必须三处同步，否则各路径画面不一致。
+（`vs_main` / `vs_direct` / `vs_point`）共用
+`common/onion_note_common.wgsl::resolve_track_note` 的同一谓词
+`is_main || (onion_enabled(track_enc) && !is_muted)`——判据只有一处实源，
+改它即三处同步，不会再出现各路径画面不一致。
 
 `ViewState.onion_first` / `onion_last`（2026-11-05）是**显示范围**：track_enc 闭区间，
 `first > last` 表示空区间。工具栏下拉的四种模式（全部 / 上一个 / 下一个 / 指定）由 UI
@@ -166,6 +168,24 @@ compute cull `1.60 ms` + draw `13.44 ms`。
    长度 ≤ 0 一律退化为视口外零面积点（净效果：不产生任何片元）。
 
 **硬约束**：不得在此引入 LOD 剔除（「1px 以下音符仍绘制」，见 `cull.wgsl` 注释）。
+
+## 共享拼装（2026-12，DEBT-22）
+
+横向 / 纵向变体不再各自复制声明与入口，改为编译期 `concat!` 拼装，拼装后的完整
+源码才是 naga 校验与 wgpu 创建模块的输入（见 `crate::shader`）：
+
+| 共享文件 | 内容 | 拼进哪些变体 |
+|---|---|---|
+| `common/note_contract.wgsl` | `NoteInstance` / `CameraUniform` / `ViewState` / `ChunkInfo` 布局、深度常量与 `region_depth`、取色、角点与 NDC | cull / note / onion_note 全部变体 |
+| `common/view_state_gate.wgsl` | `is_muted_track` / `onion_enabled`（按名引用各家族的 `view_state` 绑定） | cull / onion_note（预览不走轨道语义） |
+| `common/note_cull_common.wgsl` | 裁剪专属：`CullUniform`、indirect、workgroup 暂存、`track_visible` | `cull` / `cull_vertical` |
+| `common/note_common.wgsl` | 音符两方向的共享入口：`vs_main` / `vs_direct` / `fs_main` | `note` / `note_vertical` |
+| `common/onion_note_common.wgsl` | 洋葱皮两方向的声明与 `resolve_track_note` | `onion_note` / `onion_note_vertical` |
+| `common/infinite_grid_common.wgsl` | 网格相机布局、全屏三角、拍号查询、LOD 淡出 | `infinite_grid` / `infinite_grid_vertical` |
+
+变体文件只保留方向相关部分：`note*` 是投影函数 `note_quad`，`onion_note*` 是投影 +
+入口 + 片元（横向像素域描边、纵向 UV 边距），`infinite_grid*` 是 `fs_main`
+（纵向另有 `is_c_key` 八度线）。
 
 ## 相关文件
 

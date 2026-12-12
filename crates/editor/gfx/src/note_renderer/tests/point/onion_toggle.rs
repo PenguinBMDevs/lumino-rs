@@ -229,8 +229,9 @@ fn test_cull_shaders_carry_track_gate() {
         );
     }
 
-    // 判据必须与 VS 同口径，否则「可见索引里留下的」与「真正画出的」会错位
-    let vs = include_str!("../../../shaders/onion_note.wgsl");
+    // 判据必须与 VS 同口径，否则「可见索引里留下的」与「真正画出的」会错位。
+    // 共享裁决已抽到 common 前导，必须校验拼装后的完整源码。
+    let vs = crate::shader::ONION_NOTE_SHADER_WGSL;
     assert!(
         vs.contains("view_state.onion_visible != 0u"),
         "onion_note.wgsl 缺少洋葱皮开关判据"

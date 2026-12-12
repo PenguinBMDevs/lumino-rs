@@ -92,14 +92,14 @@ pub struct NoteRenderer {
 impl NoteRenderer {
     /// 初始缓冲区容量
     const INITIAL_CAPACITY: usize = crate::constants::rendering::INITIAL_INSTANCE_CAPACITY;
-    /// 顶点着色器代码 (WGSL)
-    const VERTEX_SHADER: &'static str = include_str!("shaders/note.wgsl");
-    /// 纵向卷帘顶点着色器代码（转置版，复用 MIDI GPU 数据改变绘制方式）
-    const VERTEX_SHADER_VERTICAL: &'static str = include_str!("shaders/note_vertical.wgsl");
-    /// 洋葱皮顶点着色器代码 (WGSL)
-    const ONION_SHADER: &'static str = include_str!("shaders/onion_note.wgsl");
-    /// 洋葱皮纵向顶点着色器代码（转置版，主轨蓝/静音裁剪完移植）
-    const ONION_SHADER_VERTICAL: &'static str = include_str!("shaders/onion_note_vertical.wgsl");
+    /// 顶点着色器代码 (WGSL)：契约 + 共享入口 + 横向几何（见 `crate::shader::NOTE_SHADER_WGSL`）。
+    const VERTEX_SHADER: &'static str = crate::shader::NOTE_SHADER_WGSL;
+    /// 纵向卷帘顶点着色器代码（转置几何，复用 MIDI GPU 数据改变绘制方式）。
+    const VERTEX_SHADER_VERTICAL: &'static str = crate::shader::NOTE_SHADER_VERTICAL_WGSL;
+    /// 洋葱皮顶点着色器代码 (WGSL)：契约 + 共享裁决 + 横向入口。
+    const ONION_SHADER: &'static str = crate::shader::ONION_NOTE_SHADER_WGSL;
+    /// 洋葱皮纵向顶点着色器代码（转置几何，主轨蓝/静音裁剪完移植）。
+    const ONION_SHADER_VERTICAL: &'static str = crate::shader::ONION_NOTE_SHADER_VERTICAL_WGSL;
     /// 计算着色器代码 (WGSL)：共享前导 + 横向变体入口，见 `crate::shader::CULL_SHADER_WGSL`。
     const CULL_SHADER: &'static str = crate::shader::CULL_SHADER_WGSL;
     /// 纵向卷帘裁剪着色器代码（转置版）：共享前导 + 纵向变体入口。

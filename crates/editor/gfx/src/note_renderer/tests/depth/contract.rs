@@ -162,21 +162,18 @@ fn test_region_values_are_positive_normal_floats() {
 /// 4 个音符 shader 必须共享同一份深度契约（区域常量、区域函数、chunk 折叠逐字一致），
 /// 旧「ulp 预算 + 局部索引」实现片段必须全部清除，
 /// 并保留与 depth attachment 无关的静音轨退化几何裁剪。
+///
+/// 声明与共享入口已按方向抽到 `shaders/common/`，变体文件单独解析不完整，
+/// 故这里断言**编译期拼装后的完整源码**（与实际创建 wgpu 模块的内容一致）。
 #[test]
 fn test_shader_sources_share_depth_contract() {
     const SOURCES: [(&str, &str); 4] = [
-        ("note", include_str!("../../../shaders/note.wgsl")),
-        (
-            "note_vertical",
-            include_str!("../../../shaders/note_vertical.wgsl"),
-        ),
-        (
-            "onion_note",
-            include_str!("../../../shaders/onion_note.wgsl"),
-        ),
+        ("note", crate::shader::NOTE_SHADER_WGSL),
+        ("note_vertical", crate::shader::NOTE_SHADER_VERTICAL_WGSL),
+        ("onion_note", crate::shader::ONION_NOTE_SHADER_WGSL),
         (
             "onion_note_vertical",
-            include_str!("../../../shaders/onion_note_vertical.wgsl"),
+            crate::shader::ONION_NOTE_SHADER_VERTICAL_WGSL,
         ),
     ];
     const CONTRACT: [&str; 5] = [
@@ -184,7 +181,7 @@ fn test_shader_sources_share_depth_contract() {
         "const ONION_DEPTH_REGION_BITS: u32 = 0x1F800000u;",
         "const DEPTH_REGION_SLOTS: u32 = 0x1F000000u;",
         "fn region_depth(region_bits: u32, global_index: u32) -> f32 {",
-        "let global_index = chunk_info.chunk_start + visible_index;",
+        "chunk_info.chunk_start +",
     ];
     for (label, source) in SOURCES {
         for needle in CONTRACT {

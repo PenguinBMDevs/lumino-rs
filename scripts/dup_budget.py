@@ -7,9 +7,10 @@
 去行尾逗号，不改变语义。
 
 预算只允许下调（ratchet）：当前值是基线，任何新增重复都会让 CI 变红。
-- Rust：0.8% 基线 → 预算 1.0%
-- WGSL：17.6% 基线 → 预算 18.0%（note / onion_note / infinite_grid 三对
-  变体尚未合并；合并后应下调到 10% 以内）
+- Rust：0.37% 基线 → 预算 0.6%
+- WGSL：7.98% 基线 → 预算 9.0%（note / onion_note / infinite_grid 三对横竖
+  变体已按「共享声明 + 变体入口」合并；剩余是 cull 主入口、arrangement_cull、
+  miditrail 与 DSP 归约契约，不是本次目标）
 
 用法：
     python scripts/dup_budget.py            # 检查，超预算退出码 1
@@ -32,12 +33,12 @@ RUST_ROOTS = ("crates", "src", "tests", "examples")
 WGSL_ROOTS = ("crates", "src")
 
 # 预算（百分比）。只允许下调；上调必须在 PR 里写明理由。
-# 基线（2026-12）：Rust 0.37% / WGSL 22.12%。
-# WGSL 的剩余重复主要是 note / onion_note / infinite_grid 三对横竖变体，
-# 合并后应把预算下调到 10% 以内。
+# 基线（2026-12）：Rust 0.37% / WGSL 7.98%。
+# WGSL 剩余重复是 cull 主入口、arrangement_cull、miditrail 与 DSP 契约
+# （`mix.wgsl` / `mix_reduce.wgsl` 的归约顺序，禁止统一），不是音符横竖变体。
 BUDGETS = {
     "rust": 0.6,
-    "wgsl": 23.0,
+    "wgsl": 9.0,
 }
 
 # (窗口行数, 最小块行数, 同文件内视为重复的最小间隔)

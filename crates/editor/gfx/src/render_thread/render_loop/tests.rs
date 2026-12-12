@@ -41,26 +41,22 @@ fn test_cull_shader_valid() {
 
 #[test]
 fn test_infinite_grid_shader_valid() {
+    // 变体片元单独解析会因缺少共享声明失败，必须校验编译期拼装后的完整源码。
+    validate_wgsl(crate::shader::GRID_SHADER_WGSL, "infinite_grid");
     validate_wgsl(
-        include_str!("../../shaders/infinite_grid.wgsl"),
-        "infinite_grid",
-    );
-    validate_wgsl(
-        include_str!("../../shaders/infinite_grid_vertical.wgsl"),
+        crate::shader::GRID_SHADER_VERTICAL_WGSL,
         "infinite_grid_vertical",
     );
 }
 
 #[test]
 fn test_note_shader_valid() {
-    validate_wgsl(include_str!("../../shaders/note.wgsl"), "note");
+    // 变体只保留几何，声明与入口在各拼装常量里，必须校验完整源码。
+    validate_wgsl(crate::shader::NOTE_SHADER_WGSL, "note");
+    validate_wgsl(crate::shader::NOTE_SHADER_VERTICAL_WGSL, "note_vertical");
+    validate_wgsl(crate::shader::ONION_NOTE_SHADER_WGSL, "onion_note");
     validate_wgsl(
-        include_str!("../../shaders/note_vertical.wgsl"),
-        "note_vertical",
-    );
-    validate_wgsl(include_str!("../../shaders/onion_note.wgsl"), "onion_note");
-    validate_wgsl(
-        include_str!("../../shaders/onion_note_vertical.wgsl"),
+        crate::shader::ONION_NOTE_SHADER_VERTICAL_WGSL,
         "onion_note_vertical",
     );
 }
@@ -113,11 +109,8 @@ fn test_video_export_renderers_use_no_depth_shaders() {
         ),
         ("cc_bar", include_str!("../../shaders/cc_bar.wgsl")),
         ("cull", crate::shader::CULL_SHADER_WGSL),
-        (
-            "infinite_grid",
-            include_str!("../../shaders/infinite_grid.wgsl"),
-        ),
-        ("note", include_str!("../../shaders/note.wgsl")),
+        ("infinite_grid", crate::shader::GRID_SHADER_WGSL),
+        ("note", crate::shader::NOTE_SHADER_WGSL),
         ("ruler", include_str!("../../shaders/ruler.wgsl")),
     ];
 

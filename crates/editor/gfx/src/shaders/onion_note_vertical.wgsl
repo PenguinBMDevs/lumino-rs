@@ -1,97 +1,18 @@
-// 纵向卷帘洋葱皮着色器 — onion_note.wgsl 转置版
+// 纵向卷帘洋葱皮着色器 — 横向 `onion_note.wgsl` 的转置版。
 //
-// 复用 onion_note 的主音轨特别显示逻辑（ViewState.current_track 判定主轨蓝，静音轨裁剪，稳定深度），
+// 共享声明与轨道裁决在 `common/onion_note_common.wgsl`，数据布局与深度契约在
+// `common/note_contract.wgsl`；本文件只保留纵向投影、入口与片元。编译期由
+// `crate::shader::ONION_NOTE_SHADER_VERTICAL_WGSL` 拼成完整模块。
+//
+// 复用同一 ViewState 语义（`resolve_track_note`：主轨蓝 / 静音裁剪 / 稳定深度），
 // 仅坐标转置：
-//   横向：x = tick*zoom_x - scroll_x + keyboard_width + offset.x, y = (max_key - key)*zoom_y - scroll_y + ruler + offset.y, size=(len*zoom_x, zoom_y)
-//   纵向：x = key*zoom_y - scroll_y + offset.x,                 y = grid_bottom - (tick+len)*zoom_x + scroll_x,                 size=(zoom_y, len*zoom_x)
-// 键盘在底部，故 X 不叠加 keyboard_width；Y 头部对齐键盘顶部（grid_bottom），向远离键盘方向递增，样式完移植。
-
-const MAIN_TRACK_COLOR: vec3<f32> = vec3<f32>(0.2, 0.55, 1.0);
-const BORDER_DARKEN_FACTOR: f32 = 0.4;
-
-// ── 深度语义：区域化位空间映射（与 onion_note.wgsl 逐字一致，2026-09 加固）──
+//   纵向：x = key*zoom.y - scroll.y + offset.x,
+//         y = grid_bottom - (tick+len)*zoom.x + scroll.x,
+//         size = (zoom.y, len*zoom.x)
+// 键盘在底部，故 X 不叠加 keyboard_width；Y 头部对齐键盘顶部（grid_bottom）。
 //
-// 根因（两半叠加）：
-//   1) cull_vertical.wgsl 每个 workgroup 由线程 0 抢占式 atomicAdd 输出槽位，
-//      可见实例的输出顺序由 GPU 调度决定、帧间不稳定；
-//   2) 管线为 LessEqual + depth_write_enabled=true（constants.rs），同深度
-//      「后画者胜」，赢家随可见缓冲顺序逐帧随机 → 重叠区描边闪烁。
-// 本文件用**与绘制顺序无关**的稳定深度消除平局：
-//   1) 分层：预览（note_vertical.wgsl 的 0.0，最前） < 主音轨区
-//      MAIN_DEPTH_REGION_BITS < 洋葱皮区 ONION_DEPTH_REGION_BITS。
-//   2) 区内全序：深度取「区域起点 + 全局源索引」的 f32 正位空间线性映射
-//      （bitcast 后位模式单调 ⇒ 索引严格等价于深度序）。全局索引 =
-//      chunk_start + 本地可见索引，跨 chunk 不重置；索引跨帧稳定（段内原位），
-//      洋葱皮区序 = 段表/轨道顺序，与绘制顺序无关。
-//   3) 容量与饱和：每区 DEPTH_REGION_SLOTS 槽（5.2 亿实例），覆盖项目
-//      2.9 亿音符目标；超过槽数的极端索引饱和到区顶（确定性，但饱和段内
-//      仍可能平局——超出项目目标规模）。
-//   4) 值域：区域起点取最小正规格数 2^-126，洋葱区顶 0.25 < 远平面 1.0，
-//      全程正规格数、无 denormal、不越远平面。
-
-/// 主音轨区起点位模式（2^-126，最小正规格数）
-const MAIN_DEPTH_REGION_BITS: u32 = 0x00800000u;
-/// 洋葱皮区起点位模式 = 主区起点 + 区容量
-const ONION_DEPTH_REGION_BITS: u32 = 0x1F800000u;
-/// 每区槽位数（5.2 亿）：覆盖项目 2.9 亿音符目标
-const DEPTH_REGION_SLOTS: u32 = 0x1F000000u;
-
-/// 区域内深度：区域起点 + 全局源索引（超出槽数饱和到区顶）。
-///
-/// 正浮点位模式随数值单调递增，故同一区内索引严格等价于深度序，
-/// 且值恒为正规格数、恒 < 远平面 1.0。
-fn region_depth(region_bits: u32, global_index: u32) -> f32 {
-    return bitcast<f32>(region_bits + min(global_index, DEPTH_REGION_SLOTS - 1u));
-}
-
-struct CameraUniform {
-    scroll: vec2<f32>,
-    zoom: vec2<f32>,
-    viewport_size: vec2<f32>,
-    canvas_offset: vec2<f32>,
-    canvas_size: vec2<f32>,
-    keyboard_width: f32,
-    ruler_height: f32,
-    max_key_index: f32,
-    _padding: vec2<f32>,
-}
-
-/// 视图状态：当前音轨（track_idx+1）+ 洋葱皮开关 + 洋葱皮显示范围 + 静音位图
-struct ViewState {
-    current_track: u32,
-    /// 洋葱皮（非主音轨实例）是否可见：0 = 隐藏（工具栏开关默认关闭）
-    onion_visible: u32,
-    /// 洋葱皮显示范围的 track_enc 下界（含）；`first > last` = 空区间
-    onion_first: u32,
-    /// 洋葱皮显示范围的 track_enc 上界（含）
-    onion_last: u32,
-    muted_bits: array<vec4<u32>, 512>,
-}
-
-@group(0) @binding(0)
-var<uniform> camera: CameraUniform;
-
-@group(0) @binding(1)
-var<uniform> view_state: ViewState;
-
-struct NoteInstance {
-    start_length: vec2<f32>,
-    key_color: u32,
-    border_width: u32,
-}
-@group(0) @binding(2)
-var<storage, read> all_instances: array<NoteInstance>;
-
-// 本 chunk 的全局基准（跨 chunk 索引连续）：`chunk_start` = 本 chunk 首实例的
-// 全局索引（与 cull 阶段共用同一 uniform 槽位数据，零额外分配）。
-struct ChunkInfo {
-    instance_count: u32,
-    chunk_start: u32,
-    chunk_count: u32,
-    _padding: u32,
-}
-@group(0) @binding(3)
-var<uniform> chunk_info: ChunkInfo;
+// 注意：本变体的描边仍是 **UV 边距判定**，横向已改为屏幕像素域（等号归填充）。
+// CPU 洋葱皮后端下纵向入口被禁用，故未与横向一起改；这是一处记录在案的不一致。
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -101,52 +22,8 @@ struct VertexOutput {
     @location(3) @interpolate(flat) border_width: u32,
 };
 
-fn unpack_key_color(packed: u32) -> vec4<f32> {
-    let rgb = packed >> 8u;
-    let r = f32((rgb >> 16u) & 0xFFu) / 255.0;
-    let g = f32((rgb >> 8u) & 0xFFu) / 255.0;
-    let b = f32(rgb & 0xFFu) / 255.0;
-    return vec4<f32>(r, g, b, 1.0);
-}
-
-fn is_muted_track(track_enc: u32) -> bool {
-    if (track_enc == 0u) {
-        return false;
-    }
-    let track_idx = track_enc - 1u;
-    let word = track_idx / 32u;
-    let bit = track_idx % 32u;
-    if (word >= 2048u) {
-        return false;
-    }
-    let v = view_state.muted_bits[word / 4u];
-    return ((v[word % 4u] >> bit) & 1u) != 0u;
-}
-
-/// 洋葱皮（非主音轨实例）是否可见（工具栏全局开关，与横向版同语义）：
-/// 关闭时只画主音轨，其余轨实例退化零面积几何，数据仍常驻显存。
-fn onion_enabled(track_enc: u32) -> bool {
-    return view_state.onion_visible != 0u
-        && track_enc >= view_state.onion_first
-        && track_enc <= view_state.onion_last;
-}
-
-@vertex
-fn vs_main(
-    @builtin(vertex_index) vertex_index: u32,
-    @location(0) visible_index: u32,
-) -> VertexOutput {
-    let instance = all_instances[visible_index];
-
-    var local_offset: vec2<f32>;
-    switch vertex_index {
-        case 0u: { local_offset = vec2<f32>(0.0, 0.0); }
-        case 1u: { local_offset = vec2<f32>(0.0, 1.0); }
-        case 2u: { local_offset = vec2<f32>(1.0, 0.0); }
-        case 3u: { local_offset = vec2<f32>(1.0, 1.0); }
-        default: { local_offset = vec2<f32>(0.0, 0.0); }
-    }
-
+/// 纵向投影（头部对齐键盘顶部）。与 `note_vertical.wgsl` 的 `note_quad` 同口径。
+fn onion_quad(instance: NoteInstance) -> OnionQuad {
     let tick = instance.start_length.x;
     let length = instance.start_length.y;
     let key = f32(instance.key_color & 0xFFu);
@@ -156,42 +33,33 @@ fn vs_main(
     let screen_y = grid_bottom - (tick + length) * camera.zoom.x + camera.scroll.x;
     let screen_size = vec2<f32>(camera.zoom.y, length * camera.zoom.x);
 
-    let screen_pos = vec2<f32>(screen_x, screen_y) + local_offset * screen_size;
+    return OnionQuad(vec2<f32>(screen_x, screen_y), screen_size);
+}
 
-    let ndc_x = (screen_pos.x / camera.viewport_size.x) * 2.0 - 1.0;
-    let ndc_y = 1.0 - (screen_pos.y / camera.viewport_size.y) * 2.0;
+@vertex
+fn vs_main(
+    @builtin(vertex_index) vertex_index: u32,
+    @location(0) visible_index: u32,
+) -> VertexOutput {
+    let instance = all_instances[visible_index];
+    let local_offset = corner_offset(vertex_index);
+    let quad = onion_quad(instance);
+    let note = resolve_track_note(instance, visible_index);
 
-    let track_enc = instance.border_width >> 16u;
-    let is_main = track_enc == view_state.current_track;
-    // 洋葱皮开关关闭 / 该轨静音 → 非主音轨不绘制（与横向版同口径）
-    let is_muted = is_muted_track(track_enc);
-    let show = is_main || (onion_enabled(track_enc) && !is_muted);
-
-    // 稳定深度（与绘制顺序无关，语义见文件头）：
-    //   主音轨 → 主音轨区（最前，覆盖全部洋葱皮）；
-    //   洋葱皮 → 洋葱皮区（全局索引序 = 段表/轨道顺序，稳定）。
-    //   全局索引 = chunk_start + 本地可见索引 → 跨 chunk 不重置、跨帧稳定。
-    let region_bits = select(ONION_DEPTH_REGION_BITS, MAIN_DEPTH_REGION_BITS, is_main);
-    let global_index = chunk_info.chunk_start + visible_index;
-    let depth = region_depth(region_bits, global_index);
-
-    var color = unpack_key_color(instance.key_color);
-    if (is_main) {
-        color = vec4<f32>(MAIN_TRACK_COLOR, 1.0);
-    }
+    let screen_pos = quad.screen_min + local_offset * quad.screen_size;
 
     var output: VertexOutput;
-    if (show) {
-        output.position = vec4<f32>(ndc_x, ndc_y, depth, 1.0);
+    if (note.show) {
+        output.position = vec4<f32>(screen_to_ndc(screen_pos), note.depth, 1.0);
     } else {
-        // 洋葱皮关闭 / 静音轨 / 视口外：4 个顶点重合到视口外的同一点 → 零面积 →
+        // 洋葱皮关闭 / 静音轨：4 个顶点重合到视口外的同一点 → 零面积 →
         // 不产生任何片元。不再依赖 NDC z=2.0 的「超出深度范围被裁剪」——那要求
         // depth attachment 参与；退化几何与 depth attachment 是否存在无关（导出路径无 depth）。
         output.position = vec4<f32>(2.0, 2.0, 0.0, 1.0);
     }
-    output.color = color;
+    output.color = note.color;
     output.uv = local_offset;
-    output.screen_size = screen_size;
+    output.screen_size = quad.screen_size;
     output.border_width = instance.border_width;
 
     return output;

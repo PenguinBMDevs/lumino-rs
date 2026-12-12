@@ -191,17 +191,42 @@ mod tests {
     /// 源码头是唯一事实：shader / UI 常量改了就红。
     #[test]
     fn style_constants_match_production_sources() {
-        let onion = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../crates/editor/gfx/src/shaders/onion_note.wgsl"
-        ));
+        // 声明已抽到 common 前导，必须拼装后断言（与实际编译内容一致）。
+        let onion = concat!(
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/editor/gfx/src/shaders/common/note_contract.wgsl"
+            )),
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/editor/gfx/src/shaders/common/view_state_gate.wgsl"
+            )),
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/editor/gfx/src/shaders/common/onion_note_common.wgsl"
+            )),
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/editor/gfx/src/shaders/onion_note.wgsl"
+            )),
+        );
         assert!(onion.contains("vec3<f32>(0.2, 0.55, 1.0)"));
         assert!(onion.contains("BORDER_DARKEN_FACTOR: f32 = 0.4"));
 
-        let note = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../crates/editor/gfx/src/shaders/note.wgsl"
-        ));
+        let note = concat!(
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/editor/gfx/src/shaders/common/note_contract.wgsl"
+            )),
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/editor/gfx/src/shaders/common/note_common.wgsl"
+            )),
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/editor/gfx/src/shaders/note.wgsl"
+            )),
+        );
         assert!(note.contains("PREVIEW_ALPHA: f32 = 0.7"));
         assert!(note.contains("BORDER_DARKEN_FACTOR: f32 = 0.4"));
 

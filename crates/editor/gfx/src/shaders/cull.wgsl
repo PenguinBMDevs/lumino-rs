@@ -1,8 +1,10 @@
 // 横向音符裁剪 compute 着色器 — 变体入口（紧凑 NoteInstance 布局：16 bytes，与 wasabi NoteVertex 对齐）。
 //
-// 本文件只保留 `main`：公共声明（结构体 / 常量 / binding / 轨道闸门 / workgroup 变量）
-// 位于 `common/note_cull_common.wgsl`，编译期由 `crate::shader::CULL_SHADER_WGSL`
-// 通过 `concat!` 拼在本文件之前；单独解析本文件会因缺少声明而失败。
+// 本文件只保留 `main`：数据布局与深度/取色契约在 `common/note_contract.wgsl`，
+// 轨道闸门在 `common/view_state_gate.wgsl`，裁剪专属声明（结构体 / binding /
+// workgroup 变量）在 `common/note_cull_common.wgsl`；编译期由
+// `crate::shader::CULL_SHADER_WGSL` 通过 `concat!` 依次拼在本文件之前，
+// 单独解析本文件会因缺少声明而失败。
 // 几何段与三段 Phase 逐字保留，不得改动表达式 / 常量 / barrier / atomic 顺序。
 
 @compute @workgroup_size(256)
