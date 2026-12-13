@@ -46,38 +46,70 @@ pub fn scan_header_info(data: &[u8]) -> Option<(u16, u16)> {
     Some((track_count, division))
 }
 
-/// 解码 MIDI 文本（尝试 UTF-8 → Shift-JIS → GBK → EUC-JP → Latin-1）
+/// 候选解码结果是否可接受：无替换字符且**不含半角片假名**。
+///
+/// 半角片假名（U+FF61–FF9F）是「GBK 文本被误当 Shift-JIS」的确定性产物：GBK 汉字区
+/// 字节不会映射到该区域，而 SJIS 解 GBK 文本几乎必落此处——比「有无 U+FFFD」可靠
+/// （合法 GBK 中文序列同时是合法 SJIS，不含 U+FFFD）。
+fn plausible_candidate(text: &str) -> bool {
+    !text.contains('\u{FFFD}') && !text.chars().any(|c| ('\u{FF61}'..='\u{FF9F}').contains(&c))
+}
+
+/// 是否含平假名 / 片假名（U+3040–U+30FF）——真日文强信号。
+fn has_kana(text: &str) -> bool {
+    text.chars().any(|c| ('\u{3040}'..='\u{30FF}').contains(&c))
+}
+
+/// 用指定编码解码并做可接受性检查（[`plausible_candidate`]）。
+fn decode_candidate(bytes: &[u8], encoding: &'static encoding_rs::Encoding) -> Option<String> {
+    let (cow, _) = encoding.decode_without_bom_handling(bytes);
+    let text = cow.into_owned();
+    plausible_candidate(&text).then_some(text)
+}
+
+/// 解码 MIDI 文本（轨名 / 歌词 / 标记 / 文本事件）。
+///
+/// 探测顺序（DECODE-001）：
+/// 1. ASCII / UTF-8 快路径（零回归）；
+/// 2. 多编码候选（GBK / Shift-JIS / EUC-JP），各自排除 U+FFFD 与半角片假名；
+/// 3. **日文强信号优先**：候选含平 / 片假名即判为真日文（防日文名被 GBK 吞成合法汉字）；
+/// 4. 其余按 GBK → Shift-JIS → EUC-JP 取首个可接受候选（中文区用户群 GBK 优先）；
+/// 5. 回退 Latin-1（逐字节映射，永不失败）。
+///
+/// 已知歧义：纯汉字日文（如「日本語」）与 GBK 字节空间重叠，无假名信号可依，
+/// 按 GBK 优先处理——不按系统区域 / 语言设置区分行为，同一工程在不同机器解码结果一致。
 pub fn decode_midi_text(bytes: &[u8]) -> String {
-    // 1. 先检查纯 ASCII（ASCII 是有效的 UTF-8，可直接转换）
+    // 1. 纯 ASCII（ASCII 是有效的 UTF-8，可直接转换）
     if bytes.is_ascii() {
         return String::from_utf8(bytes.to_vec())
             .unwrap_or_else(|_| String::from_utf8_lossy(bytes).into_owned());
     }
 
-    // 2. 尝试 UTF-8
-    if let Ok(s) = String::from_utf8(bytes.to_vec()) {
-        return s;
+    // 2. UTF-8
+    if let Ok(text) = String::from_utf8(bytes.to_vec()) {
+        return text;
     }
 
-    // 3. 尝试常见日语编码 Shift-JIS
-    let (cow, _) = SHIFT_JIS.decode_without_bom_handling(bytes);
-    if !cow.contains('\u{FFFD}') {
-        return cow.into_owned();
+    // 3. 多编码候选（各自排除 U+FFFD 与半角片假名）
+    let gbk = decode_candidate(bytes, GBK);
+    let sjis = decode_candidate(bytes, SHIFT_JIS);
+    let eucjp = decode_candidate(bytes, EUC_JP);
+
+    // 3a. 真日文强信号：候选含平 / 片假名 → 优先日文
+    let japanese = sjis
+        .as_ref()
+        .filter(|text| has_kana(text.as_str()))
+        .or(eucjp.as_ref().filter(|text| has_kana(text.as_str())));
+    if let Some(text) = japanese {
+        return text.clone();
     }
 
-    // 4. 尝试 GBK（简体中文）
-    let (cow, _) = GBK.decode_without_bom_handling(bytes);
-    if !cow.contains('\u{FFFD}') {
-        return cow.into_owned();
+    // 3b. GBK 优先（中文区用户群）；日文靠上面的假名信号回退
+    if let Some(text) = gbk.or(sjis).or(eucjp) {
+        return text;
     }
 
-    // 5. 尝试 EUC-JP
-    let (cow, _) = EUC_JP.decode_without_bom_handling(bytes);
-    if !cow.contains('\u{FFFD}') {
-        return cow.into_owned();
-    }
-
-    // 6. 回退到 Latin-1（逐字节映射）
+    // 4. 回退 Latin-1（逐字节映射）
     bytes.iter().map(|&b| b as char).collect()
 }
 
@@ -85,23 +117,78 @@ pub fn decode_midi_text(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_decode_midi_text() {
-        // ASCII
-        assert_eq!(decode_midi_text(b"Piano"), "Piano");
+    /// 用指定编码把文本编码为**真实字节**（样本由编码器生成，避免手抄字节出错）。
+    fn encoded(encoding: &'static encoding_rs::Encoding, text: &str) -> Vec<u8> {
+        encoding.encode(text).0.into_owned()
+    }
 
-        // UTF-8 Chinese
-        let utf8 = "钢琴".as_bytes();
-        assert_eq!(decode_midi_text(utf8), "钢琴");
-
-        // Shift-JIS (Japanese for "piano")
-        let sjis = [0x83, 0x70, 0x83, 0x41, 0x83, 0x6E]; // "ピアノ" in Shift-JIS
-        let decoded = decode_midi_text(&sjis);
-        assert!(!decoded.is_empty(), "Shift-JIS should decode to something");
+    /// 解码结果是否含半角片假名（GBK 文本被误当 Shift-JIS 的确定性产物）。
+    fn has_halfwidth_kana(text: &str) -> bool {
+        text.chars().any(|c| ('\u{FF61}'..='\u{FF9F}').contains(&c))
     }
 
     #[test]
-    fn test_scan_header_info_smf_and_riff() {
+    fn ascii_and_utf8_fast_path_unchanged() {
+        assert_eq!(decode_midi_text(b"Piano"), "Piano", "ASCII 零回归");
+        assert_eq!(decode_midi_text("钢琴".as_bytes()), "钢琴", "UTF-8 零回归");
+        assert_eq!(
+            decode_midi_text("ピアノ".as_bytes()),
+            "ピアノ",
+            "UTF-8 零回归"
+        );
+        assert_eq!(decode_midi_text(&[]), "", "空输入");
+    }
+
+    #[test]
+    fn gbk_chinese_track_names_decode_to_original() {
+        for name in ["钢琴", "周杰伦", "千本樱", "黑乐谱"] {
+            let decoded = decode_midi_text(&encoded(GBK, name));
+            assert_eq!(decoded, name, "GBK 轨名 {name} 应解为原文");
+            assert!(
+                !has_halfwidth_kana(&decoded),
+                "{name} 不得被 Shift-JIS 误吞成半角片假名"
+            );
+        }
+    }
+
+    #[test]
+    fn shift_jis_kana_names_not_swallowed_by_gbk() {
+        // 含假名的日文必须靠假名信号识别（纯汉字日文与 GBK 字节空间重叠，属已知歧义）。
+        for name in ["ピアノ", "さくら", "テスト"] {
+            let decoded = decode_midi_text(&encoded(SHIFT_JIS, name));
+            assert_eq!(decoded, name, "含假名的 SJIS 轨名 {name} 应解为原文");
+        }
+    }
+
+    #[test]
+    fn euc_jp_kana_names_decode_to_original() {
+        for name in ["ひらがな", "カタカナ"] {
+            let decoded = decode_midi_text(&encoded(EUC_JP, name));
+            assert_eq!(decoded, name, "含假名的 EUC-JP 轨名 {name} 应解为原文");
+        }
+    }
+
+    #[test]
+    fn invalid_bytes_fall_back_to_latin1_without_panic() {
+        // 截断的双字节序列（GBK 汉字区首字节 + ASCII 尾）。
+        let truncated = [0xB8, 0x41];
+        assert!(
+            !decode_midi_text(&truncated).is_empty(),
+            "截断字节不应 panic"
+        );
+
+        // 纯非法字节：回退 Latin-1 逐字节映射。
+        let invalid = [0xFF, 0xFE, 0xFD];
+        let decoded = decode_midi_text(&invalid);
+        assert_eq!(decoded.chars().count(), 3, "Latin-1 回退应逐字节映射");
+        assert!(
+            !decoded.contains('\u{FFFD}'),
+            "Latin-1 回退不应产生替换字符"
+        );
+    }
+
+    #[test]
+    fn scan_header_info_smf_and_riff() {
         // 裸 SMF：MThd + len=6 + format 0 + 1 轨 + division 480。
         let header = [
             0x4D, 0x54, 0x68, 0x64, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x01, 0x01, 0xE0,
