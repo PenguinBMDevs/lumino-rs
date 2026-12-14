@@ -55,6 +55,10 @@ pub fn render_audio(config: &AudioRenderConfig) -> ExportResult<()> {
 
     // 使用 mmap 映射 MIDI 文件（GPU 分支也需要端口信息用于多端口告警）
     let file = std::fs::File::open(&config.midi_path)?;
+    // SAFETY: `file` 以只读方式打开，映射为不可变 `Mmap`，本函数内不写文件也不
+    // 通过映射写内存；`Mmap` 持有映射直至函数结束，期间映射区间保持有效，且
+    // 所有读取（`from_bytes` / GPU 分支）只访问 `mmap.len()` 内的字节；若文件为空
+    // 或映射失败由 `?` 返回错误，不会产生悬垂映射。
     let mmap = unsafe { memmap2::Mmap::map(&file)? };
 
     let player = StreamingMidiPlayer::from_bytes(&mmap)

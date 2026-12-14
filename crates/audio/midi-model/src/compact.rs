@@ -125,6 +125,11 @@ impl Eq for CompactEvent {}
 macro_rules! packed_field_read {
     ($self:expr, $field:ident, $ty:ty, $offset:expr) => {{
         let ptr = $self as *const Self as *const u8;
+        // SAFETY: `$self` 必须是有效的 `CompactEvent` 共享引用，其 12 字节在读取期间
+        // 保持存活且不被独占写入；`$offset` 与 `$ty::SIZE` 来自下方经 `offset_of!`
+        // const assert 校验的常量，故 `ptr.add($offset)` 仍在对象内且读满 `$ty::SIZE`
+        // 字节不越界；`#[repr(C, packed)]` 无填充、字段可为未对齐，故用 `read_unaligned`；
+        // `$ty` 为 u8/u16/u32，任意字节组合都是合法值。
         unsafe { core::ptr::read_unaligned(ptr.add($offset) as *const $ty) }
     }};
 }
@@ -132,6 +137,11 @@ macro_rules! packed_field_read {
 macro_rules! packed_field_write {
     ($self:expr, $field:ident, $val:expr, $offset:expr) => {{
         let ptr = $self as *mut Self as *mut u8;
+        // SAFETY: `$self` 必须是有效的独占 `&mut CompactEvent`（无其他别名访问），
+        // 12 字节对象在写入期间存活；`$offset` 与 `$ty::SIZE` 来自经 `offset_of!`
+        // const assert 校验的常量，`ptr.add($offset)` 起写 `$val` 的完整字节不越界；
+        // packed 布局允许未对齐地址，故用 `write_unaligned`；`$val` 为 u8/u16/u32，
+        // 逐字节写入不会制造非法位模式。
         unsafe { core::ptr::write_unaligned(ptr.add($offset) as *mut _, $val) }
     }};
 }
@@ -158,6 +168,7 @@ const _: () = {
     assert!(std::mem::offset_of!(CompactEvent, channel) == OFFSET_CHANNEL);
 };
 
+// 以下 getter/setter 调用的 `packed_field_*!` 宏，其展开 unsafe 的完整前提见宏定义处的 SAFETY。
 impl CompactEvent {
     /// 构造一个新的紧凑事件
     #[inline]
@@ -225,12 +236,21 @@ impl CompactEvent {
     /// 以原始字节切片访问（12 字节）
     #[inline]
     pub fn as_bytes(&self) -> &[u8; 12] {
+        // SAFETY: `CompactEvent` 为 `#[repr(C, packed)]`、size_of = 12 且无填充，
+        // 所有字段均为整数故任意位模式对 `[u8; 12]` 均合法；`[u8; 12]` 对齐为 1，
+        // 不高于 `Self` 的对齐；`self` 有效且整个 `&self` 生命周期内不被独占改写，
+        // 返回的共享引用与 `self` 同生命周期，不产生别名冲突。
         unsafe { &*(self as *const Self as *const [u8; 12]) }
     }
 
     /// 从字节数组解码（不会验证字段有效性）
     #[inline]
     pub fn from_bytes(bytes: &[u8; 12]) -> Self {
+        // SAFETY: `bytes` 是恰好 12 字节的共享切片，源范围在调用期间有效；
+        // `CompactEvent` 为 `#[repr(C, packed)]`、size_of = 12、align = 1，
+        // 故对任意地址（包括未对齐的 `bytes.as_ptr()`）做 12 字节读取都合法；
+        // 字段全为整数类型，任意字节组合都能构成有效 `CompactEvent`（`kind`
+        // 保存原始 u8，由 `EventKind::from_u8` 兜底解码）。
         unsafe { core::ptr::read_unaligned(bytes.as_ptr() as *const Self) }
     }
 
