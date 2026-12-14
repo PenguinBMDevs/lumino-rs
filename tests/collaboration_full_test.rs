@@ -17,9 +17,7 @@ use tokio::time::sleep;
 
 use lumino_collaboration::client::ClientMessage;
 use lumino_collaboration::client::{CollaborationClient, CollaborationEvent};
-use lumino_collaboration::types::{
-    ClientConfig, MousePosition, NoteAction, NoteBatchOperation, SyncNote,
-};
+use lumino_collaboration::types::{MousePosition, SyncNote};
 
 use common::EventCollector;
 
@@ -75,36 +73,6 @@ fn print_summary() {
     println!("======================================================\n");
 }
 
-/// 构造指向外部协作服务器的客户端配置（空密码）。
-fn client_config(username: &str) -> ClientConfig {
-    ClientConfig {
-        server_host: SERVER_HOST.to_string(),
-        server_port: SERVER_PORT,
-        username: username.to_string(),
-        password: String::new(),
-    }
-}
-
-/// 等待 `Authenticated` 事件，返回认证后的用户 ID。
-async fn wait_authenticated(
-    collector: &EventCollector,
-    timeout_message: &'static str,
-) -> Result<String, Box<dyn std::error::Error>> {
-    let user_id = collector
-        .wait_for(
-            |e| {
-                if let CollaborationEvent::Authenticated { user_id, .. } = e {
-                    Some(user_id.clone())
-                } else {
-                    None
-                }
-            },
-            5000,
-        )
-        .await;
-    user_id.ok_or_else(|| timeout_message.into())
-}
-
 /// 步骤1：用户01创建房间并等待认证，返回客户端、邀请码与用户 ID。
 async fn host_room(
     username: &str,
@@ -115,7 +83,8 @@ async fn host_room(
     println!("----------------------------------------");
 
     let collector = EventCollector::new();
-    let mut client = CollaborationClient::new(client_config(username));
+    let mut client =
+        CollaborationClient::new(common::client_config(SERVER_HOST, SERVER_PORT, username));
     client.set_event_callback(collector.callback());
 
     println!("  正在创建房间并连接...");
@@ -128,7 +97,7 @@ async fn host_room(
     );
 
     // 获取实际认证后的 userId（与 hostId 不同）
-    let user_id = wait_authenticated(&collector, auth_timeout).await?;
+    let user_id = common::wait_authenticated(&collector, auth_timeout).await?;
     let invite_code = create_result.room.invite_code.clone();
     let _room_id = create_result.room.id.clone();
 
@@ -147,7 +116,8 @@ async fn join_room(
     println!("----------------------------------------");
 
     let collector = EventCollector::new();
-    let mut client = CollaborationClient::new(client_config(username));
+    let mut client =
+        CollaborationClient::new(common::client_config(SERVER_HOST, SERVER_PORT, username));
     client.set_event_callback(collector.callback());
 
     println!("  正在加入房间 (邀请码: {invite})...");
@@ -155,7 +125,7 @@ async fn join_room(
     println!("  ✓ 连接成功");
 
     // 等待认证
-    let user_id = wait_authenticated(&collector, auth_timeout).await?;
+    let user_id = common::wait_authenticated(&collector, auth_timeout).await?;
     println!("  ✓ 用户02认证成功，ID: {}", user_id);
     Ok((client, collector))
 }
@@ -183,61 +153,6 @@ async fn wait_user_joined(collector: &EventCollector) -> Result<(), Box<dyn std:
     }
 }
 
-/// 等待对端收到指定鼠标位置。
-async fn wait_mouse(receiver: &EventCollector, sender_id: &str, position: &MousePosition) -> bool {
-    receiver
-        .contains_event(
-            |e| {
-                if let CollaborationEvent::MouseUpdate {
-                    user_id,
-                    position: received,
-                    ..
-                } = e
-                {
-                    user_id.as_str() == sender_id
-                        && received.x == position.x
-                        && received.y == position.y
-                } else {
-                    false
-                }
-            },
-            5000,
-        )
-        .await
-}
-
-/// 等待对端收到同 tick/key 的添加音符。
-async fn wait_note(receiver: &EventCollector, sender_id: &str, note: &SyncNote) -> bool {
-    receiver
-        .contains_event(
-            |e| {
-                if let CollaborationEvent::NoteBatch { user_id, operation } = e
-                    && user_id.as_str() == sender_id
-                    && operation.action == NoteAction::Add
-                    && let Some(received) = operation.notes.first()
-                {
-                    return received.tick == note.tick && received.key == note.key;
-                }
-                false
-            },
-            5000,
-        )
-        .await
-}
-
-/// 构造单音符添加操作（源/目标轨均为 0）。
-fn add_note_operation(note: &SyncNote) -> NoteBatchOperation {
-    NoteBatchOperation {
-        action: NoteAction::Add,
-        notes: vec![note.clone()],
-        source_track: Some(0),
-        target_track: Some(0),
-        tick_offset: None,
-        key_offset: None,
-        timestamp: chrono::Utc::now().timestamp_millis() as u64,
-    }
-}
-
 /// 步骤3：用户01发送鼠标位置事件，用户02断言收到。
 async fn check_mouse_step(
     client01: &CollaborationClient,
@@ -257,7 +172,7 @@ async fn check_mouse_step(
     client01.send_mouse_position(mouse_pos.clone())?;
 
     // 用户02等待接收鼠标位置更新
-    if !wait_mouse(collector02, user01_id, &mouse_pos).await {
+    if !common::wait_mouse(collector02, user01_id, &mouse_pos).await {
         return Err("用户02未收到鼠标位置更新".into());
     }
     println!("  ✓ 用户02收到鼠标位置更新");
@@ -284,10 +199,10 @@ async fn check_note_step(
     };
 
     println!("  发送音符添加: tick={}, key={}", note.tick, note.key);
-    client01.send_note_batch(add_note_operation(&note))?;
+    client01.send_note_batch(common::add_note_operation(&note))?;
 
     // 用户02等待接收音符更新
-    if !wait_note(collector02, user01_id, &note).await {
+    if !common::wait_note(collector02, user01_id, &note).await {
         return Err("用户02未收到音符更新".into());
     }
     println!("  ✓ 用户02收到音符更新");
@@ -298,7 +213,7 @@ async fn check_note_step(
 /// 协作功能完整集成测试
 ///
 /// 需要运行协作服务器，默认标记为 ignore。
-/// 运行方式: `cargo test test_collaboration_full -- --ignored`
+/// 运行方式: `cargo nextest run --test collaboration_full_test --run-ignored only --no-capture`
 #[tokio::test]
 #[ignore = "需要外部协作服务器 (lumino-collaborative-server.enderman-bm.workers.dev:443)"]
 async fn test_collaboration_full() -> Result<(), Box<dyn std::error::Error>> {
