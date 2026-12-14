@@ -166,7 +166,6 @@ impl WindowManager {
     }
 
     /// REND-019 PR-C：重连——窗口 Context 与 Host 重绑到新 device（幂等）。
-    #[allow(dead_code)]
     pub(crate) fn rebind_gpu(&mut self, epoch: lumino_gfx::GpuEpoch, gpu: &lumino_gfx::SharedGpu) {
         self.gfx.rebind_device(epoch, gpu);
         self.ui.rebind_gpu(epoch, gpu);
