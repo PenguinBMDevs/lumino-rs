@@ -1,0 +1,35 @@
+name: Security Audit
+
+# 供应链公告定时检查：不阻塞 PR 门禁，但每周一和手动触发时给出可追溯结果。
+# Miri 不在本工作流内：memtrace 走 mimalloc/jemalloc FFI、clipboard 是 Win32 FFI，
+# 当前实现无法在 Miri 下执行；如后续缩到 midi-model 的 packed 测试，应另立窄任务。
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: security-audit
+  cancel-in-progress: false
+
+env:
+  CARGO_NET_RETRY: 10
+
+jobs:
+  cargo-audit:
+    name: Cargo Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      # 只报告 RustSec 公告；不在这里执行 cargo deny（策略文件与许可证白名单另案维护）。
+      - name: Run cargo audit
+        run: cargo audit
