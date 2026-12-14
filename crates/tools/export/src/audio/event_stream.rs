@@ -65,7 +65,24 @@ impl MidiDocEventStream {
         let total = total_notes * 2 + doc.control_events.len() + doc.sys_ex.len();
         let mut events = Vec::with_capacity(total);
 
-        // 展开所有音符为 NoteOn/NoteOff；端口取来源轨道（FF 21）
+        Self::collect_note_events(doc, &mut events);
+        Self::collect_control_events(doc, &mut events);
+
+        let mut sysex: Vec<SysExEntry> = Vec::new();
+        let sysex_ignored = Self::collect_sysex_events(doc, &mut events, &mut sysex);
+
+        Self::sort_events(&mut events);
+
+        Self {
+            events,
+            sysex,
+            sysex_ignored,
+            cursor: 0,
+        }
+    }
+
+    /// 展开所有音符为 NoteOn/NoteOff；端口取来源轨道（FF 21）。
+    fn collect_note_events(doc: &MidiDocument, events: &mut Vec<MergedEvent>) {
         for (track_idx, track_notes) in doc.notes.iter().enumerate() {
             let port = doc.track_port(track_idx as u16);
             for note in track_notes.iter() {
@@ -87,7 +104,10 @@ impl MidiDocEventStream {
                 });
             }
         }
-        // 展开控制事件（携带各自来源轨道的端口）
+    }
+
+    /// 展开控制事件（携带各自来源轨道的端口）。
+    fn collect_control_events(doc: &MidiDocument, events: &mut Vec<MergedEvent>) {
         for ctrl in doc.control_events.iter() {
             let port = doc.track_port(ctrl.track);
             match ctrl.kind {
@@ -121,11 +141,16 @@ impl MidiDocEventStream {
                 _ => {}
             }
         }
+    }
 
-        // REND-007：SysEx 模态/复位指令并入时间线（只取产出指令的条目）。
+    /// REND-007：将 SysEx 模态/复位指令并入时间线（只取产出指令的条目），返回解释阶段忽略计数。
+    fn collect_sysex_events(
+        doc: &MidiDocument,
+        events: &mut Vec<MergedEvent>,
+        sysex: &mut Vec<SysExEntry>,
+    ) -> IgnoreCounts {
         let timeline = interpret_document_sys_ex(&doc.sys_ex, |track| doc.track_port(track));
-        let sysex_ignored = timeline.ignored;
-        let mut sysex: Vec<SysExEntry> = Vec::new();
+        let ignored = timeline.ignored;
         for entry in timeline.entries {
             if entry.command.is_none() {
                 // 被忽略的条目不进事件流（忽略原因已在解释阶段计数）。
@@ -147,8 +172,11 @@ impl MidiDocEventStream {
             });
             sysex.push(entry);
         }
+        ignored
+    }
 
-        // 按 (tick, 分组) 稳定排序：SysEx 指令(0) > NoteOff(1) > 控制事件(2) > NoteOn(3)。
+    /// 按 (tick, 分组) 稳定排序：SysEx 指令(0) > NoteOff(1) > 控制事件(2) > NoteOn(3)。
+    fn sort_events(events: &mut [MergedEvent]) {
         // 控制事件（CC/PC/PB）之间**保持文档（= MIDI 文件）序**：同一 tick 的
         // PB 与 RPN/DataEntry 的顺序由素材自身决定（2026-10-02 决策：遵循
         // MIDI 本身顺序）。此前按 CC < PC < PB 的 kind 优先级会把 PB 挪到同
@@ -175,13 +203,6 @@ impl MidiDocEventStream {
             };
             a.tick.cmp(&b.tick).then(pa.cmp(&pb))
         });
-
-        Self {
-            events,
-            sysex,
-            sysex_ignored,
-            cursor: 0,
-        }
     }
 
     pub fn total_events(&self) -> usize {
