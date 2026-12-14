@@ -18,6 +18,11 @@ use crate::NoteInstance;
 use crate::note_renderer::NoteRenderer;
 use crate::note_renderer::types::CameraUniform;
 
+use super::support::{
+    NOTE_COLOR, color_attachment, covered_pixels, depth_attachment, encode, make_textures,
+    read_pixels,
+};
+
 /// 预览层必须创建 VS 直绘管线（z-order 闪烁修复，2026-10）
 ///
 /// 契约：预览实例深度恒为 0.0（`note.wgsl` 哨兵分支，恒覆盖文档音符），
@@ -59,18 +64,6 @@ fn test_preview_layer_has_direct_pipeline() {
 const W: u32 = 256;
 const H: u32 = 144;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const CLEAR: wgpu::Color = wgpu::Color {
-    r: 0.02,
-    g: 0.02,
-    b: 0.02,
-    a: 1.0,
-};
-const NOTE_COLOR: [f32; 4] = [1.0, 0.2, 0.2, 1.0];
-
-/// 轨道编码（高 16 位）+ 描边像素宽（低 16 位）
-fn encode(track_enc: u32, border: u32) -> u32 {
-    (track_enc << 16) | border
-}
 
 fn camera(zoom: [f32; 2], max_key_index: f32) -> CameraUniform {
     CameraUniform {
@@ -120,33 +113,14 @@ fn render(
     renderer.set_view_state(&queue, 1, &[2], onion_visible, (1, u32::MAX));
     renderer.upload_instances(notes, &device, &queue);
 
-    let size = wgpu::Extent3d {
-        width: W,
-        height: H,
-        depth_or_array_layers: 1,
-    };
-    let color = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("direct_test_color"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let depth = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("direct_test_depth"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: crate::constants::rendering::DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
-    let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
+    let (color, _depth, color_view, depth_view) = make_textures(
+        &device,
+        "direct_test_color",
+        "direct_test_depth",
+        W,
+        H,
+        FORMAT,
+    );
 
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("direct_test_encoder"),
@@ -159,23 +133,8 @@ fn render(
     {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("direct_test_pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &color_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(CLEAR),
-                    store: wgpu::StoreOp::Store,
-                },
-                depth_slice: None,
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &depth_view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
+            color_attachments: &[Some(color_attachment(&color_view))],
+            depth_stencil_attachment: Some(depth_attachment(&depth_view)),
             timestamp_writes: None,
             occlusion_query_set: None,
             multiview_mask: None,
@@ -187,74 +146,7 @@ fn render(
         }
     }
     queue.submit(Some(encoder.finish()));
-    read_pixels(&device, &queue, &color)
-}
-
-/// 回读整张 RGBA8 纹理（非阻塞轮询 + 有界等待）。
-fn read_pixels(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<u8> {
-    let bytes_per_row = W * 4;
-    let staging = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("direct_test_staging"),
-        size: (bytes_per_row * H) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("direct_test_readback"),
-    });
-    encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &staging,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(bytes_per_row),
-                rows_per_image: Some(H),
-            },
-        },
-        wgpu::Extent3d {
-            width: W,
-            height: H,
-            depth_or_array_layers: 1,
-        },
-    );
-    queue.submit(Some(encoder.finish()));
-
-    let slice = staging.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |result| {
-        let _ = tx.send(result);
-    });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    loop {
-        let _ = device.poll(wgpu::PollType::Poll);
-        match rx.try_recv() {
-            Ok(Ok(())) => break,
-            Ok(Err(e)) => panic!("回读 map 失败: {e:?}"),
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                assert!(std::time::Instant::now() < deadline, "回读 30s 未就绪");
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => panic!("回读回调丢失"),
-        }
-    }
-    let data = slice.get_mapped_range().expect("映射范围应有效").to_vec();
-    staging.unmap();
-    data
-}
-
-fn covered_pixels(pixels: &[u8]) -> usize {
-    pixels
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .filter(|px| px[0] > 8 || px[1] > 8 || px[2] > 8)
-        .count()
+    read_pixels(&device, &queue, &color, W, H, "direct_test")
 }
 
 /// **契约 1（本卡核心）**：VS cull 直绘与 compute cull 路径**逐位像素一致**。
