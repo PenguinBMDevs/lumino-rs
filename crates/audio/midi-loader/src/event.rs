@@ -3,6 +3,7 @@
 //! `MidiEvent` 用于流式/顺序消费 MIDI 数据时的轻量级表示，
 //! `parse_track_event_kind` 将 `midly` 的轨道事件转换为 `MidiEvent`。
 
+use lumino_midi_model::decode_midi_text;
 use midly::{MetaMessage, MidiMessage, TrackEventKind};
 
 /// MIDI 事件类型（轻量级表示）
@@ -212,7 +213,11 @@ pub fn parse_track_event_kind(
             MetaMessage::TrackName(name) => Some(MidiEvent::TrackName {
                 track: track_index,
                 tick,
-                name: String::from_utf8_lossy(name).to_string(),
+                // 硬约束：MIDI 文本（轨名等）禁止用 `from_utf8_lossy` / `from_utf8` 裸解，
+                // 必须统一走 `decode_midi_text` 多编码探测入口（GBK / Shift-JIS / EUC-JP）。
+                // 原因：GBK 轨名字节裸解只会得到 U+FFFD 替换字符，而该错误一旦进入导出链路
+                // （轨名按 UTF-8 写出）就被固化进产物，GBK 软件读回即字面乱码。
+                name: decode_midi_text(name),
             }),
             _ => None,
         },
@@ -228,3 +233,6 @@ pub fn parse_track_event_kind(
         }),
     }
 }
+
+#[cfg(test)]
+mod tests;

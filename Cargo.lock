@@ -4234,6 +4234,7 @@ name = "lumino-midi-loader"
 version = "0.2.1"
 dependencies = [
  "bincode",
+ "encoding_rs",
  "flate2",
  "iso9660",
  "lumino-core",
