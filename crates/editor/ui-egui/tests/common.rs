@@ -1,4 +1,4 @@
-//! `dialog_bands` / `settings_bands` 共用的像素断言工具。
+//! ui-egui 测试共用的助手：像素断言、设置页/侧栏/右键菜单的 harness 与交互事件。
 
 // 本文件会被 Cargo 当作独立集成测试 target 编译一次；共享支撑项在该
 // target 中没有调用方，允许 dead_code，避免 `-D warnings` 误报。
@@ -155,7 +155,215 @@ pub fn assert_runs_close_with(
         let end_delta = i64::from(got.1) - i64::from(want.1);
         assert!(
             start_delta.abs() <= tol && end_delta.abs() <= tol,
-            "{label} 第 {index} 段偏移超限：实际 {got:?}，期望 {want:?}"
+            "{label} 第 {index} 段偏移超限：实际 {got:?}，期望 {want:?}（容差 {tol}px）"
         );
     }
+}
+
+/// 设置页交互测试共用的占位文案：与原 cloud / extra / pages 三份 `labels()` 逐字段一致。
+///
+/// 刻意使用短占位文案而非生产翻译，渲染出的文字只作为命中/几何锚点；
+/// `settings_bands` 的像素基线另用带 `Language` 参数的生产文案 helper（仅该文件使用）。
+pub fn settings_labels() -> lumino_ui_egui::chrome::SettingsLabels {
+    lumino_ui_egui::chrome::SettingsLabels {
+        menu: (0..10).map(|index| format!("M{index}")).collect(),
+        title: "General".to_owned(),
+        eraser_label: "Eraser".to_owned(),
+        eraser_options: vec!["Default".to_owned(), "Direct".to_owned()],
+        track_add_label: "Track".to_owned(),
+        track_add_options: vec!["Auto".to_owned(), "Stay".to_owned()],
+        log_section: "Log".to_owned(),
+        log_label: "Keep".to_owned(),
+        log_placeholder: "10".to_owned(),
+        confirm: "OK".to_owned(),
+    }
+}
+
+/// 设置页交互快照：深色 / 首项选中 / 默认橡皮擦与音轨行为 / 保留 10 份日志，
+/// 仅替换传入的 `page`（与 extra / pages 两处原 `snapshot()` 逐字段一致）。
+pub fn settings_snapshot(
+    page: lumino_ui_egui::chrome::SettingsPageModel,
+) -> lumino_ui_egui::chrome::ChromeModel {
+    lumino_ui_egui::chrome::ChromeModel {
+        dialog: Some(lumino_ui_egui::chrome::DialogModel::Settings(Box::new(
+            lumino_ui_egui::chrome::SettingsSnapshot {
+                titlebar: true,
+                palette: lumino_ui_egui::chrome::SettingsPalette::DARK,
+                labels: settings_labels(),
+                selected: 0,
+                eraser: "Default".to_owned(),
+                track_add: "Auto".to_owned(),
+                log_retention: "10".to_owned(),
+                page,
+            },
+        ))),
+        ..lumino_ui_egui::chrome::ChromeModel::default()
+    }
+}
+
+/// 设置对话框交互 harness：1200×800、关闭可访问性检查、`show_bands` 后收集 `SettingsAction`。
+pub fn settings_harness(
+    model: lumino_ui_egui::chrome::ChromeModel,
+) -> (
+    egui_kittest::Harness<'static>,
+    std::rc::Rc<std::cell::RefCell<Vec<lumino_ui_egui::settings::SettingsAction>>>,
+) {
+    let actions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let actions_w = actions.clone();
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1200.0, 800.0))
+        .with_accessibility_check(false)
+        .build_ui(move |ui| {
+            let mut icons = lumino_ui_egui::icons::IconCache::default();
+            lumino_ui_egui::chrome::show_bands(ui, &model, &mut icons);
+            if let Some(action) = lumino_ui_egui::settings::take_action(ui.ctx()) {
+                actions_w.borrow_mut().push(action);
+            }
+        });
+    harness.run();
+    (harness, actions)
+}
+
+/// 设置页单击：指针移动 + 主键按下 + 抬起 + 运行，事件按原顺序追加到当前输入。
+pub fn click(harness: &mut egui_kittest::Harness<'static>, pos: egui::Pos2) {
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::PointerMoved(pos));
+    harness.input_mut().events.push(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::default(),
+    });
+    harness.input_mut().events.push(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::default(),
+    });
+    harness.run();
+}
+
+/// 重建整份 `RawInput` 的单击（侧栏 / 右键菜单用）：指针移动 + 按下 + 抬起 + 运行。
+///
+/// 与 [`click`] 的区别是这里替换整份输入而非追加事件；两条路径语义不同，不可混用。
+pub fn raw_input_click(harness: &mut egui_kittest::Harness<'static>, pos: egui::Pos2) {
+    let mut input = egui::RawInput::default();
+    input.events.push(egui::Event::PointerMoved(pos));
+    input.events.push(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::default(),
+    });
+    input.events.push(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::default(),
+    });
+    *harness.input_mut() = input;
+    harness.run();
+}
+
+/// 侧栏音轨行模型：字段取值一致，只由调用方决定 `selected`（两处原 `track()` 的差异点）。
+pub fn sidebar_track(
+    id: usize,
+    label: &str,
+    name: &str,
+    selected: bool,
+) -> lumino_ui_egui::chrome::SidebarTrack {
+    lumino_ui_egui::chrome::SidebarTrack {
+        id,
+        label: label.to_owned(),
+        name: name.to_owned(),
+        color: None,
+        selected,
+        conductor: false,
+        soloed: false,
+        renaming: false,
+        rename_buffer: String::new(),
+    }
+}
+
+/// 侧栏面板交互 harness：`SIDEBAR_W`×600、关闭可访问性检查、收集 `SidebarPanelAction`。
+pub fn sidebar_harness(
+    model: lumino_ui_egui::chrome::SidebarModel,
+) -> (
+    egui_kittest::Harness<'static>,
+    std::rc::Rc<std::cell::RefCell<Vec<lumino_ui_egui::chrome::sidebar::SidebarPanelAction>>>,
+) {
+    let actions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let actions_w = actions.clone();
+    let mut icons = lumino_ui_egui::icons::IconCache::default();
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(lumino_ui_egui::layout::SIDEBAR_W, 600.0))
+        .with_accessibility_check(false)
+        .build_ui(move |ui| {
+            lumino_ui_egui::fonts::install(ui.ctx());
+            lumino_ui_egui::chrome::sidebar::show_model(ui, &model, &mut icons);
+            if let Some(action) = lumino_ui_egui::chrome::sidebar::take_action(ui.ctx()) {
+                actions_w.borrow_mut().push(action);
+            }
+        });
+    harness.run();
+    (harness, actions)
+}
+
+/// 右键菜单 harness：1600×1000、关闭可访问性检查、收集 `PianoRollContextMenuAction`。
+pub fn piano_menu_harness(
+    menu: lumino_ui_egui::piano_roll_context_menu::PianoRollMenuModel,
+) -> (
+    egui_kittest::Harness<'static>,
+    std::rc::Rc<std::cell::RefCell<Vec<lumino_message::PianoRollContextMenuAction>>>,
+) {
+    let actions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let actions_w = actions.clone();
+    let mut icons = lumino_ui_egui::icons::IconCache::default();
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1600.0, 1000.0))
+        .with_accessibility_check(false)
+        .build_ui(move |ui| {
+            lumino_ui_egui::chrome::set_piano_roll_menu(ui.ctx(), Some(menu));
+            lumino_ui_egui::chrome::show_bands(
+                ui,
+                &lumino_ui_egui::chrome::ChromeModel::default(),
+                &mut icons,
+            );
+            if let Some(action) = lumino_ui_egui::piano_roll_context_menu::take_action(ui.ctx()) {
+                actions_w.borrow_mut().push(action);
+            }
+        });
+    harness.run();
+    (harness, actions)
+}
+
+/// 取当前帧缓存的右键菜单布局。
+pub fn menu_layout_of(
+    harness: &egui_kittest::Harness<'static>,
+) -> lumino_ui_egui::piano_roll_context_menu::MenuLayout {
+    lumino_ui_egui::piano_roll_context_menu::cached_layout(&harness.ctx).expect("菜单应已布局")
+}
+
+/// 右键菜单某一行的中心点击坐标。
+pub fn menu_row_center(
+    layout: &lumino_ui_egui::piano_roll_context_menu::MenuLayout,
+    row: usize,
+) -> egui::Pos2 {
+    lumino_ui_egui::piano_roll_context_menu::item_rect(layout, row).center()
+}
+
+/// 向 harness 注入一次按键按下事件（右键菜单键盘导航）。
+pub fn press_key(harness: &mut egui_kittest::Harness<'static>, key: egui::Key) {
+    let mut input = egui::RawInput::default();
+    input.events.push(egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::default(),
+    });
+    *harness.input_mut() = input;
+    harness.run();
 }

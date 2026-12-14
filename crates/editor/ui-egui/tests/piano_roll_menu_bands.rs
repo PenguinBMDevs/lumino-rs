@@ -1,15 +1,14 @@
 //! 钢琴卷帘右键菜单（egui 版）：单竖列布局 / 点击 / 置灰 / 键盘导航 / 滚动 / 画布占用。
 
-use std::cell::RefCell;
-use std::rc::Rc;
+mod common;
 
 use egui_kittest::Harness;
 use lumino_message::{
     ContextMenuAvailability, ContextMenuTarget, PianoRollContextMenuAction,
     PianoRollContextMenuItem,
 };
-use lumino_ui_egui::chrome::{self, ChromeModel};
-use lumino_ui_egui::piano_roll_context_menu::{self, MenuLayout, PianoRollMenuModel};
+use lumino_ui_egui::chrome;
+use lumino_ui_egui::piano_roll_context_menu::{self, PianoRollMenuModel};
 
 fn full_availability() -> ContextMenuAvailability {
     ContextMenuAvailability {
@@ -27,69 +26,6 @@ fn model(target: ContextMenuTarget) -> PianoRollMenuModel {
         // 既有用例验证布局 / 点击 / 键盘：默认所有状态条件满足，避免被置灰干扰。
         availability: full_availability(),
     }
-}
-
-fn harness(
-    menu: PianoRollMenuModel,
-) -> (
-    Harness<'static>,
-    Rc<RefCell<Vec<PianoRollContextMenuAction>>>,
-) {
-    let actions = Rc::new(RefCell::new(Vec::new()));
-    let actions_w = actions.clone();
-    let mut icons = lumino_ui_egui::icons::IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1600.0, 1000.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            chrome::set_piano_roll_menu(ui.ctx(), Some(menu));
-            chrome::show_bands(ui, &ChromeModel::default(), &mut icons);
-            if let Some(action) = piano_roll_context_menu::take_action(ui.ctx()) {
-                actions_w.borrow_mut().push(action);
-            }
-        });
-    harness.run();
-    (harness, actions)
-}
-
-fn layout_of(harness: &Harness<'static>) -> MenuLayout {
-    piano_roll_context_menu::cached_layout(&harness.ctx).expect("菜单应已布局")
-}
-
-fn row_center(layout: &MenuLayout, row: usize) -> egui::Pos2 {
-    piano_roll_context_menu::item_rect(layout, row).center()
-}
-
-fn click(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerMoved(pos));
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    });
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
-}
-
-fn press(harness: &mut Harness<'static>, key: egui::Key) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
 }
 
 /// 在 `pos` 处向下滚动 `notches` 格（Point 单位，单帧生效）。
@@ -112,9 +48,9 @@ fn wheel(harness: &mut Harness<'static>, pos: egui::Pos2, notches: usize) {
 #[test]
 fn first_row_click_emits_cut() {
     let menu = model(ContextMenuTarget::Notes);
-    let (mut h, actions) = harness(menu);
-    let layout = layout_of(&h);
-    click(&mut h, row_center(&layout, 0));
+    let (mut h, actions) = common::piano_menu_harness(menu);
+    let layout = common::menu_layout_of(&h);
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, 0));
     assert_eq!(
         actions.borrow().last(),
         Some(&PianoRollContextMenuAction::ItemClicked(
@@ -129,9 +65,9 @@ fn first_row_click_emits_cut() {
 fn knife_row_click_emits_knife() {
     // 音符目标：常规 8 行之后是设刀 / 取消刀（DEBT-17 从常规组移出）。
     let menu = model(ContextMenuTarget::Notes);
-    let (mut h, actions) = harness(menu);
-    let layout = layout_of(&h);
-    click(&mut h, row_center(&layout, 8));
+    let (mut h, actions) = common::piano_menu_harness(menu);
+    let layout = common::menu_layout_of(&h);
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, 8));
     assert_eq!(
         actions.borrow().last(),
         Some(&PianoRollContextMenuAction::ItemClicked(
@@ -146,9 +82,9 @@ fn knife_row_click_emits_knife() {
 fn disabled_regular_item_ignores_click() {
     // 待确认图形：常规组的剪切只作用于音符 → 置灰且点击无动作。
     let menu = model(ContextMenuTarget::PendingDrawnShape);
-    let (mut h, actions) = harness(menu);
-    let layout = layout_of(&h);
-    click(&mut h, row_center(&layout, 0));
+    let (mut h, actions) = common::piano_menu_harness(menu);
+    let layout = common::menu_layout_of(&h);
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, 0));
     assert!(
         actions.borrow().is_empty(),
         "置灰项不得产生动作：{:?}",
@@ -160,9 +96,9 @@ fn disabled_regular_item_ignores_click() {
 fn enabled_regular_delete_still_works_for_pending() {
     // 常规组第 4 项「删除」对待确认图形有效（与 DeleteDrawnShape 同一条路径）。
     let menu = model(ContextMenuTarget::PendingDrawnShape);
-    let (mut h, actions) = harness(menu);
-    let layout = layout_of(&h);
-    click(&mut h, row_center(&layout, 3));
+    let (mut h, actions) = common::piano_menu_harness(menu);
+    let layout = common::menu_layout_of(&h);
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, 3));
     assert_eq!(
         actions.borrow().last(),
         Some(&PianoRollContextMenuAction::ItemClicked(
@@ -176,10 +112,10 @@ fn enabled_regular_delete_still_works_for_pending() {
 #[test]
 fn keyboard_moves_within_single_column() {
     let menu = model(ContextMenuTarget::Notes);
-    let (mut h, actions) = harness(menu);
-    press(&mut h, egui::Key::ArrowDown);
-    press(&mut h, egui::Key::ArrowDown);
-    press(&mut h, egui::Key::Enter);
+    let (mut h, actions) = common::piano_menu_harness(menu);
+    common::press_key(&mut h, egui::Key::ArrowDown);
+    common::press_key(&mut h, egui::Key::ArrowDown);
+    common::press_key(&mut h, egui::Key::Enter);
     assert_eq!(
         actions.borrow().last(),
         Some(&PianoRollContextMenuAction::ItemClicked(
@@ -193,11 +129,11 @@ fn keyboard_moves_within_single_column() {
 #[test]
 fn keyboard_reaches_knife_row_and_confirms() {
     let menu = model(ContextMenuTarget::Notes);
-    let (mut h, actions) = harness(menu);
+    let (mut h, actions) = common::piano_menu_harness(menu);
     for _ in 0..8 {
-        press(&mut h, egui::Key::ArrowDown);
+        common::press_key(&mut h, egui::Key::ArrowDown);
     }
-    press(&mut h, egui::Key::Enter);
+    common::press_key(&mut h, egui::Key::Enter);
     assert_eq!(
         actions.borrow().last(),
         Some(&PianoRollContextMenuAction::ItemClicked(
@@ -212,8 +148,8 @@ fn keyboard_reaches_knife_row_and_confirms() {
 fn keyboard_skips_disabled_item() {
     // 待确认图形：首行是置灰的剪切，回车不得产生动作。
     let menu = model(ContextMenuTarget::PendingDrawnShape);
-    let (mut h, actions) = harness(menu);
-    press(&mut h, egui::Key::Enter);
+    let (mut h, actions) = common::piano_menu_harness(menu);
+    common::press_key(&mut h, egui::Key::Enter);
     assert!(
         actions.borrow().is_empty(),
         "回车落在置灰项上不得触发：{:?}",
@@ -224,8 +160,8 @@ fn keyboard_skips_disabled_item() {
 #[test]
 fn hover_across_separator_keeps_menu_open() {
     let menu = model(ContextMenuTarget::PendingDrawnShape);
-    let (mut h, actions) = harness(menu);
-    let layout = layout_of(&h);
+    let (mut h, actions) = common::piano_menu_harness(menu);
+    let layout = common::menu_layout_of(&h);
     let last_regular = piano_roll_context_menu::item_rect(&layout, 7);
     let first_special = piano_roll_context_menu::item_rect(&layout, 8);
     let gap = egui::pos2(
@@ -255,10 +191,10 @@ fn hover_across_separator_keeps_menu_open() {
 #[test]
 fn outside_click_closes_and_canvas_is_blocked() {
     let menu = model(ContextMenuTarget::Notes);
-    let (mut h, actions) = harness(menu);
+    let (mut h, actions) = common::piano_menu_harness(menu);
     // 画布内、面板外：关闭。
     let outside = egui::pos2(800.0, 850.0);
-    click(&mut h, outside);
+    common::raw_input_click(&mut h, outside);
     assert_eq!(
         actions.borrow().last(),
         Some(&PianoRollContextMenuAction::Close),
@@ -277,8 +213,8 @@ fn outside_click_closes_and_canvas_is_blocked() {
 fn drawn_shape_menu_is_single_column() {
     // DEC-001：已 Bake 图形 5 项只读单列。
     let menu = model(ContextMenuTarget::DrawnShape);
-    let (h, _actions) = harness(menu);
-    let layout = layout_of(&h);
+    let (h, _actions) = common::piano_menu_harness(menu);
+    let layout = common::menu_layout_of(&h);
     assert_eq!(layout.row_count(), 5, "单列五行");
     assert_eq!(layout.panel.height(), 5.0 * 24.0 + 16.0, "五行高");
     // 列宽随最长文字 + 图标 + 内边距变化，只校验下界不再固定为 56。
@@ -289,8 +225,8 @@ fn drawn_shape_menu_is_single_column() {
 #[test]
 fn notes_menu_is_single_column() {
     let menu = model(ContextMenuTarget::Notes);
-    let (h, _actions) = harness(menu);
-    let layout = layout_of(&h);
+    let (h, _actions) = common::piano_menu_harness(menu);
+    let layout = common::menu_layout_of(&h);
     assert_eq!(layout.row_count(), 10, "8 常规 + 2 设刀");
     assert_eq!(layout.panel.height(), 10.0 * 24.0 + 9.0 + 16.0);
     assert_eq!(layout.max_scroll(), 0.0, "1080p 放得下，不滚动");
@@ -300,8 +236,8 @@ fn notes_menu_is_single_column() {
 fn pending_menu_fits_available_height() {
     // 1080p：27 行 = 673px（含分组线），仍在 800px 可用区内。
     let menu = model(ContextMenuTarget::PendingDrawnShape);
-    let (h, _actions) = harness(menu);
-    let layout = layout_of(&h);
+    let (h, _actions) = common::piano_menu_harness(menu);
+    let layout = common::menu_layout_of(&h);
     assert_eq!(layout.row_count(), 27, "8 常规 + 19 专属");
     assert_eq!(layout.panel.height(), 27.0 * 24.0 + 9.0 + 16.0);
     assert!(layout.max_scroll() == 0.0, "1080p 不滚动");
@@ -314,15 +250,15 @@ fn pending_menu_scrolls_inside_720p_canvas() {
     let mut menu = model(ContextMenuTarget::PendingDrawnShape);
     menu.available = egui::Rect::from_min_max(egui::pos2(248.0, 102.0), egui::pos2(1448.0, 702.0));
     menu.position = egui::pos2(600.0, 690.0);
-    let (mut h, actions) = harness(menu);
-    let top = layout_of(&h);
+    let (mut h, actions) = common::piano_menu_harness(menu);
+    let top = common::menu_layout_of(&h);
     assert_eq!(top.panel.height(), 600.0);
     assert!(top.max_scroll() > 0.0, "27 行在 600px 内必须可滚动");
     assert_eq!(top.scroll(), 0.0);
 
     // 滚轮在面板内滚动到底。
     wheel(&mut h, top.panel.center(), 16);
-    let scrolled = layout_of(&h);
+    let scrolled = common::menu_layout_of(&h);
     assert!(
         (scrolled.scroll() - scrolled.max_scroll()).abs() < 0.01,
         "滚轮应把菜单滚到底：scroll={} max={}",
@@ -331,7 +267,7 @@ fn pending_menu_scrolls_inside_720p_canvas() {
     );
 
     // 滚动后才露出的末行可点击。
-    click(&mut h, row_center(&scrolled, 26));
+    common::raw_input_click(&mut h, common::menu_row_center(&scrolled, 26));
     assert_eq!(
         actions.borrow().last(),
         Some(&PianoRollContextMenuAction::ItemClicked(
@@ -348,8 +284,8 @@ fn pending_menu_flips_inside_720p_canvas() {
     let mut menu = model(ContextMenuTarget::PendingDrawnShape);
     menu.available = egui::Rect::from_min_max(egui::pos2(248.0, 102.0), egui::pos2(1448.0, 702.0));
     menu.position = egui::pos2(600.0, 690.0);
-    let (h, _actions) = harness(menu);
-    let layout = layout_of(&h);
+    let (h, _actions) = common::piano_menu_harness(menu);
+    let layout = common::menu_layout_of(&h);
     assert!(
         layout.panel.top() >= menu.available.top(),
         "{:?} 越界",

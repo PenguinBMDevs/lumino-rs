@@ -7,16 +7,16 @@
 //!
 //! 布局与常规交互见 `piano_roll_menu_bands.rs`；本文件只关心状态。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui_kittest::Harness;
 use lumino_message::{
     ContextMenuAvailability, ContextMenuTarget, PianoRollContextMenuAction,
     PianoRollContextMenuItem,
 };
-use lumino_ui_egui::chrome::{self, ChromeModel};
-use lumino_ui_egui::piano_roll_context_menu::{self, MenuLayout, PianoRollMenuModel};
+use lumino_ui_egui::piano_roll_context_menu::PianoRollMenuModel;
 
 fn model(target: ContextMenuTarget, availability: ContextMenuAvailability) -> PianoRollMenuModel {
     PianoRollMenuModel {
@@ -25,69 +25,6 @@ fn model(target: ContextMenuTarget, availability: ContextMenuAvailability) -> Pi
         target,
         availability,
     }
-}
-
-fn harness(
-    menu: PianoRollMenuModel,
-) -> (
-    Harness<'static>,
-    Rc<RefCell<Vec<PianoRollContextMenuAction>>>,
-) {
-    let actions = Rc::new(RefCell::new(Vec::new()));
-    let actions_w = actions.clone();
-    let mut icons = lumino_ui_egui::icons::IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1600.0, 1000.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            chrome::set_piano_roll_menu(ui.ctx(), Some(menu));
-            chrome::show_bands(ui, &ChromeModel::default(), &mut icons);
-            if let Some(action) = piano_roll_context_menu::take_action(ui.ctx()) {
-                actions_w.borrow_mut().push(action);
-            }
-        });
-    harness.run();
-    (harness, actions)
-}
-
-fn layout_of(harness: &Harness<'static>) -> MenuLayout {
-    piano_roll_context_menu::cached_layout(&harness.ctx).expect("菜单应已布局")
-}
-
-fn row_center(layout: &MenuLayout, row: usize) -> egui::Pos2 {
-    piano_roll_context_menu::item_rect(layout, row).center()
-}
-
-fn click(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerMoved(pos));
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    });
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
-}
-
-fn press(harness: &mut Harness<'static>, key: egui::Key) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
 }
 
 fn clicked(
@@ -116,11 +53,11 @@ const CLEAR_KNIFE_ROW: usize = 9;
 #[test]
 fn no_selection_greys_note_actions() {
     let menu = model(ContextMenuTarget::Notes, ContextMenuAvailability::default());
-    let (mut h, actions) = harness(menu);
-    let layout = layout_of(&h);
+    let (mut h, actions) = common::piano_menu_harness(menu);
+    let layout = common::menu_layout_of(&h);
 
     for row in [CUT_ROW, COPY_ROW, DELETE_ROW, BATCH_EDIT_ROW] {
-        click(&mut h, row_center(&layout, row));
+        common::raw_input_click(&mut h, common::menu_row_center(&layout, row));
     }
     assert!(
         clicked(&actions).is_empty(),
@@ -129,7 +66,7 @@ fn no_selection_greys_note_actions() {
     );
 
     // 粘贴不依赖选区，必须仍然可点（避免把置灰做成“整组禁用”）。
-    click(&mut h, row_center(&layout, PASTE_ROW));
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, PASTE_ROW));
     assert_eq!(
         clicked(&actions),
         vec![PianoRollContextMenuItem::Paste],
@@ -148,11 +85,11 @@ fn note_selection_enables_note_actions() {
             has_knife: false,
         },
     );
-    let (mut h, actions) = harness(menu);
-    let layout = layout_of(&h);
+    let (mut h, actions) = common::piano_menu_harness(menu);
+    let layout = common::menu_layout_of(&h);
 
     for row in [CUT_ROW, COPY_ROW, DELETE_ROW, BATCH_EDIT_ROW] {
-        click(&mut h, row_center(&layout, row));
+        common::raw_input_click(&mut h, common::menu_row_center(&layout, row));
     }
     assert_eq!(
         clicked(&actions),
@@ -170,8 +107,8 @@ fn note_selection_enables_note_actions() {
 #[test]
 fn keyboard_enter_does_not_fire_disabled_cut() {
     let menu = model(ContextMenuTarget::Notes, ContextMenuAvailability::default());
-    let (mut h, actions) = harness(menu);
-    press(&mut h, egui::Key::Enter);
+    let (mut h, actions) = common::piano_menu_harness(menu);
+    common::press_key(&mut h, egui::Key::Enter);
     assert!(
         clicked(&actions).is_empty(),
         "焦点在置灰的剪切上时回车不得触发：{:?}",
@@ -182,9 +119,9 @@ fn keyboard_enter_does_not_fire_disabled_cut() {
 #[test]
 fn set_knife_requires_knife_source() {
     let empty = model(ContextMenuTarget::Notes, ContextMenuAvailability::default());
-    let (mut h, actions) = harness(empty);
-    let layout = layout_of(&h);
-    click(&mut h, row_center(&layout, SET_KNIFE_ROW));
+    let (mut h, actions) = common::piano_menu_harness(empty);
+    let layout = common::menu_layout_of(&h);
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, SET_KNIFE_ROW));
     assert!(
         clicked(&actions).is_empty(),
         "无音符 / 无待确认形状选中时设刀不得触发：{:?}",
@@ -198,9 +135,9 @@ fn set_knife_requires_knife_source() {
             ..ContextMenuAvailability::default()
         },
     );
-    let (mut h, actions) = harness(source);
-    let layout = layout_of(&h);
-    click(&mut h, row_center(&layout, SET_KNIFE_ROW));
+    let (mut h, actions) = common::piano_menu_harness(source);
+    let layout = common::menu_layout_of(&h);
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, SET_KNIFE_ROW));
     assert_eq!(
         clicked(&actions),
         vec![PianoRollContextMenuItem::MouldSetKnife],
@@ -219,9 +156,9 @@ fn clear_knife_requires_knife() {
             ..ContextMenuAvailability::default()
         },
     );
-    let (mut h, actions) = harness(no_knife);
-    let layout = layout_of(&h);
-    click(&mut h, row_center(&layout, CLEAR_KNIFE_ROW));
+    let (mut h, actions) = common::piano_menu_harness(no_knife);
+    let layout = common::menu_layout_of(&h);
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, CLEAR_KNIFE_ROW));
     assert!(
         clicked(&actions).is_empty(),
         "没有刀时取消刀不得触发：{:?}",
@@ -236,9 +173,9 @@ fn clear_knife_requires_knife() {
             ..ContextMenuAvailability::default()
         },
     );
-    let (mut h, actions) = harness(with_knife);
-    let layout = layout_of(&h);
-    click(&mut h, row_center(&layout, CLEAR_KNIFE_ROW));
+    let (mut h, actions) = common::piano_menu_harness(with_knife);
+    let layout = common::menu_layout_of(&h);
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, CLEAR_KNIFE_ROW));
     assert_eq!(
         clicked(&actions),
         vec![PianoRollContextMenuItem::MouldClearKnife],
@@ -255,10 +192,10 @@ fn pending_target_knife_follows_same_state() {
         ContextMenuTarget::PendingDrawnShape,
         ContextMenuAvailability::default(),
     );
-    let (mut h, actions) = harness(no_source);
-    let layout = layout_of(&h);
-    click(&mut h, row_center(&layout, 18));
-    click(&mut h, row_center(&layout, 19));
+    let (mut h, actions) = common::piano_menu_harness(no_source);
+    let layout = common::menu_layout_of(&h);
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, 18));
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, 19));
     assert!(
         clicked(&actions).is_empty(),
         "待确认目标的刀条目同样受状态门控：{:?}",
@@ -273,10 +210,10 @@ fn pending_target_knife_follows_same_state() {
             ..ContextMenuAvailability::default()
         },
     );
-    let (mut h, actions) = harness(source);
-    let layout = layout_of(&h);
-    click(&mut h, row_center(&layout, 18));
-    click(&mut h, row_center(&layout, 19));
+    let (mut h, actions) = common::piano_menu_harness(source);
+    let layout = common::menu_layout_of(&h);
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, 18));
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, 19));
     assert_eq!(
         clicked(&actions),
         vec![
