@@ -14,7 +14,7 @@ use crate::note_event::NoteEvent;
 use crate::track::TrackManager;
 
 #[path = "document_scan.rs"]
-pub(crate) mod scan;
+pub mod scan;
 
 #[path = "document_build.rs"]
 mod build;

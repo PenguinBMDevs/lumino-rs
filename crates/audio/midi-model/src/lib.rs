@@ -26,6 +26,11 @@ pub use chunked_list::{
     TickIndexedEvents, restore_sorted_vec, sorted_locally_in_slice,
 };
 pub use compact::{CompactEvent, EventKind};
+/// MIDI 文本解码入口（轨名 / 歌词 / 标记 / 文本事件 / 压缩包条目名共用）。
+///
+/// `decode_midi_text` 带 Latin-1 兜底（永不失败）；`try_decode_midi_text` 只在
+/// 多编码探测成功时返回 `Some`，供需要自定义回退策略的调用方使用。
+pub use document::scan::{decode_midi_text, try_decode_midi_text};
 pub use document::{MidiDocument, TICK_SEARCH_BUFFER, TrackNoteView};
 pub use eot::{LoadTimingReport, TrimReport};
 pub use error::{LoaderError, LoaderResult};

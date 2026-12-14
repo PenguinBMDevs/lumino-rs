@@ -67,27 +67,20 @@ fn decode_candidate(bytes: &[u8], encoding: &'static encoding_rs::Encoding) -> O
     plausible_candidate(&text).then_some(text)
 }
 
-/// 解码 MIDI 文本（轨名 / 歌词 / 标记 / 文本事件）。
+/// 多编码探测 MIDI 文本：成功返回 `Some`，全部候选不可接受时返回 `None`。
 ///
-/// 探测顺序（DECODE-001）：
-/// 1. ASCII / UTF-8 快路径（零回归）；
-/// 2. 多编码候选（GBK / Shift-JIS / EUC-JP），各自排除 U+FFFD 与半角片假名；
-/// 3. **日文强信号优先**：候选含平 / 片假名即判为真日文（防日文名被 GBK 吞成合法汉字）；
-/// 4. 其余按 GBK → Shift-JIS → EUC-JP 取首个可接受候选（中文区用户群 GBK 优先）；
-/// 5. 回退 Latin-1（逐字节映射，永不失败）。
-///
-/// 已知歧义：纯汉字日文（如「日本語」）与 GBK 字节空间重叠，无假名信号可依，
-/// 按 GBK 优先处理——不按系统区域 / 语言设置区分行为，同一工程在不同机器解码结果一致。
-pub fn decode_midi_text(bytes: &[u8]) -> String {
+/// 与 [`decode_midi_text`] 共享同一判别逻辑，区别仅在回退策略：调用方需要
+/// 「探测是否成功」的信号时用本函数（例如压缩包条目名要回退后端既有行为，
+/// 而不是 Latin-1）。
+pub fn try_decode_midi_text(bytes: &[u8]) -> Option<String> {
     // 1. 纯 ASCII（ASCII 是有效的 UTF-8，可直接转换）
     if bytes.is_ascii() {
-        return String::from_utf8(bytes.to_vec())
-            .unwrap_or_else(|_| String::from_utf8_lossy(bytes).into_owned());
+        return String::from_utf8(bytes.to_vec()).ok();
     }
 
     // 2. UTF-8
     if let Ok(text) = String::from_utf8(bytes.to_vec()) {
-        return text;
+        return Some(text);
     }
 
     // 3. 多编码候选（各自排除 U+FFFD 与半角片假名）
@@ -101,16 +94,26 @@ pub fn decode_midi_text(bytes: &[u8]) -> String {
         .filter(|text| has_kana(text.as_str()))
         .or(eucjp.as_ref().filter(|text| has_kana(text.as_str())));
     if let Some(text) = japanese {
-        return text.clone();
+        return Some(text.clone());
     }
 
     // 3b. GBK 优先（中文区用户群）；日文靠上面的假名信号回退
-    if let Some(text) = gbk.or(sjis).or(eucjp) {
-        return text;
-    }
+    gbk.or(sjis).or(eucjp)
+}
 
-    // 4. 回退 Latin-1（逐字节映射）
-    bytes.iter().map(|&b| b as char).collect()
+/// 解码 MIDI 文本（轨名 / 歌词 / 标记 / 文本事件）。
+///
+/// 探测顺序（DECODE-001）：
+/// 1. ASCII / UTF-8 快路径（零回归）；
+/// 2. 多编码候选（GBK / Shift-JIS / EUC-JP），各自排除 U+FFFD 与半角片假名；
+/// 3. **日文强信号优先**：候选含平 / 片假名即判为真日文（防日文名被 GBK 吞成合法汉字）；
+/// 4. 其余按 GBK → Shift-JIS → EUC-JP 取首个可接受候选（中文区用户群 GBK 优先）；
+/// 5. 回退 Latin-1（逐字节映射，永不失败）。
+///
+/// 已知歧义：纯汉字日文（如「日本語」）与 GBK 字节空间重叠，无假名信号可依，
+/// 按 GBK 优先处理——不按系统区域 / 语言设置区分行为，同一工程在不同机器解码结果一致。
+pub fn decode_midi_text(bytes: &[u8]) -> String {
+    try_decode_midi_text(bytes).unwrap_or_else(|| bytes.iter().map(|&byte| byte as char).collect())
 }
 
 #[cfg(test)]
