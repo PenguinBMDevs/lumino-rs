@@ -70,3 +70,22 @@ mod imp {
         ))
     }
 }
+
+// 只验证错误 Display，不调用 get_text / set_text，也不触碰系统剪贴板。
+#[cfg(test)]
+mod tests {
+    use super::ClipboardError;
+
+    #[test]
+    fn test_clipboard_error_display_includes_prefix_and_message() {
+        let unavailable_text = ClipboardError::Unavailable("无显示服务".to_string()).to_string();
+        assert!(unavailable_text.contains("剪贴板不可用:"));
+        assert!(unavailable_text.contains("无显示服务"));
+        assert_eq!(unavailable_text, "剪贴板不可用: 无显示服务");
+
+        let backend_text = ClipboardError::Backend("选区格式不支持".to_string()).to_string();
+        assert!(backend_text.contains("剪贴板操作失败:"));
+        assert!(backend_text.contains("选区格式不支持"));
+        assert_eq!(backend_text, "剪贴板操作失败: 选区格式不支持");
+    }
+}
