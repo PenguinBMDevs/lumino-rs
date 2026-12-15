@@ -115,7 +115,7 @@ thiserror = "2.0.17"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 bincode = "1.3.3"
-rfd = { version = "0.15", features = ["common-controls-v6"] }
+rfd = { version = "0.18", features = ["common-controls-v6"] }
 tokio = { version = "1.42", features = ["full"] }
 anyhow = "1.0"
 # Android：winit 的 android 后端需要显式选 game-activity（否则 android-activity
@@ -147,14 +147,14 @@ puffin = "0.19.1"
 parking_lot = "0.12"
 hound = "3.5"
 rayon = "1"
-png = "0.17"
+png = "0.18"
 # 纯 CPU 窗口呈现（CPU ONIONSKIN 示例；不引入 GPU 渲染后端）
 softbuffer = "0.4"
 
 # 视频导出计数器模式：TTF/OTF 字体光栅化（中文字符支持）
 ab_glyph = "0.2"
-# 字体枚举与字形覆盖（note-core 使用）；cosmic-text 既有依赖，feature 在此收口
-fontdb = { version = "0.23", features = ["fs", "memmap"] }
+# 字体枚举与字形覆盖（note-core 使用）；与 usvg 0.44 传递依赖的 0.22 对齐，避免双版本
+fontdb = { version = "0.22", features = ["fs", "memmap"] }
 # ── UI 基础设施 ──
 image = "0.25"
 resvg = "0.44"
@@ -168,7 +168,8 @@ naga = "30.0"
 # ── 网络 ──
 tokio-tungstenite = "0.28"
 # ── 音频 / MIDI / 播放 ──
-libloading = "0.9.0"
+# 与 ash / bindgen 的传递依赖统一为 0.8，避免双版本并存
+libloading = "0.8"
 # Maestro 合成器宿主 API（AUD-009）：运行时加载 maestro.dll / libmaestro.so /
 # libmaestro.dylib；未安装也能编译运行。Android 可编译，运行期由 Maestro::new
 # 返回“平台不支持”，不会尝试加载 libmaestro.so。
