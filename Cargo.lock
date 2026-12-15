@@ -4200,7 +4200,6 @@ version = "0.2.1"
 dependencies = [
  "lumino-core",
  "lumino-midi-loader",
- "lumino-note-core",
  "tracing",
 ]
 
