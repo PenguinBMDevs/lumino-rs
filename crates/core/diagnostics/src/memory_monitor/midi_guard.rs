@@ -21,3 +21,17 @@ pub fn set_midi_load_active(active: bool) {
 pub fn midi_load_active() -> bool {
     MIDI_LOAD_ACTIVE.load(Ordering::SeqCst)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_midi_load_active_round_trip() {
+        assert!(!midi_load_active(), "初始状态应为 false");
+        set_midi_load_active(true);
+        assert!(midi_load_active(), "置位后应为 true");
+        set_midi_load_active(false);
+        assert!(!midi_load_active(), "清除后应恢复 false");
+    }
+}

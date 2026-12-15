@@ -33,6 +33,31 @@ const WATCHDOG_INTERVAL_MS: u64 = 50;
 #[cfg(not(target_os = "macos"))]
 const WATCHDOG_MIN_AVAILABLE_BYTES: u64 = 350 * 1024 * 1024; // 350mb 应该够
 
+/// 看门狗触发原因
+#[cfg(not(target_os = "macos"))]
+#[derive(Debug, PartialEq, Eq)]
+enum WatchdogTrigger {
+    /// 进程 RSS 超过软限制
+    Rss,
+    /// 系统可用内存低于阈值
+    System,
+}
+
+/// 判定看门狗是否应触发（纯函数，便于测试）
+///
+/// RSS 超限优先于系统可用内存不足；`rss == 0` 表示读取失败，
+/// 不按超限处理，但仍可因系统可用内存不足而触发。
+#[cfg(not(target_os = "macos"))]
+fn watchdog_trigger(rss: u64, soft_limit: u64, available: u64) -> Option<WatchdogTrigger> {
+    if rss > 0 && rss > soft_limit {
+        Some(WatchdogTrigger::Rss)
+    } else if available < WATCHDOG_MIN_AVAILABLE_BYTES {
+        Some(WatchdogTrigger::System)
+    } else {
+        None
+    }
+}
+
 // ── 平台相关：通过 PID 获取进程 RSS（完全独立，不依赖 /proc/self）──
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -199,23 +224,19 @@ pub fn spawn_watchdog() -> bool {
                 let rss = watchdog_get_process_rss(pid);
                 let available = watchdog_get_available_memory();
 
-                let rss_over_limit = rss > 0 && rss > soft_limit;
-                let system_critical = available < WATCHDOG_MIN_AVAILABLE_BYTES;
-
-                if rss_over_limit || system_critical {
+                if let Some(trigger_kind) = watchdog_trigger(rss, soft_limit, available) {
                     use std::io::Write;
-                    let trigger_reason = if rss_over_limit {
-                        format!(
+                    let trigger_reason = match trigger_kind {
+                        WatchdogTrigger::Rss => format!(
                             "RSS {}MB > soft_limit {}MB",
                             rss / 1024 / 1024,
                             soft_limit / 1024 / 1024,
-                        )
-                    } else {
-                        format!(
+                        ),
+                        WatchdogTrigger::System => format!(
                             "SysAvailable {}MB < {}MB",
                             available / 1024 / 1024,
                             WATCHDOG_MIN_AVAILABLE_BYTES / 1024 / 1024,
-                        )
+                        ),
                     };
                     let _ = writeln!(
                         std::io::stderr(),
@@ -266,4 +287,61 @@ pub fn spawn_watchdog() -> bool {
 #[cfg(target_os = "macos")]
 pub fn spawn_watchdog() -> bool {
     true
+}
+
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_watchdog_trigger_rss_over_limit() {
+        let result = watchdog_trigger(101, 100, u64::MAX);
+        assert!(
+            result == Some(WatchdogTrigger::Rss),
+            "RSS 超过软限制时应返回 Rss，实际结果为 {result:?}"
+        );
+    }
+
+    #[test]
+    fn test_watchdog_trigger_rss_zero_does_not_trigger() {
+        let result = watchdog_trigger(0, 100, u64::MAX);
+        assert!(
+            result.is_none(),
+            "rss == 0 表示读取失败，不应触发，实际结果为 {result:?}"
+        );
+        let zero_limit_result = watchdog_trigger(0, 0, u64::MAX);
+        assert!(
+            zero_limit_result.is_none(),
+            "rss == 0 即使软限为 0 也不应触发，实际结果为 {zero_limit_result:?}"
+        );
+    }
+
+    #[test]
+    fn test_watchdog_trigger_boundary_equal_does_not_trigger() {
+        let result = watchdog_trigger(100, 100, WATCHDOG_MIN_AVAILABLE_BYTES);
+        assert!(
+            result.is_none(),
+            "RSS 等于软限、可用内存等于阈值时不应触发，实际为 {result:?}"
+        );
+    }
+
+    #[test]
+    fn test_watchdog_trigger_system_available_below_threshold() {
+        let available = WATCHDOG_MIN_AVAILABLE_BYTES - 1;
+        let result = watchdog_trigger(1, 100, available);
+        assert!(
+            result == Some(WatchdogTrigger::System),
+            "可用内存低于阈值时应返回 System，实际结果为 {result:?}"
+        );
+    }
+
+    #[test]
+    fn test_watchdog_trigger_rss_priority_when_both_met() {
+        let available = WATCHDOG_MIN_AVAILABLE_BYTES - 1;
+        let result = watchdog_trigger(101, 100, available);
+        assert!(
+            result == Some(WatchdogTrigger::Rss),
+            "两者同时满足时应优先返回 Rss，实际结果为 {result:?}"
+        );
+    }
 }

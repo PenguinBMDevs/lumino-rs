@@ -69,3 +69,94 @@ fn test_check_inner_normal() {
         "正常状态不应超限（若 RSS 读取失败也可能是 None，但不会是 Some(true)）"
     );
 }
+
+#[test]
+fn test_parse_soft_limit_override_valid() {
+    let result = parse_soft_limit_override(Some("512"));
+    assert!(
+        result == Some(512 * 1024 * 1024),
+        "合法 MB 值应换算为字节，实际结果为 {result:?}"
+    );
+    let zero_result = parse_soft_limit_override(Some("0"));
+    assert!(
+        zero_result == Some(0),
+        "零应解析为 Some(0)，实际结果为 {zero_result:?}"
+    );
+}
+
+#[test]
+fn test_parse_soft_limit_override_invalid_and_none() {
+    assert!(
+        parse_soft_limit_override(None).is_none(),
+        "None 应返回 None"
+    );
+    assert!(
+        parse_soft_limit_override(Some("")).is_none(),
+        "空串应返回 None"
+    );
+    assert!(
+        parse_soft_limit_override(Some("abc")).is_none(),
+        "非法数字应返回 None"
+    );
+    assert!(
+        parse_soft_limit_override(Some("-1")).is_none(),
+        "负数应返回 None（u64 不接受符号）"
+    );
+    assert!(
+        parse_soft_limit_override(Some("1.5")).is_none(),
+        "小数应返回 None"
+    );
+}
+
+#[test]
+fn test_parse_soft_limit_override_saturates_on_overflow() {
+    let result = parse_soft_limit_override(Some("18446744073709551615"));
+    assert!(
+        result == Some(u64::MAX),
+        "超大 MB 值应饱和到 u64::MAX，实际结果为 {result:?}"
+    );
+}
+
+#[test]
+fn test_classify_memory_ratio_boundaries() {
+    assert!(
+        classify_memory_ratio(0.0) == MemoryLevel::Safe,
+        "0.0 应为 Safe"
+    );
+    assert!(
+        classify_memory_ratio(0.7499) == MemoryLevel::Safe,
+        "0.7499 应为 Safe"
+    );
+    assert!(
+        classify_memory_ratio(0.75) == MemoryLevel::Warning,
+        "0.75 应为 Warning"
+    );
+    assert!(
+        classify_memory_ratio(0.8999) == MemoryLevel::Warning,
+        "0.8999 应为 Warning"
+    );
+    assert!(
+        classify_memory_ratio(0.90) == MemoryLevel::Critical,
+        "0.90 应为 Critical"
+    );
+    assert!(
+        classify_memory_ratio(0.9499) == MemoryLevel::Critical,
+        "0.9499 应为 Critical"
+    );
+    assert!(
+        classify_memory_ratio(0.95) == MemoryLevel::Abort,
+        "0.95 应为 Abort"
+    );
+    assert!(
+        classify_memory_ratio(1.0) == MemoryLevel::Abort,
+        "1.0 应为 Abort"
+    );
+    assert!(
+        classify_memory_ratio(f64::INFINITY) == MemoryLevel::Abort,
+        "INFINITY 应为 Abort"
+    );
+    assert!(
+        classify_memory_ratio(f64::NAN) == MemoryLevel::Safe,
+        "NaN 应为 Safe（不满足任何 >= 比较）"
+    );
+}
