@@ -147,7 +147,7 @@ impl GpuSynth {
         // current pool (dense MIDI may hold tens of thousands of voices).
         // Growing replaces the backing buffers, so bind groups are rebuilt
         // right below.
-        if self.voice_out_buf.ensure(
+        if self.buffers.voice_out_buf.ensure(
             &self.res.ctx.device,
             &self.res.ctx.queue,
             (voices * chunk_size * 2 * 4) as u64,
@@ -164,7 +164,7 @@ impl GpuSynth {
         // whole submission with a validation error. Grow them here, the same
         // way the output buffer is grown. All three are bound by the render
         // bind group, so a grow dirties it for the rebuild below.
-        if self.params_dyn_buf.ensure(
+        if self.buffers.params_dyn_buf.ensure(
             &self.res.ctx.device,
             &self.res.ctx.queue,
             (std::mem::size_of::<VoiceParamsDyn>() * voices as usize) as u64,
@@ -173,21 +173,21 @@ impl GpuSynth {
         }
         // REF-LGS-010: 静态表按槽位高水位扩容。`GrowableBuffer::ensure` 会
         // 清零新区域并保留旧内容，未分配槽位永远不被读取（只在分配时写入）。
-        if self.params_static_buf.ensure(
+        if self.buffers.params_static_buf.ensure(
             &self.res.ctx.device,
             &self.res.ctx.queue,
             (std::mem::size_of::<VoiceParamsStatic>() * self.slot_count as usize) as u64,
         ) {
             self.render_bg_dirty = true;
         }
-        if self.states_buf.ensure(
+        if self.buffers.states_buf.ensure(
             &self.res.ctx.device,
             &self.res.ctx.queue,
             (std::mem::size_of::<VoiceState>() * voices as usize) as u64,
         ) {
             self.render_bg_dirty = true;
         }
-        if self.env_buf.ensure(
+        if self.buffers.env_buf.ensure(
             &self.res.ctx.device,
             &self.res.ctx.queue,
             (std::mem::size_of::<EnvStageGpu>() * self.env_pool.stages().len().max(1)) as u64,
@@ -216,7 +216,7 @@ impl GpuSynth {
             self.belt
                 .write_buffer(
                     encoder,
-                    self.params_dyn_buf.buffer(),
+                    self.buffers.params_dyn_buf.buffer(),
                     0,
                     checked_buffer_size(std::mem::size_of::<VoiceParamsDyn>() * n)?,
                 )
@@ -224,7 +224,7 @@ impl GpuSynth {
             self.belt
                 .write_buffer(
                     encoder,
-                    self.states_buf.buffer(),
+                    self.buffers.states_buf.buffer(),
                     0,
                     checked_buffer_size(std::mem::size_of::<VoiceState>() * n)?,
                 )
@@ -238,7 +238,7 @@ impl GpuSynth {
                 self.belt
                     .write_buffer(
                         encoder,
-                        self.params_static_buf.buffer(),
+                        self.buffers.params_static_buf.buffer(),
                         u64::from(start) * VoiceParamsStatic::SIZE as u64,
                         checked_buffer_size(bytes.len())?,
                     )
@@ -252,7 +252,7 @@ impl GpuSynth {
                 self.belt
                     .write_buffer(
                         encoder,
-                        self.env_buf.buffer(),
+                        self.buffers.env_buf.buffer(),
                         env_start as u64 * EnvStageGpu::SIZE as u64,
                         checked_buffer_size(bytes.len())?,
                     )
@@ -374,7 +374,7 @@ impl GpuSynth {
                 // it (it is mapped below by value), so no rebind is needed.
             }
             encoder.copy_buffer_to_buffer(
-                self.states_buf.buffer(),
+                self.buffers.states_buf.buffer(),
                 0,
                 self.states_readback[states_cur].buffer(),
                 0,

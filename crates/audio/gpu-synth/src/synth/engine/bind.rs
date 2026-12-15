@@ -217,7 +217,7 @@ impl GpuSynth {
         let mut entries: Vec<wgpu::BindGroupEntry> = Vec::with_capacity(14);
         entries.push(wgpu::BindGroupEntry {
             binding: 0,
-            resource: self.params_dyn_buf.buffer().as_entire_binding(),
+            resource: self.buffers.params_dyn_buf.buffer().as_entire_binding(),
         });
         for (i, chunk) in self.samples_chunks.iter().enumerate() {
             entries.push(wgpu::BindGroupEntry {
@@ -228,19 +228,19 @@ impl GpuSynth {
         entries.extend([
             wgpu::BindGroupEntry {
                 binding: crate::gpu::SINC_BINDING,
-                resource: self.sinc_buf.as_entire_binding(),
+                resource: self.buffers.sinc_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: crate::gpu::ENV_BINDING,
-                resource: self.env_buf.buffer().as_entire_binding(),
+                resource: self.buffers.env_buf.buffer().as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: crate::gpu::STATES_BINDING,
-                resource: self.states_buf.buffer().as_entire_binding(),
+                resource: self.buffers.states_buf.buffer().as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: crate::gpu::VOICE_OUT_BINDING,
-                resource: self.voice_out_buf.buffer().as_entire_binding(),
+                resource: self.buffers.voice_out_buf.buffer().as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: CHUNK_PARAMS_RENDER_BINDING,
@@ -252,7 +252,7 @@ impl GpuSynth {
             },
             wgpu::BindGroupEntry {
                 binding: crate::gpu::PARAMS_STATIC_BINDING,
-                resource: self.params_static_buf.buffer().as_entire_binding(),
+                resource: self.buffers.params_static_buf.buffer().as_entire_binding(),
             },
         ]);
         self.render_bg = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -266,7 +266,7 @@ impl GpuSynth {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: self.voice_out_buf.buffer().as_entire_binding(),
+                    resource: self.buffers.voice_out_buf.buffer().as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -310,7 +310,7 @@ impl GpuSynth {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: self.voice_out_buf.buffer().as_entire_binding(),
+                    resource: self.buffers.voice_out_buf.buffer().as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
