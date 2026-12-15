@@ -71,16 +71,18 @@ pub(super) fn abbreviate(num: f64, digit_scale: f64) -> String {
 ///
 /// `out[i] = avg(values[i..=i+smoothness])`：右端未越界时窗口长度保持
 /// `smoothness+1`；右端越界后窗口逐帧收缩（与原版 `avg_slice` 截断语义一致）。
-pub(super) fn smooth_forward(values: &[f64], smoothness: usize) -> Vec<f64> {
+/// 结果写入调用方传入的 `out`（先清空、容量足够时零分配），供导出线程跨帧复用。
+pub(super) fn smooth_forward(values: &[f64], smoothness: usize, out: &mut Vec<f64>) {
+    out.clear();
     let n = values.len();
     if n == 0 {
-        return Vec::new();
+        return;
     }
+    out.reserve(n);
     let s = smoothness.min(n - 1);
-    let mut out = vec![0.0; n];
     let mut sum: f64 = values[..=s].iter().sum();
     let mut cnt = s + 1;
-    out[0] = sum / cnt as f64;
+    out.push(sum / cnt as f64);
     for i in 1..n {
         sum -= values[i - 1]; // 左端移出
         if i + s < n {
@@ -88,9 +90,8 @@ pub(super) fn smooth_forward(values: &[f64], smoothness: usize) -> Vec<f64> {
         } else {
             cnt -= 1; // 右端到顶，窗口收缩
         }
-        out[i] = sum / cnt.max(1) as f64;
+        out.push(sum / cnt.max(1) as f64);
     }
-    out
 }
 
 #[cfg(test)]
@@ -201,7 +202,8 @@ mod tests {
     fn test_smooth_forward_matches_bruteforce() {
         let data = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
         let s = 2;
-        let fast = smooth_forward(&data, s);
+        let mut fast = Vec::new();
+        smooth_forward(&data, s, &mut fast);
         // 暴力参照（原版 avg_slice 语义）
         let brute: Vec<f64> = (0..data.len())
             .map(|i| {
@@ -215,6 +217,8 @@ mod tests {
     #[test]
     fn test_smooth_forward_empty() {
         let empty: [f64; 0] = [];
-        assert!(smooth_forward(&empty, 2).is_empty());
+        let mut out = vec![1.0];
+        smooth_forward(&empty, 2, &mut out);
+        assert!(out.is_empty(), "空输入应清空复用缓冲");
     }
 }

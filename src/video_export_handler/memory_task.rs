@@ -18,6 +18,7 @@ use super::frame::{
     EncodeFrameQueue, EncodeTelemetry, FrameParams, FrameQueueConfig, FrameStageStats,
     PIPELINE_DEPTH, ProgressMsg,
 };
+use super::frame_pool::CpuFramePool;
 use super::pipeline::FramePipeline;
 use super::{FrameProducer, StyleKind, StyleRuntimeConfig};
 
@@ -68,12 +69,16 @@ struct MemoryEnqueueCtx<'a> {
     miditrail_3d_notes: bool,
     frame_tx_waterfall: &'a Sender<VideoFrameMessage>,
     progress_tx: &'a UnboundedSender<ProgressMsg>,
+    /// CPU 直出帧缓冲复用池（仅 `FrameProducer::ExportThreadCpu` 提供；GPU 出图为 `None`）。
+    frame_pool: Option<&'a CpuFramePool>,
     visible_note_buf: &'a mut Vec<SortableNote>,
     note_instances_buf: &'a mut Vec<lumino_gfx::NoteInstance>,
     /// 首帧全量上传标记：首帧收集全文档音符常驻 GPU，后续帧跳过收集（uniform 驱动重裁剪）。
     notes_uploaded: &'a mut bool,
     /// 瀑布流/MIDITrail 窗口收集滑动状态（同一导出任务内复用，tick 单调递增）。
     window_state: &'a mut video_export::WindowCollectState,
+    /// MidiConsole GPU 网格/单元缓冲复用状态（导出线程独占，跨帧复用两块 CPU 缓冲）。
+    midi_console_scratch: &'a mut video_export::MidiConsoleGpuScratch,
 }
 
 mod enqueue;

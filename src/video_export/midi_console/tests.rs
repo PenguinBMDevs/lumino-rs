@@ -40,6 +40,33 @@ fn make_doc() -> MidiDocument {
     }
 }
 
+/// EXP-008 #160：GPU 网格/单元缓冲跨帧复用——grid 成员地址稳定，cells 归还后复用同一分配。
+#[test]
+fn test_gpu_scratch_reuses_grid_and_cells_buffers() {
+    let doc = make_doc();
+    let cfg = MidiConsoleRenderConfig::from(&MidiConsoleConfig::default());
+    let mut renderer = MidiConsoleRenderer::new(&doc, &cfg);
+    let mut scratch = MidiConsoleGpuScratch::new();
+    let grid_ptr = scratch.grid_ptr();
+    let cells = scratch.build_cells(&mut renderer, &doc, 0, 480, 60);
+    let cells_ptr = cells.as_ptr();
+    let cells_cap = cells.capacity();
+    assert_eq!(cells.len(), COLS as usize * ROWS as usize);
+    scratch
+        .recycle_sender()
+        .send(cells)
+        .expect("归还 cells 缓冲");
+    let cells2 = scratch.build_cells(&mut renderer, &doc, 480, 480, 60);
+    assert_eq!(
+        cells2.as_ptr(),
+        cells_ptr,
+        "cells 应复用渲染线程归还的同一分配"
+    );
+    assert_eq!(cells2.capacity(), cells_cap);
+    assert_eq!(scratch.grid_ptr(), grid_ptr, "字符网格应复用成员缓冲");
+    assert_eq!(cells2.len(), COLS as usize * ROWS as usize);
+}
+
 #[test]
 fn test_render_produces_grid_cells() {
     let doc = make_doc();

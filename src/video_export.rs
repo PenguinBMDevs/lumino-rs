@@ -29,7 +29,7 @@ pub(crate) use data_curve_frame::{
     DataCurveRenderConfig, DataCurveRenderer, render_data_curve_frame,
 };
 pub use midi_console::{
-    MidiConsoleFrameArgs, MidiConsoleRenderConfig, MidiConsoleRenderer, build_midi_console_cells,
+    MidiConsoleFrameArgs, MidiConsoleGpuScratch, MidiConsoleRenderConfig, MidiConsoleRenderer,
     render_midicomsole_frame,
 };
 pub use render_params::RenderParamsInput;

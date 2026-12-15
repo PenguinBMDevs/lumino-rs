@@ -17,6 +17,8 @@ struct FrameBuffers {
     notes_uploaded: bool,
     /// 瀑布流/MIDITrail 窗口收集滑动状态（同一导出任务内复用，tick 单调递增）。
     window_state: video_export::WindowCollectState,
+    /// MidiConsole GPU 网格/单元缓冲复用状态（导出线程独占）。
+    midi_console_gpu: video_export::MidiConsoleGpuScratch,
 }
 
 impl Default for FrameBuffers {
@@ -26,6 +28,7 @@ impl Default for FrameBuffers {
             note_instances_buf: Vec::with_capacity(4096),
             notes_uploaded: false,
             window_state: video_export::WindowCollectState::default(),
+            midi_console_gpu: video_export::MidiConsoleGpuScratch::new(),
         }
     }
 }
@@ -54,6 +57,8 @@ pub(super) struct FrameLoop<'a> {
     pub(super) pipe: EncoderPipeline,
     pub(super) renderers: StyleRenderers,
     pub(super) start: Instant,
+    /// CPU 直出帧缓冲池（GPU 出图模式为 `None`）。
+    pub(super) cpu_frame_pool: Option<CpuFramePool>,
 }
 
 /// 诊断帧上限（Tracy 基线抓固定窗口；正常导出不设该环境变量）。
@@ -110,10 +115,12 @@ impl FrameLoop<'_> {
             miditrail_3d_notes: self.style.has_3d_notes,
             frame_tx_waterfall: &self.pipe.frame_tx_waterfall,
             progress_tx: self.progress_tx,
+            frame_pool: self.cpu_frame_pool.as_ref(),
             visible_note_buf: &mut buffers.visible_note_buf,
             note_instances_buf: &mut buffers.note_instances_buf,
             notes_uploaded: &mut buffers.notes_uploaded,
             window_state: &mut buffers.window_state,
+            midi_console_scratch: &mut buffers.midi_console_gpu,
         };
         let mut emit = FrameEmitCtx {
             width: self.geometry.width,

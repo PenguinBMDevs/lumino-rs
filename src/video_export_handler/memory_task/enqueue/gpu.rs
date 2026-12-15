@@ -65,7 +65,7 @@ pub(super) fn send_midi_console_frame(ctx: &mut MemoryEnqueueCtx, tick: u32) -> 
         return true;
     };
     let cells = crate::profiling::tracy_zone!("app.midi_console_grid", {
-        video_export::build_midi_console_cells(
+        ctx.midi_console_scratch.build_cells(
             renderer,
             ctx.document,
             tick,
@@ -73,11 +73,13 @@ pub(super) fn send_midi_console_frame(ctx: &mut MemoryEnqueueCtx, tick: u32) -> 
             ctx.fps_f64 as u32,
         )
     });
+    let cells_recycle_tx = ctx.midi_console_scratch.recycle_sender();
     if ctx
         .cmd_sender
         .send(RenderCommand::Control(
             ControlCommand::RenderMidiConsoleFrame {
                 cells,
+                cells_recycle_tx,
                 tick,
                 width: ctx.width,
                 height: ctx.height,

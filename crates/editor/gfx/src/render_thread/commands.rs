@@ -66,10 +66,13 @@ pub enum ControlCommand {
     ///
     /// 网格由导出线程用 CPU 状态机构建（148×40 个 `CellGpu`），渲染线程只做
     /// GPU 字形/CRT 着色与统一读回——与钢琴卷帘/瀑布流/MIDITrail 共用
-    /// `ExportPipeline`，不再自建第二个 wgpu device。
+    /// `ExportPipeline`，不再自建第二个 wgpu device。渲染线程在网格内容上传
+    /// （`render_submit`）后经 `cells_recycle_tx` 将缓冲归还导出线程复用。
     RenderMidiConsoleFrame {
-        /// 字符网格（148×40，顺序 row-major）
-        cells: Box<[crate::midiconsole_renderer::CellGpu]>,
+        /// 字符网格（148×40，顺序 row-major），渲染线程用完后归还导出线程复用
+        cells: Vec<crate::midiconsole_renderer::CellGpu>,
+        /// 网格缓冲归还通道（渲染线程 → 导出线程对象池）
+        cells_recycle_tx: std::sync::mpsc::Sender<Vec<crate::midiconsole_renderer::CellGpu>>,
         /// 当前 tick（CRT 高亮带位置）
         tick: u32,
         /// 输出帧宽度

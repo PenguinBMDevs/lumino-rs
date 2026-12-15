@@ -25,6 +25,7 @@ mod commands;
 mod composite;
 mod encoder_thread;
 mod frame;
+mod frame_pool;
 mod memory_task;
 mod pipeline;
 // 流式视频导出（`streaming_task` + `video_export::streaming`）已按审计 §八 删除：

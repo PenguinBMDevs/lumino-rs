@@ -32,6 +32,28 @@ pub(super) enum EnqueueOutcome {
     Closed,
 }
 
+/// 编码完成后帧缓冲的归还目标（EXP-008 #160）。
+pub(super) enum FrameRecycler {
+    /// GPU 读回路径：归还渲染线程四槽读回环（既有行为）。
+    Channel(Sender<Vec<u8>>),
+    /// CPU 直出路径：归还导出线程帧缓冲池，下一帧直接复用。
+    Pool(super::frame_pool::CpuFramePool),
+}
+
+impl FrameRecycler {
+    /// 归还一块已编码完的整帧缓冲。
+    fn recycle(&self, buffer: Vec<u8>) {
+        match self {
+            Self::Channel(tx) => {
+                if tx.send(buffer).is_err() {
+                    tracing::warn!("帧缓冲区归还失败：回收通道已关闭");
+                }
+            }
+            Self::Pool(pool) => pool.recycle(buffer),
+        }
+    }
+}
+
 /// 写线程退出原因。
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum WriterOutcome {
@@ -121,7 +143,7 @@ impl EncoderThread {
     pub(super) fn spawn(
         capacity: usize,
         mut encoder: FfmpegEncoder,
-        recycle_tx: Sender<Vec<u8>>,
+        recycler: FrameRecycler,
         progress_tx: UnboundedSender<ProgressMsg>,
         telemetry: Arc<EncodeTelemetry>,
         cancel: Arc<AtomicBool>,
@@ -143,9 +165,7 @@ impl EncoderThread {
                                     started.elapsed().as_micros() as u64,
                                     Ordering::Relaxed,
                                 );
-                                if recycle_tx.send(buf).is_err() {
-                                    tracing::warn!("帧缓冲区归还失败：回收通道已关闭");
-                                }
+                                recycler.recycle(buf);
                                 Ok(())
                             }
                             Err(e) => {
@@ -197,6 +217,17 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
+
+    /// EXP-008 #160：CPU 直出路径的缓冲归还目标为帧缓冲池，写线程归还后可被下一帧复用。
+    #[test]
+    fn test_frame_recycler_pool_returns_buffer_to_cpu_pool() {
+        let pool = crate::video_export_handler::frame_pool::CpuFramePool::new();
+        let recycler = FrameRecycler::Pool(pool.clone());
+        recycler.recycle(vec![9u8; 32]);
+        let (buffer, first_use) = pool.take_frame(32, false);
+        assert!(!first_use, "归还后的缓冲应可被复用");
+        assert_eq!(buffer, vec![9u8; 32], "池中应拿到写线程归还的同一缓冲");
+    }
 
     #[test]
     fn test_enqueue_success() {

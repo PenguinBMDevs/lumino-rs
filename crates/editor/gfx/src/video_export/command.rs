@@ -58,20 +58,44 @@ pub(crate) fn advance_export_inflight(export: &mut ExportState) {
     }
 }
 
+/// MidiConsole 单帧渲染输入（参数结构体：网格缓冲、归还通道与帧几何）。
+pub(crate) struct RenderMidiConsoleInput<'a> {
+    /// 渲染上下文（device/queue）。
+    pub(crate) ctx: &'a RenderContext,
+    /// 视频导出运行期状态。
+    pub(crate) export: &'a mut ExportState,
+    /// 字符网格（148×40，顺序 row-major）。
+    pub(crate) cells: Vec<CellGpu>,
+    /// 网格缓冲归还通道（渲染线程 → 导出线程对象池）。
+    pub(crate) cells_recycle_tx: std::sync::mpsc::Sender<Vec<CellGpu>>,
+    /// 当前 tick（CRT 高亮带位置）。
+    pub(crate) tick: u32,
+    /// 输出帧宽度。
+    pub(crate) width: u32,
+    /// 输出帧高度。
+    pub(crate) height: u32,
+}
+
 /// 渲染一帧 MidiConsole 终端网格：共享 device 着色 → 统一 ExportPipeline 读回。
 ///
 /// 网格由导出线程构建（CPU 状态机），渲染线程只负责 GPU 字形/CRT 与读回；
-/// 与另外三个 GPU 风格共用同一套四槽异步管线，不再自建 device。
-pub(crate) fn render_midi_console_frame(
-    ctx: &RenderContext,
-    export: &mut ExportState,
-    cells: Box<[CellGpu]>,
-    tick: u32,
-    width: u32,
-    height: u32,
-) {
+/// 与另外三个 GPU 风格共用同一套四槽异步管线，不再自建 device。网格内容上传
+/// （`render_submit`）后经 `cells_recycle_tx` 将缓冲归还导出线程复用，所有
+/// 返回路径均归还网格缓冲。
+pub(crate) fn render_midi_console_frame(input: RenderMidiConsoleInput<'_>) {
+    let RenderMidiConsoleInput {
+        ctx,
+        export,
+        cells,
+        cells_recycle_tx,
+        tick,
+        width,
+        height,
+    } = input;
+
     let (Some(pipeline), Some(tx)) = (export.pipeline.as_mut(), export.frame_tx.as_ref()) else {
         tracing::warn!("RenderMidiConsoleFrame 收到但导出管线未初始化，忽略");
+        let _ = cells_recycle_tx.send(cells);
         return;
     };
 
@@ -82,6 +106,7 @@ pub(crate) fn render_midi_console_frame(
             data: Vec::new(),
             key_colors: None,
         });
+        let _ = cells_recycle_tx.send(cells);
         return;
     }
 
@@ -99,12 +124,13 @@ pub(crate) fn render_midi_console_frame(
         ));
     }
     let Some(renderer) = export.midi_console.as_mut() else {
+        let _ = cells_recycle_tx.send(cells);
         debug_assert!(false, "midi_console 刚被重建，不应为 None");
         return;
     };
 
     if renderer
-        .render_submit(&ctx.device, &ctx.queue, &cells, tick)
+        .render_submit(&ctx.device, &ctx.queue, cells.as_slice(), tick)
         .is_none()
     {
         tracing::warn!("MidiConsole 网格数量不符（期望 148×40），本帧跳过");
@@ -113,8 +139,13 @@ pub(crate) fn render_midi_console_frame(
             data: Vec::new(),
             key_colors: None,
         });
+        let _ = cells_recycle_tx.send(cells);
         return;
     }
+
+    // `render_submit` 内部已通过 `queue.write_buffer` 将网格内容同步复制到 GPU
+    // 上传缓冲，后续编码与读回不再引用 `cells`，此处立即归还以便导出线程复用。
+    let _ = cells_recycle_tx.send(cells);
 
     let encoder = ctx
         .device

@@ -12,10 +12,18 @@ use super::*;
 /// 计数器/数据曲线/MidiConsole 模式（CPU 端渲染）：绕过 GPU 开销，BGRA 直出。
 /// 注：瀑布流走 GPU compute 管线（见 RenderMode::Waterfall 的 GPU 分支），此处无 CPU 分支。
 pub(super) fn render_cpu_frame(ctx: &mut MemoryEnqueueCtx, tick: u32) -> bool {
-    let mut frame_data = vec![0u8; (ctx.width as usize) * (ctx.height as usize) * 4];
+    let frame_len = (ctx.width as usize) * (ctx.height as usize) * 4;
+    let is_counter = matches!(&ctx.style.kind, StyleKind::Counter(_));
+    // EXP-008 #160：整帧缓冲跨帧复用（写线程编码完成后归还缓冲池）。
+    // 数据曲线 / MidiConsole 按旧 `vec![0; len]` 语义清零；计数器保留带外黑底，
+    // 由行带清除处理旧文本（首帧 / 新缓冲由 full_clear 整帧清黑一次）。
+    let (mut frame_data, first_use) = match ctx.frame_pool {
+        Some(pool) => pool.take_frame(frame_len, !is_counter),
+        None => (vec![0u8; frame_len], true),
+    };
     let failed = crate::profiling::tracy_zone!("app.cpu_render", {
-        if matches!(&ctx.style.kind, StyleKind::Counter(_)) {
-            render_note_counter(ctx, tick, &mut frame_data)
+        if is_counter {
+            render_note_counter(ctx, tick, &mut frame_data, first_use)
         } else if matches!(&ctx.style.kind, StyleKind::DataCurve(_)) {
             render_data_curve(ctx, tick, &mut frame_data)
         } else if matches!(&ctx.style.kind, StyleKind::MidiConsole(_)) {
@@ -49,7 +57,12 @@ pub(super) fn render_cpu_frame(ctx: &mut MemoryEnqueueCtx, tick: u32) -> bool {
 }
 
 /// 计数器帧：统计推进 + 文本模板渲染；返回 `true` 表示状态不一致需终止。
-fn render_note_counter(ctx: &mut MemoryEnqueueCtx, tick: u32, frame_data: &mut [u8]) -> bool {
+fn render_note_counter(
+    ctx: &mut MemoryEnqueueCtx,
+    tick: u32,
+    frame_data: &mut [u8],
+    first_use: bool,
+) -> bool {
     // 配置与渲染器必须成对出现；任何一侧缺失都是内部状态不一致。
     let (
         StyleKind::Counter(cfg),
@@ -86,6 +99,7 @@ fn render_note_counter(ctx: &mut MemoryEnqueueCtx, tick: u32, frame_data: &mut [
             config: cfg,
             stats,
             renderer,
+            full_clear: first_use,
         })
     });
     // CSV 行写入（失败仅告警，不中断渲染）

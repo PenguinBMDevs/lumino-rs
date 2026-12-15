@@ -129,4 +129,6 @@ mod renderer;
 mod tests;
 
 pub use cpu::{MidiConsoleFrameArgs, render_midicomsole_frame};
+pub use gpu::MidiConsoleGpuScratch;
+#[cfg(test)]
 pub use gpu::build_midi_console_cells;

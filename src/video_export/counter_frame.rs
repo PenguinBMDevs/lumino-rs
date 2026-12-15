@@ -9,6 +9,7 @@
 //!
 //! 本模式不需要卷帘/键盘/标尺，仅绘制变化的数据文本。
 
+use lumino_message::events::window::video::CounterAlignment;
 use lumino_midi_loader::MidiDocument;
 
 use super::counter_font::CounterFontRenderer;
@@ -41,6 +42,46 @@ pub struct CounterFrameInput<'a> {
     pub config: &'a CounterRenderConfig,
     pub stats: &'a mut CounterStats,
     pub renderer: &'a mut CounterFontRenderer,
+    /// 是否整帧清黑一次（EXP-008 #160）：首次使用的帧缓冲 / 分辨率变化时为 true；
+    /// 复用缓冲时为 false，仅清文本行带并保留带外黑底。
+    pub full_clear: bool,
+}
+
+/// 只清黑当前对齐方向上的文本行带（高度 = `band_lines × line_height`，夹在帧高内）。
+///
+/// 六种对齐的文本都落在顶部或底部：TopLeft / TopRight / TopSpread 在顶部，其余在底部；
+/// 行带高度取模板与渲染文本的最大行数，覆盖旧帧与当前帧所有可能行位置，防文本变短残留。
+fn clear_text_band(
+    frame: &mut [u8],
+    frame_width: u32,
+    frame_height: u32,
+    band_lines: u32,
+    line_height: u32,
+    alignment: CounterAlignment,
+) {
+    let fw = frame_width as usize;
+    let fh = frame_height as usize;
+    let row_bytes = fw.saturating_mul(4);
+    let Some(frame_bytes) = fh.checked_mul(row_bytes) else {
+        fill_bgra_black(frame);
+        return;
+    };
+    if fw == 0 || fh == 0 || frame.len() != frame_bytes {
+        // 尺寸异常 / 调用方传入非常规帧切片：退回整帧清黑，保持旧入口语义。
+        fill_bgra_black(frame);
+        return;
+    }
+    let band_rows = (band_lines as usize)
+        .saturating_mul(line_height as usize)
+        .min(fh);
+    let top_aligned = matches!(
+        alignment,
+        CounterAlignment::TopLeft | CounterAlignment::TopRight | CounterAlignment::TopSpread
+    );
+    let start_row = if top_aligned { 0 } else { fh - band_rows };
+    let start = start_row * row_bytes;
+    let end = start + band_rows * row_bytes;
+    fill_bgra_black(&mut frame[start..end]);
 }
 
 pub fn render_counter_frame(input: CounterFrameInput<'_>) -> CounterFrameOutput {
@@ -56,6 +97,7 @@ pub fn render_counter_frame(input: CounterFrameInput<'_>) -> CounterFrameOutput 
         config,
         stats,
         renderer,
+        full_clear,
     } = input;
     stats.advance(document, tick, fps);
 
@@ -86,9 +128,25 @@ pub fn render_counter_frame(input: CounterFrameInput<'_>) -> CounterFrameOutput 
         None
     };
 
-    // 黑色背景（fmr：FillRectangle(Black)）
+    // 黑色背景（fmr：FillRectangle(Black)）× EXP-008 #160：
+    // 首次使用缓冲时整帧清黑；之后只清对齐方向上的文本行带（行高 × 模板最大行数），
+    // 带外黑底保持不变，与旧「每帧整帧清屏」输出逐字节一致。
+    let template_lines = config.text.split('\n').count().max(1) as u32;
+    let rendered_lines = text.split('\n').count().max(1) as u32;
+    let band_lines = template_lines.max(rendered_lines);
     crate::profiling::tracy_zone!("app.cf.fill", {
-        fill_bgra_black(frame);
+        if full_clear || frame_width == 0 || frame_height == 0 {
+            fill_bgra_black(frame);
+        } else {
+            clear_text_band(
+                frame,
+                frame_width,
+                frame_height,
+                band_lines,
+                renderer.line_height(),
+                config.alignment,
+            );
+        }
     });
     if frame_width == 0 || frame_height == 0 || text.is_empty() {
         return CounterFrameOutput { text, csv_line };
@@ -189,6 +247,7 @@ mod tests {
             config: &config,
             stats: &mut stats,
             renderer: &mut renderer,
+            full_clear: true,
         });
         // tick=480：0/480 两个音符已开始；test_config 未启用补零
         assert!(out.text.contains("Notes: 2 / 3"), "out={}", out.text);
@@ -230,6 +289,7 @@ mod tests {
             config: &config,
             stats: &mut stats,
             renderer: &mut renderer,
+            full_clear: true,
         });
         let line = out.csv_line.expect("启用 CSV 应输出行");
         // 未补零：nc=2, nps=2
@@ -261,6 +321,7 @@ mod tests {
             config: &config,
             stats: &mut stats,
             renderer: &mut renderer,
+            full_clear: true,
         });
 
         // TopRight
@@ -278,6 +339,7 @@ mod tests {
             config: &config,
             stats: &mut stats,
             renderer: &mut renderer,
+            full_clear: true,
         });
 
         // 右上对齐：右侧区域应有像素，左上区域无
@@ -290,6 +352,100 @@ mod tests {
             frame_r[idx..idx + 4] == [255, 255, 255, 255]
         });
         assert!(right_has_pixel, "右上对齐时右侧应有文本像素");
+    }
+
+    fn make_doc_with_notes(count: u32) -> MidiDocument {
+        let notes: Vec<NoteEvent> = (0..count)
+            .map(|_| NoteEvent::new(0, 10, 60, 100, 0))
+            .collect();
+        let mut doc = make_doc();
+        doc.notes = vec![lumino_midi_loader::ChunkedList::from_sorted(notes)];
+        doc
+    }
+
+    /// 测试辅助：固定 200×48、tick 0 渲染一帧。
+    fn render_text_frame(
+        frame: &mut [u8],
+        doc: &MidiDocument,
+        cfg: &CounterRenderConfig,
+        stats: &mut CounterStats,
+        renderer: &mut CounterFontRenderer,
+        full_clear: bool,
+    ) {
+        render_counter_frame(CounterFrameInput {
+            frame,
+            frame_width: 200,
+            frame_height: 48,
+            document: doc,
+            tick: 0,
+            ppq: 480,
+            fps: 60,
+            duration_secs: 2.0,
+            config: cfg,
+            stats,
+            renderer,
+            full_clear,
+        });
+    }
+
+    /// EXP-008 #160：六种对齐下复用缓冲只清行带，长文本→短文本切换后必须与
+    /// 全新缓冲整帧清黑的参考帧逐字节一致（旧字无残留、带外黑底不丢）。
+    #[test]
+    fn test_counter_band_clear_matches_full_clear_without_residual() {
+        let alignments = [
+            CounterAlignment::TopLeft,
+            CounterAlignment::TopRight,
+            CounterAlignment::BottomLeft,
+            CounterAlignment::BottomRight,
+            CounterAlignment::TopSpread,
+            CounterAlignment::BottomSpread,
+        ];
+        let doc_long = make_doc_with_notes(10_000);
+        let doc_short = make_doc_with_notes(7);
+        for alignment in alignments {
+            let mut cfg = test_config();
+            cfg.alignment = alignment;
+            cfg.text = "Notes {tn}\nLine2 {nc}".to_string();
+            let mut renderer = CounterFontRenderer::new(&cfg.font, cfg.font_size).expect("渲染器");
+            let mut reused = vec![0u8; 200 * 48 * 4];
+            let mut stats_long = CounterStats::default();
+            stats_long.reset(&doc_long);
+            render_text_frame(
+                &mut reused,
+                &doc_long,
+                &cfg,
+                &mut stats_long,
+                &mut renderer,
+                true,
+            );
+
+            let mut stats_short = CounterStats::default();
+            stats_short.reset(&doc_short);
+            render_text_frame(
+                &mut reused,
+                &doc_short,
+                &cfg,
+                &mut stats_short,
+                &mut renderer,
+                false,
+            );
+
+            let mut reference = vec![0u8; 200 * 48 * 4];
+            let mut stats_ref = CounterStats::default();
+            stats_ref.reset(&doc_short);
+            render_text_frame(
+                &mut reference,
+                &doc_short,
+                &cfg,
+                &mut stats_ref,
+                &mut renderer,
+                true,
+            );
+            assert_eq!(
+                reused, reference,
+                "对齐 {alignment:?}：复用缓冲行带清除后应与整帧清黑逐字节一致"
+            );
+        }
     }
 
     /// 空文本 / 空文档不 panic
@@ -315,6 +471,7 @@ mod tests {
             config: &config,
             stats: &mut stats,
             renderer: &mut renderer,
+            full_clear: true,
         });
         assert!(out.text.is_empty());
     }
@@ -351,6 +508,7 @@ mod tests {
             config: &config,
             stats: &mut stats,
             renderer: &mut renderer,
+            full_clear: true,
         });
         assert!(out.text.contains("音符: 2 / 3"), "out={}", out.text);
         // 中文模板渲染后应有非零前景像素

@@ -5,6 +5,9 @@
 
 use lumino_core::trf;
 
+use crate::video_export_handler::encoder_thread::FrameRecycler;
+use crate::video_export_handler::frame_pool::CpuFramePool;
+
 use super::*;
 
 /// 编码侧三件套：写线程句柄、遥测、帧接收端 + CPU 直出用发送端。
@@ -30,14 +33,22 @@ impl EncoderPipeline {
         geometry: &FrameGeometry,
         cancel_flag: &Arc<AtomicBool>,
         progress_tx: &UnboundedSender<ProgressMsg>,
+        cpu_frame_pool: Option<CpuFramePool>,
     ) -> Option<(
         Self,
         std::sync::mpsc::Sender<VideoFrameMessage>,
         std::sync::mpsc::Receiver<Vec<u8>>,
     )> {
-        // 创建帧数据通道与回收通道（钢琴卷帘键色随帧消息同序传递）
+        // 创建帧数据通道与回收通道（钢琴卷帘键色随帧消息同序传递）。
+        // EXP-008 #160：CPU 直出模式的写线程改把帧缓冲归还导出线程缓冲池
+        // `cpu_frame_pool`；该模式下渲染线程读回环不产帧，`recycle_tx` 不入队，
+        // 渲染线程拿到的 `recycle_rx` 立即断开（advance_export_inflight 空转无害）。
         let (frame_tx, frame_rx) = channel::<VideoFrameMessage>();
         let (recycle_tx, recycle_rx) = channel::<Vec<u8>>();
+        let recycler = match cpu_frame_pool {
+            Some(pool) => FrameRecycler::Pool(pool),
+            None => FrameRecycler::Channel(recycle_tx),
+        };
 
         // 创建 FFmpeg 编码器；write_frame 将移至独立写线程执行
         let encoder = match FfmpegEncoder::new(config, input_pix_fmt) {
@@ -62,7 +73,7 @@ impl EncoderPipeline {
         let thread = match EncoderThread::spawn(
             queue_cfg.capacity(),
             encoder,
-            recycle_tx,
+            recycler,
             progress_tx.clone(),
             Arc::clone(&telemetry),
             Arc::clone(cancel_flag),

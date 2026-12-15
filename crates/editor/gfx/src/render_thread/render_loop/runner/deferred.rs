@@ -7,8 +7,8 @@ use lumino_waterfall::texture_waterfall::{
 use super::super::super::commands::ControlCommand;
 use super::context::DeferredCommandContext;
 use crate::video_export::{
-    VideoExportFrameContext, VideoExportSetupContext, render_midi_console_frame,
-    render_video_frame_command, start_video_export,
+    RenderMidiConsoleInput, VideoExportFrameContext, VideoExportSetupContext,
+    render_midi_console_frame, render_video_frame_command, start_video_export,
 };
 
 /// 处理单个延迟控制命令（视频导出 / 贴图瀑布流）。
@@ -54,11 +54,20 @@ pub(super) fn handle_deferred_command(
         }
         ControlCommand::RenderMidiConsoleFrame {
             cells,
+            cells_recycle_tx,
             tick,
             width,
             height,
         } => {
-            render_midi_console_frame(context.ctx, context.export, cells, tick, width, height);
+            render_midi_console_frame(RenderMidiConsoleInput {
+                ctx: context.ctx,
+                export: context.export,
+                cells,
+                cells_recycle_tx,
+                tick,
+                width,
+                height,
+            });
         }
         ControlCommand::FinishVideoExport => {
             tracing::info!("视频导出完成，释放读回管线与导出常驻");

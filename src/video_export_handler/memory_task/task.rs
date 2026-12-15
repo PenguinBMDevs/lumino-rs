@@ -6,6 +6,8 @@
 
 use super::*;
 
+use crate::video_export_handler::frame_pool::CpuFramePool;
+
 mod encoder_pipeline;
 mod frame_emit;
 mod pipeline_run;
@@ -69,6 +71,8 @@ struct PreparedExport {
     totals: FrameTotals,
     renderers: StyleRenderers,
     pipe: EncoderPipeline,
+    /// CPU 直出帧缓冲池（GPU 出图模式为 `None`），跨帧复用整帧 Vec。
+    cpu_frame_pool: Option<CpuFramePool>,
 }
 
 /// 后台线程主流程：装配编码器后进入帧循环，结束时带上 TDR 标记收尾。
@@ -94,6 +98,10 @@ fn prepare_export(input: RunVideoExportTaskInput) -> Option<PreparedExport> {
         fps_f64: input.fps_f64,
     };
 
+    // EXP-008 #160：CPU 直出模式启用导出线程帧缓冲池（写线程归还、下一帧复用）；
+    // GPU 出图模式保持渲染线程四槽读回环回收通道。
+    let cpu_frame_pool =
+        (input.style.spec.producer == FrameProducer::ExportThreadCpu).then(CpuFramePool::new);
     // 编码器 + ffmpeg 写线程 + 帧通道
     let (pipe, frame_tx, recycle_rx) = EncoderPipeline::spawn(
         &input.config,
@@ -101,6 +109,7 @@ fn prepare_export(input: RunVideoExportTaskInput) -> Option<PreparedExport> {
         &geometry,
         &input.cancel_flag,
         &input.progress_tx,
+        cpu_frame_pool.clone(),
     )?;
 
     // 渲染线程的 `StartVideoExport` 携带帧发送端与缓冲回收端；通信失败即终止
@@ -122,6 +131,7 @@ fn prepare_export(input: RunVideoExportTaskInput) -> Option<PreparedExport> {
         geometry,
         start,
         pipe,
+        cpu_frame_pool,
     })
 }
 
@@ -134,6 +144,7 @@ fn run_prepared_export(prepared: PreparedExport) {
         renderers,
         pipe,
         start,
+        cpu_frame_pool,
     } = prepared;
 
     let mut render_bar = video_export::cli_progress::CliProgressBar::new(30, "视频渲染");
@@ -166,6 +177,7 @@ fn run_prepared_export(prepared: PreparedExport) {
         pipe,
         renderers,
         start,
+        cpu_frame_pool,
     };
     let outcome = frame_loop.run(&mut render_bar);
     frame_loop.finish(

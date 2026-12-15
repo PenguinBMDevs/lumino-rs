@@ -12,7 +12,8 @@
 //! 相对原版的性能优化（数据为内部统计按帧直传，无 CSV IO）：
 //! - `VecDeque` 环形窗口替代原版每帧重建 table（O(1) 入队出队）
 //! - 折线平滑用滑动窗口和 O(n)（见 `data_curve_math`），替代原版 O(n²)
-//! - 颜色 / 字体 / 网格步长计算全部缓存，每帧零堆分配
+//! - 颜色 / 网格步长计算缓存；窗口、折线点缓冲与帧像素均跨帧复用（刻度文字格式化
+//!   仍会产生少量短命 String，不在热点像素路径上）
 //! - 折线与网格线直接写 BGRA 像素（见 `data_curve_draw`），无绘图 API 逐线开销
 
 use std::collections::VecDeque;
@@ -96,6 +97,9 @@ pub struct DataCurveRenderer {
     max_zoom: f64,
     /// 窗口容量 = fps × graph_duration
     window_cap: usize,
+    /// 折线点缓冲（EXP-008 #160）：平滑输出 / 非平滑拷贝共用，跨帧复用容量，
+    /// 避免每帧分配 `Vec<f64>`。
+    points_buf: Vec<f64>,
     /// 字体渲染器（glyph 缓存跨帧复用）
     font: CounterFontRenderer,
 }
@@ -114,6 +118,7 @@ impl DataCurveRenderer {
             min_zoom: 0.0,
             max_zoom: 0.0,
             window_cap: cap,
+            points_buf: Vec::with_capacity(cap),
             font,
         })
     }
@@ -363,18 +368,23 @@ fn draw_polyline(
         y_scale,
         ..
     } = geo;
-    let len = renderer.window.len();
+    let DataCurveRenderer {
+        window, points_buf, ..
+    } = renderer;
+    let len = window.len();
     crate::profiling::tracy_zone!("app.dc.line", {
-        let points: Vec<f64> = if config.graph_smoothness > 0 {
-            let contig = renderer.window.make_contiguous();
-            smooth_forward(contig, config.graph_smoothness as usize)
+        // EXP-008 #160：平滑 / 拷贝都写入渲染器持有的跨帧缓冲，容量按窗口预留。
+        if config.graph_smoothness > 0 {
+            let contig = window.make_contiguous();
+            smooth_forward(contig, config.graph_smoothness as usize, points_buf);
         } else {
-            renderer.window.iter().copied().collect()
-        };
+            points_buf.clear();
+            points_buf.extend(window.iter().copied());
+        }
         let step_x = (fw.saturating_sub(1)) as f64 / (len.saturating_sub(1)).max(1) as f64;
         let mut prev: Option<(i64, i64)> = None;
         let line_bgra = rgba_to_bgra(config.line_color);
-        for (i, &v) in points.iter().enumerate() {
+        for (i, &v) in points_buf.iter().enumerate() {
             let y = fh as f64 - (v - graph_min) * y_scale;
             let x = i as f64 * step_x;
             let px = (x.round() as i64).clamp(0, fw as i64 - 1);
@@ -451,6 +461,32 @@ mod tests {
         let out = render_data_curve_frame(&mut frame, 320, 180, &mut r, &c);
         assert_eq!(out.value, 0.0);
         assert_eq!(&frame[0..4], &[0, 0, 0, 255], "空窗口仅清背景");
+    }
+
+    /// EXP-008 #160：折线点缓冲按窗口容量预留，平滑开/关两分支跨帧复用同一分配。
+    #[test]
+    fn test_render_reuses_points_buffer() {
+        for smoothness in [0u32, 3] {
+            let mut c = config();
+            c.graph_smoothness = smoothness;
+            let mut r = renderer(&c);
+            let cap = r.points_buf.capacity();
+            assert_eq!(cap, r.window_cap(), "构造时应按窗口容量预留点缓冲");
+            for v in [0.0, 3.0, 7.0, 12.0, 5.0] {
+                r.push_value(v);
+            }
+            let mut frame = vec![0u8; 160 * 90 * 4];
+            render_data_curve_frame(&mut frame, 160, 90, &mut r, &c);
+            let ptr = r.points_buf.as_ptr();
+            r.push_value(9.0);
+            render_data_curve_frame(&mut frame, 160, 90, &mut r, &c);
+            assert_eq!(
+                r.points_buf.as_ptr(),
+                ptr,
+                "smoothness={smoothness} 时跨帧应复用同一折线点缓冲（无新分配）"
+            );
+            assert_eq!(r.points_buf.capacity(), cap);
+        }
     }
 
     /// 缩放 EMA 收敛：连续渲染相同值后窗口稳定

@@ -9,6 +9,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.1] - Unreleased
 
+### 导出 · 视频导出 CPU 帧生成加速与缓冲复用（EXP-008，#160）（2026-12-15）
+
+- **问题**：NoteCounter / DataCurve / MidiConsole 三模式的导出帧在 CPU 逐像素生成，
+  此前每帧 `vec![0u8; w*h*4]` 新分配整帧缓冲并零初始化（1080p ≈ 8.3MB/帧）；
+  NoteCounter 每帧整帧清黑；DataCurve 每帧分配 `Vec<f64>` 折线点缓冲；
+  MidiConsole GPU 每帧重建 148×40 字符网格并分配 cells 数组，cells 随命令移交
+  渲染线程后直接丢弃。
+- **修复**：
+  - CPU 直出路径新增 `CpuFramePool`：写线程编码完成后经 `FrameRecycler::Pool` 归还
+    整帧缓冲，导出线程下一帧直接复用；GPU 出图路径继续使用渲染线程四槽读回环回收通道
+    （行为不变）。`CounterFrameInput` 新增 `full_clear`：新缓冲首次使用整帧清黑，复用
+    缓冲仅清文本行带（按对齐方向取模板/渲染文本最大行数 × 行高，防旧字残留），与旧
+    整帧清屏输出逐字节一致；
+  - DataCurve：`smooth_forward` 改为写入渲染器持有的 `points_buf`（按窗口容量预留，
+    平滑开/关两分支均跨帧复用），修正文件头「每帧零堆分配」与实际不符的注释；
+  - MidiConsole GPU：导出线程持有 `MidiConsoleGpuScratch`，复用 148×40 网格成员缓冲；
+    `ControlCommand::RenderMidiConsoleFrame` 的 `cells` 改为 `Vec<CellGpu>` 并携带
+    `cells_recycle_tx` 归还通道，渲染线程在 `render_submit` 上传后（及所有早退/错误
+    分支）归还，导出线程取回同一分配复用；CPU 回退后端保持现状，仅随整帧缓冲池受益。
+- **验证**：
+  - `cargo nextest run -p lumino-rs --lib` 356 passed / 1 skipped；
+    `cargo nextest run -p lumino-gfx` 313 passed / 5 skipped；
+    `cargo fmt --check`、`cargo clippy -p lumino-rs -p lumino-gfx --all-targets -- -D warnings -A clippy::too_many_lines` 通过；
+  - 优化前后 62 帧逐字节 diff 一致（SHA-256 全等）：NoteCounter 六对齐 × 4 帧多行
+    模板、DataCurve 平滑关/开、MidiConsole CPU 帧与 GPU cells（临时比对脚本不提交）；
+  - 新增常驻单测：帧池复用/首次使用/清零/尺寸变化/池上限、写线程池归还、
+    六对齐行带清除与整帧清黑逐字节一致、DataCurve 点缓冲指针稳定（平滑 0/3）、
+    MidiConsole GPU 网格与 cells 分配地址复用；
+  - 本机 release 实测（AMD Ryzen 9 7940H，8C16T，1080p，仅帧生成不含编码）：
+    NoteCounter 78,513 FPS（0.013ms/帧）、DataCurve 2,416 FPS（0.414ms/帧）、
+    MidiConsole GPU 导出线程网格构建段 24,460 FPS（0.041ms/帧，不含 GPU 渲染/读回）；
+    MidiConsole CPU 回退路径 220 FPS（4.543ms/帧，低于 300 目标，属范围外保持现状，
+    如实记录不作达标声明）。
+
 ### 导出 · 音频 / 视频写入 UTF-8 标题 metadata（2026-12-15）
 
 - **问题**：音频（MP3 / OGG / FLAC / WavPack）与视频（MP4 / MKV 等）导出经 ffmpeg 封装时

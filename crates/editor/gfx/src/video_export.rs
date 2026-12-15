@@ -21,8 +21,8 @@ pub(crate) mod readback;
 pub(crate) mod styles;
 
 pub(crate) use command::{
-    advance_export_inflight, render_midi_console_frame, render_video_frame_command,
-    start_video_export,
+    RenderMidiConsoleInput, advance_export_inflight, render_midi_console_frame,
+    render_video_frame_command, start_video_export,
 };
 pub(crate) use context::{ExportState, VideoExportFrameContext, VideoExportSetupContext};
 pub use readback::ExportPipeline;
