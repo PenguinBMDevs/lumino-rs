@@ -150,6 +150,10 @@ fn sync_play(
         let _ = out.reset_playback_stats();
     }
     engine.play();
+    if let Some(out) = midi_output {
+        // AUD-013：进入播放态（含暂停恢复）→ 渲染线程开始计欠载。
+        let _ = out.set_playing(true);
+    }
     push_state_frame(engine, frame_tx, last_frame, midi_output.as_deref());
 }
 
@@ -166,6 +170,8 @@ fn sync_pause(
         // 避免多端口下端口 >0 的踏板持音在暂停后残留。
         let _ = out.release_all_dampers();
         let _ = out.all_notes_off();
+        // AUD-013：暂停期间空回调不计欠载（AUD-012 语义）。
+        let _ = out.set_playing(false);
     }
     push_state_frame(engine, frame_tx, last_frame, midi_output.as_deref());
 }
@@ -181,6 +187,8 @@ fn sync_stop(
     if let Some(out) = midi_output {
         let _ = out.all_notes_off();
         let _ = out.reset_control();
+        // AUD-013：停止后不再计欠载。
+        let _ = out.set_playing(false);
     }
     push_state_frame(engine, frame_tx, last_frame, midi_output.as_deref());
 }
@@ -302,5 +310,104 @@ pub(crate) fn flush_midi_messages(
     }
     if msg_count > 0 {
         tracing::trace!("PlaybackManager: sent {} MIDI events", msg_count);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::OutputConnection;
+    use crate::playback::Playback;
+    use crossbeam_channel::unbounded;
+
+    /// 记录 `set_playing` 调用序列的 fake 输出（AUD-013 测试）。
+    struct PlayingRecorder {
+        calls: Arc<Mutex<Vec<bool>>>,
+    }
+
+    impl OutputConnection for PlayingRecorder {
+        fn send_raw(&mut self, _data: [u8; 3]) -> Result<(), crate::Error> {
+            Ok(())
+        }
+
+        fn close(self: Box<Self>) {}
+    }
+
+    impl PlaybackOutput for PlayingRecorder {
+        fn set_playing(&mut self, playing: bool) -> Result<(), crate::Error> {
+            self.calls.lock().push(playing);
+            Ok(())
+        }
+    }
+
+    /// 构造引擎 + fake 输出 + 状态帧通道的测试夹具。
+    type Harness = (
+        PlaybackEngine,
+        Option<Box<dyn PlaybackOutput>>,
+        Sender<PlaybackFrame>,
+        Arc<Mutex<Option<PlaybackFrame>>>,
+        Arc<Mutex<Vec<bool>>>,
+    );
+
+    fn harness() -> Harness {
+        let engine = PlaybackEngine::new(Arc::new(Mutex::new(Playback::new(480))));
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let output: Option<Box<dyn PlaybackOutput>> = Some(Box::new(PlayingRecorder {
+            calls: Arc::clone(&calls),
+        }));
+        let (frame_tx, _frame_rx) = unbounded();
+        let last_frame = Arc::new(Mutex::new(None));
+        (engine, output, frame_tx, last_frame, calls)
+    }
+
+    /// AUD-013：Play（含暂停恢复）→ 渲染线程进入播放态。
+    #[test]
+    fn sync_play_sets_playing_true() {
+        let (mut engine, mut output, frame_tx, last_frame, calls) = harness();
+
+        sync_play(&mut engine, &mut output, &frame_tx, &last_frame);
+
+        assert_eq!(*calls.lock(), vec![true], "Play 必须下发 set_playing(true)");
+    }
+
+    /// AUD-013：Pause → 暂停期间空回调不计欠载（AUD-012 语义）。
+    #[test]
+    fn sync_pause_sets_playing_false() {
+        let (mut engine, mut output, frame_tx, last_frame, calls) = harness();
+
+        sync_pause(&mut engine, &mut output, &frame_tx, &last_frame);
+
+        assert_eq!(
+            *calls.lock(),
+            vec![false],
+            "Pause 必须下发 set_playing(false)"
+        );
+    }
+
+    /// AUD-013：Stop → 停止后不再计欠载。
+    #[test]
+    fn sync_stop_sets_playing_false() {
+        let (mut engine, mut output, frame_tx, last_frame, calls) = harness();
+
+        sync_stop(&mut engine, &mut output, &frame_tx, &last_frame);
+
+        assert_eq!(
+            *calls.lock(),
+            vec![false],
+            "Stop 必须下发 set_playing(false)"
+        );
+    }
+
+    /// AUD-013 验收：Seek（播放中 / 暂停中）不得误改 playing。
+    #[test]
+    fn sync_seek_does_not_touch_playing() {
+        let (mut engine, mut output, frame_tx, last_frame, calls) = harness();
+
+        sync_seek(480.0, &mut engine, &mut output, &frame_tx, &last_frame);
+
+        assert!(
+            calls.lock().is_empty(),
+            "Seek 不得调用 set_playing（播放中 / 暂停中 Seek 都不得误改状态）"
+        );
     }
 }

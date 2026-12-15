@@ -57,6 +57,23 @@ fn reset_playback_stats_goes_through_control_channel() {
     assert!(matches!(crx.recv(), Ok(PlaybackControl::ResetStats)));
 }
 
+/// AUD-013：播放状态经控制通道送到渲染线程（Play/Pause/Stop → SetPlaying）。
+#[test]
+fn set_playing_goes_through_control_channel() {
+    let (mut c, _rx, crx) = conn();
+    c.set_playing(true).expect("set_playing(true)");
+    c.set_playing(false).expect("set_playing(false)");
+
+    assert!(
+        matches!(crx.recv(), Ok(PlaybackControl::SetPlaying(true))),
+        "进入播放态应下发 SetPlaying(true)"
+    );
+    assert!(
+        matches!(crx.recv(), Ok(PlaybackControl::SetPlaying(false))),
+        "暂停 / 停止应下发 SetPlaying(false)"
+    );
+}
+
 /// REND-016 #139：全局复音上限必须透传到 GPU `SynthConfig`（0 = 不限制保持旧行为）。
 #[test]
 fn synth_config_passes_global_voice_limit() {

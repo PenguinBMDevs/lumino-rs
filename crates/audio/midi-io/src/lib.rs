@@ -327,6 +327,15 @@ pub trait PlaybackOutput: OutputConnection {
     fn reset_playback_stats(&mut self) -> Result<(), Error> {
         Ok(())
     }
+
+    /// 设置「播放中」状态（AUD-013）。
+    ///
+    /// 仅软件合成后端（LGS）覆写：把状态经控制通道送进渲染线程的 `playing`
+    /// 标志，使 UR 欠载只在播放中统计（AUD-012 语义）。其他后端默认 no-op
+    /// （行为不变）。
+    fn set_playing(&mut self, _playing: bool) -> Result<(), Error> {
+        Ok(())
+    }
 }
 
 /// 后端类型描述

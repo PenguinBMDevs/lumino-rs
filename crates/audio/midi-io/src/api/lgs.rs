@@ -445,6 +445,18 @@ impl PlaybackOutput for LgsOutputConn {
         }
         Ok(())
     }
+
+    /// AUD-013：把「播放中」状态经控制通道送到渲染线程（不重开流）。
+    ///
+    /// 渲染线程收到后写 `stats.playing`——空回调只在播放中计欠载（AUD-012）。
+    fn set_playing(&mut self, playing: bool) -> Result<(), Error> {
+        if let Ok(guard) = self.control_tx.lock()
+            && let Some(tx) = guard.as_ref()
+        {
+            let _ = tx.send(PlaybackControl::SetPlaying(playing));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
