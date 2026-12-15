@@ -1,22 +1,36 @@
 # 技术债务备忘
 
-> 最近复核：2026-12-14（DEBT-11 批次）。
-> 本文件只记录当前仍存在的债务与人工门禁；已完成的切片见
-> `docs/2026-12-14-DEBT-11-全类别切片批次.md`。
+> 最近复核：2026-12-15（DEBT-12 批次）。
+> 本文件只记录当前仍存在的债务与人工门禁；已完成切片见
+> `docs/2026-12-15-DEBT-12-遗留项续作.md` 与 `docs/2026-12-14-DEBT-11-全类别切片批次.md`。
 
 ## 当前基线
 
 | 指标 | 数值 |
 |---|---:|
-| `.rs` 文件 / 总行数 | 2,418 / 439,502 |
-| 生产行 / 测试行（测试比） | 288,285 / 151,217（34.4%） |
+| `.rs` 文件 / 总行数 | 2,419 / 440,097 |
+| 生产行 / 测试行（测试比） | 288,454 / 151,643（34.46%） |
 | 生产文件 `>600` 行 | 2（`ui_sfx.rs` 618、`hash_render.rs` 609） |
 | 测试文件 `>800` 行 | 0 |
 | 函数 `>200` 行 / `>100` 行 | 0 / 8（全部为 DSP 放行区、导出门控区或生成式 i18n 表） |
 | clippy 尺寸告警 | 0（`too_many_lines` warn-only） |
 | 重复代码 | Rust 0.20%（预算 0.25%）/ WGSL 7.98%（预算 9.0%） |
 | 模块超预算 | 21 个（>4,000 行或 >20 文件） |
-| 测试属性 / `#[ignore]` 标记 | 5,462 / 42（含注释；人工门禁见下） |
+| 多版本依赖名 | 82（本轮由 84 降至 82） |
+| 测试属性 / `#[ignore]` 标记 | 5,490 / 42（含注释；人工门禁见下） |
+
+## 2026-12-15 已闭环
+
+| 项 | 当前实现 |
+|---|---|
+| 诊断模块纯逻辑可测性 | 抽取 `parse_soft_limit_override` / `classify_memory_ratio` / `watchdog_trigger`，覆盖阈值边界、NaN、解析溢出与看门狗优先级 |
+| platform 门面测试 | `map_level` / `map_buttons` 映射与 `FileDialog` / `MessageDialog` 构建器、`ClipboardError` 显示契约已有离线单测 |
+| ui-runtime 测试 | `probe` 路径补光标坐标、遮挡按下、拖拽状态机、`editor_local` 兜底与渲染参数兜底测试 |
+| `message -> note-core` 依赖 | 自动化共享类型上移 `lumino-core::automation`；`note-core` 原路径 `pub use` 保持；`message` 移除 `note-core` 依赖 |
+| `zstd` / `pollster` 重复版本 | 统一到 `zstd 0.14.5`、`pollster 1.0`，旧两份版本从 `Cargo.lock` 移除 |
+| Miri 窄任务 | 新增 `.github/workflows/miri.yml`：每周/手动运行 `midi-model` compact packed 布局测试（nextest） |
+| GpuSynth `RenderBuffers` | 6 个 render buffer 收拢为私有 bundle，字段 77 → 72；四例同块长 bit-exact、块一致性 PASS（人工听感待维护者） |
+| 压缩包文案英文登记 | 补齐 `zip 条目名解码失败: {e}`，i18n 覆盖率门禁恢复通过 |
 
 ## 2026-12-14 已闭环
 
@@ -37,44 +51,47 @@
 
 `src/runner/menu/file/load.rs` 会列出压缩包内的 MIDI 文件，但仍自动加载第一个。
 临时目录已由加载任务持有并可自动清理；剩余问题是**选择交互**：需要新的列表选择对话框、
-UI 状态、事件与 i18n，不是文件生命周期问题。保留为独立功能任务。
+UI 状态、事件与 i18n，不是文件生命周期问题。DEBT-12 §4.3 已给出两种方案
+（新增 `DialogType::ArchiveMidiSelect` 独立对话框，或短期 OkCancel 确认框），需产品决策后再实施。
 
 ### 结构债：god object 与模块集中
 
-- `Editor` 371 方法、`Root` 334、`RunnerInner` 194、`Host` 163；`GpuSynth` 77 字段（level A）。
+- `Editor` 371 方法、`Root` 334、`RunnerInner` 194、`Host` 163；`GpuSynth` 72 字段（level A）。
+- `GpuSynth` 已完成 `RenderBuffers` 第一阶段（77 → 72），四例同块长 bit-exact 与
+  `lgs_ab.py` 2% 门控通过；人工听感抽检待维护者。后续 bundle 涉及 A/B 文件需另走 AGENTS §4 评审。
 - 21 个模块超过 4,000 行 / 20 文件预算：`ui/root` 41,855 行 / 278 文件、
   `editor_state` 33,147 / 168、`ui-editor/interaction` 30,334 / 123、`src/runner` 22,436 / 126 等。
 - 处理原则：只按**状态归属红线**触发有界切片，不追方法数、不按行数硬拆。
-  `GpuSynth` 字段 bundle 必须先走 AGENTS §4 独立评审，未获 `APPROVE` 前不得改代码。
 
 ### 分层与依赖方向
 
-- 3 条向上依赖仍在：`lumino-message → lumino-midi-loader` / `lumino-note-core`，
-  `lumino-project → lumino-midi-model`。方向是用 DTO 收敛，不合并 crate。
+- 2 条向上依赖仍在：`lumino-message → lumino-midi-loader`、
+  `lumino-project → lumino-midi-model`。方向是用 DTO/适配层收敛，不合并 crate；
+  具体选项与前提见 DEBT-12 §4.1。
 - `lumino-ui` 仍有 18 条内部依赖；应用层逻辑分布在 `crates/editor/ui` 与 `src/runner`。
 - `workspace.dependencies` 中 46 条是单消费者条目。该表承担版本/路径/feature 统一职责，
-  **不把单消费者条目搬回各 crate**；真正需要治理的是 84 个多版本依赖名（额外 111 份副本），
-  按依赖族单独升级回归。
+  **不把单消费者条目搬回各 crate**；其余 82 个多版本依赖名按依赖族单独升级回归。
 
 ### 重复代码
 
 - Rust 已降到 0.20%；剩余重复主要在测试夹具与少量 gfx 测试 helper。
 - WGSL 7.98%，剩余为 `cull` / `arrangement_cull` / `miditrail` 的横竖轴映射与
-  `mix.wgsl` / `mix_reduce.wgsl` 归约契约。后者禁止统一；前者需 GPU 基线、逐像素对拍
-  与性能基准后再动，不作为机械清理。
+  `mix.wgsl` / `mix_reduce.wgsl` 归约契约。后者禁止统一；前者虽已有本机 GPU 与
+  note/grid/ruler 基线，但仍缺 vertical/arrangement/miditrail 逐像素基线与性能基准，
+  不作为机械清理（DEBT-12 §4.2）。
 
 ### 测试保护与平台门禁
 
-- 测试比偏低：`lumino-platform` 0%（薄 rfd/arboard 包装）、`diagnostics` 9.5%、
-  `collaboration` 13.6%、`message` 14.7%、`ui-runtime` 17.8%、`gpu-synth` 18.0%。
-- 这些 crate 多为薄 FFI / 窗口包装或硬件依赖；补测前需要先把副作用抽象成可测接口，
+- 本轮已补 `diagnostics` / `platform` / `ui-runtime` 的纯逻辑测试；仍偏低：`collaboration`
+  13.6%、`message` 14.7%、`gpu-synth` 18.0% 等。
+- 这些 crate 多为协议连接、薄 FFI / 窗口包装或硬件依赖；补测前需要先把副作用抽象成可测接口，
   不为凑覆盖率写无意义断言。
 
 ### Miri 与 Android
 
-- Miri 不在 CI：`memtrace` 走 mimalloc/jemalloc FFI、`clipboard/sys` 是 Win32 FFI，
-  当前实现无法在 Miri 下执行。如后续缩到 `midi-model` 的 packed / `read_unaligned`
-  用例，可另立窄任务。
+- Miri 全仓仍不在 CI：`memtrace` 走 mimalloc/jemalloc FFI、`clipboard/sys` 是 Win32 FFI，
+  当前实现无法全仓在 Miri 下执行。已另立窄任务 `.github/workflows/miri.yml`，
+  仅覆盖 `lumino-midi-model` compact 事件布局（6 tests）。
 - Android 构建与供应链审计的维护成本独立核算，不能视为已由 `ci.yml` 覆盖。
 
 ## 人工门禁
@@ -83,6 +100,7 @@ UI 状态、事件与 i18n，不是文件生命周期问题。保留为独立功
 
 - `tests/collab_id_sync_local.rs`：需要本地 `lumino-server-rs`（端口 3000）；
 - `tests/collaboration_full_test.rs`、`tests/collaboration_ui_test.rs`：需要外部协作服务器；
+- GpuSynth `RenderBuffers` 人工听感抽检：需维护者在真实素材上确认；
 - GPU/性能基准、真实 MIDI 硬件、外部 SF2/MIDI 素材：按各测试的 `#[ignore]` 说明运行。
 
 ## 历史已闭环（保留索引）
