@@ -148,8 +148,10 @@ fn unarc_unsupported() -> ArchiveError {
 ///
 /// 口径：先按多编码探测（与轨名解码同一事实源
 /// [`lumino_midi_model::try_decode_midi_text`]），探测失败回退 zip crate 既有解码。
-/// zip 9 起 `entry.name()` 返回 `Result`：非 UTF-8 条目名走错误路径（不再静默取空），
-/// 该错误按原语义传播。
+/// zip 9 起 `entry.name()` 返回 `Result`；当前锁定的 zip 9.9.0 对任意原始字节都
+/// 返回 `Ok`（非法 UTF-8 按 CP437 逐字节映射），所以下面的错误分支只是面向依赖
+/// 行为变化的防御，正常 ZIP 路径不会命中。若上游真的返回 `Err`，仍按原语义经
+/// `ArchiveError::LibraryError` 传播，不静默吞掉。
 ///
 /// **一致性约束**：列表显示名、匹配名、解压写出名三处必须都走本函数，
 /// 不得各自解码（防止「显示对、匹配错」的分裂）。
