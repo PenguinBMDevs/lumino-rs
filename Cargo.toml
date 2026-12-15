@@ -107,7 +107,7 @@ wgpu = "30.0"
 # 否则会出现两个 alsa-sys（native link）版本冲突，且 cpal 0.16+ 移除了
 # build_output_stream 的 timeout 参数（gpu-synth 使用 4 参形式）。
 cpal = "0.15.3"
-pollster = "0.4"
+pollster = "1.0"
 sysinfo = "0.39.6"
 tracing = "0.1.43"
 tracing-subscriber = { version = "0.3.22", features = ["env-filter"] }
@@ -140,7 +140,7 @@ xsynth-core = "0.4.0"
 xsynth-soundfonts = "0.4.0"
 xsynth-realtime = "0.4.0"
 # duplicated dependencies — unified to workspace
-zstd = "0.13.2"
+zstd = "0.14.5"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 encoding_rs = "0.8"
 puffin = "0.19.1"

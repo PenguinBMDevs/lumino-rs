@@ -4058,7 +4058,7 @@ dependencies = [
  "sys-locale",
  "thiserror 2.0.20",
  "toml 1.1.2+spec-1.1.0",
- "zstd 0.13.3",
+ "zstd",
 ]
 
 [[package]]
@@ -4136,7 +4136,7 @@ dependencies = [
  "tracy-client",
  "xsynth-core",
  "xxhash-rust",
- "zstd 0.13.3",
+ "zstd",
 ]
 
 [[package]]
@@ -4185,7 +4185,7 @@ dependencies = [
  "lumino-diagnostics",
  "lumino-midly",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.1",
  "rayon",
  "symphonia",
  "thiserror 2.0.20",
@@ -4251,7 +4251,7 @@ dependencies = [
  "unarc-rs",
  "xz2",
  "zip",
- "zstd 0.13.3",
+ "zstd",
 ]
 
 [[package]]
@@ -4317,7 +4317,7 @@ dependencies = [
  "serde",
  "toml 1.1.2+spec-1.1.0",
  "tracing",
- "zstd 0.13.3",
+ "zstd",
 ]
 
 [[package]]
@@ -4455,7 +4455,7 @@ dependencies = [
  "lumino-core",
  "lumino-editor-state",
  "lumino-message",
- "pollster 0.4.0",
+ "pollster 1.0.1",
  "resvg",
  "serde",
  "serde_json",
@@ -4479,7 +4479,7 @@ dependencies = [
  "lumino-ui",
  "lumino-ui-core",
  "lumino-ui-egui",
- "pollster 0.4.0",
+ "pollster 1.0.1",
  "tracing",
  "tracing-subscriber",
  "wgpu",
@@ -4513,7 +4513,7 @@ dependencies = [
  "tracing",
  "wgpu",
  "xxhash-rust",
- "zstd 0.13.3",
+ "zstd",
 ]
 
 [[package]]
@@ -10377,7 +10377,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "zeroize",
  "zopfli",
- "zstd 0.14.5",
+ "zstd",
 ]
 
 [[package]]
@@ -10406,29 +10406,11 @@ dependencies = [
 
 [[package]]
 name = "zstd"
-version = "0.13.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e91ee311a569c327171651566e07972200e76fcfe2242a4fa446149a3881c08a"
-dependencies = [
- "zstd-safe 7.2.4",
-]
-
-[[package]]
-name = "zstd"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "465cb081cac3a28a84ef547702dba1fe0f4a9f22e4e57a0b675ceee028c2af80"
 dependencies = [
- "zstd-safe 8.4.0",
-]
-
-[[package]]
-name = "zstd-safe"
-version = "7.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f49c4d5f0abb602a93fb8736af2a4f4dd9512e36f7f570d66e65ff867ed3b9d"
-dependencies = [
- "zstd-sys",
+ "zstd-safe",
 ]
 
 [[package]]
