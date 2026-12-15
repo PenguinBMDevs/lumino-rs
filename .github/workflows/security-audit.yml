@@ -1,9 +1,8 @@
 name: Security Audit
 
 # 供应链公告定时检查：不阻塞 PR 门禁，但每周一和手动触发时给出可追溯结果。
-# Miri 不在本工作流内：memtrace 走 mimalloc/jemalloc FFI、clipboard 是 Win32 FFI，
-# 当前实现无法全仓在 Miri 下执行；窄任务见 `.github/workflows/miri.yml`
-# （仅 lumino-midi-model 的 compact 事件布局测试）。
+# Miri 不在本工作流内：memtrace 走 mimalloc/jemalloc FFI、clipboard 是 Win32 FFI；
+# 全仓 Miri 已改为手动按 crate 矩阵（`.github/workflows/miri.yml`），不设定时。
 on:
   schedule:
     - cron: "0 3 * * 1"
