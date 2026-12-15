@@ -286,3 +286,57 @@ fn demo_model(clicks: u32) -> ChromeModel {
         ..ChromeModel::default()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_params_without_root_clamps_zero_size_and_keeps_logical() {
+        let app = NativeApp::default();
+        let params = app.render_params(PhysicalSize::new(0, 0), 2.0, Vec2::new(800.0, 600.0));
+
+        assert_eq!(params.viewport.size, (1, 1), "零物理尺寸应夹到 1×1");
+        assert_eq!(
+            params.viewport.logical_size,
+            (800.0, 600.0),
+            "逻辑尺寸应原样传入"
+        );
+        assert_eq!(params.viewport.scale_factor, 2.0, "缩放因子应原样传入");
+        assert_eq!(
+            params.viewport.canvas_size,
+            (800.0, 600.0),
+            "无 root 时画布尺寸应兜底为逻辑尺寸"
+        );
+        assert!(params.content_dirty, "无 root 时兜底参数应标记内容脏");
+        assert_eq!(
+            params.colors.background,
+            [0.07, 0.10, 0.16, 1.0],
+            "背景色应与实现中的兜底值一致"
+        );
+        assert_eq!(
+            params.colors.bg,
+            [0.07, 0.10, 0.16, 1.0],
+            "网格背景色应与实现中的兜底值一致"
+        );
+    }
+
+    #[test]
+    fn render_params_without_root_keeps_nonzero_physical_size() {
+        let app = NativeApp::default();
+        let params = app.render_params(PhysicalSize::new(1600, 1200), 2.0, Vec2::new(800.0, 600.0));
+
+        assert_eq!(params.viewport.size, (1600, 1200), "非零物理尺寸应原样保留");
+        assert_eq!(
+            params.viewport.logical_size,
+            (800.0, 600.0),
+            "逻辑尺寸应原样传入"
+        );
+        assert_eq!(params.viewport.scale_factor, 2.0, "缩放因子应原样传入");
+        assert_eq!(
+            params.viewport.canvas_size,
+            (800.0, 600.0),
+            "无 root 时画布尺寸应兜底为逻辑尺寸"
+        );
+    }
+}
