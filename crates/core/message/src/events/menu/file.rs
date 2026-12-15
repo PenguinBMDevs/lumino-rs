@@ -42,11 +42,11 @@ pub enum Event {
     /// 保存当前工程到云存储
     SaveToCloud,
     /// MIDI 文件加载完成
-    MidiLoaded(lumino_midi_loader::MidiInfo),
+    MidiLoaded(lumino_midi_model::MidiInfo),
     /// MIDI 文件加载失败
     MidiLoadError(String),
     /// MIDI 解析完成
-    MidiParsed(Arc<lumino_midi_loader::ParsedMidi>),
+    MidiParsed(Arc<lumino_midi_model::ParsedMidi>),
     /// 打开工程时随文档携带的形状对象（S0-5）
     ///
     /// 形状不进 `ParsedMidi`（那层只承载 MIDI 语义），由加载侧在其**之后**单独发一条事件：
@@ -89,7 +89,7 @@ pub enum Event {
     #[cfg(debug_assertions)]
     TestMidiLoaded {
         /// 解析后的 MIDI 数据
-        parsed: Box<lumino_midi_loader::ParsedMidi>,
+        parsed: Box<lumino_midi_model::ParsedMidi>,
         /// 测试时长（毫秒）
         test_duration: Option<u64>,
     },
@@ -163,7 +163,7 @@ impl Event {
         Self::SaveToCloud
     }
     /// 构造 MIDI 加载完成事件
-    pub fn midi_loaded(info: lumino_midi_loader::MidiInfo) -> Self {
+    pub fn midi_loaded(info: lumino_midi_model::MidiInfo) -> Self {
         Self::MidiLoaded(info)
     }
     /// 构造 MIDI 加载失败事件
@@ -171,7 +171,7 @@ impl Event {
         Self::MidiLoadError(err)
     }
     /// 构造 MIDI 解析完成事件
-    pub fn midi_parsed(parsed: Arc<lumino_midi_loader::ParsedMidi>) -> Self {
+    pub fn midi_parsed(parsed: Arc<lumino_midi_model::ParsedMidi>) -> Self {
         Self::MidiParsed(parsed)
     }
     /// 构造 MIDI 解析失败事件

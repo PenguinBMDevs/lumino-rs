@@ -5,10 +5,8 @@ use lumino_core::{tr, trf};
 use lumino_diagnostics::memory_monitor::MemoryMonitor;
 
 use crate::LmpjData;
-use crate::ParsedMidi;
 use crate::PortSoundfontMap;
-use crate::info::MidiInfo;
-use crate::{LoaderError, LoaderResult, MidiDocument};
+use crate::{LoaderError, LoaderResult, MidiDocument, MidiInfo, ParsedMidi};
 
 use super::types::ProgressCallback;
 

@@ -1,6 +1,6 @@
 //! MIDI 文件元信息。
 //!
-//! 元信息由**加载链路**（`loader::parsed_midi`）在解析时填好（音符数/时长/PPQN），
+//! 元信息由**加载链路**（`lumino-midi-loader` 的解析路径）在解析时填好（音符数/时长/PPQN），
 //! 列表展示与工程序列化直接消费它。
 //!
 //! 2026-10-17（审计 §八）：删除了 `from_path` / `from_path_with_progress`

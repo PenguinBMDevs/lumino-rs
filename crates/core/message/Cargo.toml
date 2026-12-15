@@ -12,5 +12,5 @@ workspace = true
 
 [dependencies]
 lumino-core = { workspace = true }
-lumino-midi-loader = { workspace = true }
+lumino-midi-model = { workspace = true }
 tracing = { workspace = true }
