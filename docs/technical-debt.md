@@ -1,23 +1,33 @@
 # 技术债务备忘
 
-> 最近复核：2026-12-15（DEBT-12 批次）。
+> 最近复核：2026-12-16（DEBT-12 续作批次）。
 > 本文件只记录当前仍存在的债务与人工门禁；已完成切片见
-> `docs/2026-12-15-DEBT-12-遗留项续作.md` 与 `docs/2026-12-14-DEBT-11-全类别切片批次.md`。
+> `docs/2026-12-16-DEBT-12-收尾切片.md`、`docs/2026-12-15-DEBT-12-遗留项续作.md`
+> 与 `docs/2026-12-14-DEBT-11-全类别切片批次.md`。
 
 ## 当前基线
 
 | 指标 | 数值 |
 |---|---:|
-| `.rs` 文件 / 总行数 | 2,419 / 440,097 |
-| 生产行 / 测试行（测试比） | 288,454 / 151,643（34.46%） |
+| `.rs` 文件 / 总行数 | 2,420 / 440,114 |
+| 生产行 / 测试行（测试比） | 288,468 / 151,646（34.46%） |
 | 生产文件 `>600` 行 | 2（`ui_sfx.rs` 618、`hash_render.rs` 609） |
 | 测试文件 `>800` 行 | 0 |
 | 函数 `>200` 行 / `>100` 行 | 0 / 8（全部为 DSP 放行区、导出门控区或生成式 i18n 表） |
 | clippy 尺寸告警 | 0（`too_many_lines` warn-only） |
 | 重复代码 | Rust 0.20%（预算 0.25%）/ WGSL 7.98%（预算 9.0%） |
 | 模块超预算 | 21 个（>4,000 行或 >20 文件） |
-| 多版本依赖名 | 82（本轮由 84 降至 82） |
+| 多版本依赖名 / 外部包总数 | 80 / 932（由 82 / 965 收敛） |
 | 测试属性 / `#[ignore]` 标记 | 5,490 / 42（含注释；人工门禁见下） |
+| 向上依赖 | 0（由 2 清零） |
+
+## 2026-12-16 已闭环
+
+| 项 | 当前实现 |
+|---|---|
+| S11 向上依赖 | `lumino-midi-model` 纯数据模型迁入 `crates/core/midi-model`；`MidiInfo` / `ParsedMidi` 迁入模型层并由加载器 `pub use` 保持原路径；`lumino-message` 改依赖模型层，`dep_graph.py` 向上依赖清零 |
+| S15 多版本依赖 | `fontdb 0.22`、`libloading 0.8`、`rfd 0.18`（`pollster 1.0` 单版本，移除 `ashpd`/`zbus` 依赖族）、直接消费者 `png 0.18`；外部包 965 → 932、多版本名 82 → 80、额外副本 109 → 107 |
+| Miri 全仓手动矩阵 | `.github/workflows/miri.yml` 取消定时，仅 `workflow_dispatch`；`cargo metadata` 动态枚举全部 28 个 crate，一机一 crate 跑 `cargo +nightly miri nextest run -P miri -p <crate> --lib`；`.config/nextest.toml` 新增放宽慢超时的 `miri` profile |
 
 ## 2026-12-15 已闭环
 
@@ -65,12 +75,13 @@ UI 状态、事件与 i18n，不是文件生命周期问题。DEBT-12 §4.3 已�
 
 ### 分层与依赖方向
 
-- 2 条向上依赖仍在：`lumino-message → lumino-midi-loader`、
-  `lumino-project → lumino-midi-model`。方向是用 DTO/适配层收敛，不合并 crate；
-  具体选项与前提见 DEBT-12 §4.1。
+- 向上依赖已清零（2 → 0）：`lumino-midi-model` 纯数据模型归入 `crates/core` 层，
+  `MidiInfo` / `ParsedMidi` 随之上移；`lumino-message` 只依赖模型层，
+  `lumino-project → lumino-midi-model` 成为 core 组内依赖；未新增 DTO、未合并 crate。
 - `lumino-ui` 仍有 18 条内部依赖；应用层逻辑分布在 `crates/editor/ui` 与 `src/runner`。
-- `workspace.dependencies` 中 46 条是单消费者条目。该表承担版本/路径/feature 统一职责，
-  **不把单消费者条目搬回各 crate**；其余 82 个多版本依赖名按依赖族单独升级回归。
+- `workspace.dependencies` 中 56 条是单消费者条目。该表承担版本/路径/feature 统一职责，
+  **不把单消费者条目搬回各 crate**；其余 80 个多版本依赖名按依赖族单独升级回归，
+  当前以传递依赖为主（详见 `docs/2026-12-16-DEBT-12-收尾切片.md` §3）。
 
 ### 重复代码
 
@@ -89,9 +100,12 @@ UI 状态、事件与 i18n，不是文件生命周期问题。DEBT-12 §4.3 已�
 
 ### Miri 与 Android
 
-- Miri 全仓仍不在 CI：`memtrace` 走 mimalloc/jemalloc FFI、`clipboard/sys` 是 Win32 FFI，
-  当前实现无法全仓在 Miri 下执行。已另立窄任务 `.github/workflows/miri.yml`，
-  仅覆盖 `lumino-midi-model` compact 事件布局（6 tests）。
+- Miri 已改为**手动全仓按 crate 矩阵**（`.github/workflows/miri.yml`）：
+  取消每周定时，仅 `workflow_dispatch`；动态枚举全部 28 个 workspace crate，
+  一机一 crate 跑 `--lib` 单测；`.config/nextest.toml` 提供放宽慢超时的 `miri` profile。
+- 已知 FFI / 全局分配器 crate（`lumino-rs` 的 `TaggedAlloc` 走 mimalloc、
+  `lumino-platform` 的 Win32/portal FFI 等）在 Miri 下会如实失败，
+  手动扫描用于暴露边界，不作为 PR 定时门禁。
 - Android 构建与供应链审计的维护成本独立核算，不能视为已由 `ci.yml` 覆盖。
 
 ## 人工门禁
