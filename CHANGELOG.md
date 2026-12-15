@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.1] - Unreleased
 
+### 导出 · 音频 / 视频写入 UTF-8 标题 metadata（2026-12-15）
+
+- **问题**：音频（MP3 / OGG / FLAC / WavPack）与视频（MP4 / MKV 等）导出经 ffmpeg 封装时
+  均不向输出文件写入任何 metadata，产物没有标题标签；同类软件已在标题编码上出现过乱码事故。
+- **修复**：
+  - `crates/tools/export/src/audio/stream.rs`：`FfmpegSink` 取输出文件名 stem 作为标题，
+    `build_ffmpeg_args` 在 `-c:a <codec>` 之后、输出路径之前追加
+    `-metadata title=<stem>`（新增 `title: &str` 形参）；
+  - `crates/tools/export/src/video/ffmpeg/args.rs`：`build_ffmpeg_args` 同样在输出路径之前
+    追加 `-metadata title=<stem>`；
+  - 标题作为 UTF-8 经 `Command::args` 以独立 argv 传入，不经 shell 拼接，中文 / 空格 /
+    引号 / `=` 均无需转义（ffmpeg 按首个 `=` 分割 key/value）。
+- **范围边界**：WAV 走 `WavFileSink`（hound 直写，不支持 LIST INFO）本期不写 metadata，
+  行为与现状一致；不写 artist / album / comment 等其余 tag，不新增 UI 配置项（标题固定为
+  输出文件 stem）。
+- **验证**：`cargo nextest run -p lumino-export` 120 passed / 5 skipped（新增两套参数构建单测）；
+  真实 ffmpeg 8.1 导出 MP3 / OGG / FLAC / WavPack 与 MP4 / MKV，ffprobe 读取 `title` 均等于
+  含中文 / 空格 / `=` 的输出文件 stem（OGG 标题位于 stream tag，其余位于 format tag），
+  WAV 无 title metadata；`cargo fmt` / `cargo clippy --all-targets -- -D warnings` 通过。
+
 ### 音频 · GS/XG SysEx 鼓通道重指派与外部设备透传（2026-12-11）
 
 - **问题**：GS/XG 素材的鼓通道重指派 SysEx 完全不参与发声——导出链只处理

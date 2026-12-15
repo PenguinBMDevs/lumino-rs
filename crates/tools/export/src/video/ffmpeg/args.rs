@@ -66,6 +66,17 @@ pub(crate) fn build_ffmpeg_args(config: &VideoExportConfig, input_pix_fmt: &str)
     // 覆盖输出
     args.push("-y".to_string());
 
+    // EXP-010 #350：标题取输出文件 stem（UTF-8），写入容器 `title` metadata。
+    // Rust `Command::args` 直接以 argv 传递（Windows 走宽字符命令行），不经 shell；
+    // 含中文 / 空格 / 引号 / `=` 均无需转义（ffmpeg 按首个 `=` 分割 key/value）。
+    let title = config
+        .output_path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    args.push("-metadata".to_string());
+    args.push(format!("title={title}"));
+
     // 输出路径
     args.push(config.output_path.to_string_lossy().to_string());
 
@@ -224,4 +235,51 @@ fn num_cpus() -> usize {
     std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::video::config::{Container, EncoderBackend, QualityPreset, VideoCodec};
+    use std::path::PathBuf;
+
+    fn test_config(output: &str) -> VideoExportConfig {
+        VideoExportConfig {
+            width: 1920,
+            height: 1080,
+            fps: 60.0,
+            container: Container::Mp4,
+            codec: VideoCodec::H264,
+            backend: EncoderBackend::Software,
+            output_path: PathBuf::from(output),
+            quality: QualityPreset::Medium,
+        }
+    }
+
+    /// EXP-010 #350：标题 metadata 取输出文件名 stem（UTF-8），紧邻输出路径之前；
+    /// 中文 / 空格 / `=` / 多扩展名都按原始文本作为单个 argv 传入，不经 shell 转义。
+    #[test]
+    fn video_ffmpeg_args_include_utf8_title_metadata_before_output() {
+        for (output, expected_title) in [
+            ("演出 标题=v2 (终版).mp4", "演出 标题=v2 (终版)"),
+            ("曲目.v2 标题.mkv", "曲目.v2 标题"),
+        ] {
+            let args = build_ffmpeg_args(&test_config(output), "bgra");
+            let meta_pos = args
+                .iter()
+                .position(|a| a == "-metadata")
+                .expect("-metadata 必须存在");
+            assert_eq!(
+                args[meta_pos + 1],
+                format!("title={expected_title}"),
+                "title 应为单个 argv，按首个 = 分割后值完整保留: {args:?}"
+            );
+            assert_eq!(args[meta_pos + 2], output, "metadata 应紧邻输出路径之前");
+            assert_eq!(
+                args.last().map(String::as_str),
+                Some(output),
+                "输出路径必须是最后一个参数"
+            );
+        }
+    }
 }
