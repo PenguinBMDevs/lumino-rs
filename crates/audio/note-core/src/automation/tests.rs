@@ -1,6 +1,7 @@
 //! `automation` 模块单元测试
 
 use super::*;
+use crate::midi_types::PITCH_BEND_CENTER;
 
 fn make_lane(target: AutomationTarget, ticks: &[u32]) -> AutomationLane {
     AutomationLane {

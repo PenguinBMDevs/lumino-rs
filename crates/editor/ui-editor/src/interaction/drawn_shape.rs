@@ -60,7 +60,9 @@ const MARQUEE_MIN_PX: f32 = 4.0;
 pub(crate) const SHAPE_BOX_PADDING_PX: f32 = 3.0;
 
 /// 单条画刷笔画的登记三元组：(落笔基准轨, 折线点列, 该笔画生成的音符)
-#[allow(dead_code)] // 供“显式保留形状”模式/测试复用；Bake 默认不再登记
+///
+/// 仅由 `#[cfg(test)]` 的 `record_brush_strokes` 使用；生产 Bake 不再登记笔画。
+#[cfg(test)]
 type StrokeRecord = (usize, Vec<(f32, f32)>, Vec<ShapeNote>);
 
 /// 逻辑 AABB 相交（含接触）；参数布局统一为 `(min_tick, max_tick, min_key, max_key)`

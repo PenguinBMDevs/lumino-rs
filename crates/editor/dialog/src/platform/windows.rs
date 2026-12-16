@@ -76,11 +76,20 @@ unsafe extern "system" fn window_proc(
         .lock()
         .ok()
         .and_then(|procs| procs.get(&(hwnd as usize)).copied());
+    // SAFETY: `value` 来自 `ORIGINAL_WNDPROCS`，是 `SetWindowLongPtrW(GWL_WNDPROC)`
+    // 返回的原生窗口过程地址，按 Win32 约定以 `isize` 存贮；`isize` 与函数指针
+    // 同宽，`transmute` 只还原原始 ABI（`extern "system"`）指针；只要子类化尚未
+    // 撤销，该过程地址始终有效。
     let original_proc =
         original.map(|value| unsafe { std::mem::transmute::<isize, WndProc>(value) });
 
     let default_result = || match original_proc {
+        // SAFETY: `proc` 是上面从 `ORIGINAL_WNDPROCS` 还原的原始 WNDPROC，
+        // 子类化仍在生效 ⇒ 地址有效；`hwnd/msg/wparam/lparam` 原样来自本次
+        // `window_proc` 回调，均为 Win32 标量，不传递 Rust 引用。
         Some(proc) => unsafe { CallWindowProcW(Some(proc), hwnd, msg, wparam, lparam) },
+        // SAFETY: `hwnd` 在窗口过程回调期间由 Win32 保证有效；`msg/wparam/lparam`
+        // 是该消息的原样整数参数；`DefWindowProcW` 只访问 Win32 内部状态。
         None => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     };
 
@@ -94,15 +103,22 @@ unsafe extern "system" fn window_proc(
     }
 
     // 最大化时不提供拉伸命中，避免全屏/最大化边缘误触拉伸。
+    // SAFETY: `hwnd` 由 Win32 在 `window_proc` 回调中传入，回调期间窗口有效；
+    // `IsZoomed` 只读取该窗口的样式位并返回 BOOL，不写内存、不保留句柄。
     if unsafe { IsZoomed(hwnd) } != 0 {
         return original_result;
     }
 
     // 光标在客户区时，检查是否在边缘拉伸区域
     let mut rect = std::mem::MaybeUninit::<RECT>::uninit();
+    // SAFETY: `rect` 是栈上 `MaybeUninit<RECT>`（4 个 i32，16 字节），
+    // `as_mut_ptr` 在整个调用期间有效；`GetWindowRect` 仅在返回非零时写入
+    // 这块内存且恰好填满 `RECT`；`hwnd` 在本次回调中有效。
     if unsafe { GetWindowRect(hwnd, rect.as_mut_ptr()) } == 0 {
         return original_result;
     }
+    // SAFETY: 上方分支在 `GetWindowRect` 返回非零后才继续，Win32 契约保证
+    // `RECT` 四个字段已被完整写入；`RECT` 全为 i32，不存在无效位模式。
     let rect = unsafe { rect.assume_init() };
     let (screen_x, screen_y) = nchittest_screen_coords(lparam);
     let window_x = screen_x - rect.left;
@@ -198,6 +214,10 @@ pub fn setup_resize_border(window: &Window) -> Result<(), String> {
         _ => return Err("不是 Windows 窗口".to_string()),
     };
 
+    // SAFETY: `hwnd` 取自 `window` 的活动窗口句柄，`window` 借用在本函数内保持
+    // 窗口存活；`GWL_WNDPROC` 是合法索引，`window_proc` 为 `extern "system"`
+    // WNDPROC，经 `*const () → usize → isize` 往返转换正是 Win32 期望的指针表示；
+    // 返回的原始过程地址在下面的消息分发前立即存入 `ORIGINAL_WNDPROCS`。
     let original = unsafe {
         SetWindowLongPtrW(
             hwnd,

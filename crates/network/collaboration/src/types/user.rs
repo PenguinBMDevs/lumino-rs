@@ -51,3 +51,21 @@ pub struct UserData {
     #[serde(flatten)]
     pub extra: std::collections::HashMap<String, serde_json::Value>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::RoomInfo;
+
+    /// 兼容旧服务端：缺少 projectName/projectHash 的房间信息必须仍能解析为缺省空串，
+    /// 否则 RoomJoined/RoomCreated 整条消息会被判为格式错误（兼容性风险最高的字段）。
+    #[test]
+    fn test_room_info_omits_project_fields_tolerated() {
+        let json = r#"{"id":"r1","inviteCode":"code","name":"测试房间","hostId":"u1","userCount":1,"maxUsers":8}"#;
+        let room: RoomInfo =
+            serde_json::from_str(json).expect("缺少项目字段的 RoomInfo 必须可解析");
+
+        assert_eq!(room.project_name, "", "projectName 缺省应为空串");
+        assert_eq!(room.project_hash, "", "projectHash 缺省应为空串");
+        assert_eq!(room.name, "测试房间");
+    }
+}

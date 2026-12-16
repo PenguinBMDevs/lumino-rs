@@ -272,6 +272,7 @@ impl NativeApp {
 mod tests {
     use super::*;
     use egui::MouseWheelUnit;
+    use lumino_ui_egui::layout::{SIDEBAR_W, TITLEBAR_H};
 
     #[test]
     fn egui_owns_pointer_uses_blocked_rects() {
@@ -346,5 +347,136 @@ mod tests {
         assert!(app.egui_owns_pointer(Pos2::new(10.0, 10.0)));
         assert!(app.egui_owns_pointer(Pos2::new(30.0, 30.0)));
         assert!(!app.egui_owns_pointer(Pos2::new(30.1, 30.0)));
+    }
+
+    /// 画布区域内的指针逻辑坐标（root 为空时默认工具栏高度 72 生效）。
+    fn canvas_pointer() -> Pos2 {
+        Pos2::new(SIDEBAR_W + 10.0, TITLEBAR_H + 72.0 + 10.0)
+    }
+
+    #[test]
+    fn cursor_moved_converts_physical_to_logical_and_records_event() {
+        let mut app = NativeApp::default();
+        app.on_cursor_moved(PhysicalPosition::new(100.0, 50.0), 2.0);
+
+        let pointer = app.pointer.expect("光标移动后应记录指针逻辑坐标");
+        assert!(
+            (pointer.x - 50.0).abs() < 0.001,
+            "物理横坐标应按缩放除 2，实际 {}",
+            pointer.x
+        );
+        assert!(
+            (pointer.y - 25.0).abs() < 0.001,
+            "物理纵坐标应按缩放除 2，实际 {}",
+            pointer.y
+        );
+        assert_eq!(app.events.len(), 1, "光标移动应只追加一条指针事件");
+        match app.events.last() {
+            Some(EguiEvent::PointerMoved(moved)) => {
+                assert!(
+                    (moved.x - 50.0).abs() < 0.001 && (moved.y - 25.0).abs() < 0.001,
+                    "PointerMoved 应携带逻辑坐标，实际 {moved:?}"
+                );
+            }
+            other => panic!("应记录 PointerMoved 事件，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn mouse_input_without_pointer_is_noop() {
+        let mut app = NativeApp::default();
+        assert!(app.pointer.is_none(), "默认构造不应有指针位置");
+
+        app.on_mouse_input(ElementState::Pressed, MouseButton::Left);
+        assert!(app.events.is_empty(), "无指针按下不应追加事件");
+        assert!(!app.editor_dragging, "无指针按下不应启动拖拽");
+
+        app.on_mouse_input(ElementState::Released, MouseButton::Left);
+        assert!(app.events.is_empty(), "无指针松开不应追加事件");
+        assert!(!app.editor_dragging, "无指针松开不应改变拖拽状态");
+    }
+
+    #[test]
+    fn mouse_press_inside_blocked_rect_records_event_without_dragging() {
+        let pos = canvas_pointer();
+        let mut app = NativeApp {
+            pointer: Some(pos),
+            blocked: vec![egui::Rect::from_min_size(
+                Pos2::new(pos.x - 5.0, pos.y - 5.0),
+                Vec2::new(20.0, 20.0),
+            )],
+            ..NativeApp::default()
+        };
+
+        app.on_mouse_input(ElementState::Pressed, MouseButton::Left);
+
+        assert!(!app.editor_dragging, "被遮挡区域按下不应进入编辑器拖拽");
+        match app.events.last() {
+            Some(EguiEvent::PointerButton {
+                pos: recorded,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                ..
+            }) => {
+                assert!(
+                    (recorded.x - pos.x).abs() < 0.001 && (recorded.y - pos.y).abs() < 0.001,
+                    "PointerButton 应记录按下位置，实际 {recorded:?}"
+                );
+            }
+            other => panic!("被遮挡按下仍应记录 PointerButton，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn mouse_press_on_canvas_starts_and_release_ends_dragging() {
+        let mut app = NativeApp {
+            pointer: Some(canvas_pointer()),
+            ..NativeApp::default()
+        };
+
+        app.on_mouse_input(ElementState::Pressed, MouseButton::Left);
+        assert!(app.editor_dragging, "画布区域左键按下应进入拖拽");
+
+        app.on_mouse_input(ElementState::Released, MouseButton::Left);
+        assert!(!app.editor_dragging, "左键松开应复位拖拽状态");
+        assert_eq!(app.events.len(), 2, "按下与松开都应记录指针按键事件");
+        match (&app.events[0], &app.events[1]) {
+            (
+                EguiEvent::PointerButton { pressed: true, .. },
+                EguiEvent::PointerButton { pressed: false, .. },
+            ) => {}
+            other => panic!("应依次记录按下与松开，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn editor_local_uses_default_toolbar_height_without_root() {
+        let app = NativeApp::default();
+        let top = TITLEBAR_H + 72.0;
+
+        let origin = app
+            .editor_local(Pos2::new(SIDEBAR_W, top))
+            .expect("恰好落在画布原点应得到局部坐标");
+        assert!(
+            origin.x.abs() < 0.001 && origin.y.abs() < 0.001,
+            "画布原点局部坐标应为 (0, 0)，实际 {origin:?}"
+        );
+        assert_eq!(
+            app.editor_local(Pos2::new(SIDEBAR_W - 0.5, top + 10.0)),
+            None,
+            "左栏区域不应映射到画布"
+        );
+        assert_eq!(
+            app.editor_local(Pos2::new(SIDEBAR_W + 10.0, top - 0.5)),
+            None,
+            "标题栏与工具栏区域不应映射到画布"
+        );
+        let local = app
+            .editor_local(Pos2::new(SIDEBAR_W + 12.5, top + 7.5))
+            .expect("画布内坐标应映射到局部坐标");
+        assert!(
+            (local.x - 12.5).abs() < 0.001 && (local.y - 7.5).abs() < 0.001,
+            "画布内坐标应减去画布原点偏移，实际 {local:?}"
+        );
     }
 }

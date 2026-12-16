@@ -16,9 +16,7 @@ use std::time::Duration;
 use tokio::time::sleep;
 
 use lumino_collaboration::client::{CollaborationClient, CollaborationEvent};
-use lumino_collaboration::types::{
-    ClientConfig, MousePosition, NoteAction, NoteBatchOperation, SyncNote,
-};
+use lumino_collaboration::types::{MousePosition, NoteAction, NoteBatchOperation, SyncNote};
 
 use common::EventCollector;
 
@@ -29,7 +27,7 @@ const SERVER_PORT: u16 = 80;
 
 /// 所有协作UI测试的主入口
 /// 需要外部协作服务器，默认忽略。
-/// 运行: `cargo test test_collaboration_ui_all -- --ignored`
+/// 运行: `cargo nextest run --test collaboration_ui_test test_collaboration_ui_all --run-ignored only --no-capture`
 #[tokio::test]
 #[ignore = "需要外部协作服务器"]
 async fn test_collaboration_ui_all() -> Result<(), Box<dyn std::error::Error>> {
@@ -134,36 +132,6 @@ fn print_summary(title: &str, checks: &[&str], tail: &str) {
     println!("======================================================\n");
 }
 
-/// 构造指向外部协作服务器的客户端配置（空密码）。
-fn client_config(username: &str) -> ClientConfig {
-    ClientConfig {
-        server_host: SERVER_HOST.to_string(),
-        server_port: SERVER_PORT,
-        username: username.to_string(),
-        password: String::new(),
-    }
-}
-
-/// 等待 `Authenticated` 事件，返回认证后的用户 ID。
-async fn wait_authenticated(
-    collector: &EventCollector,
-    timeout_message: &'static str,
-) -> Result<String, Box<dyn std::error::Error>> {
-    let user_id = collector
-        .wait_for(
-            |e| {
-                if let CollaborationEvent::Authenticated { user_id, .. } = e {
-                    Some(user_id.clone())
-                } else {
-                    None
-                }
-            },
-            5000,
-        )
-        .await;
-    user_id.ok_or_else(|| timeout_message.into())
-}
-
 /// 已连接并完成认证的测试客户端。
 struct Session {
     client: CollaborationClient,
@@ -179,7 +147,8 @@ impl Session {
         println!("----------------------------------------");
 
         let collector = EventCollector::new();
-        let mut client = CollaborationClient::new(client_config(username));
+        let mut client =
+            CollaborationClient::new(common::client_config(SERVER_HOST, SERVER_PORT, username));
         client.set_event_callback(collector.callback());
 
         println!("  正在创建房间并连接...");
@@ -189,7 +158,7 @@ impl Session {
         println!("  ✓ 房间创建成功，邀请码: {}", create.room.invite_code);
 
         // 获取实际认证后的 userId
-        let user_id = wait_authenticated(&collector, "客户端A认证超时").await?;
+        let user_id = common::wait_authenticated(&collector, "客户端A认证超时").await?;
         let invite_code = create.room.invite_code.clone();
 
         println!("  ✓ 客户端A认证成功，ID: {user_id}");
@@ -208,7 +177,8 @@ impl Session {
         println!("----------------------------------------");
 
         let collector = EventCollector::new();
-        let mut client = CollaborationClient::new(client_config(username));
+        let mut client =
+            CollaborationClient::new(common::client_config(SERVER_HOST, SERVER_PORT, username));
         client.set_event_callback(collector.callback());
 
         println!("  正在加入房间 (邀请码: {invite})...");
@@ -216,7 +186,7 @@ impl Session {
         println!("  ✓ 连接成功");
 
         // 等待认证
-        let user_id = wait_authenticated(&collector, "客户端B认证超时").await?;
+        let user_id = common::wait_authenticated(&collector, "客户端B认证超时").await?;
         println!("  ✓ 客户端B认证成功，ID: {user_id}");
         Ok(Self {
             client,
@@ -249,61 +219,6 @@ async fn wait_room_join(collector: &EventCollector) -> Result<(), Box<dyn std::e
     println!("  ✓ 客户端B加入房间成功");
     println!();
     Ok(())
-}
-
-/// 等待对端收到指定鼠标位置。
-async fn wait_mouse(receiver: &EventCollector, sender_id: &str, position: &MousePosition) -> bool {
-    receiver
-        .contains_event(
-            |e| {
-                if let CollaborationEvent::MouseUpdate {
-                    user_id,
-                    position: received,
-                    ..
-                } = e
-                {
-                    user_id.as_str() == sender_id
-                        && received.x == position.x
-                        && received.y == position.y
-                } else {
-                    false
-                }
-            },
-            5000,
-        )
-        .await
-}
-
-/// 等待对端收到同 tick/key 的添加音符。
-async fn wait_note(receiver: &EventCollector, sender_id: &str, note: &SyncNote) -> bool {
-    receiver
-        .contains_event(
-            |e| {
-                if let CollaborationEvent::NoteBatch { user_id, operation } = e
-                    && user_id.as_str() == sender_id
-                    && operation.action == NoteAction::Add
-                    && let Some(received) = operation.notes.first()
-                {
-                    return received.tick == note.tick && received.key == note.key;
-                }
-                false
-            },
-            5000,
-        )
-        .await
-}
-
-/// 构造单音符添加操作（源/目标轨均为 0）。
-fn add_note_operation(note: &SyncNote) -> NoteBatchOperation {
-    NoteBatchOperation {
-        action: NoteAction::Add,
-        notes: vec![note.clone()],
-        source_track: Some(0),
-        target_track: Some(0),
-        tick_offset: None,
-        key_offset: None,
-        timestamp: chrono::Utc::now().timestamp_millis() as u64,
-    }
 }
 
 /// 批量测试用的三个音符（C/E/G，相邻八分位置）。
@@ -387,7 +302,7 @@ async fn check_a_to_b_sync(
         mouse_pos_a.x, mouse_pos_a.y
     );
     session_a.client.send_mouse_position(mouse_pos_a.clone())?;
-    if !wait_mouse(&session_b.collector, &session_a.user_id, &mouse_pos_a).await {
+    if !common::wait_mouse(&session_b.collector, &session_a.user_id, &mouse_pos_a).await {
         return Err("客户端B未收到A的鼠标位置更新".into());
     }
     println!("  ✓ 客户端B收到A的鼠标位置更新 - 鼠标指针投影可见");
@@ -412,8 +327,8 @@ async fn check_a_to_b_sync(
     );
     session_a
         .client
-        .send_note_batch(add_note_operation(&note_a))?;
-    if !wait_note(&session_b.collector, &session_a.user_id, &note_a).await {
+        .send_note_batch(common::add_note_operation(&note_a))?;
+    if !common::wait_note(&session_b.collector, &session_a.user_id, &note_a).await {
         return Err("客户端B未收到A的音符更新".into());
     }
     println!("  ✓ 客户端B收到A的音符更新 - 音符同步成功");
@@ -441,7 +356,7 @@ async fn check_b_to_a_sync(
         mouse_pos_b.x, mouse_pos_b.y
     );
     session_b.client.send_mouse_position(mouse_pos_b.clone())?;
-    if !wait_mouse(&session_a.collector, &session_b.user_id, &mouse_pos_b).await {
+    if !common::wait_mouse(&session_a.collector, &session_b.user_id, &mouse_pos_b).await {
         return Err("客户端A未收到B的鼠标位置更新".into());
     }
     println!("  ✓ 客户端A收到B的鼠标位置更新 - 鼠标指针投影可见");
@@ -466,8 +381,8 @@ async fn check_b_to_a_sync(
     );
     session_b
         .client
-        .send_note_batch(add_note_operation(&note_b))?;
-    if !wait_note(&session_a.collector, &session_b.user_id, &note_b).await {
+        .send_note_batch(common::add_note_operation(&note_b))?;
+    if !common::wait_note(&session_a.collector, &session_b.user_id, &note_b).await {
         return Err("客户端A未收到B的音符更新".into());
     }
     println!("  ✓ 客户端A收到B的音符更新 - 音符同步成功");
@@ -571,7 +486,7 @@ async fn check_movement_sync(
     let last_pos = positions
         .last()
         .ok_or("positions 列表不应为空，测试数据已预填 5 个位置")?;
-    if !wait_mouse(&session_b.collector, &session_a.user_id, last_pos).await {
+    if !common::wait_mouse(&session_b.collector, &session_a.user_id, last_pos).await {
         return Err("客户端B未收到A的最后鼠标位置".into());
     }
     println!("  ✓ 客户端B收到A的鼠标位置更新 - 连续移动同步成功");

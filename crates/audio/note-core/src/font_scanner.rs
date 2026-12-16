@@ -4,7 +4,7 @@
 //! font-kit**。原因：
 //! - font-kit 在 Android 上会强编 `yeslogic-fontconfig-sys` / `freetype-sys`，
 //!   而 NDK 里没有 `fontconfig.pc`，构建脚本直接失败（连 crate 都编不过）；
-//! - `fontdb` 是 cosmic-text 的既有依赖（同版本 0.23），零新增编译成本，且全平台可用。
+//! - `fontdb` 与 usvg 0.44 的传递依赖统一为 0.22，避免双版本并存，且全平台可用。
 //!
 //! Android 特别注意：`fontdb` 的 `load_system_fonts()` 在 android 上被显式跳过
 //! （`cfg` 排除），所以必须自己 `load_fonts_dir("/system/fonts")`，否则字体列表为空。

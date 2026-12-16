@@ -357,14 +357,22 @@ impl StagingRing {
 
         if buf.padded_bytes_per_row == buf.unpadded_bytes_per_row {
             // 无 padding，直接拷贝
-            // Safety: result 容量足够，data 切片有效
+            // SAFETY: `data` 是 `get_mapped_range()` 的有效映射切片，长度 =
+            // `padded_bytes_per_row * height`；本分支 padded == unpadded，故
+            // `data.len() >= total_unpadded`；`result` 上方已 reserve 到至少
+            // `total_unpadded` 容量，且映射内存与 Vec 堆内存不重叠；`set_len`
+            // 的长度恰为本次写入的字节数，此前 `clear()` 已把 len 归零。
             unsafe {
                 ptr::copy_nonoverlapping(data.as_ptr(), result.as_mut_ptr(), total_unpadded);
                 result.set_len(total_unpadded);
             }
         } else {
             // 逐行去 padding，使用 copy_nonoverlapping 避免 extend_from_slice 的边界检查
-            // Safety: 每行数据在 data 范围内，result 容量足够
+            // SAFETY: `data` 长度 = `padded * height`，且 `unpadded <= padded`，
+            // 故每行 `row * padded .. +unpadded` 都在映射切片内；目标按
+            // `row * unpadded` 递增，累计 `total_unpadded = unpadded * height`，
+            // 不超过 `result` 已 reserve 的容量；源（映射内存）与目标（Vec 堆）
+            // 不重叠；`set_len` 对应实际写入的 `total_unpadded` 字节。
             let unpadded = buf.unpadded_bytes_per_row as usize;
             let padded = buf.padded_bytes_per_row as usize;
             unsafe {

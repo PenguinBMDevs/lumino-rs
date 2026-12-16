@@ -202,7 +202,7 @@ impl Event {
     /// 构造开始音频导出事件
     pub fn start_audio_export(
         config: dialog::AudioExportConfig,
-        document: Option<Arc<lumino_midi_loader::MidiDocument>>,
+        document: Option<Arc<lumino_midi_model::MidiDocument>>,
     ) -> Self {
         Self::dialog(dialog::Event::StartAudioExport {
             config: Box::new(config),
@@ -212,7 +212,7 @@ impl Event {
     /// 构造开始视频导出事件
     pub fn start_video_export(
         config: dialog::VideoExportConfig,
-        document: Option<Arc<lumino_midi_loader::MidiDocument>>,
+        document: Option<Arc<lumino_midi_model::MidiDocument>>,
     ) -> Self {
         Self::dialog(dialog::Event::StartVideoExport {
             config: Box::new(config),

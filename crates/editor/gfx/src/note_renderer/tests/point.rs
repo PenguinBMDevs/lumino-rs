@@ -19,17 +19,14 @@ use crate::NoteInstance;
 use crate::note_renderer::NoteRenderer;
 use crate::note_renderer::types::CameraUniform;
 
+use super::support::{
+    NOTE_COLOR, color_attachment, covered_pixels, depth_attachment, encode, make_textures,
+    read_pixels,
+};
+
 const W: u32 = 320;
 const H: u32 = 240;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const CLEAR: wgpu::Color = wgpu::Color {
-    r: 0.02,
-    g: 0.02,
-    b: 0.02,
-    a: 1.0,
-};
-/// 音符颜色（与清屏色差异极大，便于覆盖判定）
-const NOTE_COLOR: [f32; 4] = [1.0, 0.2, 0.2, 1.0];
 /// 全曲 tick 跨度（配合亚像素缩放：120 tick 音符在 320px 视口下 < 0.1px）
 const TOTAL_TICKS: f32 = 1_000_000.0;
 
@@ -59,75 +56,6 @@ fn normal_camera() -> CameraUniform {
     }
 }
 
-/// 轨道编码（高 16 位）+ 描边像素宽（低 16 位）
-fn encode(track_enc: u32, border: u32) -> u32 {
-    (track_enc << 16) | border
-}
-
-fn make_textures(
-    device: &wgpu::Device,
-    label: &str,
-) -> (
-    wgpu::Texture,
-    wgpu::Texture,
-    wgpu::TextureView,
-    wgpu::TextureView,
-) {
-    let size = wgpu::Extent3d {
-        width: W,
-        height: H,
-        depth_or_array_layers: 1,
-    };
-    let color = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let depth = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("point_test_depth"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: crate::constants::rendering::DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
-    let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
-    (color, depth, color_view, depth_view)
-}
-
-/// 颜色 attachment（清屏色固定；depth attachment 用 `depth_attachment`，由调用点内联，
-/// 因为 `RenderPassDescriptor` 的附件切片必须比调用存活）。
-fn color_attachment(view: &wgpu::TextureView) -> wgpu::RenderPassColorAttachment<'_> {
-    wgpu::RenderPassColorAttachment {
-        view,
-        resolve_target: None,
-        ops: wgpu::Operations {
-            load: wgpu::LoadOp::Clear(CLEAR),
-            store: wgpu::StoreOp::Store,
-        },
-        depth_slice: None,
-    }
-}
-
-fn depth_attachment(view: &wgpu::TextureView) -> wgpu::RenderPassDepthStencilAttachment<'_> {
-    wgpu::RenderPassDepthStencilAttachment {
-        view,
-        depth_ops: Some(wgpu::Operations {
-            load: wgpu::LoadOp::Clear(1.0),
-            store: wgpu::StoreOp::Store,
-        }),
-        stencil_ops: None,
-    }
-}
-
 /// 用点图元路径渲染一帧并回读像素。
 fn render_points(
     notes: &[NoteInstance],
@@ -143,7 +71,14 @@ fn render_points(
     renderer.upload_instances(notes, &device, &queue);
     renderer.prepare_direct(subpixel_camera(), &queue);
 
-    let (color, _depth, color_view, depth_view) = make_textures(&device, "point_test_color");
+    let (color, _depth, color_view, depth_view) = make_textures(
+        &device,
+        "point_test_color",
+        "point_test_depth",
+        W,
+        H,
+        FORMAT,
+    );
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("point_test_encoder"),
     });
@@ -159,75 +94,7 @@ fn render_points(
         renderer.draw_points(&mut pass, true, None);
     }
     queue.submit(Some(encoder.finish()));
-    read_pixels(&device, &queue, &color)
-}
-
-/// 回读整张 RGBA8 纹理（非阻塞轮询 + 有界等待，禁止无限 poll）。
-fn read_pixels(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<u8> {
-    let bytes_per_row = W * 4;
-    let staging = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("point_test_staging"),
-        size: (bytes_per_row * H) as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("point_test_readback"),
-    });
-    encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &staging,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(bytes_per_row),
-                rows_per_image: Some(H),
-            },
-        },
-        wgpu::Extent3d {
-            width: W,
-            height: H,
-            depth_or_array_layers: 1,
-        },
-    );
-    queue.submit(Some(encoder.finish()));
-
-    let slice = staging.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |result| {
-        let _ = tx.send(result);
-    });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    loop {
-        let _ = device.poll(wgpu::PollType::Poll);
-        match rx.try_recv() {
-            Ok(Ok(())) => break,
-            Ok(Err(e)) => panic!("回读 map 失败: {e:?}"),
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                assert!(std::time::Instant::now() < deadline, "回读 30s 未就绪");
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => panic!("回读回调丢失"),
-        }
-    }
-    let data = slice.get_mapped_range().expect("映射范围应有效").to_vec();
-    staging.unmap();
-    data
-}
-
-/// 被音符覆盖（非清屏色）的像素数
-fn covered_pixels(pixels: &[u8]) -> usize {
-    pixels
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .filter(|px| px[0] > 8 || px[1] > 8 || px[2] > 8)
-        .count()
+    read_pixels(&device, &queue, &color, W, H, "point_test")
 }
 
 /// 被覆盖的像素行集合
@@ -346,7 +213,14 @@ fn test_draw_points_falls_back_without_point_pipeline() {
     );
 
     let camera = normal_camera();
-    let (color, _depth, color_view, depth_view) = make_textures(&device, "point_fallback_color");
+    let (color, _depth, color_view, depth_view) = make_textures(
+        &device,
+        "point_fallback_color",
+        "point_test_depth",
+        W,
+        H,
+        FORMAT,
+    );
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("point_fallback_encoder"),
     });
@@ -370,7 +244,7 @@ fn test_draw_points_falls_back_without_point_pipeline() {
 
     // draw_points 回退路径读 indirect 参数（由同一 encoder 内的 cull 填充），
     // GPU 按序执行 ⇒ 回退分支必须真的画出音符。
-    let pixels = read_pixels(&device, &queue, &color);
+    let pixels = read_pixels(&device, &queue, &color, W, H, "point_test");
     assert!(
         covered_pixels(&pixels) > 0,
         "无点管线时 draw_points 必须回退 quad 路径绘制，而不是静默不画"

@@ -252,7 +252,7 @@ mod tests {
     use super::*;
 
     /// 健康检查测试 —— 需要外网连接，默认忽略。
-    /// 运行: `cargo test test_health_check -- --ignored`
+    /// 运行: `cargo nextest run -p lumino-collaboration test_health_check --run-ignored only --no-capture`
     #[tokio::test]
     #[ignore = "需要外部协作服务器"]
     async fn test_health_check() {

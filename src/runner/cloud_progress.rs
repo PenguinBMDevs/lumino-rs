@@ -53,7 +53,6 @@ impl CloudProgressManager {
     }
 
     /// REND-019 PR-C：重连——云进度窗存活时重绑到新 device（不存在则 no-op）。
-    #[allow(dead_code)]
     pub(crate) fn rebind_gpu(&mut self, epoch: lumino_gfx::GpuEpoch, gpu: &lumino_gfx::SharedGpu) {
         if let Some(overlay) = self.overlay.as_mut() {
             overlay.rebind_gpu(epoch, gpu);

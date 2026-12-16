@@ -79,6 +79,35 @@ const ABORT_THRESHOLD: f64 = 0.95;
 /// 连续 RSS 读取失败上限（超过此值才跳过检查）
 const MAX_RSS_FAILURES: u32 = 3;
 
+/// 内存使用等级（由使用率比例分类得到）
+#[derive(Debug, PartialEq, Eq)]
+enum MemoryLevel {
+    /// 安全区
+    Safe,
+    /// 预警区
+    Warning,
+    /// 紧急区
+    Critical,
+    /// 强制终止区
+    Abort,
+}
+
+/// 按使用率比例分类内存等级（纯函数，便于测试）
+///
+/// 阈值顺序与原判断链一致：终止阈值优先，其次紧急阈值、预警阈值；
+/// `NaN` 不满足任何 `>=` 比较，因此归为 `Safe`。
+fn classify_memory_ratio(ratio: f64) -> MemoryLevel {
+    if ratio >= ABORT_THRESHOLD {
+        MemoryLevel::Abort
+    } else if ratio >= CRITICAL_THRESHOLD {
+        MemoryLevel::Critical
+    } else if ratio >= WARN_THRESHOLD {
+        MemoryLevel::Warning
+    } else {
+        MemoryLevel::Safe
+    }
+}
+
 // =============================================================================
 // MemoryMonitor
 // =============================================================================
@@ -104,14 +133,20 @@ pub struct MemoryMonitor {
     warn_throttle: std::sync::atomic::AtomicU32,
 }
 
-/// 解析软限环境变量覆盖（`LUMINO_MEMORY_SOFT_LIMIT_MB`，单位 MB）。
+/// 解析软限覆盖的原始值（纯函数，便于测试）。
+///
+/// `None`、空串或非法数字返回 `None`；合法值按 MB 换算为字节，
+/// 乘法使用饱和语义，避免溢出回绕。
+fn parse_soft_limit_override(raw: Option<&str>) -> Option<u64> {
+    raw.and_then(|value| value.parse::<u64>().ok())
+        .map(|mb| mb.saturating_mul(1024 * 1024))
+}
+
+/// 读取软限环境变量覆盖（`LUMINO_MEMORY_SOFT_LIMIT_MB`，单位 MB）。
 ///
 /// 仅用于 CI/测试等内存受限环境；未设置或非法时返回 `None`（走默认软限）。
 fn soft_limit_override() -> Option<u64> {
-    std::env::var("LUMINO_MEMORY_SOFT_LIMIT_MB")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .map(|mb| mb.saturating_mul(1024 * 1024))
+    parse_soft_limit_override(std::env::var("LUMINO_MEMORY_SOFT_LIMIT_MB").ok().as_deref())
 }
 
 impl MemoryMonitor {
@@ -260,24 +295,29 @@ impl MemoryMonitor {
         // ── 分级阈值判断 ──
         let ratio = rss as f64 / self.soft_limit as f64;
 
-        if ratio >= ABORT_THRESHOLD {
-            tracing::error!("{}", self.format_report(rss, "MEMORY_ABORT 🔴"));
-            Some(true)
-        } else if ratio >= CRITICAL_THRESHOLD {
-            tracing::warn!("{}", self.format_report(rss, "MEMORY_CRITICAL 🟠"));
-            Some(false)
-        } else if ratio >= WARN_THRESHOLD {
-            let throttle = self
-                .warn_throttle
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if throttle.is_multiple_of(5) {
-                tracing::warn!("{}", self.format_report(rss, "MEMORY_WARNING 🟡"));
+        match classify_memory_ratio(ratio) {
+            MemoryLevel::Abort => {
+                tracing::error!("{}", self.format_report(rss, "MEMORY_ABORT 🔴"));
+                Some(true)
             }
-            Some(false)
-        } else {
-            self.warn_throttle
-                .store(0, std::sync::atomic::Ordering::Relaxed);
-            Some(false)
+            MemoryLevel::Critical => {
+                tracing::warn!("{}", self.format_report(rss, "MEMORY_CRITICAL 🟠"));
+                Some(false)
+            }
+            MemoryLevel::Warning => {
+                let throttle = self
+                    .warn_throttle
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if throttle.is_multiple_of(5) {
+                    tracing::warn!("{}", self.format_report(rss, "MEMORY_WARNING 🟡"));
+                }
+                Some(false)
+            }
+            MemoryLevel::Safe => {
+                self.warn_throttle
+                    .store(0, std::sync::atomic::Ordering::Relaxed);
+                Some(false)
+            }
         }
     }
 

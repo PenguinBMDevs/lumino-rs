@@ -16,7 +16,7 @@ serde = { workspace = true }
 tracing = { workspace = true }
 lumino-core = { workspace = true }
 lumino-midi-model = { workspace = true }
-# 字体枚举与字形覆盖：fontdb（cosmic-text 既有依赖）+ ab_glyph。
+# 字体枚举与字形覆盖：fontdb（与 usvg 0.44 的传递依赖对齐 0.22）+ ab_glyph。
 # 不再用 font-kit —— 它在 android 上强编 fontconfig-sys/freetype-sys，NDK 无 pkg-config 直接构建失败。
 fontdb = { workspace = true }
 ab_glyph = { workspace = true }

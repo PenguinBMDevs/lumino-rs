@@ -8,7 +8,7 @@
  *
  * 默认 `#[ignore]`：需先本地启动 `../lumino-server-rs`（`cargo run -- --port 3000`，
  * 首次启动用默认账户 admin/admin），再手动运行：
- *   cargo test --test collab_id_sync_local -- --ignored --nocapture
+ *   cargo nextest run --test collab_id_sync_local --run-ignored only --no-capture
  *
  * 可通过环境变量覆盖连接参数：
  *   LUMINO_LOCAL_HOST（默认 127.0.0.1）、LUMINO_LOCAL_PORT（默认 3000）

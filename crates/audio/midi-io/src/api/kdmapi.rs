@@ -228,8 +228,7 @@ fn resolve_symbols(lib: &dyn KdmapiLib) -> Result<Symbols, Vec<&'static str>> {
 
 /// 将 DLL 句柄与符号表打包进同一个 `Arc`，从类型层面杜绝"符号比库活得久"的问题。
 ///
-/// `lib` 字段在语义上被使用（保持 DLL 加载），但 Rust 编译器可能因字段未被显式
-/// 读取而发出 `dead_code` 警告，故此标注。
+/// `lib` 字段语义上用于保持 DLL 加载；编译器可能因未显式读取而报 `dead_code`，故标注。
 #[allow(dead_code)]
 ///
 /// # 设计原理
@@ -256,6 +255,7 @@ struct KdmapiBundle {
 impl Drop for KdmapiBundle {
     fn drop(&mut self) {
         // 正常退出时终止 KDMAPI 流（panic=abort 下不走 drop，行为安全但不会执行此处）
+        // SAFETY: 符号签名与 extern "system" 一致；bundle 持有 DLL，调用期有效且只执行一次。
         unsafe {
             (self.sym.terminate_kdmapi_stream)();
         }
@@ -385,6 +385,7 @@ impl Kdmapi {
         search_paths.sort();
         search_paths.dedup();
 
+        // SAFETY: 只读加载 OmniMIDI.dll；路径为本地 PathBuf，返回的 Library 移入 bundle 后保活。
         let lib = unsafe { try_load_library(&search_paths)? };
 
         // 符号解析：`ReturnKDMAPIVer` 可选（OmniMIDI v2 不再导出），其余 4 个必需；
@@ -401,6 +402,7 @@ impl Kdmapi {
             }
         };
 
+        // SAFETY: 指针来自已加载 DLL 且 ABI 匹配；lib 移入 bundle，输出参数为栈上对齐 i32。
         unsafe {
             // 1. 检查 KDMAPI 是否可用
             if !(sym.is_kdmapi_available)() {
@@ -523,8 +525,8 @@ impl KdmapiOutputConn {
             data[2],
         );
 
-        // SendDirectData 是 void 函数（不返回值），见 Symbols 文档说明
-        // 消息"fail quietly"——不指示成功/失败，所以我们直接发送
+        // SendDirectData 不返回值；消息 fail quietly，直接发送。
+        // SAFETY: 符号来自已加载 DLL，Arc 保活；按值传 u32，不接触 Rust 引用。
         unsafe {
             (self.bundle.sym.send_direct_data)(word);
         }

@@ -4,28 +4,13 @@
 //! 同时被画布处理（一次点击加两条音轨）；独奏 `S` 一度只画文字没接命中
 //! （点击退化为选择音轨）。三件事都在这里钉死。
 
-use std::cell::RefCell;
-use std::rc::Rc;
+mod common;
 
 use egui::{Event, PointerButton, Pos2, RawInput};
 use egui_kittest::Harness;
 use lumino_ui_egui::chrome::sidebar::{self, SidebarPanelAction};
-use lumino_ui_egui::chrome::{SidebarGroup, SidebarModel, SidebarPanel, SidebarTrack, menu};
+use lumino_ui_egui::chrome::{SidebarGroup, SidebarModel, SidebarPanel, menu};
 use lumino_ui_egui::layout;
-
-fn track(id: usize, label: &str, name: &str, selected: bool) -> SidebarTrack {
-    SidebarTrack {
-        id,
-        label: label.to_owned(),
-        name: name.to_owned(),
-        color: None,
-        selected,
-        conductor: false,
-        soloed: false,
-        renaming: false,
-        rename_buffer: String::new(),
-    }
-}
 
 fn model() -> SidebarModel {
     SidebarModel {
@@ -36,51 +21,14 @@ fn model() -> SidebarModel {
         panel: SidebarPanel::Tracks,
         // ID 故意不是 0..n，验证回传的是音轨 ID 而不是下标。
         tracks: vec![
-            track(7, "A01", "Setup", false),
-            track(3, "A02", "Piano", true),
-            track(11, "A03", "Strings", false),
+            common::sidebar_track(7, "A01", "Setup", false),
+            common::sidebar_track(3, "A02", "Piano", true),
+            common::sidebar_track(11, "A03", "Strings", false),
         ],
         track_list_title: "音轨列表".to_owned(),
         add_track_label: "添加音轨".to_owned(),
         ..SidebarModel::default()
     }
-}
-
-fn harness(model: SidebarModel) -> (Harness<'static>, Rc<RefCell<Vec<SidebarPanelAction>>>) {
-    let actions = Rc::new(RefCell::new(Vec::new()));
-    let actions_w = actions.clone();
-    let mut icons = lumino_ui_egui::icons::IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(layout::SIDEBAR_W, 600.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            lumino_ui_egui::fonts::install(ui.ctx());
-            sidebar::show_model(ui, &model, &mut icons);
-            if let Some(action) = sidebar::take_action(ui.ctx()) {
-                actions_w.borrow_mut().push(action);
-            }
-        });
-    harness.run();
-    (harness, actions)
-}
-
-fn click(harness: &mut Harness<'static>, pos: Pos2) {
-    let mut input = RawInput::default();
-    input.events.push(Event::PointerMoved(pos));
-    input.events.push(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Default::default(),
-    });
-    input.events.push(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Default::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
 }
 
 fn row_center(index: usize) -> Pos2 {
@@ -102,8 +50,8 @@ fn solo_center(index: usize) -> Pos2 {
 #[test]
 fn clicking_a_row_reports_its_track_id() {
     for (index, id) in [(0usize, 7usize), (1, 3), (2, 11)] {
-        let (mut h, actions) = harness(model());
-        click(&mut h, row_center(index));
+        let (mut h, actions) = common::sidebar_harness(model());
+        common::raw_input_click(&mut h, row_center(index));
         assert_eq!(
             actions.borrow().last(),
             Some(&SidebarPanelAction::SelectTrack(id)),
@@ -115,8 +63,8 @@ fn clicking_a_row_reports_its_track_id() {
 #[test]
 fn clicking_solo_reports_solo_toggle_for_its_track() {
     for (index, id) in [(0usize, 7usize), (1, 3), (2, 11)] {
-        let (mut h, actions) = harness(model());
-        click(&mut h, solo_center(index));
+        let (mut h, actions) = common::sidebar_harness(model());
+        common::raw_input_click(&mut h, solo_center(index));
         assert_eq!(
             actions.borrow().as_slice(),
             &[SidebarPanelAction::TrackSoloToggled(id)],
@@ -127,9 +75,9 @@ fn clicking_solo_reports_solo_toggle_for_its_track() {
 
 #[test]
 fn clicking_add_row_requests_one_track() {
-    let (mut h, actions) = harness(model());
+    let (mut h, actions) = common::sidebar_harness(model());
     let top = layout::TRACK_LIST_HEADER_H + layout::TRACK_ROW_H * 3.0;
-    click(
+    common::raw_input_click(
         &mut h,
         Pos2::new(
             layout::ROUTE_BAR_W + 8.0 + 80.0,
@@ -145,7 +93,7 @@ fn clicking_add_row_requests_one_track() {
 
 #[test]
 fn rows_and_add_row_are_blocked_from_legacy() {
-    let (h, _) = harness(model());
+    let (h, _) = common::sidebar_harness(model());
     let blocked = menu::take_blocked(&h.ctx);
     assert!(
         blocked.iter().any(|r| r.contains(row_center(0))),
@@ -183,7 +131,7 @@ fn right_click_opens_track_menu_and_blank_opens_panel_menu() {
     };
 
     // 行右键 → 打开该行菜单（带回音轨 ID）。
-    let (mut h, actions) = harness(model());
+    let (mut h, actions) = common::sidebar_harness(model());
     right(&mut h, row_center(1));
     assert_eq!(
         actions.borrow().last(),
@@ -192,7 +140,7 @@ fn right_click_opens_track_menu_and_blank_opens_panel_menu() {
     );
 
     // 面板空白右键 → 打开面板菜单。
-    let (mut h, actions) = harness(model());
+    let (mut h, actions) = common::sidebar_harness(model());
     right(&mut h, Pos2::new(layout::ROUTE_BAR_W + 40.0, 400.0));
     assert_eq!(
         actions.borrow().last(),
@@ -203,7 +151,7 @@ fn right_click_opens_track_menu_and_blank_opens_panel_menu() {
 
 #[test]
 fn dragging_a_row_reports_reorder_start_move_and_end() {
-    let (mut h, actions) = harness(model());
+    let (mut h, actions) = common::sidebar_harness(model());
     let start = row_center(0);
     let mut input = RawInput::default();
     input.events.push(Event::PointerMoved(start));
@@ -261,10 +209,10 @@ fn dragging_a_row_reports_reorder_start_move_and_end() {
 
 #[test]
 fn blank_area_of_panel_yields_no_action() {
-    let (mut h, actions) = harness(SidebarModel {
+    let (mut h, actions) = common::sidebar_harness(SidebarModel {
         panel: SidebarPanel::Blank,
         ..model()
     });
-    click(&mut h, Pos2::new(layout::ROUTE_BAR_W + 80.0, 300.0));
+    common::raw_input_click(&mut h, Pos2::new(layout::ROUTE_BAR_W + 80.0, 300.0));
     assert!(actions.borrow().is_empty(), "空白面板不应产生动作");
 }

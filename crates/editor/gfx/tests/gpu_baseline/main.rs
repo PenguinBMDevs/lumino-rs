@@ -106,9 +106,12 @@ fn write_png(path: &std::path::Path, rgba: &[u8]) {
 
 fn read_png(path: &std::path::Path) -> Vec<u8> {
     let file = std::fs::File::open(path).expect("打开基线 PNG 失败");
-    let decoder = png::Decoder::new(file);
+    let decoder = png::Decoder::new(std::io::BufReader::new(file));
     let mut reader = decoder.read_info().expect("读取 PNG 头失败");
-    let mut buffer = vec![0; reader.output_buffer_size()];
+    let output_size = reader
+        .output_buffer_size()
+        .expect("PNG 输出缓冲尺寸超出限制");
+    let mut buffer = vec![0; output_size];
     let info = reader.next_frame(&mut buffer).expect("读取 PNG 数据失败");
     assert_eq!(info.color_type, png::ColorType::Rgba, "基线必须是 RGBA8");
     buffer.truncate(info.buffer_size());

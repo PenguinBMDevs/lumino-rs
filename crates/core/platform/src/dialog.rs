@@ -185,6 +185,26 @@ mod imp {
         build(dialog).pick_folder()
     }
 
+    /// 将门面消息级别映射为 rfd 的对应级别。
+    fn map_level(level: MessageLevel) -> rfd::MessageLevel {
+        match level {
+            MessageLevel::Info => rfd::MessageLevel::Info,
+            MessageLevel::Warning => rfd::MessageLevel::Warning,
+            MessageLevel::Error => rfd::MessageLevel::Error,
+        }
+    }
+
+    /// 将门面按钮组合映射为 rfd 的对应组合，自定义文案逐字克隆保留。
+    fn map_buttons(buttons: &MessageButtons) -> rfd::MessageButtons {
+        match buttons {
+            MessageButtons::Ok => rfd::MessageButtons::Ok,
+            MessageButtons::OkCancel => rfd::MessageButtons::OkCancel,
+            MessageButtons::OkCancelCustom(ok, cancel) => {
+                rfd::MessageButtons::OkCancelCustom(ok.clone(), cancel.clone())
+            }
+        }
+    }
+
     pub(super) fn show_message(dialog: &MessageDialog) -> MessageDialogResult {
         let mut builder = rfd::MessageDialog::new();
 
@@ -195,20 +215,10 @@ mod imp {
             builder = builder.set_description(description);
         }
         if let Some(level) = dialog.level {
-            builder = builder.set_level(match level {
-                MessageLevel::Info => rfd::MessageLevel::Info,
-                MessageLevel::Warning => rfd::MessageLevel::Warning,
-                MessageLevel::Error => rfd::MessageLevel::Error,
-            });
+            builder = builder.set_level(map_level(level));
         }
         if let Some(buttons) = &dialog.buttons {
-            builder = builder.set_buttons(match buttons {
-                MessageButtons::Ok => rfd::MessageButtons::Ok,
-                MessageButtons::OkCancel => rfd::MessageButtons::OkCancel,
-                MessageButtons::OkCancelCustom(ok, cancel) => {
-                    rfd::MessageButtons::OkCancelCustom(ok.clone(), cancel.clone())
-                }
-            });
+            builder = builder.set_buttons(map_buttons(buttons));
         }
 
         match builder.show() {
@@ -217,6 +227,67 @@ mod imp {
             rfd::MessageDialogResult::Custom(label) => MessageDialogResult::Custom(label),
             // rfd 的其余按钮形态（YesNo / OkCustom 等）本仓未使用，统一按「确定」处理
             _ => MessageDialogResult::Ok,
+        }
+    }
+
+    // 只验证纯映射函数，不调用真实消息框入口。
+    #[cfg(test)]
+    mod tests {
+        use super::super::{MessageButtons, MessageLevel};
+        use super::{map_buttons, map_level};
+
+        #[test]
+        fn test_map_level_info() {
+            assert!(matches!(
+                map_level(MessageLevel::Info),
+                rfd::MessageLevel::Info
+            ));
+        }
+
+        #[test]
+        fn test_map_level_warning() {
+            assert!(matches!(
+                map_level(MessageLevel::Warning),
+                rfd::MessageLevel::Warning
+            ));
+        }
+
+        #[test]
+        fn test_map_level_error() {
+            assert!(matches!(
+                map_level(MessageLevel::Error),
+                rfd::MessageLevel::Error
+            ));
+        }
+
+        #[test]
+        fn test_map_buttons_ok() {
+            assert!(matches!(
+                map_buttons(&MessageButtons::Ok),
+                rfd::MessageButtons::Ok
+            ));
+        }
+
+        #[test]
+        fn test_map_buttons_ok_cancel() {
+            assert!(matches!(
+                map_buttons(&MessageButtons::OkCancel),
+                rfd::MessageButtons::OkCancel
+            ));
+        }
+
+        #[test]
+        fn test_map_buttons_ok_cancel_custom_preserves_labels() {
+            let buttons = MessageButtons::OkCancelCustom("加载".to_string(), "取消".to_string());
+            let mapped = map_buttons(&buttons);
+
+            match mapped {
+                rfd::MessageButtons::OkCancelCustom(ok_label, cancel_label) => {
+                    assert_eq!(ok_label, "加载");
+                    assert_eq!(cancel_label, "取消");
+                }
+                _ => panic!("自定义按钮应映射为 OkCancelCustom，实际不是该变体"),
+            }
         }
     }
 }
@@ -264,5 +335,67 @@ mod imp {
              待 L3/L4 接 Storage Access Framework。",
             title.unwrap_or("<无标题>")
         );
+    }
+}
+
+// 只验证 builder 数据结构，不调用任何真实平台入口。
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::{FileDialog, MessageButtons, MessageDialog, MessageLevel};
+
+    #[test]
+    fn test_file_dialog_builder_adds_multiple_filters() {
+        let dialog = FileDialog::new()
+            .add_filter("MIDI 文件", &["mid", "midi"])
+            .add_filter("音频文件", &["wav"]);
+
+        assert_eq!(
+            dialog.filters,
+            vec![
+                (
+                    "MIDI 文件".to_string(),
+                    vec!["mid".to_string(), "midi".to_string()]
+                ),
+                ("音频文件".to_string(), vec!["wav".to_string()]),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_file_dialog_builder_writes_title_directory_and_file_name() {
+        let dialog = FileDialog::new()
+            .set_title("选择文件")
+            .set_directory("临时目录/输入")
+            .set_file_name("未命名.mid");
+
+        assert_eq!(dialog.title.as_deref(), Some("选择文件"));
+        assert_eq!(dialog.directory, Some(PathBuf::from("临时目录/输入")));
+        assert_eq!(dialog.file_name.as_deref(), Some("未命名.mid"));
+    }
+
+    #[test]
+    fn test_message_dialog_default_fields_are_none() {
+        let dialog = MessageDialog::new();
+
+        assert!(dialog.title.is_none());
+        assert!(dialog.description.is_none());
+        assert!(dialog.level.is_none());
+        assert!(dialog.buttons.is_none());
+    }
+
+    #[test]
+    fn test_message_dialog_builder_writes_all_fields() {
+        let dialog = MessageDialog::new()
+            .set_title("注意")
+            .set_description("请确认")
+            .set_level(MessageLevel::Warning)
+            .set_buttons(MessageButtons::OkCancel);
+
+        assert_eq!(dialog.title.as_deref(), Some("注意"));
+        assert_eq!(dialog.description.as_deref(), Some("请确认"));
+        assert_eq!(dialog.level, Some(MessageLevel::Warning));
+        assert_eq!(dialog.buttons, Some(MessageButtons::OkCancel));
     }
 }

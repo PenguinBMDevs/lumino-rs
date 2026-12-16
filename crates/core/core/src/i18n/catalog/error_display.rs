@@ -30,7 +30,7 @@ pub fn lookup(zh: &str) -> Option<&'static str> {
 /// 词条分片 1/3：按原 `match` 顺序切分，语义等价。
 fn lookup_error_display_1(zh: &str) -> Option<&'static str> {
     match zh {
-        // `crates/audio/midi-model/src/error.rs`（LoaderError）
+        // `crates/core/midi-model/src/error.rs`（LoaderError）
         "IO 错误" => Some("I/O error"),
 
         "MIDI 解析错误" => Some("MIDI parse error"),

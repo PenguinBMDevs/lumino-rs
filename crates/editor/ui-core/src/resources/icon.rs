@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static HIDPI_ENABLED: AtomicBool = AtomicBool::new(true);
 
 pub use Icon::*;
-// ─── 图标定义宏：一处定义 → 三处生成（枚举 + 全部枚举数组 + bytes 匹配） ───
+// ─── 图标定义宏：一处定义 → 两处生成（枚举 + 全部枚举数组） ───
 macro_rules! define_icons {
     ($(($name:ident, $path:expr)),* $(,)?) => {
         /// 图标变体枚举（由 define_icons! 宏生成）
@@ -21,14 +21,6 @@ macro_rules! define_icons {
 
         /// 全部图标枚举（与宏定义同源，供测试/遍历使用）
         pub const ALL_ICONS: &[Icon] = &[$($name,)*];
-
-        /// 图标 SVG 原始字节（图标→路径的单一来源；egui 图标缓存可复用）
-        #[allow(dead_code)]
-        pub(crate) fn bytes(icon: Icon) -> &'static [u8] {
-            match icon {
-                $(Icon::$name => include_bytes!($path),)*
-            }
-        }
     };
 }
 

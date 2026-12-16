@@ -10,3 +10,9 @@ clipboard-serial = { max-threads = 1 }
 [[profile.default.overrides]]
 filter = 'test(/clipboard::tests::clipboard_io/)'
 test-group = 'clipboard-serial'
+
+# 手动全仓 Miri 扫描（.github/workflows/miri.yml）专用：Miri 执行慢，
+# 放宽单测慢超时阈值并关闭 fail-fast，避免慢测被默认 60s 阈值误杀。
+[profile.miri]
+fail-fast = false
+slow-timeout = { period = "600s", terminate-after = 2 }

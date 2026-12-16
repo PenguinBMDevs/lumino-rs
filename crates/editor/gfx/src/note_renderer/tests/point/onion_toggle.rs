@@ -14,8 +14,8 @@ use crate::NoteInstance;
 use crate::note_renderer::NoteRenderer;
 
 use super::{
-    FORMAT, NOTE_COLOR, color_attachment, covered_rows, depth_attachment, encode, expected_row,
-    key_row_covered, make_textures, normal_camera, read_pixels, render_points,
+    FORMAT, H, NOTE_COLOR, W, color_attachment, covered_rows, depth_attachment, encode,
+    expected_row, key_row_covered, make_textures, normal_camera, read_pixels, render_points,
 };
 
 /// **契约 5**：开关关闭时只画主音轨，实例数据不卸载、重新打开即时恢复。
@@ -119,7 +119,14 @@ fn render_cull(
     renderer.set_view_state(&queue, current_track, muted, onion_visible, onion_range);
     renderer.upload_instances(notes, &device, &queue);
 
-    let (color, _depth, color_view, depth_view) = make_textures(&device, "onion_cull_color");
+    let (color, _depth, color_view, depth_view) = make_textures(
+        &device,
+        "onion_cull_color",
+        "point_test_depth",
+        W,
+        H,
+        FORMAT,
+    );
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("onion_cull_encoder"),
     });
@@ -138,7 +145,10 @@ fn render_cull(
     queue.submit(Some(encoder.finish()));
 
     let cull_count = read_cull_instance_count(&device, &queue, &renderer);
-    (read_pixels(&device, &queue, &color), cull_count)
+    (
+        read_pixels(&device, &queue, &color, W, H, "point_test"),
+        cull_count,
+    )
 }
 
 /// **契约 5b**：关闸在 **compute cull** 阶段生效，不只是 VS 退化。

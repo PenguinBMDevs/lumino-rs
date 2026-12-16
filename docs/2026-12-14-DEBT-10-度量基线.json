@@ -1,0 +1,472 @@
+{
+  "files_total": 2418,
+  "lines_total": 439502,
+  "production_lines_total": 288285,
+  "test_lines_total": 151217,
+  "test_ratio": 0.3441,
+  "module_budget": [
+    {
+      "module": "crates/editor/ui/src/root",
+      "lines": 41855,
+      "files": 278
+    },
+    {
+      "module": "crates/editor/editor-state/src/editor_state",
+      "lines": 33147,
+      "files": 168
+    },
+    {
+      "module": "crates/editor/ui-editor/src/interaction",
+      "lines": 30336,
+      "files": 123
+    },
+    {
+      "module": "src/runner",
+      "lines": 22432,
+      "files": 126
+    },
+    {
+      "module": "crates/editor/ui-egui/src/chrome",
+      "lines": 16913,
+      "files": 92
+    },
+    {
+      "module": "crates/editor/ui/src/host",
+      "lines": 15730,
+      "files": 98
+    },
+    {
+      "module": "crates/editor/ui-editor/src/tests",
+      "lines": 10367,
+      "files": 53
+    },
+    {
+      "module": "crates/core/core/src/shape",
+      "lines": 10236,
+      "files": 78
+    },
+    {
+      "module": "crates/audio/gpu-synth/src/synth",
+      "lines": 7529,
+      "files": 29
+    },
+    {
+      "module": "crates/editor/gfx/src/miditrail_renderer",
+      "lines": 6940,
+      "files": 46
+    },
+    {
+      "module": "src/video_export",
+      "lines": 6719,
+      "files": 35
+    },
+    {
+      "module": "crates/tools/export/src/audio",
+      "lines": 6179,
+      "files": 29
+    },
+    {
+      "module": "crates/core/core/src/i18n",
+      "lines": 5641,
+      "files": 18
+    },
+    {
+      "module": "crates/editor/gfx/src/note_renderer",
+      "lines": 5474,
+      "files": 25
+    },
+    {
+      "module": "crates/core/project/src/project",
+      "lines": 5425,
+      "files": 21
+    },
+    {
+      "module": "crates/editor/ui-editor/src/grid",
+      "lines": 5084,
+      "files": 24
+    },
+    {
+      "module": "crates/audio/midi-io/src/playback",
+      "lines": 4919,
+      "files": 27
+    },
+    {
+      "module": "crates/editor/gfx/src/render_thread",
+      "lines": 4707,
+      "files": 33
+    },
+    {
+      "module": "crates/editor/waterfall/src/texture_waterfall",
+      "lines": 4436,
+      "files": 34
+    },
+    {
+      "module": "crates/editor/ui-core/src/state",
+      "lines": 3813,
+      "files": 24
+    },
+    {
+      "module": "crates/editor/ui/src/toolbar",
+      "lines": 3489,
+      "files": 21
+    }
+  ],
+  "feature_files": {
+    "video_export": 108,
+    "chrome": 287,
+    "settings": 251,
+    "shape_ops": 45,
+    "toolbar": 186,
+    "collaboration": 79,
+    "right_sidebar": 68,
+    "shape_drawer": 58
+  },
+  "feature_lines": {
+    "video_export": 23457,
+    "chrome": 59324,
+    "settings": 54671,
+    "shape_ops": 11197,
+    "toolbar": 46332,
+    "collaboration": 18930,
+    "right_sidebar": 16174,
+    "shape_drawer": 15144
+  },
+  "files_over_600": [
+    {
+      "path": "crates/audio/midi-io/src/ui_sfx.rs",
+      "lines": 876,
+      "production_lines": 618,
+      "test": false
+    },
+    {
+      "path": "crates/audio/midi-io/src/api/kdmapi.rs",
+      "lines": 747,
+      "production_lines": 600,
+      "test": false
+    },
+    {
+      "path": "crates/editor/ui-editor/src/interaction/drawn_shape/tests/part2.rs",
+      "lines": 740,
+      "production_lines": 0,
+      "test": true
+    },
+    {
+      "path": "crates/editor/ui/src/toolbar/tests.rs",
+      "lines": 662,
+      "production_lines": 0,
+      "test": true
+    },
+    {
+      "path": "crates/editor/ui/src/root/view/egui_chrome/tests.rs",
+      "lines": 658,
+      "production_lines": 0,
+      "test": true
+    },
+    {
+      "path": "src/video_export_handler.rs",
+      "lines": 652,
+      "production_lines": 555,
+      "test": false
+    },
+    {
+      "path": "crates/editor/ui-editor/src/interaction/drawn_shape/tests.rs",
+      "lines": 645,
+      "production_lines": 0,
+      "test": true
+    },
+    {
+      "path": "crates/editor/ui-editor/src/tests/drawn_shape_marquee_e2e.rs",
+      "lines": 638,
+      "production_lines": 0,
+      "test": true
+    },
+    {
+      "path": "crates/core/core/src/shape/model/tests.rs",
+      "lines": 636,
+      "production_lines": 0,
+      "test": true
+    },
+    {
+      "path": "crates/editor/ui-editor/src/interaction/text_tool/tests.rs",
+      "lines": 636,
+      "production_lines": 0,
+      "test": true
+    },
+    {
+      "path": "crates/editor/ui-editor/src/interaction/shape_edit_ui/tests.rs",
+      "lines": 635,
+      "production_lines": 0,
+      "test": true
+    },
+    {
+      "path": "crates/editor/editor-state/src/editor_state/brush_tool/tests.rs",
+      "lines": 629,
+      "production_lines": 0,
+      "test": true
+    },
+    {
+      "path": "crates/editor/ui-editor/src/interaction/shape_ops/tests.rs",
+      "lines": 624,
+      "production_lines": 0,
+      "test": true
+    },
+    {
+      "path": "crates/editor/ui-editor/src/interaction/shape_compose/tests/pending.rs",
+      "lines": 616,
+      "production_lines": 0,
+      "test": true
+    },
+    {
+      "path": "crates/editor/ui-editor/src/grid/brush_tool_box/tests.rs",
+      "lines": 611,
+      "production_lines": 0,
+      "test": true
+    },
+    {
+      "path": "crates/audio/gpu-synth/examples/hash_render.rs",
+      "lines": 609,
+      "production_lines": 609,
+      "test": false
+    }
+  ],
+  "test_files_over_800": [],
+  "production_files_over_600": 2,
+  "production_files_over_600_list": [
+    {
+      "path": "crates/audio/midi-io/src/ui_sfx.rs",
+      "lines": 876,
+      "production_lines": 618,
+      "test": false
+    },
+    {
+      "path": "crates/audio/gpu-synth/examples/hash_render.rs",
+      "lines": 609,
+      "production_lines": 609,
+      "test": false
+    }
+  ],
+  "functions_over_100": [
+    {
+      "path": "crates/audio/gpu-synth/src/synth/engine/limiter.rs",
+      "name": "limit_block",
+      "line": 58,
+      "lines": 150,
+      "test": false
+    },
+    {
+      "path": "crates/core/core/src/i18n/catalog/ui_shell/tail.rs",
+      "name": "lookup_shell_11",
+      "line": 380,
+      "lines": 117,
+      "test": false
+    },
+    {
+      "path": "crates/audio/gpu-synth/src/synth/dsp/envelope.rs",
+      "name": "to_gpu_stages",
+      "line": 98,
+      "lines": 113,
+      "test": false
+    },
+    {
+      "path": "crates/audio/midi-io/src/ui_sfx.rs",
+      "name": "decode_mp3_bytes",
+      "line": 443,
+      "lines": 110,
+      "test": false
+    },
+    {
+      "path": "crates/audio/gpu-synth/src/synth/engine/voice_alloc.rs",
+      "name": "spawn_voices",
+      "line": 64,
+      "lines": 109,
+      "test": false
+    },
+    {
+      "path": "crates/tools/export/src/audio/event/processor.rs",
+      "name": "dispatch_event",
+      "line": 204,
+      "lines": 109,
+      "test": false
+    },
+    {
+      "path": "crates/core/core/src/i18n/catalog/ui_view/tail.rs",
+      "name": "lookup_view_9",
+      "line": 264,
+      "lines": 102,
+      "test": false
+    },
+    {
+      "path": "crates/audio/gpu-synth/src/synth/engine/cc.rs",
+      "name": "apply_cc",
+      "line": 4,
+      "lines": 101,
+      "test": false
+    }
+  ],
+  "functions_over_200": [],
+  "test_functions_over_100": 1,
+  "god_objects": [
+    [
+      "Editor",
+      371
+    ],
+    [
+      "Root",
+      334
+    ],
+    [
+      "Event",
+      255
+    ],
+    [
+      "RunnerInner",
+      194
+    ],
+    [
+      "Host",
+      163
+    ],
+    [
+      "Default",
+      149
+    ],
+    [
+      "EditorData",
+      140
+    ],
+    [
+      "GpuSynth",
+      116
+    ],
+    [
+      "Sidebar",
+      83
+    ],
+    [
+      "NoteRenderer",
+      65
+    ],
+    [
+      "MidiManager",
+      62
+    ],
+    [
+      "From",
+      54
+    ],
+    [
+      "OutputConnection",
+      53
+    ],
+    [
+      "ShapeSelectState",
+      51
+    ],
+    [
+      "History",
+      49
+    ],
+    [
+      "Toolbar",
+      48
+    ],
+    [
+      "DialogManager",
+      44
+    ],
+    [
+      "ToolbarHandler",
+      43
+    ],
+    [
+      "Api",
+      42
+    ],
+    [
+      "DrawerDoc",
+      42
+    ]
+  ],
+  "wide_structs": [
+    [
+      "GpuSynth",
+      77
+    ],
+    [
+      "UiConfig",
+      60
+    ],
+    [
+      "ShellActions",
+      51
+    ],
+    [
+      "MiditrailRenderer",
+      50
+    ],
+    [
+      "ShapeDrawerModel",
+      37
+    ],
+    [
+      "Voice",
+      35
+    ],
+    [
+      "MidiManager",
+      35
+    ],
+    [
+      "Host",
+      34
+    ],
+    [
+      "Palette",
+      34
+    ],
+    [
+      "Toolbar",
+      33
+    ],
+    [
+      "Sidebar",
+      33
+    ],
+    [
+      "EditorData",
+      31
+    ],
+    [
+      "AudioExportDialogState",
+      30
+    ],
+    [
+      "ToolbarModel",
+      29
+    ],
+    [
+      "ProjectSettingsModel",
+      29
+    ],
+    [
+      "AudioRenderConfig",
+      29
+    ],
+    [
+      "SidebarModel",
+      27
+    ],
+    [
+      "AudioSettingsModel",
+      27
+    ],
+    [
+      "I2mConfig",
+      26
+    ],
+    [
+      "VelocityPanelModel",
+      25
+    ]
+  ]
+}
