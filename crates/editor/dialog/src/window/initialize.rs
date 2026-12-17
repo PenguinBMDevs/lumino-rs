@@ -226,6 +226,15 @@ fn seed_pending_state(
             let tracks = main_ui.root().normal_track_choices();
             update_root(ui, |root| root.set_brush_settings_tracks(tracks));
         }
+        DialogType::ArchiveMidiSelect => {
+            // MIDI-LOADER-001：条目列表由 Runner 注入（对话框层不读压缩包）。
+            let entries = pending
+                .pending_archive_midi
+                .as_ref()
+                .map(|request| request.entries.clone())
+                .unwrap_or_default();
+            update_root(ui, |root| root.set_archive_midi_select_dialog(entries));
+        }
         DialogType::ShapeDrawer => {
             if let Some(dir) = pending.shapes_dir.as_deref() {
                 update_root(ui, |root| root.set_shape_drawer_dir(dir.to_path_buf()));
@@ -317,6 +326,7 @@ fn set_dialog_open_flags(ui: &mut lumino_ui::Host, dialog_type: DialogType) {
         }
         // 以下类型的初始状态由前两个助手注入，空臂只为让本 `match` 保持穷尽。
         DialogType::Collaboration
+        | DialogType::ArchiveMidiSelect
         | DialogType::LoadConfirm
         | DialogType::ProjectSettings
         | DialogType::PortSoundfonts

@@ -370,6 +370,9 @@ embed-resource = { workspace = true }
 wgpu = { workspace = true }
 # 剪贴板探测示例 (examples/domino_clipboard_probe.rs) 依赖
 encoding_rs = { workspace = true }
+# 压缩包多文件选择 helper 单测（MIDI-LOADER-001）：临时 zip 夹具与 guard 清理断言
+tempfile = { workspace = true }
+zip = { workspace = true }
 
 [target.'cfg(windows)'.dev-dependencies]
 winapi = { workspace = true }

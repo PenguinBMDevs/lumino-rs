@@ -491,6 +491,12 @@ fn lookup_shell_11(zh: &str) -> Option<&'static str> {
         "图形 {id} 不存在" => Some("Shape {id} does not exist"),
 
         "删除失败：{error}" => Some("Delete failed: {error}"),
+
+        // ── 压缩包多文件选择对话框（MIDI-LOADER-001）──
+        "该压缩包中包含多个可加载的文件，请选择要加载的一个：" => {
+            Some("This archive contains multiple loadable files. Select one to load:")
+        }
+        "无可加载的文件" => Some("No loadable files"),
         _ => None,
     }
 }

@@ -4,6 +4,7 @@
 //! 设置页与叠层模型留在 `panels`。
 
 mod about;
+mod archive_midi_select;
 mod batch_edit;
 mod brush_settings;
 mod cloud_browser;
@@ -22,6 +23,7 @@ mod recover_track;
 mod tempo_max_bpm;
 
 pub use about::*;
+pub use archive_midi_select::*;
 pub use batch_edit::*;
 pub use brush_settings::*;
 pub use cloud_browser::*;

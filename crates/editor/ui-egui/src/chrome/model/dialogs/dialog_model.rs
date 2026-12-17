@@ -4,10 +4,10 @@
 //! 「一个窗口一帧用哪个模型」的枚举，避免单文件随对话框数量增长而超限。
 
 use crate::chrome::model::{
-    AboutModel, AutosaveRecoverModel, BatchEditModel, BrushSettingsModel, CloudBrowserModel,
-    CloudConnectModel, CloudNoticeModel, CollaborationModel, CustomPrecisionModel,
-    DeviceWarningModel, DrawSettingsModel, ExportProgressModel, HelpModel, HistoryModel,
-    LoadConfirmModel, MaterialDeleteModel, MemoryMonitorModel, PortSoundfontsModel,
+    AboutModel, ArchiveMidiSelectModel, AutosaveRecoverModel, BatchEditModel, BrushSettingsModel,
+    CloudBrowserModel, CloudConnectModel, CloudNoticeModel, CollaborationModel,
+    CustomPrecisionModel, DeviceWarningModel, DrawSettingsModel, ExportProgressModel, HelpModel,
+    HistoryModel, LoadConfirmModel, MaterialDeleteModel, MemoryMonitorModel, PortSoundfontsModel,
     PortSoundfontsUnsupportedModel, ProgressModel, ProjectSettingsModel, RecoverTrackModel,
     SaveConfirmModel, SettingsSnapshot, SpeedChangeModel, TempoMaxBpmModel,
     VideoExportOverlayModel,
@@ -16,6 +16,8 @@ use crate::chrome::model::{
 /// 独立对话框窗口的只读模型。
 #[derive(Debug, Clone)]
 pub enum DialogModel {
+    /// 压缩包多文件选择（`DialogType::ArchiveMidiSelect`，MIDI-LOADER-001）。
+    ArchiveMidiSelect(Box<ArchiveMidiSelectModel>),
     /// 未保存更改确认（`DialogType::SaveConfirm`）。
     SaveConfirm(SaveConfirmModel),
     /// 设置对话框「常规」页（`DialogType::Settings`，仅 `selected == 0`）。

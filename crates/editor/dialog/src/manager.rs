@@ -24,6 +24,18 @@ mod path_dialogs;
 mod queries;
 mod reconnect;
 
+/// 压缩包多文件选择请求（MIDI-LOADER-001）
+///
+/// 独立窗口打开时注入的初始快照：压缩包路径用于确认后解压，条目完整名列表
+/// 直接来自扫描结果的解码值（DECODE-002），顺序即提取匹配顺序。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchiveMidiSelectRequest {
+    /// 压缩包路径
+    pub archive_path: PathBuf,
+    /// 条目完整名列表（压缩包内路径）
+    pub entries: Vec<String>,
+}
+
 /// 等待创建的对话框配置
 #[derive(Debug, Clone)]
 pub struct PendingDialog {
@@ -47,6 +59,8 @@ pub struct PendingDialog {
     pub pending_tempo_max_bpm: Option<f64>,
     /// PortSoundfontsUnsupported 的后端显示名与已配置端口数（REND-005）
     pub pending_port_soundfonts_unsupported: Option<(String, usize)>,
+    /// ArchiveMidiSelect 的压缩包路径与候选条目列表（MIDI-LOADER-001）
+    pub pending_archive_midi: Option<ArchiveMidiSelectRequest>,
 }
 
 /// 对话框管理器

@@ -1,5 +1,6 @@
 //! 对话框管理处理器 — 路由分发
 
+mod archive_midi_select;
 mod audio_export;
 mod autosave_recover;
 mod batch_edit;
@@ -58,6 +59,7 @@ impl MessageHandler for DialogHandler {
             Message::TempoMaxBpm(action) => self.handle_tempo_max_bpm(root, action),
             Message::BatchEdit(action) => self.handle_batch_edit(root, action),
             Message::RecoverTrack(action) => self.handle_recover_track(root, action),
+            Message::ArchiveMidiSelect(action) => self.handle_archive_midi_select(root, action),
             Message::SaveConfirm(action) => self.handle_save_confirm(root, action),
             Message::AutosaveRecover(action) => self.handle_autosave_recover(root, action),
             Message::BrushSettings(action) => self.handle_brush_settings(root, action),

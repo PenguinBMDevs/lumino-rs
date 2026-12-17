@@ -3,7 +3,7 @@
 use super::*;
 
 /// 全部「真实」对话框类型（`None` 除外）
-const ALL_DIALOGS: [DialogType; 27] = [
+const ALL_DIALOGS: [DialogType; 28] = [
     DialogType::CustomPrecision,
     DialogType::Collaboration,
     DialogType::LoadConfirm,
@@ -17,6 +17,7 @@ const ALL_DIALOGS: [DialogType; 27] = [
     DialogType::VideoExport,
     DialogType::MemoryMonitor,
     DialogType::RecoverTrack,
+    DialogType::ArchiveMidiSelect,
     DialogType::SaveConfirm,
     DialogType::AutosaveRecover,
     DialogType::CloudConnect,

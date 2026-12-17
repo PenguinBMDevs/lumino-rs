@@ -20,6 +20,7 @@ use crate::state::root_state::DialogType;
 use support::{settings_labels, shortcuts_page};
 
 mod about;
+mod archive_midi_select;
 mod autosave_recover;
 mod batch_edit;
 mod brush_settings;
@@ -106,6 +107,9 @@ impl Root {
             ))),
             DialogType::RecoverTrack => Some(DialogModel::RecoverTrack(Box::new(
                 self.recover_track_model(),
+            ))),
+            DialogType::ArchiveMidiSelect => Some(DialogModel::ArchiveMidiSelect(Box::new(
+                self.archive_midi_select_model(),
             ))),
             DialogType::Collaboration => Some(DialogModel::Collaboration(Box::new(
                 self.collaboration_model(),

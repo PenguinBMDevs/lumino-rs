@@ -9,8 +9,9 @@ impl Root {
     /// 纯开关类对话框的统一入口。
     ///
     /// 只接受 `custom_precision / project_settings / settings / speed_change /
-    /// batch_edit / export_progress / memory_monitor / recover_track / save_confirm /
-    /// autosave_recover / draw_settings / help / shape_drawer / mixer / history`。
+    /// batch_edit / export_progress / memory_monitor / recover_track /
+    /// archive_midi_select / save_confirm / autosave_recover / draw_settings / help /
+    /// shape_drawer / mixer / history`。
     /// 携带数据的对话框（素材删除 / BPM 上限 / 端口音色库）必须走各自的注入方法，
     /// 否则会得到一个没有数据的空面板。
     pub fn set_dialog_open(&mut self, ty: DialogType, open: bool) {
@@ -33,6 +34,9 @@ impl Root {
             }
             DialogType::RecoverTrack => {
                 self.state.dialogs.recover_track_dialog.selected_index = None
+            }
+            DialogType::ArchiveMidiSelect => {
+                self.state.dialogs.archive_midi_select_dialog.selected_index = None
             }
             _ => {}
         }
@@ -106,6 +110,15 @@ impl Root {
     /// 从历史面板跳到指定游标；形状 group / 协作广播由 Editor 统一处理。
     pub fn history_jump_to(&mut self, target: usize) -> bool {
         self.editor.history_jump_to(target)
+    }
+
+    /// 注入压缩包多文件选择对话框的条目列表并打开（独立 OS 窗口；MIDI-LOADER-001）
+    ///
+    /// 条目名直接来自压缩包扫描结果的解码值，顺序即提取匹配顺序；打开时
+    /// 默认不选中（确认按钮置灰），用户必须显式点击或按方向键选择后才可加载。
+    pub fn set_archive_midi_select_dialog(&mut self, entries: Vec<String>) {
+        self.state.dialogs.archive_midi_select_dialog.open(entries);
+        self.state.dialogs.dialog_type = DialogType::ArchiveMidiSelect;
     }
 
     /// 设置找回删除音轨对话框的条目列表（由 Runner 扫描缓存目录后填充）

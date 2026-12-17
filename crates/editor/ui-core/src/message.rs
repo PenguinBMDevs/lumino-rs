@@ -12,14 +12,15 @@ pub use crate::{
 // 重新导出自 lumino-message 的所有公共类型
 pub use lumino_message::FillDivisionAction;
 pub use lumino_message::{
-    AudioAction, AudioChannels, AudioExportAction, AudioFormat, AutosaveRecoverAction,
-    BatchEditAction, BatchEditField, BrushSettingsAction, CcOption, CustomPrecisionAction, DotType,
-    DrawSettingsAction, EditorAction, HistoryAction, Interpolation, LoadConfirmAction,
-    LoopRangeAction, MaterialDeleteDialogAction, Message as GenericMessage, NotePrecision,
-    PerfData, Point2, PortSoundfontsAction, PortSoundfontsUnsupportedAction, ProjectSettingsAction,
-    RecoverTrackAction, RightSidebarAction, SaveConfirmAction, SettingsDialogAction,
-    ShapeDrawerAction, Size2, SpeedChangeAction, SpeedFactor, TempoMaxBpmDialogAction,
-    ThreadingOption, Tool, TupletType, VelocityAction, VideoClipAction, VideoExportAction,
+    ArchiveMidiSelectAction, AudioAction, AudioChannels, AudioExportAction, AudioFormat,
+    AutosaveRecoverAction, BatchEditAction, BatchEditField, BrushSettingsAction, CcOption,
+    CustomPrecisionAction, DotType, DrawSettingsAction, EditorAction, HistoryAction, Interpolation,
+    LoadConfirmAction, LoopRangeAction, MaterialDeleteDialogAction, Message as GenericMessage,
+    NotePrecision, PerfData, Point2, PortSoundfontsAction, PortSoundfontsUnsupportedAction,
+    ProjectSettingsAction, RecoverTrackAction, RightSidebarAction, SaveConfirmAction,
+    SettingsDialogAction, ShapeDrawerAction, Size2, SpeedChangeAction, SpeedFactor,
+    TempoMaxBpmDialogAction, ThreadingOption, Tool, TupletType, VelocityAction, VideoClipAction,
+    VideoExportAction,
 };
 
 /// 具体化的消息类型

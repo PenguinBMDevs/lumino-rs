@@ -1,4 +1,5 @@
 pub mod about_egg;
+pub mod archive_midi_select_state;
 pub mod audio_export_state;
 pub mod autosave_recover_state;
 pub mod batch_edit_state;
@@ -23,6 +24,7 @@ pub mod video_clip_state;
 pub mod video_export_state;
 
 pub use about_egg::AboutEggState;
+pub use archive_midi_select_state::ArchiveMidiSelectDialogState;
 pub use audio_export_state::AudioExportDialogState;
 pub use autosave_recover_state::AutosaveRecoverDialogState;
 pub use batch_edit_state::BatchEditDialogState;

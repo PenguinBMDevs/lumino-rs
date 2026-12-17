@@ -7,16 +7,17 @@ mod dialogs;
 pub use dialogs::RootDialogs;
 
 pub use lumino_ui_core::state::{
-    AboutEggState, AudioExportDialogState, AutosaveRecoverDialogState, BatchEditDialogState,
-    COUNTER_DEFAULT_CSV_FORMAT, COUNTER_DEFAULT_TEXT, COUNTER_FULL_TEXT, CollaborationDialogState,
-    CollaborationViewState, CustomPrecisionDialogState, EchoCaveState, ExportProgressDialogState,
-    FillDivisionDialogState, GpuCheckOutcome, GpuCheckRetryGate, GpuCheckUiResult, GpuCheckUiState,
-    HistoryDialogState, HistoryKind, HistoryStepView, LoadConfirmDialogState,
-    MIDITRAIL_SPEED_DEFAULT, MIDITRAIL_VIEW_MODE_DEFAULT, MIDITRAIL_Z_FAR_DEFAULT,
-    MIDITRAIL_Z_FAR_MAX, MaterialDeleteDialogState, MemoryMonitorDialogState,
-    ProjectSettingsDialogState, RecoverTrackDialogState, RecoverTrackEntry, SaveConfirmDialogState,
-    SpeedChangeDialogState, TempoMaxBpmDialogState, ToggleAnimationState, VideoClipState,
-    VideoExportDialogState, VideoExportOverlayState,
+    AboutEggState, ArchiveMidiSelectDialogState, AudioExportDialogState,
+    AutosaveRecoverDialogState, BatchEditDialogState, COUNTER_DEFAULT_CSV_FORMAT,
+    COUNTER_DEFAULT_TEXT, COUNTER_FULL_TEXT, CollaborationDialogState, CollaborationViewState,
+    CustomPrecisionDialogState, EchoCaveState, ExportProgressDialogState, FillDivisionDialogState,
+    GpuCheckOutcome, GpuCheckRetryGate, GpuCheckUiResult, GpuCheckUiState, HistoryDialogState,
+    HistoryKind, HistoryStepView, LoadConfirmDialogState, MIDITRAIL_SPEED_DEFAULT,
+    MIDITRAIL_VIEW_MODE_DEFAULT, MIDITRAIL_Z_FAR_DEFAULT, MIDITRAIL_Z_FAR_MAX,
+    MaterialDeleteDialogState, MemoryMonitorDialogState, ProjectSettingsDialogState,
+    RecoverTrackDialogState, RecoverTrackEntry, SaveConfirmDialogState, SpeedChangeDialogState,
+    TempoMaxBpmDialogState, ToggleAnimationState, VideoClipState, VideoExportDialogState,
+    VideoExportOverlayState,
 };
 
 use std::path::PathBuf;

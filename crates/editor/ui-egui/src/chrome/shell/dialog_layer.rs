@@ -30,6 +30,7 @@ pub(crate) fn show(root: &mut egui::Ui, model: &ChromeModel, icons: &mut IconCac
 /// 按 `DialogModel` 分派到各自的整窗渲染器。
 fn show_content(root: &mut egui::Ui, dialog: &DialogModel, icons: &mut IconCache) {
     match dialog {
+        DialogModel::ArchiveMidiSelect(model) => crate::archive_midi_select::show(root, model),
         DialogModel::SaveConfirm(save) => crate::dialog::show_model(root, save, icons),
         // 复用设置场景渲染器：图标缓存由叠加层提供，渲染完再归还。
         DialogModel::Settings(values) => show_settings(root, values, icons),

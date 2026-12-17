@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.1] - Unreleased
 
+### 加载 · 压缩包多文件选择对话框（MIDI-LOADER-001，#356）（2026-12-17）
+
+- **问题**：打开含多个可加载文件的压缩包时，Runner 直接解压并自动加载第一个条目，
+  再弹出信息框告知用户；用户无法选择其他条目，也容易误以为加载的就是自己选中的文件。
+- **修复**：
+  - 新增 `DialogType::ArchiveMidiSelect` 独立对话框（复用 `RecoverTrack` 的独立窗口 +
+    egui 列表 + `egui_kittest` 无头测试模式）：条目列表直接消费
+    `ArchiveLoadResult::MultipleMidiFiles(Vec<String>)` 的解码结果（DECODE-002 同源），
+    按压缩包扫描顺序展示序号与完整条目名；**打开时默认不选中**、「加载」置灰，必须显式选择；
+  - 交互：单击行选中、双击行直接确认该行；列表聚焦时 ↑/↓ 切换（无选中时落第 0 项）、
+    Enter 确认选中条目；Esc 与「取消」按钮取消；长列表可滚动并跟随键盘选中项；窗口关闭视为取消；
+  - Runner 侧以 `PendingArchiveMidiSelect` 挂起请求（不解压不读文件）：确认后校验所选条目名
+    属于列表，再经 `extract_entry_with_tempdir` 只解压所选条目并沿用
+    `load_midi_file_guarded(..., Some(guard))`；取消/窗口关闭/确认失败只丢弃请求并清理对应
+    「最近打开」候选，零临时目录残留；解压失败沿用现有错误对话框；
+  - 0 个 MIDI 的压缩包保留现有错误对话框（不打开选择框）；单 MIDI 压缩包自动加载与普通
+    MIDI / LMPJ 路径保持不变；删除旧「已自动加载第一个」信息框、对应 i18n 条目与无用的
+    `show_info_dialog`；
+  - i18n：新增标题/提示/空态中英文登记（`gfx_dialog.rs` / `ui_shell/tail.rs`），复用既有
+    加载/取消文案；`docs/technical-debt.md` 待办条目移入已闭环。
+- **验证**：
+  - `cargo nextest run -p lumino-rs --lib`：363 passed / 1 skipped（含 runner helper 7 项）；
+  - `cargo nextest run -p lumino-ui --lib`：945 passed / 2 skipped（含 root handler 5 项 +
+    模型/动作映射 3 项）；
+  - `cargo nextest run -p lumino-ui-egui`：451 passed（含 `archive_midi_select_bands` 13 项：
+    行渲染 / 点击 / 双击 / ↑↓ / Enter / Esc / 按钮 / 空态 / 焦点保持）；
+  - `cargo nextest run -p lumino-dialog` 40、`lumino-ui-core --lib` 92、`lumino-message` 68、
+    `lumino-core` i18n 7 项全部通过；
+  - `cargo fmt --all -- --check` 与受影响 crate 的
+    `cargo clippy ... --lib --tests -- -D warnings -A clippy::too_many_lines` 零警告。
+
 ### 导出 · 视频导出 CPU 帧生成加速与缓冲复用（EXP-008，#160）（2026-12-15）
 
 - **问题**：NoteCounter / DataCurve / MidiConsole 三模式的导出帧在 CPU 逐像素生成，

@@ -31,11 +31,6 @@ fn lookup_runner_menu_1(zh: &str) -> Option<&'static str> {
                 "This file cannot be loaded. Please check the file format!\n\nSupported formats:\n- MIDI files (.mid / .midi)\n- Lumino project files (.lmpj)\n- Archives containing the files above (.zip / .rar / .7z, etc.)",
             )
         }
-        "该压缩包中包含多个 MIDI 文件：\n\n{file_list}\n\n已自动加载第一个文件：{first_midi}\n如需加载其他文件，请直接打开对应的 MIDI 文件。" => {
-            Some(
-                "This archive contains multiple MIDI files:\n\n{file_list}\n\nThe first file has been loaded automatically: {first_midi}\nTo load another file, open the corresponding MIDI file directly.",
-            )
-        }
         "解压 MIDI 文件失败：{e}\n\n请尝试手动解压后加载。" => Some(
             "Failed to extract the MIDI file: {e}\n\nPlease extract it manually and then load it.",
         ),

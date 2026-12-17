@@ -13,6 +13,7 @@
 
 pub mod about;
 mod action_slot;
+pub mod archive_midi_select;
 pub mod area_palette;
 pub mod audio_export;
 pub mod autosave_recover;

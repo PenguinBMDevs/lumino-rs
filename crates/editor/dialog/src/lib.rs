@@ -17,5 +17,5 @@ pub use platform::windows::setup_resize_border;
 // 重新导出常用类型，方便外部使用
 pub use lumino_ui::host::DialogResult;
 pub use lumino_ui::state::root_state::DialogType;
-pub use manager::{DialogManager, PendingDialog};
+pub use manager::{ArchiveMidiSelectRequest, DialogManager, PendingDialog};
 pub use window::DialogWindow;

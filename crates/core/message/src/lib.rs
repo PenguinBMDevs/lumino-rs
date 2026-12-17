@@ -4,6 +4,9 @@
 //! Message 枚举定义在 `types::message` 子模块中，通过 pub use 链重新导出。
 //! Message 是泛型的，由上层 crate（lumino-ui）实例化具体的 UI 事件类型。
 
+pub mod archive_midi_select {
+    pub use super::dialogs::ArchiveMidiSelectAction;
+}
 pub mod arrangement_action;
 pub mod arrangement_event;
 pub mod audio_export;
@@ -82,6 +85,7 @@ pub mod velocity;
 pub mod video_clip;
 pub mod video_export;
 
+pub use archive_midi_select::ArchiveMidiSelectAction;
 pub use audio_export::AudioExportAction;
 pub use autosave_recover::AutosaveRecoverAction;
 pub use batch_edit::{BatchEditAction, BatchEditField};
