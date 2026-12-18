@@ -13,8 +13,8 @@
 // 触发 dead_code，在 `-D warnings` 门禁里报错，故整体放行。
 
 use lumino_export::midi::{
-    MidiExportData, MidiExportOptions, MidiNoteEvent, MidiTempoEvent, MidiTimeSignatureEvent,
-    MidiTrackData, extract_passthrough_events, extract_pc_cc_events,
+    MidiExportData, MidiExportOptions, MidiTempoEvent, MidiTimeSignatureEvent, MidiTrackData,
+    extract_passthrough_events, extract_pc_cc_events,
 };
 use lumino_midi_loader::{MidiDocument, bpm_to_tempo};
 
@@ -27,20 +27,9 @@ pub fn build_export_data_from_doc(doc: &MidiDocument) -> MidiExportData {
     let tracks: Vec<MidiTrackData> = (0..doc.track_count())
         .map(|i| {
             let track_id = i as u16;
-            let notes: Vec<MidiNoteEvent> = doc.notes[i]
-                .iter()
-                .map(|n| MidiNoteEvent {
-                    tick: n.start_tick,
-                    channel: n.channel,
-                    key: n.key,
-                    velocity: n.velocity,
-                    release_velocity: n.release_velocity,
-                    // tick=0 与零长度音符按原样写出（与编辑器保存路径一致，不钳制）
-                    duration: n.length(),
-                })
-                .collect();
             MidiTrackData {
-                notes,
+                notes: Vec::new(),
+                deferred_notes: Some(doc.notes[i].clone()),
                 tempos: if i == 0 {
                     doc.tempo_changes
                         .iter()

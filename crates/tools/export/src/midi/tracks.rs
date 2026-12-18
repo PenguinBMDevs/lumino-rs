@@ -142,6 +142,34 @@ fn collect_track_events<'a>(
 /// 推送音符事件
 fn push_note_events<'a>(track_data: &'a MidiTrackData, events: &mut Vec<TrackEvent<'a>>) {
     crate::profiling::tracy_span!("export.midi.push_notes");
+    if let Some(deferred) = &track_data.deferred_notes {
+        // 延迟源：直接消费文档分块；end 归一化与旧 `duration` 映射保持一致
+        // （`end < start` 时旧映射 duration=0，NoteOff 落在 start）。
+        for note in deferred.iter() {
+            events.push(TrackEvent {
+                delta: note.start_tick.into(),
+                kind: TrackEventKind::Midi {
+                    channel: note.channel.into(),
+                    message: MidiMessage::NoteOn {
+                        key: note.key,
+                        vel: note.velocity.into(),
+                    },
+                },
+            });
+            let end_tick = note.end_tick.max(note.start_tick);
+            events.push(TrackEvent {
+                delta: end_tick.into(),
+                kind: TrackEventKind::Midi {
+                    channel: note.channel.into(),
+                    message: MidiMessage::NoteOff {
+                        key: note.key,
+                        vel: note.release_velocity.into(),
+                    },
+                },
+            });
+        }
+        return;
+    }
     // 音符事件
     for note in &track_data.notes {
         // 音符开启
@@ -350,6 +378,34 @@ fn push_sys_ex_events<'a>(track_data: &'a MidiTrackData, events: &mut Vec<TrackE
             kind: TrackEventKind::SysEx(&sx.bytes),
         });
     }
+}
+
+/// 用旧 `midly` 路径编码单条轨道块（含 `MTrk` 头），供小轨道与回退路径使用。
+pub(crate) fn encode_track_chunk(
+    track_data: &MidiTrackData,
+    include_globals: bool,
+) -> ExportResult<Vec<u8>> {
+    let track_name = track_data.name.as_deref().map(str::as_bytes);
+    let mut events = build_track(track_data, include_globals, track_name)?;
+    convert_to_delta_times(&mut events);
+    events.push(TrackEvent {
+        delta: 0.into(),
+        kind: TrackEventKind::Meta(MetaMessage::EndOfTrack),
+    });
+    let smf = Smf {
+        header: Header::new(Format::Parallel, Timing::Metrical(480.into())),
+        tracks: vec![events],
+    };
+    let mut bytes = Vec::new();
+    smf.write(&mut bytes)
+        .map_err(|err| ExportError::MidiWrite(err.to_string()))?;
+    // SMF 头固定 14 字节；单轨块从第 14 字节开始
+    if bytes.len() < 14 {
+        return Err(ExportError::MidiWrite(
+            "midi track chunk missing header".to_string(),
+        ));
+    }
+    Ok(bytes.split_off(14))
 }
 
 fn event_priority(kind: &TrackEventKind) -> u8 {

@@ -8,8 +8,7 @@
 use std::time::Instant;
 
 use lumino_export::midi::{
-    MidiExportData, MidiExportOptions, MidiNoteEvent, MidiTempoEvent, MidiTimeSignatureEvent,
-    MidiTrackData,
+    MidiExportData, MidiExportOptions, MidiTempoEvent, MidiTimeSignatureEvent, MidiTrackData,
 };
 use lumino_midi_model::{MidiDocument, NoteEvent};
 
@@ -92,18 +91,7 @@ fn run_project_export(stats: &mut BenchStats, doc: &MidiDocument, dir: &std::pat
 
 /// 从文档构建 `MidiExportData`（与导出测试夹具同口径，含首轨 tempo/拍号）。
 fn build_midi_export_data(doc: &MidiDocument) -> MidiExportData {
-    let notes: Vec<MidiNoteEvent> = doc
-        .track_notes(data::TRACK)
-        .iter()
-        .map(|n| MidiNoteEvent {
-            tick: n.start_tick,
-            channel: n.channel,
-            key: n.key,
-            velocity: n.velocity,
-            release_velocity: n.release_velocity,
-            duration: n.length(),
-        })
-        .collect();
+    // 生产路径：直接携带文档有序分块快照，不再展开 2000 万条 MidiNoteEvent
     let tracks = vec![
         MidiTrackData {
             tempos: vec![MidiTempoEvent {
@@ -120,7 +108,7 @@ fn build_midi_export_data(doc: &MidiDocument) -> MidiExportData {
             ..Default::default()
         },
         MidiTrackData {
-            notes,
+            deferred_notes: Some(doc.track_notes(data::TRACK).clone()),
             name: Some("Setup".to_string()),
             ..Default::default()
         },

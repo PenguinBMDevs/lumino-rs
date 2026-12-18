@@ -34,13 +34,8 @@ impl MidiDocument {
         let track_notes = self.notes.get_mut(track_id)?;
         // 分块插入：只移动目标块内元素（O(块内)），满块自动分裂
         track_notes.insert(note);
-        // 增量更新 max 缓存（脏时保持脏，查询时惰性重算）
-        if let Some(cell) = self.track_max_end_ticks.get(track_id)
-            && let Some(cur) = cell.lock().ok().and_then(|g| *g)
-            && end_tick > cur
-        {
-            *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(end_tick);
-        }
+        // 增量更新 max 缓存（空轨首插也写入，避免后续查询全轨扫描）
+        self.update_track_max_end_cache(track_id, end_tick);
         Some(0)
     }
 
@@ -99,12 +94,7 @@ impl MidiDocument {
             info
         };
         let max_end = info.max_end_tick;
-        if let Some(cell) = self.track_max_end_ticks.get(track_id)
-            && let Some(cur) = cell.lock().ok().and_then(|g| *g)
-            && max_end > cur
-        {
-            *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(max_end);
-        }
+        self.update_track_max_end_cache(track_id, max_end);
         (inserted, Some(info.range()))
     }
 
@@ -155,12 +145,7 @@ impl MidiDocument {
             track_notes.extend_sorted(notes);
             max_end_tick.max(info.max_end_tick)
         };
-        if let Some(cell) = self.track_max_end_ticks.get(track_id)
-            && let Some(cur) = cell.lock().ok().and_then(|g| *g)
-            && max_end > cur
-        {
-            *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(max_end);
-        }
+        self.update_track_max_end_cache(track_id, max_end);
         inserted
     }
 
@@ -214,13 +199,21 @@ impl MidiDocument {
             return 0;
         };
         track_notes.extend_sorted(notes);
-        if let Some(cell) = self.track_max_end_ticks.get(track_id)
-            && let Some(cur) = cell.lock().ok().and_then(|g| *g)
-            && max_end > cur
-        {
-            *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(max_end);
-        }
+        self.update_track_max_end_cache(track_id, max_end);
         inserted
+    }
+
+    /// 更新音轨 max_end_tick 缓存：已有缓存取大；空缓存（新轨/脏）首插写入非零值。
+    fn update_track_max_end_cache(&self, track_id: usize, max_end: u32) {
+        let Some(cell) = self.track_max_end_ticks.get(track_id) else {
+            return;
+        };
+        let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+        match *guard {
+            Some(current) if max_end > current => *guard = Some(max_end),
+            None if max_end > 0 => *guard = Some(max_end),
+            _ => {}
+        }
     }
 
     /// 使指定音轨的 max_end_tick 缓存失效（置脏），下次查询时惰性重算。

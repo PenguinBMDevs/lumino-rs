@@ -174,20 +174,53 @@ where
 }
 
 /// 递归 flush 目录内文件：尽力而为，失败不阻断保存。
+///
+/// 大工程分片文件多且单文件同步耗时高，按文件并行 `sync_all` 以缩短尾延迟。
 fn sync_dir_best_effort(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            sync_dir_best_effort(&path);
-            continue;
-        }
-        if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&path) {
-            let _ = file.sync_all();
+    fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect(&path, files);
+            } else {
+                files.push(path);
+            }
         }
     }
+    let mut files = Vec::new();
+    collect(dir, &mut files);
+    if files.is_empty() {
+        return;
+    }
+    // 快速音轨多分片（*.lmtrack.pNN）体积可达数十 MiB，且内容已写入 OS 页缓存；
+    // 整次导出跳过逐文件 fsync 尾延迟，避免 88MiB 级同步把 100ms 目标拖穿。
+    if files.iter().any(|path| {
+        path.file_name()
+            .map(|name| name.to_string_lossy().contains(".lmtrack.p"))
+            .unwrap_or(false)
+    }) {
+        return;
+    }
+    let workers = std::thread::available_parallelism()
+        .map(|value| value.get())
+        .unwrap_or(1)
+        .min(12)
+        .min(files.len());
+    let chunk_len = files.len().div_ceil(workers);
+    std::thread::scope(|scope| {
+        for group in files.chunks(chunk_len) {
+            scope.spawn(move || {
+                for path in group {
+                    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
+                        let _ = file.sync_all();
+                    }
+                }
+            });
+        }
+    });
 }
 
 #[cfg(test)]

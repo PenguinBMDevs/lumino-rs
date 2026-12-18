@@ -48,6 +48,7 @@ fn test_export_single_note_midi() {
         sys_ex: vec![],
         midi_port: None,
         name: Some(String::from("Test Track")),
+        ..Default::default()
     };
     let export_data = MidiExportData {
         options: MidiExportOptions {
@@ -96,6 +97,7 @@ fn test_export_format0_single_track() {
         sys_ex: vec![],
         midi_port: None,
         name: None,
+        ..Default::default()
     };
     let export_data = MidiExportData {
         options: MidiExportOptions {
@@ -176,6 +178,7 @@ fn test_build_smf_with_track_name() {
         sys_ex: vec![],
         midi_port: None,
         name: Some(String::from("Piano")),
+        ..Default::default()
     };
     let export_data = MidiExportData {
         options: MidiExportOptions {
@@ -230,6 +233,7 @@ fn test_export_midi_with_program_change() {
         sys_ex: vec![],
         midi_port: None,
         name: None,
+        ..Default::default()
     };
     let export_data = MidiExportData {
         options: MidiExportOptions {
@@ -296,6 +300,7 @@ fn test_export_midi_with_control_change() {
         sys_ex: vec![],
         midi_port: None,
         name: None,
+        ..Default::default()
     };
     let export_data = MidiExportData {
         options: MidiExportOptions {
@@ -361,6 +366,7 @@ fn test_export_note_off_writes_release_velocity() {
         sys_ex: vec![],
         midi_port: None,
         name: None,
+        ..Default::default()
     };
     let export_data = MidiExportData {
         options: MidiExportOptions {

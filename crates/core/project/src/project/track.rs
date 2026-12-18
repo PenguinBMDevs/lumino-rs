@@ -3,8 +3,11 @@
 //! `.lmtrack` 文件存储单个音轨的解析后事件数据，采用 bincode + zstd 压缩。
 
 use lumino_midi_model::compact::CompactEvent;
+use lumino_midi_model::{ChunkedList, NoteEvent};
 
 use lumino_core::error::{CoreError, Result};
+
+mod fast;
 
 /// 音轨可见性（序列化版本）
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
@@ -92,6 +95,12 @@ pub struct LmtrackData {
     pub event_count: u64,
     /// 此音轨的音符数量（NoteOn 事件数）
     pub note_count: u64,
+    /// 延迟展开的分块音符（快速导出路径持有 `ChunkedList` 块级 COW 共享）。
+    ///
+    /// `serde(skip)` 保持旧版 bincode 字节布局不变；该字段仅存在于内存态，
+    /// 不参与 LMTR v1 序列化。
+    #[serde(skip)]
+    pub(crate) deferred_notes: Option<ChunkedList<NoteEvent>>,
 }
 
 impl LmtrackData {
@@ -113,14 +122,55 @@ impl LmtrackData {
             events: event_bytes,
             event_count: events.len() as u64,
             note_count,
+            deferred_notes: None,
         }
     }
 
-    /// 获取 CompactEvent 迭代器（零拷贝视图）
-    pub fn compact_events(&self) -> Result<impl Iterator<Item = CompactEvent> + '_> {
+    /// 从文档分块音符构建延迟展开音轨（不复制逐音符事件）。
+    pub(crate) fn from_deferred(
+        meta: TrackMeta,
+        notes: ChunkedList<NoteEvent>,
+        event_count: u64,
+        note_count: u64,
+    ) -> Self {
+        Self {
+            meta,
+            events: Vec::new(),
+            event_count,
+            note_count,
+            deferred_notes: Some(notes),
+        }
+    }
+
+    /// 返回延迟音符视图（快速路径 / 编译格式适配用）。
+    pub fn note_events(&self) -> Option<&ChunkedList<NoteEvent>> {
+        self.deferred_notes.as_ref()
+    }
+
+    /// 文件夹导出快速路径：写 `.lmtrack` 分片清单与分片文件。
+    pub(crate) fn write_fast_folder(&self, manifest_path: &std::path::Path) -> Result<bool> {
+        fast::write_folder_track(self, manifest_path)
+    }
+
+    /// 文件夹加载：解析 LMFP 分片清单并读取同目录分片文件。
+    pub(crate) fn decode_folder_manifest(
+        bytes: &[u8],
+        manifest_path: &std::path::Path,
+    ) -> Result<Self> {
+        fast::decode_folder_manifest(bytes, manifest_path)
+    }
+
+    /// 获取 CompactEvent 迭代器（零拷贝视图）。
+    ///
+    /// 延迟音轨（未展开为 v1 事件字节）会现场构造等价有序事件流，保证旧调用方可用。
+    pub fn compact_events(&self) -> Result<CompactEventIter<'_>> {
+        if let Some(notes) = &self.deferred_notes {
+            let events = compact_events_from_notes(notes, self.meta.track_id);
+            return Ok(CompactEventIter::Owned(events.into_iter()));
+        }
         let (chunks, remainder) = self.events.as_chunks::<12>();
         if remainder.is_empty() {
-            Ok(chunks.iter().map(CompactEvent::from_bytes))
+            Ok(CompactEventIter::Bytes(chunks.iter()))
         } else {
             Err(CoreError::FileFormat(
                 "lmtrack: event bytes length is not a multiple of 12".into(),
@@ -131,6 +181,17 @@ impl LmtrackData {
     /// 编码为字节（文件头 + bincode + zstd）
     pub fn encode(&self) -> Result<Vec<u8>> {
         crate::profiling::tracy_span!("project.lmtrack.encode");
+        if self.deferred_notes.is_some() {
+            if let Some(bytes) = fast::encode_single(self)? {
+                return Ok(bytes);
+            }
+            return self.encode_legacy_v1_from_deferred();
+        }
+        self.encode_v1()
+    }
+
+    /// 旧版 LMTR v1 编码（保持历史字节行为）。
+    fn encode_v1(&self) -> Result<Vec<u8>> {
         let mut result = Vec::new();
 
         // 写入文件头
@@ -156,10 +217,39 @@ impl LmtrackData {
         Ok(result)
     }
 
+    /// 延迟音轨回退到 v1 编码（超长音符 / 非规范字段时使用）。
+    pub(crate) fn encode_legacy_v1_from_deferred(&self) -> Result<Vec<u8>> {
+        let Some(notes) = &self.deferred_notes else {
+            return Err(CoreError::FileFormat("lmtrack: 无延迟音符可展开".into()));
+        };
+        let events = compact_events_from_notes(notes, self.meta.track_id);
+        let mut event_bytes = Vec::with_capacity(events.len() * 12);
+        for event in &events {
+            event_bytes.extend_from_slice(event.as_bytes());
+        }
+        let legacy = LmtrackData {
+            meta: self.meta.clone(),
+            events: event_bytes,
+            event_count: events.len() as u64,
+            note_count: self.note_count,
+            deferred_notes: None,
+        };
+        legacy.encode_v1()
+    }
+
     /// 从字节解码
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         if bytes.len() < LmtrackHeader::SIZE {
             return Err(CoreError::FileFormat("lmtrack: too short".into()));
+        }
+
+        if &bytes[0..4] == fast::FAST_SINGLE_MAGIC {
+            return fast::decode_single(bytes);
+        }
+        if &bytes[0..4] == fast::FAST_FOLDER_MAGIC {
+            return Err(CoreError::FileFormat(
+                "lmtrack: 分片清单必须从文件夹加载".into(),
+            ));
         }
 
         // 验证魔数
@@ -182,6 +272,44 @@ impl LmtrackData {
         // bincode 反序列化
         bincode::deserialize(&decompressed).map_err(CoreError::from)
     }
+}
+
+/// `CompactEvent` 迭代器：v1 字节零拷贝视图或延迟音轨现场展开。
+pub enum CompactEventIter<'a> {
+    /// v1 事件字节视图（12 字节/事件）。
+    Bytes(std::slice::Iter<'a, [u8; 12]>),
+    /// 延迟音轨现场展开的有序事件。
+    Owned(std::vec::IntoIter<CompactEvent>),
+}
+
+impl Iterator for CompactEventIter<'_> {
+    type Item = CompactEvent;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Bytes(chunks) => chunks.next().map(CompactEvent::from_bytes),
+            Self::Owned(events) => events.next(),
+        }
+    }
+}
+
+/// 从分块音符构造与旧版 `track_slot_from_document` 逐字节一致的有序事件流
+/// （绝对 tick 排序 → 相对 delta_tick）。
+fn compact_events_from_notes(notes: &ChunkedList<NoteEvent>, track_id: u16) -> Vec<CompactEvent> {
+    let mut events: Vec<CompactEvent> = Vec::with_capacity(notes.len() * 2);
+    for note in notes {
+        let [on, off] = note.to_compact_events(track_id);
+        events.push(on);
+        events.push(off);
+    }
+    events.sort_by_key(|event| event.delta_tick());
+    let mut last_tick = 0u32;
+    for event in &mut events {
+        let absolute = event.delta_tick();
+        event.set_delta_tick(absolute.saturating_sub(last_tick));
+        last_tick = absolute;
+    }
+    events
 }
 
 #[cfg(test)]

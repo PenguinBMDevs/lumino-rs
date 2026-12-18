@@ -127,7 +127,7 @@ impl<T: EventTick> ChunkedList<T> {
     ///
     /// 调用方保证：每块内部按 tick 升序、块间有序、每块长度不超过
     /// [`EVENT_CHUNK_CAPACITY`]；空块会被忽略。
-    pub(crate) fn from_sorted_chunks(chunks: Vec<Vec<T>>) -> Self {
+    pub fn from_sorted_chunks(chunks: Vec<Vec<T>>) -> Self {
         let mut arcs: Vec<Arc<Vec<T>>> = Vec::with_capacity(chunks.len());
         let mut chunk_first_ticks = Vec::with_capacity(chunks.len());
         let mut chunk_offsets = Vec::with_capacity(chunks.len());
