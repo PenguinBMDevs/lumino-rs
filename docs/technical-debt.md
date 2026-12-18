@@ -42,6 +42,12 @@
 | GpuSynth `RenderBuffers` | 6 个 render buffer 收拢为私有 bundle，字段 77 → 72；四例同块长 bit-exact、块一致性 PASS（人工听感待维护者） |
 | 压缩包文案英文登记 | 补齐 `zip 条目名解码失败: {e}`，i18n 覆盖率门禁恢复通过 |
 
+## 2026-12-17 已闭环
+
+| 项 | 当前实现 |
+|---|---|
+| 压缩包多 MIDI 选择（MIDI-LOADER-001） | 新增 `DialogType::ArchiveMidiSelect` 独立对话框：多文件压缩包不再自动加载第一个，改为默认不选中的单选列表（点击/双击、↑/↓、Enter、Esc）；确认后只解压并加载所选条目，取消/窗口关闭只丢弃挂起请求、零解压零残留；0 个 MIDI 保留现有错误对话框；单 MIDI 压缩包与普通 MIDI/LMPJ 路径不变 |
+
 ## 2026-12-14 已闭环
 
 | 项 | 当前实现 |
@@ -56,13 +62,6 @@
 | 命令注释 | 测试与协作文档中的 `cargo test ... -- --ignored` 统一改为 `cargo nextest ... --run-ignored only` |
 
 ## 仍待处理
-
-### 多 MIDI 压缩包仍自动选择第一个
-
-`src/runner/menu/file/load.rs` 会列出压缩包内的 MIDI 文件，但仍自动加载第一个。
-临时目录已由加载任务持有并可自动清理；剩余问题是**选择交互**：需要新的列表选择对话框、
-UI 状态、事件与 i18n，不是文件生命周期问题。DEBT-12 §4.3 已给出两种方案
-（新增 `DialogType::ArchiveMidiSelect` 独立对话框，或短期 OkCancel 确认框），需产品决策后再实施。
 
 ### 结构债：god object 与模块集中
 

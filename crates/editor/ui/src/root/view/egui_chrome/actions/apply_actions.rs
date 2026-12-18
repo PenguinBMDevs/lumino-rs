@@ -386,6 +386,13 @@ fn plan_egui_after_canvas_dialogs(root: &Root, actions: &mut ShellActions, plan:
         root,
         actions,
         plan,
+        archive_midi_select,
+        archive_midi_select_action_message
+    );
+    push_option_ref!(
+        root,
+        actions,
+        plan,
         brush_settings,
         brush_settings_action_message
     );
@@ -575,7 +582,7 @@ mod tests {
             .collect();
         assert_eq!(
             fields.len(),
-            51,
+            52,
             "通道数变化时请同步更新本断言，并确认新通道已接入 plan"
         );
 

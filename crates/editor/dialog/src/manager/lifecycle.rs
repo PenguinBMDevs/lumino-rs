@@ -58,6 +58,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -74,6 +75,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -90,6 +92,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -106,6 +109,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -125,6 +129,30 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
+        });
+    }
+
+    /// 请求打开压缩包多文件选择对话框（MIDI-LOADER-001）。
+    ///
+    /// `archive_path` / `entries` 是扫描结果的快照：窗口只展示条目，确认后由
+    /// Runner 按同源条目名解压。对话框层不触碰压缩包与文件系统。
+    pub fn open_archive_midi_select(&mut self, archive_path: PathBuf, entries: Vec<String>) {
+        self.pending_dialogs.push(PendingDialog {
+            dialog_type: DialogType::ArchiveMidiSelect,
+            pending_path: None,
+            pending_size_mb: None,
+            pending_title: None,
+            pending_brush_config: None,
+            shapes_dir: None,
+            pending_modified_at: None,
+            pending_material_delete: None,
+            pending_tempo_max_bpm: None,
+            pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: Some(super::ArchiveMidiSelectRequest {
+                archive_path,
+                entries,
+            }),
         });
     }
 
@@ -143,6 +171,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -162,6 +191,7 @@ impl DialogManager {
             pending_material_delete: Some((index, name)),
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -180,6 +210,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: Some(current_bpm),
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -199,6 +230,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: Some((backend, ports)),
+            pending_archive_midi: None,
         });
     }
 
@@ -247,6 +279,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -400,6 +433,26 @@ impl DialogManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_archive_midi_select_carries_path_and_entries() {
+        let mut manager = DialogManager::new();
+        manager.open_archive_midi_select(
+            PathBuf::from("songs.zip"),
+            vec!["a.mid".to_owned(), "folder/b.mid".to_owned()],
+        );
+        let pending = manager.pending_dialogs.last().expect("应排队一个选择窗口");
+        assert_eq!(pending.dialog_type, DialogType::ArchiveMidiSelect);
+        let request = pending
+            .pending_archive_midi
+            .as_ref()
+            .expect("应携带压缩包选择请求");
+        assert_eq!(request.archive_path, PathBuf::from("songs.zip"));
+        assert_eq!(
+            request.entries,
+            vec!["a.mid".to_owned(), "folder/b.mid".to_owned()]
+        );
+    }
 
     #[test]
     fn open_project_settings_carries_title_and_type() {

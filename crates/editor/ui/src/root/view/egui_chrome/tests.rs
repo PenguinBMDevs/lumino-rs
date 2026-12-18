@@ -623,6 +623,7 @@ fn legacy_popups_no_longer_disable_the_overlay() {
 }
 
 mod about;
+mod archive_midi_select;
 mod audio_export;
 mod batch_edit;
 mod brush_settings;

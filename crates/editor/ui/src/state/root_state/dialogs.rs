@@ -5,12 +5,13 @@
 //! 分居两处。字段名保持原样，调用方统一走 `state.dialogs.<field>`。
 
 use super::{
-    AudioExportDialogState, AutosaveRecoverDialogState, BatchEditDialogState,
-    CollaborationDialogState, CustomPrecisionDialogState, DialogType, ExportProgressDialogState,
-    FillDivisionDialogState, HelpDialogState, HistoryDialogState, LoadConfirmDialogState,
-    MaterialDeleteDialogState, MemoryMonitorDialogState, PortSoundfontsDialogState,
-    PortSoundfontsUnsupportedDialogState, ProjectSettingsDialogState, RecoverTrackDialogState,
-    SaveConfirmDialogState, SpeedChangeDialogState, TempoMaxBpmDialogState, VideoExportDialogState,
+    ArchiveMidiSelectDialogState, AudioExportDialogState, AutosaveRecoverDialogState,
+    BatchEditDialogState, CollaborationDialogState, CustomPrecisionDialogState, DialogType,
+    ExportProgressDialogState, FillDivisionDialogState, HelpDialogState, HistoryDialogState,
+    LoadConfirmDialogState, MaterialDeleteDialogState, MemoryMonitorDialogState,
+    PortSoundfontsDialogState, PortSoundfontsUnsupportedDialogState, ProjectSettingsDialogState,
+    RecoverTrackDialogState, SaveConfirmDialogState, SpeedChangeDialogState,
+    TempoMaxBpmDialogState, VideoExportDialogState,
 };
 
 /// Root 的全部对话框状态。
@@ -49,6 +50,8 @@ pub struct RootDialogs {
     pub memory_monitor_dialog: MemoryMonitorDialogState,
     /// 找回删除音轨对话框状态
     pub recover_track_dialog: RecoverTrackDialogState,
+    /// 压缩包多文件选择对话框状态（MIDI-LOADER-001，独立窗口）
+    pub archive_midi_select_dialog: ArchiveMidiSelectDialogState,
     /// 保存确认对话框状态
     pub save_confirm_dialog: SaveConfirmDialogState,
     /// 自动保存恢复对话框状态（DEBT-12）
@@ -79,6 +82,7 @@ impl Default for RootDialogs {
             batch_edit_dialog: BatchEditDialogState::new(),
             memory_monitor_dialog: MemoryMonitorDialogState::new(),
             recover_track_dialog: RecoverTrackDialogState::default(),
+            archive_midi_select_dialog: ArchiveMidiSelectDialogState::default(),
             save_confirm_dialog: SaveConfirmDialogState::default(),
             autosave_recover_dialog: AutosaveRecoverDialogState::default(),
             help_dialog: HelpDialogState::default(),
@@ -125,6 +129,10 @@ impl RootDialogs {
             }
             DialogType::RecoverTrack => {
                 self.recover_track_dialog.is_open = open;
+                true
+            }
+            DialogType::ArchiveMidiSelect => {
+                self.archive_midi_select_dialog.is_open = open;
                 true
             }
             DialogType::SaveConfirm => {

@@ -160,6 +160,10 @@ pub(crate) struct FileState {
     /// 只在加载成功后消费并写入「最近打开」；导入 / 自动保存恢复 / 云下载 / 命令行
     /// 加载都不设置它，避免污染历史。
     pub(crate) pending_open_path: Option<std::path::PathBuf>,
+    /// 压缩包多文件选择的挂起请求（MIDI-LOADER-001）：对话框打开期间有效，
+    /// 确认时解压所选条目，取消 / 窗口关闭只丢弃，不触碰压缩包。
+    pub(crate) pending_archive_midi:
+        crate::runner::menu::file::archive_midi::PendingArchiveMidiSelect,
 }
 
 /// 协作功能状态
@@ -301,6 +305,8 @@ impl Runner {
             path_dialogs: crate::runner::path_dialog::PathDialogService::default(),
             pending_load_path: None,
             pending_open_path: None,
+            pending_archive_midi:
+                crate::runner::menu::file::archive_midi::PendingArchiveMidiSelect::default(),
         };
         let collab_state = CollabState {
             collaboration_status,

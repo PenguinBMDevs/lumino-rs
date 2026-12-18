@@ -4,17 +4,20 @@
 //! 压缩包中：
 //! - 0 个 MIDI 文件 → 弹出错误提示
 //! - 1 个 MIDI 文件 → 自动解压并加载
-//! - 多个 MIDI 文件 → 弹出选择对话框（当前自动选择第一个，待完善）
+//! - 多个 MIDI 文件 → 打开列表选择对话框（MIDI-LOADER-001；用户确认后只解压并加载所选条目）
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lumino_core::{tr, trf};
 use lumino_midi_loader::loader::archive_loading::{
-    ArchiveLoadResult, ExtractedArchiveEntry, extract_entry_with_tempdir, scan_file_for_midi,
+    ArchiveLoadResult, ExtractedArchiveEntry, scan_file_for_midi,
 };
 
+use crate::runner::dialog_manager::DialogType;
 use crate::runner::{RunnerInner, async_helper::run_async_task};
+
+use super::archive_midi::{ArchiveMidiConfirmError, discard_open_candidate};
 
 /// 判断路径是否为 LMPJ 工程文件
 fn is_lmpj_path(path: &Path) -> bool {
@@ -149,7 +152,7 @@ impl RunnerInner {
 }
 
 /// 处理 MIDI 文件或压缩包文件的加载
-fn handle_midi_or_archive(inner: &RunnerInner, path: PathBuf) {
+fn handle_midi_or_archive(inner: &mut RunnerInner, path: PathBuf) {
     match scan_file_for_midi(&path) {
         ArchiveLoadResult::NotArchive => {
             // 常规 MIDI / LMPJ 文件，直接加载
@@ -174,9 +177,9 @@ fn handle_midi_or_archive(inner: &RunnerInner, path: PathBuf) {
             load_midi_file_guarded(inner, extracted_path, Some(extracted));
         }
         ArchiveLoadResult::MultipleMidiFiles(midi_list) => {
-            // 多个 MIDI 文件，显示列表供用户选择
+            // 多个可加载文件：打开列表选择对话框（MIDI-LOADER-001）。
             tracing::info!(
-                "压缩包中发现多个 MIDI 文件（{} 个），提示用户选择",
+                "压缩包中发现多个可加载文件（{} 个），打开选择对话框",
                 midi_list.len()
             );
             handle_multiple_midi_in_archive(inner, &path, midi_list);
@@ -184,47 +187,92 @@ fn handle_midi_or_archive(inner: &RunnerInner, path: PathBuf) {
     }
 }
 
-/// 处理压缩包中有多个 MIDI 文件的情况
+/// 压缩包中有多个可加载文件：挂起请求并打开选择对话框。
 ///
-/// TODO: 当前实现弹窗列出文件并自动选择第一个加载。
-/// 未来应实现一个真正的选择对话框，让用户从中选择要加载的文件。
+/// 此时**不解压、不加载**；用户确认后由 [`RunnerInner::apply_archive_midi_selected`]
+/// 只解压并加载所选条目；取消 / 关闭对话框只丢弃请求。
 fn handle_multiple_midi_in_archive(
-    inner: &RunnerInner,
-    archive_path: &PathBuf,
+    inner: &mut RunnerInner,
+    archive_path: &Path,
     midi_list: Vec<String>,
 ) {
-    // 构建文件列表字符串
-    let file_list: String = midi_list
-        .iter()
-        .enumerate()
-        .map(|(i, name)| format!("{}. {}", i + 1, name))
-        .collect::<Vec<_>>()
-        .join("\n");
+    // 独立对话框打开期间保持单实例：忽略新的多文件请求，避免挂起快照被覆盖。
+    if inner.focus_dialog_if_open(
+        DialogType::ArchiveMidiSelect,
+        "压缩包文件选择对话框已打开或在初始化中，忽略新的多文件选择请求",
+    ) {
+        tracing::warn!(
+            "压缩包文件选择对话框已打开，忽略新的多文件选择请求：{:?}",
+            archive_path
+        );
+        return;
+    }
+    if midi_list.is_empty() {
+        tracing::warn!("压缩包多文件选择收到空列表：{:?}", archive_path);
+        return;
+    }
+    let request = inner
+        .file_state
+        .pending_archive_midi
+        .begin(archive_path.to_path_buf(), midi_list);
+    tracing::info!(
+        "压缩包中发现多个可加载文件（{} 个），打开选择对话框：{:?}",
+        request.entries.len(),
+        archive_path
+    );
+    inner
+        .window_state
+        .dialog_manager
+        .open_archive_midi_select(request.archive_path, request.entries);
+}
 
-    // 自动选择第一个 MIDI 文件加载
-    if let Some(first_midi) = midi_list.first() {
-        match extract_entry_with_tempdir(archive_path, first_midi) {
-            Ok(extracted) => {
-                let extracted_path = extracted.path().to_path_buf();
-                tracing::info!(
-                    "自动选择并加载第一个 MIDI 文件：{}（来自：{:?}）",
-                    first_midi,
-                    archive_path
-                );
-                inner.show_info_dialog(&trf!(
-                    "该压缩包中包含多个 MIDI 文件：\n\n{file_list}\n\n已自动加载第一个文件：{first_midi}\n如需加载其他文件，请直接打开对应的 MIDI 文件。",
-                    file_list = file_list,
-                    first_midi = first_midi
-                ));
-                load_midi_file_guarded(inner, extracted_path, Some(extracted));
+impl RunnerInner {
+    /// 用户确认压缩包内所选条目：按同源条目名解压并走既有加载守护（MIDI-LOADER-001）。
+    pub(crate) fn apply_archive_midi_selected(&mut self, selected_name: &str) {
+        let archive_path = self
+            .file_state
+            .pending_archive_midi
+            .archive_path()
+            .map(Path::to_path_buf);
+        let extracted = match self.file_state.pending_archive_midi.confirm(selected_name) {
+            Ok(Some(extracted)) => extracted,
+            Ok(None) => {
+                tracing::warn!("压缩包选择确认时没有挂起请求：{selected_name}");
+                return;
             }
-            Err(e) => {
-                tracing::error!("提取 MIDI 文件失败：{e}");
-                inner.show_error_dialog(&trf!(
+            Err(ArchiveMidiConfirmError::NotInEntries(name)) => {
+                tracing::warn!("压缩包选择确认的条目不在当前列表：{name}");
+                if let Some(path) = archive_path.as_deref() {
+                    discard_open_candidate(&mut self.file_state.pending_open_path, path);
+                }
+                return;
+            }
+            Err(ArchiveMidiConfirmError::Extract(e)) => {
+                tracing::error!("解压所选条目失败：{selected_name}：{e}");
+                if let Some(path) = archive_path.as_deref() {
+                    discard_open_candidate(&mut self.file_state.pending_open_path, path);
+                }
+                self.show_error_dialog(&trf!(
                     "解压 MIDI 文件失败：{e}\n\n请尝试手动解压后加载。",
                     e = e
                 ));
+                return;
             }
+        };
+        let extracted_path = extracted.path().to_path_buf();
+        tracing::info!(
+            "用户选择压缩包条目：{} → {:?}",
+            selected_name,
+            extracted_path
+        );
+        load_midi_file_guarded(self, extracted_path, Some(extracted));
+    }
+
+    /// 取消 / 关闭压缩包选择对话框：丢弃挂起请求，不解压不加载，并清理对应的
+    /// 「最近打开」候选。
+    pub(crate) fn cancel_pending_archive_midi(&mut self) {
+        if let Some(archive_path) = self.file_state.pending_archive_midi.cancel() {
+            discard_open_candidate(&mut self.file_state.pending_open_path, &archive_path);
         }
     }
 }

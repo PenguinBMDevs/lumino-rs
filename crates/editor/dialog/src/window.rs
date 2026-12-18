@@ -128,6 +128,7 @@ fn dialog_chrome_metadata(dialog_type: DialogType) -> Option<(&'static str, bool
         DialogType::VideoExport => (tr!("视频导出"), false),
         DialogType::MemoryMonitor => (tr!("内存占用详情"), false),
         DialogType::RecoverTrack => (tr!("找回删除音轨"), true),
+        DialogType::ArchiveMidiSelect => (tr!("选择要加载的文件"), false),
         DialogType::SaveConfirm => ("Lumino", false),
         DialogType::AutosaveRecover => (tr!("恢复自动保存"), false),
         DialogType::CloudConnect => (tr!("连接云存储"), false),

@@ -279,6 +279,9 @@ fn warn_misrouted_result(result: &DialogResult) {
         DialogResult::SaveConfirm(_) => {
             tracing::warn!("SaveConfirm 结果不应通过 apply_dialog_result_to_ui 处理");
         }
+        DialogResult::ArchiveMidiSelect { .. } => {
+            tracing::warn!("ArchiveMidiSelect 结果不应通过 apply_dialog_result_to_ui 处理");
+        }
         DialogResult::Cancel => {
             tracing::debug!("取消操作，无需处理");
         }

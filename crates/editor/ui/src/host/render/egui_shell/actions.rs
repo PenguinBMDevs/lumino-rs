@@ -3,6 +3,7 @@
 //! 从 `egui_shell.rs` 拆出（REF-001：单文件 ≤600 行）。动作在 `run_ui` 之后
 //! 统一取走，保证一帧内不遗漏、顺序稳定（先控件后弹层）。
 
+use lumino_ui_egui::archive_midi_select::ArchiveMidiSelectAction;
 use lumino_ui_egui::audio_export::AudioExportAction;
 use lumino_ui_egui::autosave_recover::AutosaveRecoverAction;
 use lumino_ui_egui::batch_edit::BatchEditAction;
@@ -76,6 +77,7 @@ pub struct ShellActions {
     pub load_confirm: Option<LoadConfirmAction>,
     pub brush_settings: Option<BrushSettingsAction>,
     pub recover_track: Option<RecoverTrackAction>,
+    pub archive_midi_select: Option<ArchiveMidiSelectAction>,
     pub collaboration: Option<CollaborationAction>,
     pub cloud_browser: Option<CloudBrowserAction>,
     pub shape_drawer: Option<ShapeDrawerAction>,
@@ -136,6 +138,7 @@ impl ShellActions {
             load_confirm: lumino_ui_egui::load_confirm::take_action(ctx),
             brush_settings: lumino_ui_egui::brush_settings::take_action(ctx),
             recover_track: lumino_ui_egui::recover_track::take_action(ctx),
+            archive_midi_select: lumino_ui_egui::archive_midi_select::take_action(ctx),
             collaboration: lumino_ui_egui::collaboration::take_action(ctx),
             cloud_browser: lumino_ui_egui::cloud_browser::take_action(ctx),
             shape_drawer: lumino_ui_egui::shape_drawer::take_action(ctx),

@@ -100,6 +100,11 @@ pub enum DialogResult {
         /// 删除时记录的原始 sidebar.tracks 索引（恢复时优先放回此位置）
         original_index: usize,
     },
+    /// 压缩包多文件选择确认（MIDI-LOADER-001）：携带所选条目完整名
+    ArchiveMidiSelect {
+        /// 所选条目名（与 `ArchiveLoadResult::MultipleMidiFiles` 同源）
+        name: String,
+    },
     /// 找回删除音轨：永久销毁
     RecoverTrackPermanentlyDelete {
         /// 缓存文件路径

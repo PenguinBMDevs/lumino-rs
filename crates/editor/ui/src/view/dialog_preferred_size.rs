@@ -182,6 +182,9 @@ pub fn dialog_size_hint(dialog_type: DialogType) -> DialogSizeHint {
         // 找回删除音轨：表格列全 Fixed（240+180+80）⇒ 所需宽度可测；
         // 列变宽时窗口自动跟着变宽（旧值 560 作为下限）
         DialogType::RecoverTrack => DialogSizeHint::pinned(565.0, 655.0),
+        // 压缩包多文件选择（MIDI-LOADER-001）：单列可滚动列表，高度钉死避免
+        // 滚动区测量把窗口压成残缺高度；宽度固定以容纳入口内的长路径截断。
+        DialogType::ArchiveMidiSelect => DialogSizeHint::pinned(560.0, 610.0),
         // 音频导出进度：**当前 Runner 侧无打开路径**（死视图），仅为穷尽性保留
         DialogType::ExportProgress => DialogSizeHint::pinned(406.0, 233.0),
 

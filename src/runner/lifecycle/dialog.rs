@@ -147,6 +147,16 @@ impl RunnerInner {
             lumino_ui::host::update_root(ui, |root| root.cancel_material_delete());
         }
 
+        // MIDI-LOADER-001：压缩包文件选择被窗口 X / 自制标题栏关闭 → 与「取消」
+        // 同义，丢弃挂起请求（不解压、不加载），避免残留快照被下一次确认错用。
+        if dialog_result.is_none()
+            && should_close
+            && dialog_type == Some(DialogType::ArchiveMidiSelect)
+        {
+            tracing::debug!("压缩包文件选择被窗口关闭，视为取消");
+            self.cancel_pending_archive_midi();
+        }
+
         // 处理对话框返回的结果
         if let Some(result) = dialog_result {
             tracing::debug!("处理对话框结果: {:?}", std::mem::discriminant(&result));
@@ -245,6 +255,10 @@ fn process_dialog_result(
             lumino_ui::host::update_root(ui, |root| root.confirm_material_delete(*index));
         }
         DialogResult::TempoMaxBpm { bpm } => apply_tempo_max_bpm_result(inner, bpm),
+        DialogResult::ArchiveMidiSelect { name } => {
+            // MIDI-LOADER-001：只解压并加载用户所选的压缩包条目。
+            inner.apply_archive_midi_selected(name);
+        }
         DialogResult::Cancel => apply_dialog_cancel(inner, dialog_type),
         DialogResult::SaveConfirm(choice) => {
             // 保存确认对话框：保存 / 关闭（放弃）/ 取消 三选一
@@ -333,12 +347,16 @@ fn apply_tempo_max_bpm_result(inner: &mut RunnerInner, bpm: &f64) {
     inner.window_state.window.ui_mut().apply_tempo_max_bpm(*bpm);
 }
 
-/// 对话框「取消」结果：素材删除确认还需清除主窗口的待确认态。
+/// 对话框「取消」结果：素材删除确认还需清除主窗口的待确认态；
+/// 压缩包文件选择需丢弃挂起请求（不解压、不加载）。
 fn apply_dialog_cancel(inner: &mut RunnerInner, dialog_type: Option<DialogType>) {
     tracing::info!("对话框: 取消");
     if dialog_type == Some(DialogType::MaterialDelete) {
         let ui = inner.window_state.window.ui_mut();
         lumino_ui::host::update_root(ui, |root| root.cancel_material_delete());
+    }
+    if dialog_type == Some(DialogType::ArchiveMidiSelect) {
+        inner.cancel_pending_archive_midi();
     }
 }
 

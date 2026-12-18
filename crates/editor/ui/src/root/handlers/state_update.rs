@@ -104,6 +104,7 @@ impl Root {
             | Message::TempoMaxBpm(_)
             | Message::BatchEdit(_)
             | Message::RecoverTrack(_)
+            | Message::ArchiveMidiSelect(_)
             | Message::VideoExport(_)
             | Message::Batch(_)
             | Message::PianoRollContextMenu(_)
