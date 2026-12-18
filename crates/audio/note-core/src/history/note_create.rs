@@ -39,32 +39,32 @@ impl History {
     pub fn push_note_create(&mut self, ops: Vec<CreateOp>) -> bool {
         let now = Instant::now();
 
-        if let Some(HistoryEntry::Create(top)) = self.undo_stack.back() {
-            let within_window =
-                (now.duration_since(top.timestamp).as_millis() as u64) < self.merge_window_ms;
-            let under_limit = top.entry_count < self.max_entries_per_group;
+        // 先取合并判断所需标量，避免与下方 back_mut 的可变借用重叠。
+        let top_state = match self.undo_stack.back() {
+            Some(HistoryEntry::Create(top)) => Some((
+                (now.duration_since(top.timestamp).as_millis() as u64) < self.merge_window_ms,
+                top.entry_count < self.max_entries_per_group,
+                top.group_id,
+            )),
+            _ => None,
+        };
 
+        if let Some((within_window, under_limit, parent_id)) = top_state {
             if within_window && under_limit {
-                // 合并：追加 ops（时间正序），保留 group 链
-                let mut merged_ops = top.ops.clone();
-                merged_ops.extend(ops);
-                let parent_group_id = top.parent_group_id;
-                let group_id = top.group_id;
-                let merged = CreateEntry {
-                    ops: merged_ops,
-                    group_id,
-                    parent_group_id,
-                    timestamp: now,
-                    entry_count: top.entry_count + 1,
-                };
-                self.undo_stack.pop_back();
-                self.push_internal(HistoryEntry::Create(merged));
+                // 就地合并：直接向栈顶 `ops` 追加，避免每笔克隆整个 ops 列表
+                // （连续绘制 1000 笔时旧实现为 O(n²) 拷贝）。时间戳刷新且
+                // 清空 redo 栈，与旧「弹出后重建 push_internal」语义一致。
+                if let Some(HistoryEntry::Create(top)) = self.undo_stack.back_mut() {
+                    top.ops.extend(ops);
+                    top.timestamp = now;
+                    top.entry_count += 1;
+                }
+                self.redo_stack.clear();
                 return true;
             }
 
             if within_window && !under_limit {
                 // 超限分割：新分组，parent 指向旧组（逻辑撤销链）
-                let parent_id = top.group_id;
                 let split = CreateEntry {
                     ops,
                     group_id: Some(self.alloc_group_id()),

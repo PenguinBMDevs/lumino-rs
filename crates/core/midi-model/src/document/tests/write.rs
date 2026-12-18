@@ -397,3 +397,23 @@ fn test_batch_insert_with_ids_aligned_and_unique() {
     }
     assert_eq!(doc.notes[0].len(), input.len());
 }
+
+#[test]
+fn test_batch_insert_with_range_returns_sorted_span_and_max_end() {
+    let mut doc = make_doc(vec![make_track(&[]), make_track(&[])]);
+    let input = vec![
+        NoteEvent::new(300, 400, 60, 100, 0),
+        NoteEvent::new(100, 900, 61, 100, 0),
+        NoteEvent::new(500, 520, 62, 100, 0),
+    ];
+    let (inserted, range) = doc.batch_insert_notes_with_range(0, input);
+    assert_eq!(inserted, 3);
+    assert_eq!(range, Some((100, 900)));
+    assert_eq!(doc.track_max_end_tick(0), 900);
+    let starts: Vec<u32> = doc.notes[0].iter().map(|n| n.start_tick).collect();
+    assert_eq!(
+        starts,
+        vec![100, 300, 500],
+        "插入后轨内应按 start_tick 有序"
+    );
+}

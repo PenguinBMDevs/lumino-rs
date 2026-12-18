@@ -36,8 +36,7 @@ impl EditorData {
             .map(|n| super::super::accessors::note_to_event(n.clone()))
             .collect();
         let n = events.len();
-        let range = events_range(&events);
-        let inserted = doc.batch_insert_notes(self.current_track, events);
+        let (inserted, range) = doc.batch_insert_notes_with_range(self.current_track, events);
         if inserted > 0 {
             // CPU 洋葱皮（Step 5a）：批量插入无法用原子变更表达 → 整帧兜底
             if let Some((lo, hi)) = range {
@@ -72,8 +71,7 @@ impl EditorData {
             .map(|n| super::super::accessors::note_to_event(n.clone()))
             .collect();
         let n = events.len();
-        let range = events_range(&events);
-        let inserted = doc.batch_insert_notes(track_id, events);
+        let (inserted, range) = doc.batch_insert_notes_with_range(track_id, events);
         if inserted > 0 {
             // CPU 洋葱皮（Step 5a）：批量插入 → 整帧兜底（与目标轨是否为当前轨无关）
             if let Some((lo, hi)) = range {
@@ -125,9 +123,9 @@ impl EditorData {
         vec![0u64; n]
     }
 
-    /// 批量插入 **NoteEvent**（须按 `start_tick` 升序）（按值）。
+    /// 批量插入 **NoteEvent**（无需预排序，内部稳定排序）到指定音轨（按值）。
     ///
-    /// 未连接协作时的粘贴路径专用。仅当 `track_id == current_track` 时触发主轨全量脏标记。
+    /// 未连接协作时的批量插入路径。仅当 `track_id == current_track` 时触发主轨全量脏标记。
     pub fn batch_insert_events_to_track(
         &mut self,
         track_id: usize,
@@ -140,8 +138,7 @@ impl EditorData {
         let Some(doc) = self.document.as_mut() else {
             return;
         };
-        let range = events_range(&events);
-        let inserted = doc.batch_insert_notes_sorted(track_id, events);
+        let (inserted, range) = doc.batch_insert_notes_with_range(track_id, events);
         if inserted > 0 {
             // CPU 洋葱皮（Step 5a）：批量粘贴 → 整帧兜底
             if let Some((lo, hi)) = range {

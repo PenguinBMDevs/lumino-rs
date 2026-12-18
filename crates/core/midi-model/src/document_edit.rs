@@ -56,28 +56,56 @@ impl MidiDocument {
     /// `notes` 按 `start_tick` 升序归并到目标轨，同 tick 稳定插在已有事件之后。
     /// 单次 `from_sorted_iter` 流式分块构建，峰值仅单块 500k（8MB）。
     /// 返回实际插入数（track 越界为 0）。`notes` 为空直接返回 0。
-    pub fn batch_insert_notes(&mut self, track_id: usize, mut notes: Vec<NoteEvent>) -> usize {
+    pub fn batch_insert_notes(&mut self, track_id: usize, notes: Vec<NoteEvent>) -> usize {
+        self.batch_insert_notes_with_range(track_id, notes).0
+    }
+
+    /// 批量插入无序音符并返回插入数与音符覆盖的 tick 区间。
+    ///
+    /// 与 [`Self::batch_insert_notes`] 行为一致，额外返回实际插入音符的
+    /// `(最小 start_tick, 最大范围结束 tick)`，供编辑器记录 CPU 洋葱皮脏区
+    /// 而无需再次扫描输入。空输入或轨越界返回 `(0, None)`。
+    ///
+    /// 目标轨为空且输入达到 [`crate::note_sort::PARALLEL_SORT_MIN_NOTES`] 时，
+    /// 走并行稳定基数排序并直接写入 `ChunkedList` 分块，避免“排成连续 Vec
+    /// 再拷贝到分块”的二次搬运。
+    pub fn batch_insert_notes_with_range(
+        &mut self,
+        track_id: usize,
+        mut notes: Vec<NoteEvent>,
+    ) -> (usize, Option<(u32, u32)>) {
         crate::profiling::tracy_span!("midi.doc.batch_insert");
-        if notes.is_empty() {
-            return 0;
-        }
-        if track_id >= self.notes.len() {
-            return 0;
+        if notes.is_empty() || track_id >= self.notes.len() {
+            return (0, None);
         }
         let inserted = notes.len();
-        notes.sort_by_key(|a| a.start_tick);
-        let max_end = notes.iter().map(|n| n.end_tick).max().unwrap_or(0);
-        let Some(track_notes) = self.notes.get_mut(track_id) else {
-            return 0;
+        let empty_track = self
+            .notes
+            .get(track_id)
+            .is_some_and(crate::chunked_list::ChunkedList::is_empty);
+        let info = if empty_track && notes.len() >= crate::note_sort::PARALLEL_SORT_MIN_NOTES {
+            let (chunks, info) = crate::note_sort::sort_note_events_into_chunks(notes);
+            let Some(track_notes) = self.notes.get_mut(track_id) else {
+                return (0, None);
+            };
+            *track_notes = crate::chunked_list::ChunkedList::from_sorted_chunks(chunks);
+            info
+        } else {
+            let info = crate::note_sort::sort_note_events_by_start_tick(&mut notes);
+            let Some(track_notes) = self.notes.get_mut(track_id) else {
+                return (0, None);
+            };
+            track_notes.extend_sorted(notes);
+            info
         };
-        track_notes.extend_sorted(notes);
+        let max_end = info.max_end_tick;
         if let Some(cell) = self.track_max_end_ticks.get(track_id)
             && let Some(cur) = cell.lock().ok().and_then(|g| *g)
             && max_end > cur
         {
             *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(max_end);
         }
-        inserted
+        (inserted, Some(info.range()))
     }
 
     /// 批量插入并回传占位 ID（兼容旧签名，按输入顺序对齐）。

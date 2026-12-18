@@ -123,6 +123,47 @@ impl<T: EventTick> ChunkedList<T> {
         }
     }
 
+    /// 从已排序且已按容量切好的分块直接装配（不再整轨拷贝一遍）。
+    ///
+    /// 调用方保证：每块内部按 tick 升序、块间有序、每块长度不超过
+    /// [`EVENT_CHUNK_CAPACITY`]；空块会被忽略。
+    pub(crate) fn from_sorted_chunks(chunks: Vec<Vec<T>>) -> Self {
+        let mut arcs: Vec<Arc<Vec<T>>> = Vec::with_capacity(chunks.len());
+        let mut chunk_first_ticks = Vec::with_capacity(chunks.len());
+        let mut chunk_offsets = Vec::with_capacity(chunks.len());
+        let mut total_len = 0usize;
+        let mut prev_last: Option<u32> = None;
+        for chunk in chunks {
+            if chunk.is_empty() {
+                continue;
+            }
+            let first = chunk.first().map(EventTick::tick).unwrap_or(0);
+            let last = chunk.last().map(EventTick::tick).unwrap_or(0);
+            debug_assert!(
+                chunk.len() <= EVENT_CHUNK_CAPACITY,
+                "from_sorted_chunks 收到超容量分块"
+            );
+            debug_assert!(
+                prev_last.is_none_or(|prev| prev <= first),
+                "from_sorted_chunks 要求分块按 tick 有序"
+            );
+            chunk_first_ticks.push(first);
+            chunk_offsets.push(total_len);
+            total_len += chunk.len();
+            prev_last = Some(last);
+            arcs.push(Arc::new(chunk));
+        }
+        if arcs.is_empty() {
+            return Self::new();
+        }
+        Self {
+            chunks: arcs,
+            chunk_first_ticks,
+            chunk_offsets,
+            total_len,
+        }
+    }
+
     /// 从已按 tick 升序排列的迭代器构建分块容器（O(N)）。
     ///
     /// 与 [`Self::from_sorted`] 语义一致，但直接消费迭代器分块收集，
