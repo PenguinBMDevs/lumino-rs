@@ -75,6 +75,7 @@ impl<T: EventTick> ChunkedList<T> {
     /// 注意：调用方需保证 `events` 已按 tick 升序。构建时按容量切块，
     /// 不会做排序（与 MidiDocument 构建路径的 `sort_unstable` 配合）。
     pub fn from_sorted(events: Vec<T>) -> Self {
+        crate::profiling::tracy_span!("midi.chunk.from_sorted");
         if events.is_empty() {
             return Self::new();
         }

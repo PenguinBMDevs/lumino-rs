@@ -3847,6 +3847,7 @@ dependencies = [
  "lumino-midi-model",
  "lumino-note-core",
  "tracing",
+ "tracy-client",
 ]
 
 [[package]]
@@ -4006,6 +4007,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.20",
  "tracing",
+ "tracy-client",
 ]
 
 [[package]]
@@ -4055,6 +4057,7 @@ dependencies = [
  "serde",
  "toml 1.1.2+spec-1.1.0",
  "tracing",
+ "tracy-client",
  "zstd",
 ]
 
@@ -4175,6 +4178,7 @@ dependencies = [
  "rayon",
  "serde_json",
  "tracing",
+ "tracy-client",
  "winapi",
 ]
 

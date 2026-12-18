@@ -10,6 +10,7 @@ impl Editor {
     /// 卷帘为单轨编辑器故恒 0；显式写出让载荷自描述，走带粘贴端可直接按偏移路由，
     /// 无需依赖「字段缺失则默认 0」的隐式约定。
     pub(crate) fn build_clipboard_json(&self, track: usize, division: u16) -> Option<String> {
+        crate::profiling::tracy_span!("edit.clipboard.build_json");
         let mut min_tick = f32::INFINITY;
         let mut min_key = u16::MAX;
         self.each_selected_note_on_current_track(|n| {
@@ -81,6 +82,7 @@ impl Editor {
     ///
     /// `pub`：基准（benches）与外部调用方复用生产编码路径，避免实现漂移。
     pub fn build_clipboard_binary(&self, track: usize, division: u16) -> Option<Vec<u8>> {
+        crate::profiling::tracy_span!("edit.clipboard.build_binary");
         let interaction = &self.editor_state.interaction;
         let notes = self.editor_state.data.current_track_notes();
         let selected = &interaction.selected_notes;

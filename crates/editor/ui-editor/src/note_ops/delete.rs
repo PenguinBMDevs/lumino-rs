@@ -15,6 +15,7 @@ impl Editor {
     /// # 参数
     /// * `index` — 待删除的音符索引
     pub fn delete_note_by_index(&mut self, index: usize) {
+        crate::profiling::tracy_span!("edit.delete_note");
         // 2026-09 去 ID：字段取自 document 当前轨权威 NoteEvent（按值），无 ID
         let note_info = {
             let current_track = self.editor_state.data.current_track;
@@ -63,6 +64,7 @@ impl Editor {
 
     /// 删除所有选中的音符，并广播逐个音符的删除事件。
     pub fn delete_selected_notes(&mut self) {
+        crate::profiling::tracy_span!("edit.delete_selected");
         if !self.has_selection() {
             return;
         }

@@ -8,13 +8,17 @@ use crate::error::{ExportError, ExportResult};
 
 /// 导出为 MIDI 文件
 pub fn export_midi<P: AsRef<Path>>(path: P, data: &MidiExportData) -> ExportResult<()> {
+    crate::profiling::tracy_span!("export.midi.write_file");
     let buffer = export_midi_to_bytes(data)?;
-    std::fs::write(path.as_ref(), buffer)?;
+    crate::profiling::tracy_zone!("export.midi.file_write", {
+        std::fs::write(path.as_ref(), buffer)?;
+    });
     Ok(())
 }
 
 /// 导出 MIDI 到字节数组
 pub fn export_midi_to_bytes(data: &MidiExportData) -> ExportResult<Vec<u8>> {
+    crate::profiling::tracy_span!("export.midi.encode");
     // 先收集轨道名称数据到 owned Vec 中，再建立引用切片
     // 利用 Rust drop 顺序（声明的逆序）：smf → name_bytes → name_buffers
     let name_buffers: Vec<Option<Vec<u8>>> = data
@@ -28,11 +32,15 @@ pub fn export_midi_to_bytes(data: &MidiExportData) -> ExportResult<Vec<u8>> {
         .map(|buf| buf.as_ref().map(|b| b.as_slice()))
         .collect();
 
-    let smf = build_midi_smf(data, &name_bytes)?;
+    let smf = crate::profiling::tracy_zone!("export.midi.build_smf", {
+        build_midi_smf(data, &name_bytes)?
+    });
 
     let mut buffer = Vec::new();
-    smf.write(&mut buffer)
-        .map_err(|e| ExportError::MidiWrite(e.to_string()))?;
+    crate::profiling::tracy_zone!("export.midi.serialize", {
+        smf.write(&mut buffer)
+            .map_err(|e| ExportError::MidiWrite(e.to_string()))?;
+    });
 
     Ok(buffer)
     // drop 顺序：buffer → smf → name_bytes → name_buffers（安全）

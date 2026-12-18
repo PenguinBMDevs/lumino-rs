@@ -130,6 +130,7 @@ impl LmtrackData {
 
     /// 编码为字节（文件头 + bincode + zstd）
     pub fn encode(&self) -> Result<Vec<u8>> {
+        crate::profiling::tracy_span!("project.lmtrack.encode");
         let mut result = Vec::new();
 
         // 写入文件头
@@ -141,11 +142,15 @@ impl LmtrackData {
         result.extend_from_slice(&header.to_bytes());
 
         // bincode 序列化主体
-        let serialized = bincode::serialize(self).map_err(CoreError::from)?;
+        let serialized = crate::profiling::tracy_zone!("project.lmtrack.bincode", {
+            bincode::serialize(self).map_err(CoreError::from)?
+        });
 
         // zstd 压缩
-        let compressed = zstd::stream::encode_all(std::io::Cursor::new(serialized), 3)
-            .map_err(|e| CoreError::Compression(format!("lmtrack zstd: {e}")))?;
+        let compressed = crate::profiling::tracy_zone!("project.lmtrack.zstd", {
+            zstd::stream::encode_all(std::io::Cursor::new(serialized), 3)
+                .map_err(|e| CoreError::Compression(format!("lmtrack zstd: {e}")))?
+        });
 
         result.extend_from_slice(&compressed);
         Ok(result)

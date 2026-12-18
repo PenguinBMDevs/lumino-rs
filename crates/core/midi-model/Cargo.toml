@@ -10,6 +10,10 @@ edition.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Tracy 剖析：文档编辑/剪贴板编解码 zone（默认零开销）。
+tracy = ["dep:tracy-client"]
+
 [[bench]]
 name = "clipboard_bench"
 harness = false
@@ -19,6 +23,8 @@ name = "real_midi_clipboard_bench"
 harness = false
 
 [dependencies]
+# 性能剖析（optional，由 `tracy` feature 开启）
+tracy-client = { workspace = true, optional = true }
 lumino-core = { workspace = true }
 midly = { workspace = true }
 tracing = { workspace = true }

@@ -5,6 +5,9 @@
 pub mod editor_state;
 pub mod editor_transform;
 
+/// Tracy 剖析插桩（`tracy` feature，默认零开销）
+mod profiling;
+
 pub use editor_state::brush_tool;
 pub use editor_state::editor_data::accessors::{event_to_note, f32_to_tick, note_to_event};
 pub use editor_state::editor_data::cpu_onion_dirty::{

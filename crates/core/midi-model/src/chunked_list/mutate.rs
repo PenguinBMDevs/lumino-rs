@@ -46,6 +46,7 @@ impl<T: EventTick> ChunkedList<T> {
     where
         T: Clone,
     {
+        crate::profiling::tracy_span!("midi.chunk.insert");
         let tick = event.tick();
         if self.chunks.is_empty() {
             let chunk = Arc::new(vec![event]);
@@ -176,6 +177,7 @@ impl<T: EventTick> ChunkedList<T> {
     where
         T: Clone,
     {
+        crate::profiling::tracy_span!("midi.chunk.extend_sorted");
         if events.is_empty() {
             return;
         }

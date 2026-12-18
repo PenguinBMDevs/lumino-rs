@@ -18,6 +18,7 @@ impl LuminoProject {
     ///
     /// 将 MidiDocument 中的 per-track 事件拆分为各 `.lmtrack` 文件的数据结构。
     pub fn from_midi_document(doc: &MidiDocument) -> Self {
+        crate::profiling::tracy_span!("project.from_document");
         let mut project = Self::new("Untitled");
         project.metadata.audio.division = doc.division;
         project.metadata.audio.total_ticks = doc.total_ticks;
@@ -194,6 +195,7 @@ fn append_control_events(project: &mut LuminoProject, doc: &MidiDocument) {
 ///
 /// 空白音轨（无音符）同样生成槽位，以保留名称、可见性、solo 与端口等元数据。
 fn track_slot_from_document(doc: &MidiDocument, track_id: u16) -> LmtrackData {
+    crate::profiling::tracy_span!("project.track_from_document");
     let track_notes = doc.track_notes(track_id as usize);
 
     // 从 NoteEvent 构造 CompactEvent 音符事件（空白音轨则为空）

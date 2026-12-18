@@ -4,6 +4,9 @@
 
 pub mod project;
 
+/// Tracy 剖析插桩（`tracy` feature，默认零开销）
+mod profiling;
+
 pub use project::{
     LoadedFileEntry, LoadedFormat, LuminoProject, TrackSlot, TrackVisibilitySer,
     archive::{

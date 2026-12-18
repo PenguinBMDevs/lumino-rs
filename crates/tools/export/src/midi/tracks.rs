@@ -95,6 +95,7 @@ fn build_track<'a>(
     include_globals: bool,
     track_name: Option<&'a [u8]>,
 ) -> ExportResult<Track<'a>> {
+    crate::profiling::tracy_span!("export.midi.build_track");
     let mut events: Vec<TrackEvent<'a>> = Vec::new();
 
     // 轨道名称（使用已在 build_midi_smf 中预泄漏的名称引用）
@@ -127,6 +128,7 @@ fn collect_track_events<'a>(
     events: &mut Vec<TrackEvent<'a>>,
     include_globals: bool,
 ) -> ExportResult<()> {
+    crate::profiling::tracy_span!("export.midi.collect_events");
     push_note_events(track_data, events);
     push_tempo_events(track_data, events, include_globals)?;
     push_channel_message_events(track_data, events);
@@ -139,6 +141,7 @@ fn collect_track_events<'a>(
 
 /// 推送音符事件
 fn push_note_events<'a>(track_data: &'a MidiTrackData, events: &mut Vec<TrackEvent<'a>>) {
+    crate::profiling::tracy_span!("export.midi.push_notes");
     // 音符事件
     for note in &track_data.notes {
         // 音符开启
@@ -371,18 +374,22 @@ pub(crate) fn convert_to_delta_times(events: &mut [TrackEvent<'_>]) {
     }
 
     // 按 (tick, priority) 稳定排序：同 tick 时 CC(RPN) < PB < NoteOn，确保 RPN 在 PB 前（yinhe 2026-06-27 13:22）
-    events.sort_by(|a, b| {
-        u32::from(a.delta)
-            .cmp(&u32::from(b.delta))
-            .then(event_priority(&a.kind).cmp(&event_priority(&b.kind)))
+    crate::profiling::tracy_zone!("export.midi.sort_events", {
+        events.sort_by(|a, b| {
+            u32::from(a.delta)
+                .cmp(&u32::from(b.delta))
+                .then(event_priority(&a.kind).cmp(&event_priority(&b.kind)))
+        });
     });
 
     // 转换为增量时间
-    let mut last_tick: u32 = 0;
-    for event in events.iter_mut() {
-        let current_tick = u32::from(event.delta);
-        let delta = current_tick.saturating_sub(last_tick);
-        event.delta = delta.into();
-        last_tick = current_tick;
-    }
+    crate::profiling::tracy_zone!("export.midi.delta_times", {
+        let mut last_tick: u32 = 0;
+        for event in events.iter_mut() {
+            let current_tick = u32::from(event.delta);
+            let delta = current_tick.saturating_sub(last_tick);
+            event.delta = delta.into();
+            last_tick = current_tick;
+        }
+    });
 }

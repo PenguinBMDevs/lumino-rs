@@ -38,10 +38,13 @@ impl EditorData {
     /// 全程走 `note_delta_events` 增量通道，`note_delta_dirty` 不置位，
     /// 渲染层不触发全量兜底重建（不走全量重建）。
     pub fn delete_selected_notes(&mut self, selected: &SelectionSet) {
+        crate::profiling::tracy_span!("edit.state.delete_selected");
         if selected.is_empty() {
             return;
         }
-        let ranges = super::editing::descending_ranges_from_selection(selected);
+        let ranges = crate::profiling::tracy_zone!("edit.state.delete_ranges", {
+            super::editing::descending_ranges_from_selection(selected)
+        });
         // 历史快照必须在变更**之前**入栈（快照 = 变更前状态，undo 才能恢复）；
         // 无实际删除（索引越界等）时丢弃该条目，避免空撤销步。
         self.push_history();
@@ -82,6 +85,7 @@ impl EditorData {
     /// 同帧对同轨多次调用时，后续区间追加在原区间之后：各区间按记录顺序
     /// 依次应用（后一批索引基于前一批删除后的状态），语义正确。
     pub fn remove_ranges_merged(&mut self, track_id: usize, ranges: &[(usize, usize)]) -> usize {
+        crate::profiling::tracy_span!("edit.state.remove_ranges");
         if ranges.is_empty() {
             return 0;
         }

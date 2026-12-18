@@ -221,6 +221,10 @@ edition.workspace = true
 name = "lumino"
 crate-type = ["cdylib", "rlib"]
 
+[[bench]]
+name = "edit_chains_bench"
+harness = false
+
 [features]
 # REND-019 §三 R2：GPU 重连进程内冒烟注入（env LUMINO_TEST_DEVICE_LOST，
 # 用法见 .ai-context/tdr-kit/checklist-R2R3.md）。
@@ -232,6 +236,9 @@ tracy = [
     "lumino-midi-io/tracy",
     "lumino-gfx/tracy",
     "lumino-export/tracy",
+    "lumino-project/tracy",
+    "lumino-midi-model/tracy",
+    "lumino-ui/tracy",
 ]
 # voice 阶段级性能探针（配合 tracy 使用；运行期 XSYNTH_VOICE_PROBE=1 开启采样）。
 voice_probe = ["lumino-midi-io/voice_probe"]

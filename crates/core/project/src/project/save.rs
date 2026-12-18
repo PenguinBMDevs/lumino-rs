@@ -25,6 +25,7 @@ use super::atomic;
 /// DEBT-01 #118：先在同卷临时目录完整写入，成功后再整体换入目标；
 /// 中途失败（磁盘满 / 被强杀 / 写入错误）绝不破坏原有工程。
 pub fn save_to_folder(project: &LuminoProject, path: impl AsRef<Path>) -> Result<()> {
+    crate::profiling::tracy_span!("project.save_folder");
     let base = path.as_ref().to_path_buf();
     atomic::save_dir_atomic(&base, |tmp| write_folder_contents(project, tmp))
 }
@@ -34,6 +35,7 @@ pub fn save_to_folder(project: &LuminoProject, path: impl AsRef<Path>) -> Result
 /// 由 [`save_to_folder`] 的原子替换流程调用（参数为临时目录）；
 /// 也供需要"直接写入指定目录"的内部场景复用。
 fn write_folder_contents(project: &LuminoProject, base: &Path) -> Result<()> {
+    crate::profiling::tracy_span!("project.write_folder");
     // 创建目录结构（含空目录 data/image、data/loaded/*）
     folder::create_folder_structure(base)?;
     for part in build_parts(project)? {
@@ -107,6 +109,7 @@ impl Part {
 ///
 /// 顺序即归档文件表顺序（保持历史顺序，避免归档字节无谓变化）。
 fn build_parts(project: &LuminoProject) -> Result<Vec<Part>> {
+    crate::profiling::tracy_span!("project.build_parts");
     let mut parts = Vec::new();
 
     // metadata.toml

@@ -39,6 +39,7 @@ impl crate::Editor {
         track: usize,
         notes: Vec<Note>,
     ) -> Option<Vec<CreateOp>> {
+        crate::profiling::tracy_span!("edit.write_new_notes");
         if notes.is_empty() {
             return None;
         }

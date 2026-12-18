@@ -29,6 +29,7 @@ impl MidiDocument {
     /// 同 start_tick 的音符插到已存在同 tick 音符之后（稳定插入）。
     /// 音符身份即其音乐内容（按值引用，无全局 ID）。
     pub fn insert_note_with_id(&mut self, track_id: usize, note: NoteEvent) -> Option<u64> {
+        crate::profiling::tracy_span!("midi.doc.insert_note");
         let end_tick = note.end_tick;
         let track_notes = self.notes.get_mut(track_id)?;
         // 分块插入：只移动目标块内元素（O(块内)），满块自动分裂
@@ -56,6 +57,7 @@ impl MidiDocument {
     /// 单次 `from_sorted_iter` 流式分块构建，峰值仅单块 500k（8MB）。
     /// 返回实际插入数（track 越界为 0）。`notes` 为空直接返回 0。
     pub fn batch_insert_notes(&mut self, track_id: usize, mut notes: Vec<NoteEvent>) -> usize {
+        crate::profiling::tracy_span!("midi.doc.batch_insert");
         if notes.is_empty() {
             return 0;
         }
@@ -115,6 +117,7 @@ impl MidiDocument {
     ///
     /// 前置：`notes` 已按 `start_tick` 升序。适合 I2M 放置等已排序路径。
     pub fn batch_insert_notes_sorted(&mut self, track_id: usize, notes: Vec<NoteEvent>) -> usize {
+        crate::profiling::tracy_span!("midi.doc.batch_insert_sorted");
         if notes.is_empty() {
             return 0;
         }
@@ -163,6 +166,7 @@ impl MidiDocument {
     /// `ranges` 为 `(起始索引, 数量)`，需按起始索引降序、互不重叠；
     /// track_id 越界返回 0。返回实际删除的事件数。
     pub fn remove_note_ranges(&mut self, track_id: usize, ranges: &[(usize, usize)]) -> usize {
+        crate::profiling::tracy_span!("midi.doc.remove_ranges");
         let removed = match self.notes.get_mut(track_id) {
             Some(track_notes) => track_notes.remove_ranges(ranges),
             None => 0,

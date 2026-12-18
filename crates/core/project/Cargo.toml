@@ -10,7 +10,13 @@ edition.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Tracy 剖析：工程组包/音轨编码 zone（默认零开销）。
+tracy = ["dep:tracy-client"]
+
 [dependencies]
+# 性能剖析（optional，由 `tracy` feature 开启）
+tracy-client = { workspace = true, optional = true }
 serde = { workspace = true }
 tracing = { workspace = true }
 lumino-core = { workspace = true }

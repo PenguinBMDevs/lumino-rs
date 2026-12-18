@@ -21,6 +21,7 @@ impl Editor {
         key: u8,
         velocity: u8,
     ) -> bool {
+        crate::profiling::tracy_span!("edit.arrange_add_note");
         if tick < 0.0 || duration <= 0.0 || track >= track_count {
             return false;
         }

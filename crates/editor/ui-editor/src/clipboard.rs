@@ -99,6 +99,7 @@ impl Editor {
     /// Lumino 私有 JSON 文本（跨平台正确）。两者都携带 `division`（源 PPQN），
     /// 供粘贴端做 PPQN 一致性重采样，保证「长度与数据完全一致」。
     pub(crate) fn copy_selected_notes_to_clipboard(&mut self) -> bool {
+        crate::profiling::tracy_span!("edit.clipboard.copy");
         if !self.has_selection() {
             return false;
         }
@@ -162,6 +163,7 @@ impl Editor {
     /// **跨视图互通**：走带子格式载荷（`type="arrangement"` / 走带二进制哨兵）在两条
     /// 路径上都会被识别并按 per-note 轨偏移**多轨路由**；卷帘子格式走原单轨快路径。
     pub(crate) fn paste_notes_from_clipboard(&mut self) {
+        crate::profiling::tracy_span!("edit.clipboard.paste");
         #[cfg(windows)]
         {
             if self.try_paste_from_binary() {

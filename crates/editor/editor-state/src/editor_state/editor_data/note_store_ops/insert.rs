@@ -24,6 +24,7 @@ impl EditorData {
     ///
     /// 按值批量归并 O(N+M)，无全轨重扫。仅当前轨触发主轨全量脏标记。
     pub fn batch_insert_notes_with_ids(&mut self, notes: &[Note]) -> Vec<u64> {
+        crate::profiling::tracy_span!("edit.state.batch_insert_notes");
         if notes.is_empty() {
             return Vec::new();
         }
@@ -59,6 +60,7 @@ impl EditorData {
         track_id: usize,
         notes: &[Note],
     ) -> Vec<u64> {
+        crate::profiling::tracy_span!("edit.state.batch_insert_notes_to_track");
         if notes.is_empty() {
             return Vec::new();
         }
@@ -98,6 +100,7 @@ impl EditorData {
         track_id: usize,
         events: Vec<lumino_midi_model::NoteEvent>,
     ) -> Vec<u64> {
+        crate::profiling::tracy_span!("edit.state.batch_insert_events_to_track");
         if events.is_empty() {
             return Vec::new();
         }
@@ -130,6 +133,7 @@ impl EditorData {
         track_id: usize,
         events: Vec<lumino_midi_model::NoteEvent>,
     ) {
+        crate::profiling::tracy_span!("edit.state.batch_insert_events_to_track_no_ids");
         if events.is_empty() {
             return;
         }

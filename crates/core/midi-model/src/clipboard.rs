@@ -147,6 +147,7 @@ pub fn encode_clipboard(
     origin_key: u8,
     track_hint: u16,
 ) -> Vec<u8> {
+    crate::profiling::tracy_span!("midi.clipboard.encode");
     // 依据记录总数精确预分配，避免 66MB 载荷反复 realloc 搬迁
     let mut out = Vec::with_capacity(HEADER_LEN + count.saturating_mul(8));
     out.extend_from_slice(&CLIP_MAGIC);
@@ -292,6 +293,7 @@ pub fn decode_clipboard_records(
     bytes: &[u8],
     mut f: impl FnMut(u32, u32, u8, u8, u8, u16),
 ) -> Result<ClipMeta, String> {
+    crate::profiling::tracy_span!("midi.clipboard.decode");
     let (meta, mut pos) = parse_header(bytes)?;
     let mut prev_abs: u32 = 0;
     for _ in 0..meta.count {

@@ -64,8 +64,9 @@ impl Editor {
     /// 这与走带侧 [`Self::arrange_paste_from_binary_bytes`] 的处理**逐字一致**：
     /// 函数保持跨平台（测试可调），仅在非 Windows 下允许死代码。二选一里「cfg 裁掉」
     /// 会让测试在非 Windows 平台无法编译，「保持跨平台 + allow(dead_code)」两者兼得。
-    #[cfg_attr(not(windows), allow(dead_code))]
-    pub(crate) fn paste_binary_payload(&mut self, bytes: &[u8]) -> bool {
+    /// 基准（benches）与跨视图粘贴复用生产解码/插入路径，避免基准重写实现漂移。
+    pub fn paste_binary_payload(&mut self, bytes: &[u8]) -> bool {
+        crate::profiling::tracy_span!("edit.clipboard.paste_binary");
         let meta = match parse_clipboard_header(bytes) {
             Ok(m) => m,
             Err(e) => {
@@ -166,6 +167,7 @@ impl Editor {
     /// 走带格式（`type="arrangement"`）按 per-note `"track"` 视觉偏移多轨路由；
     /// 卷帘格式（无 `type`）偏移恒 0，走原单轨快路径，行为完全不变。
     pub(crate) fn paste_json_payload(&mut self, text: &str) -> bool {
+        crate::profiling::tracy_span!("edit.clipboard.paste_json");
         let Some((origin_key, source_division, notes_value)) = self.parse_json_payload(text) else {
             return false;
         };
@@ -273,6 +275,7 @@ impl Editor {
 /// 选区不在此处设置：卷帘选区是单轨索引位图，无法表达跨轨选择；走带侧由
 /// [`Self::apply_clipboard_paste_entries`] 统一冻结新粘贴音符。
 fn insert_grouped_notes(editor: &mut Editor, by_track: HashMap<usize, Vec<Note>>) -> usize {
+    crate::profiling::tracy_span!("edit.clipboard.insert_grouped");
     let current_track = editor.editor_state.data.current_track;
     let collab_sync = editor.editor_state.data.collab_sync_enabled();
     let mut inserted = 0usize;

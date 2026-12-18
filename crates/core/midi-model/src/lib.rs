@@ -24,6 +24,9 @@ pub mod parsed_midi;
 pub mod sysex;
 pub mod track;
 
+/// Tracy 剖析插桩（`tracy` feature，默认零开销）
+mod profiling;
+
 pub use chunked_list::{
     ChunkedList, EVENT_CHUNK_CAPACITY, EVENT_CHUNK_SPLIT, EventTick, SortedRestoreRanges,
     TickIndexedEvents, restore_sorted_vec, sorted_locally_in_slice,
