@@ -88,29 +88,27 @@ impl Editor {
         let selected = &interaction.selected_notes;
         let full = !notes.is_empty() && selected.len() == notes.len();
 
-        // 第一遍：origin + count
-        // 非全选也走「轨道顺序扫描 + 位图命中」：`SelectionSet` 现为位图（O(1) 命中、
-        // 顺序读），避免逐索引随机 `notes.get` 与哈希退化（曾实测 19.2M 轨道 3M 选中
-        // 复制 160s）。两遍均为顺序读，缓存友好。
+        // 全选快路径：按源分块并行编码 v2，跳过 origin 首扫与逐条 ClipRecord。
+        if full {
+            let slices: Vec<&[lumino_midi_loader::NoteEvent]> = notes.chunk_slices().collect();
+            return Some(encode_clipboard_note_chunks(
+                &slices,
+                division,
+                track as u16,
+            ));
+        }
+
+        // 非全选：轨道顺序扫描 + 位图命中（顺序读，避免逐索引随机 get）。
         let mut min_tick = u32::MAX;
         let mut min_key = u8::MAX;
-        let count = if full {
-            for n in notes.iter() {
+        let mut count = 0usize;
+        for (i, n) in notes.iter().enumerate() {
+            if selected.contains(&i) {
                 min_tick = min_tick.min(n.start_tick);
                 min_key = min_key.min(n.key);
+                count += 1;
             }
-            notes.len()
-        } else {
-            let mut c = 0usize;
-            for (i, n) in notes.iter().enumerate() {
-                if selected.contains(&i) {
-                    min_tick = min_tick.min(n.start_tick);
-                    min_key = min_key.min(n.key);
-                    c += 1;
-                }
-            }
-            c
-        };
+        }
         if count == 0 {
             return None;
         }
@@ -131,29 +129,18 @@ impl Editor {
         };
 
         // 第二遍：流式编码（文档顺序即 tick 升序；delta 编码使密集排布极省）
-        let bytes = if full {
-            encode_clipboard(
-                notes.iter().map(make),
-                count,
-                division,
-                origin_tick,
-                origin_key,
-                track as u16,
-            )
-        } else {
-            encode_clipboard(
-                notes
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| selected.contains(i))
-                    .map(|(_, n)| make(n)),
-                count,
-                division,
-                origin_tick,
-                origin_key,
-                track as u16,
-            )
-        };
+        let bytes = encode_clipboard(
+            notes
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| selected.contains(i))
+                .map(|(_, n)| make(n)),
+            count,
+            division,
+            origin_tick,
+            origin_key,
+            track as u16,
+        );
         Some(bytes)
     }
 

@@ -160,6 +160,48 @@ impl SelectionSet {
         runs
     }
 
+    /// 批量置位连续索引区间 `[start, start + len)`。
+    ///
+    /// 按 64 位字批量写入，返回本次新增置位数；用于大规模粘贴后一次性设置
+    /// 20M 级连续选区（逐位 `insert` 会有数千万次边界/计数开销）。
+    pub fn insert_range(&mut self, start: usize, len: usize) -> usize {
+        if len == 0 {
+            return 0;
+        }
+        let Some(end) = start.checked_add(len) else {
+            return 0;
+        };
+        self.ensure_bits(end);
+        let start_word = start >> 6;
+        let end_word = (end - 1) >> 6;
+        let mut added = 0usize;
+        for (word_index, word) in self
+            .words
+            .iter_mut()
+            .enumerate()
+            .take(end_word + 1)
+            .skip(start_word)
+        {
+            let word_base = word_index * 64;
+            let lo = start.saturating_sub(word_base);
+            let hi = (end - word_base).min(64);
+            if hi <= lo {
+                continue;
+            }
+            let mask = if lo == 0 && hi == 64 {
+                u64::MAX
+            } else {
+                ((1u64 << (hi - lo)) - 1) << lo
+            };
+            let old = *word;
+            let newly_set = mask & !old;
+            added += newly_set.count_ones() as usize;
+            *word = old | mask;
+        }
+        self.len += added;
+        added
+    }
+
     /// 批量插入
     pub fn extend<I: IntoIterator<Item = usize>>(&mut self, iter: I) {
         for i in iter {
@@ -363,5 +405,27 @@ mod tests {
             }
         }
         assert_eq!(set.contiguous_runs(), expected);
+    }
+
+    #[test]
+    fn test_insert_range_boundaries_and_idempotence() {
+        let mut set = SelectionSet::new();
+        // 跨字区间 [61, 190)
+        assert_eq!(set.insert_range(61, 129), 129);
+        assert_eq!(set.len(), 129);
+        assert_eq!(set.contiguous_runs(), vec![(61, 129)]);
+        for i in 61..190 {
+            assert!(set.contains(&i), "区间内索引 {i} 应被选中");
+        }
+        assert!(!set.contains(&190));
+        // 重复置位不重复计数
+        assert_eq!(set.insert_range(61, 129), 0);
+        assert_eq!(set.len(), 129);
+        // 与既有区间部分重叠
+        assert_eq!(set.insert_range(100, 100), 10);
+        assert_eq!(set.len(), 139);
+        assert_eq!(set.contiguous_runs(), vec![(61, 139)]);
+        // 空区间无副作用
+        assert_eq!(set.insert_range(1000, 0), 0);
     }
 }

@@ -164,6 +164,44 @@ impl<T: EventTick> ChunkedList<T> {
         }
     }
 
+    /// 按顺序返回各分块切片（只读遍历/并行编码用）。
+    pub fn chunk_slices(&self) -> impl Iterator<Item = &[T]> {
+        self.chunks.iter().map(|chunk| chunk.as_slice())
+    }
+
+    /// 在当前容器尾部零拷贝追加已排序分块。
+    ///
+    /// 调用方保证：新分块内部及块间按 tick 有序、每块长度 ≤ 容量，且新首
+    /// tick 不早于当前尾 tick。本方法只做 Arc 分块指针拼接与索引重建，
+    /// 不复制音符数据。
+    pub(crate) fn append_sorted_chunks(&mut self, chunks: Vec<Vec<T>>) {
+        let new_list = Self::from_sorted_chunks(chunks);
+        if new_list.is_empty() {
+            return;
+        }
+        if self.is_empty() {
+            *self = new_list;
+            return;
+        }
+        debug_assert!(
+            self.last()
+                .zip(new_list.first())
+                .is_none_or(|(last, first)| last.tick() <= first.tick()),
+            "append_sorted_chunks 要求新分块不早于旧尾部"
+        );
+        let total_len = self.total_len + new_list.total_len;
+        let mut chunks = Vec::with_capacity(self.chunks.len() + new_list.chunks.len());
+        chunks.extend(std::mem::take(&mut self.chunks));
+        chunks.extend(new_list.chunks);
+        *self = Self {
+            chunks,
+            chunk_first_ticks: Vec::new(),
+            chunk_offsets: Vec::new(),
+            total_len,
+        };
+        self.rebuild_index();
+    }
+
     /// 从已按 tick 升序排列的迭代器构建分块容器（O(N)）。
     ///
     /// 与 [`Self::from_sorted`] 语义一致，但直接消费迭代器分块收集，

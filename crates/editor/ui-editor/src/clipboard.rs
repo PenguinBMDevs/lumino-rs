@@ -61,13 +61,16 @@ mod tests;
 
 // 紧凑二进制编码：`build_clipboard_binary` 已跨平台开放（基准/外部复用），
 // 编解码实现本身与平台无关。
-use lumino_midi_model::clipboard::{ClipRecord, encode_clipboard};
+use lumino_midi_model::clipboard::{ClipRecord, encode_clipboard, encode_clipboard_note_chunks};
 
 // 编解码导入跨平台：`parse_clipboard_header` / `decode_clipboard_records` 被纯函数
 // `paste_binary_payload` 使用（无平台依赖），非 Windows 下也必须可用。
 // 仅 `domino` 三件套（`decode_domino_clipboard` / `encode_domino_clipboard`）仍限 Windows
 // ——它们只服务于 Windows 原生剪贴板互操作。
-use lumino_midi_model::clipboard::{decode_clipboard_records, parse_clipboard_header};
+use lumino_midi_model::clipboard::{
+    DecodedClipboardNotes, decode_clipboard_note_chunks, decode_clipboard_records,
+    parse_clipboard_header,
+};
 
 #[cfg(windows)]
 use lumino_midi_model::clipboard::{decode_domino_clipboard, encode_domino_clipboard};

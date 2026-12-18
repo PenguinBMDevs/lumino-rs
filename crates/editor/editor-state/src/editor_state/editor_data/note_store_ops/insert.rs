@@ -87,6 +87,35 @@ impl EditorData {
         vec![0u64; n]
     }
 
+    /// 批量插入已排序 `NoteEvent` 分块到指定音轨（粘贴快速路径）。
+    ///
+    /// 分块由剪贴板解码直接产出；目标轨尾追加时零拷贝拼接分块。返回实际插入数。
+    /// 传入的 `range` 为解码扫描得到的音符覆盖 tick 区间，用于 CPU 洋葱皮脏区。
+    pub fn batch_insert_note_chunks_to_track(
+        &mut self,
+        track_id: usize,
+        chunks: Vec<Vec<lumino_midi_model::NoteEvent>>,
+        max_end_tick: u32,
+        range: (u32, u32),
+    ) -> usize {
+        crate::profiling::tracy_span!("edit.state.batch_insert_note_chunks");
+        if chunks.is_empty() {
+            return 0;
+        }
+        let Some(doc) = self.document.as_mut() else {
+            return 0;
+        };
+        let inserted = doc.batch_insert_sorted_note_chunks(track_id, chunks, max_end_tick);
+        if inserted > 0 {
+            self.record_cpu_onion_range(range.0, range.1);
+            if track_id == self.current_track {
+                self.mark_main_track_struct_changed();
+                self.mark_current_track_changed();
+            }
+        }
+        inserted
+    }
+
     /// 批量插入 **NoteEvent**（须按 `start_tick` 升序）到指定音轨（按值，兼容签名）。
     ///
     /// 粘贴热路径专用：解码端直接产出升序 `NoteEvent`（免 `Note` 中间层与二次转换），

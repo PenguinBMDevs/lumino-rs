@@ -108,6 +108,62 @@ impl MidiDocument {
         (inserted, Some(info.range()))
     }
 
+    /// 批量插入已排序音符分块（每块 ≤ `EVENT_CHUNK_CAPACITY`，块内/块间有序）。
+    ///
+    /// 目标轨为空或所有新音符都晚于轨尾时直接拼接 `Arc` 分块（零音符拷贝）；
+    /// 否则回退为展平后排序归并，保持语义不变。`max_end_tick` 由调用方从
+    /// 解码/扫描元数据提供，避免再次全量扫描。
+    pub fn batch_insert_sorted_note_chunks(
+        &mut self,
+        track_id: usize,
+        chunks: Vec<Vec<NoteEvent>>,
+        max_end_tick: u32,
+    ) -> usize {
+        crate::profiling::tracy_span!("midi.doc.batch_insert_sorted_chunks");
+        if chunks.is_empty() || track_id >= self.notes.len() {
+            return 0;
+        }
+        let inserted: usize = chunks.iter().map(Vec::len).sum();
+        if inserted == 0 {
+            return 0;
+        }
+        let Some(first_tick) = chunks
+            .iter()
+            .find_map(|chunk| chunk.first())
+            .map(|note| note.start_tick)
+        else {
+            return 0;
+        };
+        let can_append = self.notes.get(track_id).is_some_and(|track| {
+            track.is_empty()
+                || track
+                    .last()
+                    .is_some_and(|last| last.start_tick < first_tick)
+        });
+        let max_end = if can_append {
+            let Some(track_notes) = self.notes.get_mut(track_id) else {
+                return 0;
+            };
+            track_notes.append_sorted_chunks(chunks);
+            max_end_tick
+        } else {
+            let mut notes: Vec<NoteEvent> = chunks.into_iter().flatten().collect();
+            let info = crate::note_sort::sort_note_events_by_start_tick(&mut notes);
+            let Some(track_notes) = self.notes.get_mut(track_id) else {
+                return 0;
+            };
+            track_notes.extend_sorted(notes);
+            max_end_tick.max(info.max_end_tick)
+        };
+        if let Some(cell) = self.track_max_end_ticks.get(track_id)
+            && let Some(cur) = cell.lock().ok().and_then(|g| *g)
+            && max_end > cur
+        {
+            *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(max_end);
+        }
+        inserted
+    }
+
     /// 批量插入并回传占位 ID（兼容旧签名，按输入顺序对齐）。
     ///
     /// 去 ID 后无真实 ID，返回与输入一一对应的占位 0，供调用方保持批量语义。

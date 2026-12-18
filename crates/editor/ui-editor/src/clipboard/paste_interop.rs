@@ -104,6 +104,15 @@ impl Editor {
             .map(|d| d.track_count())
             .unwrap_or(0);
 
+        // 单轨（钢琴卷帘）快速路径：v2 分块并行解码为 NoteEvent 分块；
+        // 目标轨为空或粘贴片段整体落在轨尾之后时零拷贝追加 + 连续区间选区。
+        if !multi_track
+            && let Some(result) =
+                self.try_paste_binary_single_track_fast(bytes, anchor_tick, max_key, ratio)
+        {
+            return result;
+        }
+
         // 走带子格式：多轨路由（按目标轨分组）
         // 卷帘子格式：单轨快路径
         let mut by_track: HashMap<usize, Vec<Note>> = HashMap::new();
@@ -158,6 +167,100 @@ impl Editor {
 
         let inserted = single.len();
         self.commit_pasted_notes((anchor_tick, 0), single);
+        tracing::info!("Editor: 已从二进制剪贴板粘贴 {} 个音符", inserted);
+        true
+    }
+
+    /// 尝试走单轨尾部追加快速路径：不满足条件返回 `None` 回退旧路径。
+    fn try_paste_binary_single_track_fast(
+        &mut self,
+        bytes: &[u8],
+        anchor_tick: f32,
+        max_key: u16,
+        ratio: f64,
+    ) -> Option<bool> {
+        let decoded = decode_clipboard_note_chunks(bytes, anchor_tick, max_key, ratio).ok()?;
+        if decoded.count == 0 || !decoded.sorted {
+            return None;
+        }
+        let current_track = self.editor_state.data.current_track;
+        let can_append = self.editor_state.data.document.is_some() && {
+            let track_notes = self.editor_state.data.track_notes(current_track);
+            track_notes.is_empty()
+                || track_notes
+                    .last()
+                    .is_some_and(|last| decoded.min_start_tick > last.start_tick)
+        };
+        if !can_append {
+            return None;
+        }
+        Some(self.commit_decoded_note_chunks_fast(current_track, decoded))
+    }
+
+    /// 粘贴快速提交：已解码的 `NoteEvent` 分块零拷贝追加到目标轨并批量设置选区。
+    fn commit_decoded_note_chunks_fast(
+        &mut self,
+        track: usize,
+        decoded: DecodedClipboardNotes,
+    ) -> bool {
+        crate::profiling::tracy_span!("edit.clipboard.commit_decoded_chunks");
+        let DecodedClipboardNotes {
+            chunks,
+            count,
+            min_start_tick,
+            max_end_tick,
+            range_end_tick,
+            min_key,
+            max_key,
+            ..
+        } = decoded;
+        let collab_sync = self.editor_state.data.collab_sync_enabled();
+        let batch = if collab_sync {
+            let mut batch = Vec::with_capacity(count);
+            for chunk in &chunks {
+                for note in chunk {
+                    batch.push((
+                        note.start_tick as f32,
+                        note.key as u16,
+                        (note.end_tick - note.start_tick) as f32,
+                        note.velocity,
+                        note.channel,
+                        track,
+                    ));
+                }
+            }
+            Some(batch)
+        } else {
+            None
+        };
+        let before = self.editor_state.data.track_notes(track).len();
+        self.push_history();
+        self.selection_clear();
+        let inserted = self.editor_state.data.batch_insert_note_chunks_to_track(
+            track,
+            chunks,
+            max_end_tick,
+            (min_start_tick, range_end_tick),
+        );
+        if inserted == 0 {
+            self.editor_state.data.discard_last_history();
+            return false;
+        }
+        if let Some(batch) = batch
+            && !batch.is_empty()
+        {
+            lumino_message::events::emit(lumino_message::events::Event::Window(
+                lumino_message::events::window::Event::local_notes_added_batch(batch),
+            ));
+        }
+        let bounds = Some((
+            min_start_tick as f32,
+            max_end_tick as f32,
+            max_key as u16,
+            min_key as u16,
+        ));
+        self.selection_set_range(before, inserted, bounds);
+        self.mark_notes_changed();
         tracing::info!("Editor: 已从二进制剪贴板粘贴 {} 个音符", inserted);
         true
     }

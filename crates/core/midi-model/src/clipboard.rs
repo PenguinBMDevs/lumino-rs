@@ -13,14 +13,19 @@ use crate::note_event::NoteEvent;
 
 /// Domino（TAKABO SOFT）剪贴板互通：格式 `MidiPortalSequence` 的解析/编码。
 pub mod domino;
+mod v2;
+mod v2_decode;
 pub use domino::{
     CLIPBOARD_FORMAT, PORTAL_MAGIC, decode_domino_clipboard, encode_domino_clipboard,
 };
+pub use v2_decode::DecodedClipboardNotes;
 
 /// 剪贴板载荷魔数（"LUMC" = Lumino Clip）
 pub const CLIP_MAGIC: [u8; 4] = *b"LUMC";
-/// 当前格式版本
-pub const CLIP_VERSION: u8 = 1;
+/// 当前格式版本（v2：分块帧，支持并行编解码）。
+pub const CLIP_VERSION: u8 = 2;
+/// 旧版单流格式版本（仅解码兼容）。
+pub const CLIP_VERSION_V1: u8 = 1;
 
 /// 单条剪贴板音符记录（相对 origin 的偏移，紧凑）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,68 +153,41 @@ pub fn encode_clipboard(
     track_hint: u16,
 ) -> Vec<u8> {
     crate::profiling::tracy_span!("midi.clipboard.encode");
-    // 依据记录总数精确预分配，避免 66MB 载荷反复 realloc 搬迁
-    let mut out = Vec::with_capacity(HEADER_LEN + count.saturating_mul(8));
-    out.extend_from_slice(&CLIP_MAGIC);
-    out.push(CLIP_VERSION);
-    out.push(0); // flags 预留
-    out.extend_from_slice(&division.to_le_bytes());
-    out.extend_from_slice(&origin_tick.to_le_bytes());
-    out.push(origin_key);
-    out.extend_from_slice(&track_hint.to_le_bytes());
-    let count_pos = out.len();
-    out.extend_from_slice(&0u32.to_le_bytes()); // count 占位，尾部回填
+    v2::encode_clipboard_v2(
+        records,
+        count,
+        division,
+        origin_tick,
+        origin_key,
+        track_hint,
+    )
+}
 
-    let mut count: u32 = 0;
-    let mut prev_abs: u32 = 0; // 绝对 tick 偏移累加器（delta 基准）
-    // 单条记录编码到栈缓冲再一次 memcpy：把 ~6 次 `Vec::push`（逐字段容量检查）
-    // 收敛为 1 次 `extend_from_slice`，百万级音符复制热路径显著降本。
-    // 缓冲上限：delta varint(≤5) + key(1) + length varint(≤5) + vel(1) + ch(1) + track(2) = 15。
-    let mut buf = [0u8; 16];
-    for r in records {
-        let abs = r.tick_offset;
-        let delta = abs.wrapping_sub(prev_abs); // 升序输入下为非负小值 → 变长极省
-        let mut n = 0usize;
-        let mut v = delta;
-        loop {
-            let mut b = (v & 0x7f) as u8;
-            v >>= 7;
-            if v != 0 {
-                b |= 0x80;
-            }
-            buf[n] = b;
-            n += 1;
-            if v == 0 {
-                break;
-            }
-        }
-        buf[n] = r.key_offset;
-        n += 1;
-        let mut v = r.length;
-        loop {
-            let mut b = (v & 0x7f) as u8;
-            v >>= 7;
-            if v != 0 {
-                b |= 0x80;
-            }
-            buf[n] = b;
-            n += 1;
-            if v == 0 {
-                break;
-            }
-        }
-        buf[n] = r.velocity;
-        n += 1;
-        buf[n] = r.channel;
-        n += 1;
-        buf[n..n + 2].copy_from_slice(&r.track.to_le_bytes());
-        n += 2;
-        out.extend_from_slice(&buf[..n]);
-        prev_abs = abs;
-        count += 1;
-    }
-    out[count_pos..count_pos + 4].copy_from_slice(&count.to_le_bytes());
-    out
+/// 整轨 `NoteEvent` 分块并行编码为 v2 剪贴板载荷。
+///
+/// 供钢琴卷帘「全选复制」热路径使用：按源 `ChunkedList` 分块并行编码，
+/// 避免逐条构造 `ClipRecord` 与单线程扫描；返回的头部 origin_tick/origin_key
+/// 与 v1 语义保持一致。空输入返回空块表载荷。
+pub fn encode_clipboard_note_chunks(
+    chunks: &[&[NoteEvent]],
+    division: u16,
+    track_hint: u16,
+) -> Vec<u8> {
+    crate::profiling::tracy_span!("midi.clipboard.encode_note_chunks");
+    v2::encode_note_chunks_v2(chunks, division, track_hint)
+}
+
+/// 解码为 `NoteEvent` 分块（v2 并行；v1 顺序兼容）。
+///
+/// 供单轨粘贴快速路径使用：`anchor_tick` 为粘贴锚点（f32，与旧路径一致），
+/// `max_key` 为目标可见键盘上限，`ratio` 为目标/源 PPQN 比。
+pub fn decode_clipboard_note_chunks(
+    bytes: &[u8],
+    anchor_tick: f32,
+    max_key: u16,
+    ratio: f64,
+) -> Result<DecodedClipboardNotes, String> {
+    v2_decode::decode_clipboard_note_chunks(bytes, anchor_tick, max_key, ratio)
 }
 
 /// 解析头部，返回元数据（不含 body 偏移）。
@@ -226,7 +204,7 @@ fn parse_header(bytes: &[u8]) -> Result<(ClipMeta, usize), String> {
         return Err("clipboard: 魔数不匹配".to_string());
     }
     let version = bytes[4];
-    if version != CLIP_VERSION {
+    if version != CLIP_VERSION_V1 && version != CLIP_VERSION {
         return Err(format!("clipboard: 不支持的版本 {version}"));
     }
     let division = u16::from_le_bytes([bytes[6], bytes[7]]);
@@ -234,16 +212,20 @@ fn parse_header(bytes: &[u8]) -> Result<(ClipMeta, usize), String> {
     let origin_key = bytes[12];
     let track_hint = u16::from_le_bytes([bytes[13], bytes[14]]);
     let count = u32::from_le_bytes([bytes[15], bytes[16], bytes[17], bytes[18]]);
-    Ok((
-        ClipMeta {
-            division,
-            origin_tick,
-            origin_key,
-            track_hint,
-            count,
-        },
-        HEADER_LEN,
-    ))
+    let meta = ClipMeta {
+        division,
+        origin_tick,
+        origin_key,
+        track_hint,
+        count,
+    };
+    let body_start = if version == CLIP_VERSION_V1 {
+        HEADER_LEN
+    } else {
+        let (table_end, _) = v2::validate_v2_table(bytes, count)?;
+        table_end
+    };
+    Ok((meta, body_start))
 }
 
 /// 分块解码：不物化全量 `Vec<ClipRecord>`，每 `chunk_size` 条回调一次（内存有界）。
@@ -295,18 +277,22 @@ pub fn decode_clipboard_records(
 ) -> Result<ClipMeta, String> {
     crate::profiling::tracy_span!("midi.clipboard.decode");
     let (meta, mut pos) = parse_header(bytes)?;
-    let mut prev_abs: u32 = 0;
-    for _ in 0..meta.count {
-        let delta = read_varint(bytes, &mut pos)?;
-        let abs = prev_abs.wrapping_add(delta);
-        prev_abs = abs;
-        let key_offset = rd_u8(bytes, &mut pos)?;
-        let length = read_varint(bytes, &mut pos)?;
-        let velocity = rd_u8(bytes, &mut pos)?;
-        let channel = rd_u8(bytes, &mut pos)?;
-        let track = rd_u16(bytes, &mut pos)?;
-        f(abs, length, key_offset, velocity, channel, track);
+    if bytes.get(4) == Some(&CLIP_VERSION_V1) {
+        let mut prev_abs: u32 = 0;
+        for _ in 0..meta.count {
+            let delta = read_varint(bytes, &mut pos)?;
+            let abs = prev_abs.wrapping_add(delta);
+            prev_abs = abs;
+            let key_offset = rd_u8(bytes, &mut pos)?;
+            let length = read_varint(bytes, &mut pos)?;
+            let velocity = rd_u8(bytes, &mut pos)?;
+            let channel = rd_u8(bytes, &mut pos)?;
+            let track = rd_u16(bytes, &mut pos)?;
+            f(abs, length, key_offset, velocity, channel, track);
+        }
+        return Ok(meta);
     }
+    v2::decode_v2_records(bytes, meta.count, f)?;
     Ok(meta)
 }
 
@@ -443,5 +429,122 @@ mod tests {
         assert_eq!(record_capacity_hint(0, usize::MAX), 1);
         assert_eq!(record_capacity_hint(700, 1000), 101);
         assert_eq!(record_capacity_hint(700, 10), 10);
+    }
+
+    fn push_v1_varint(out: &mut Vec<u8>, mut value: u32) {
+        loop {
+            let mut byte = (value & 0x7f) as u8;
+            value >>= 7;
+            if value != 0 {
+                byte |= 0x80;
+            }
+            out.push(byte);
+            if value == 0 {
+                break;
+            }
+        }
+    }
+
+    fn encode_v1_for_test(records: &[ClipRecord], division: u16) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&CLIP_MAGIC);
+        out.push(CLIP_VERSION_V1);
+        out.push(0);
+        out.extend_from_slice(&division.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.push(60);
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&(records.len() as u32).to_le_bytes());
+        let mut prev = 0u32;
+        for record in records {
+            push_v1_varint(&mut out, record.tick_offset.wrapping_sub(prev));
+            prev = record.tick_offset;
+            out.push(record.key_offset);
+            push_v1_varint(&mut out, record.length);
+            out.push(record.velocity);
+            out.push(record.channel);
+            out.extend_from_slice(&record.track.to_le_bytes());
+        }
+        out
+    }
+
+    /// 旧 v1 单流载荷必须仍可解码（向后兼容）。
+    #[test]
+    fn test_v1_payload_decodes_legacy() {
+        let records = vec![
+            ClipRecord::new(0, 10, 0, 100, 0, 0),
+            ClipRecord::new(5, 20, 3, 90, 1, 2),
+        ];
+        let bytes = encode_v1_for_test(&records, 480);
+        let meta = parse_clipboard_header(&bytes).expect("v1 头应可解析");
+        assert_eq!(meta.count, 2);
+        let (_, decoded) = decode_clipboard(&bytes).expect("v1 应可解码");
+        assert_eq!(decoded, records);
+    }
+
+    /// v2 分块编码 + 并行解码到 NoteEvent 分块：保持顺序、值、统计与键钳制。
+    #[test]
+    fn test_v2_note_chunks_roundtrip_and_clamp() {
+        let chunk_a = vec![
+            NoteEvent::new(100, 110, 60, 100, 0),
+            NoteEvent::new(100, 120, 64, 90, 1),
+        ];
+        let chunk_b = vec![
+            NoteEvent::new(130, 140, 70, 80, 2),
+            NoteEvent::new(130, 150, 70, 70, 3),
+        ];
+        let bytes = encode_clipboard_note_chunks(&[chunk_a.as_slice(), chunk_b.as_slice()], 480, 3);
+        let meta = parse_clipboard_header(&bytes).expect("v2 头应可解析");
+        assert_eq!(meta.count, 4);
+        assert_eq!(meta.origin_tick, 100);
+        assert_eq!(meta.origin_key, 60);
+        let decoded = decode_clipboard_note_chunks(&bytes, 1000.0, 127, 1.0).expect("v2 应可解码");
+        assert!(decoded.sorted);
+        assert_eq!(decoded.count, 4);
+        assert_eq!(decoded.chunks.len(), 2);
+        assert_eq!(decoded.chunks[0].len(), 2);
+        assert_eq!(decoded.chunks[1].len(), 2);
+        let all: Vec<NoteEvent> = decoded.chunks.iter().flatten().copied().collect();
+        assert_eq!(all[0], NoteEvent::new(1000, 1010, 60, 100, 0));
+        assert_eq!(all[3], NoteEvent::new(1030, 1050, 70, 70, 3));
+        assert_eq!(decoded.min_start_tick, 1000);
+        assert_eq!(decoded.max_end_tick, 1050);
+        assert_eq!(decoded.min_key, 60);
+        assert_eq!(decoded.max_key, 70);
+
+        // 键上限钳制
+        let clamped =
+            decode_clipboard_note_chunks(&bytes, 0.0, 65, 1.0).expect("v2 钳制解码应成功");
+        let keys: Vec<u8> = clamped.chunks.iter().flatten().map(|n| n.key).collect();
+        assert_eq!(keys, vec![60, 64, 65, 65]);
+
+        // PPQN 重采样：tick 偏移与长度按 ratio 缩放（与旧粘贴路径一致）
+        let resampled =
+            decode_clipboard_note_chunks(&bytes, 50.0, 127, 2.0).expect("v2 重采样解码应成功");
+        let resampled_all: Vec<NoteEvent> = resampled.chunks.iter().flatten().copied().collect();
+        assert_eq!(resampled_all[0], NoteEvent::new(50, 70, 60, 100, 0));
+        assert_eq!(resampled_all[3], NoteEvent::new(110, 150, 70, 70, 3));
+    }
+
+    /// v2 块表损坏（偏移越界 / 块数不一致）必须在分配前拒绝。
+    #[test]
+    fn test_v2_corrupted_block_table_rejected() {
+        let note = NoteEvent::new(0, 10, 60, 100, 0);
+        let mut bytes = encode_clipboard_note_chunks(&[std::slice::from_ref(&note)], 480, 0);
+        // 首个块偏移改为超过载荷长度
+        let bad_offset = (bytes.len() as u64 + 1).to_le_bytes();
+        bytes[23..31].copy_from_slice(&bad_offset);
+        assert!(
+            parse_clipboard_header(&bytes).is_err(),
+            "越界块偏移应被拒绝"
+        );
+
+        let mut bad_count = encode_clipboard_note_chunks(&[std::slice::from_ref(&note)], 480, 0);
+        let huge_blocks = 65_537u32.to_le_bytes();
+        bad_count[19..23].copy_from_slice(&huge_blocks);
+        assert!(
+            parse_clipboard_header(&bad_count).is_err(),
+            "超限块数应被拒绝"
+        );
     }
 }
