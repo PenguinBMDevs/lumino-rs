@@ -18,7 +18,8 @@
 //! 区起点 + 全局源索引（`chunk_start + 本地可见索引`），索引即深度序。
 //! LessEqual 保证主音轨始终覆盖洋葱皮；重叠音符（同轨叠音 / 跨轨叠压）由
 //! 稳定的全局索引决定先后，消除 GPU cull 并行重打包顺序随机导致的随机闪烁。
-//! 编码方式：border_width 低 16 位 = 边框像素宽，高 16 位 = track_idx+1。
+//! 编码方式：border_width 低 8 位 = 边框像素宽，bits 8..15 = 力度，
+//! 高 16 位 = track_idx+1。
 //!
 //! # Q3 B：CPU 模式下 GPU 只保留当前轨
 //!
@@ -64,11 +65,11 @@ pub(crate) use stream::{build_track_note_instances, build_tracks_note_instances}
 /// 洋葱皮描边宽度（固定 1 像素，与主音轨一致）
 const ONION_SKIN_BORDER_WIDTH: u32 = 1;
 
-/// 编码洋葱皮实例的 border_width：低 16 位 = 边框像素宽，
+/// 编码洋葱皮实例的 border_width：低 8 位 = 边框像素宽，bits 8..15 = 力度，
 /// 高 16 位 = track_idx+1（VS 据此输出稳定深度，解决重叠音符闪烁）。
 #[inline]
-fn onion_border_width(track_idx: usize) -> u32 {
-    ONION_SKIN_BORDER_WIDTH | (((track_idx as u32) + 1) << 16)
+fn onion_border_width(track_idx: usize, velocity: u8) -> u32 {
+    lumino_gfx::encode_border_width(ONION_SKIN_BORDER_WIDTH, (track_idx as u32) + 1, velocity)
 }
 
 impl Host {

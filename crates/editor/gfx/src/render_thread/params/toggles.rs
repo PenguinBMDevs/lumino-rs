@@ -40,4 +40,11 @@ pub struct RenderToggles {
     ///
     /// 默认 `false`（保守走 cull 路径）；纵向卷帘与导出路径不生效。
     pub vs_cull: bool,
+    /// 力度颜色显示：钢琴卷帘文档音符按 MIDI 力度（0-127）调整颜色明度（保留色相与饱和度）。
+    ///
+    /// 由 Host 按 `settings.display.velocity_color_enabled` 写入；默认 `false`
+    /// 让设备诊断 / 视频导出 / 旧像素测试保持基础色，生产由 Host 显式置真值。
+    /// 只影响 `onion_note` 着色器家族（钢琴卷帘主轨 + GPU 洋葱皮），
+    /// 预览层（`note.wgsl`）与走带 / 导出不读取本开关。
+    pub velocity_color_enabled: bool,
 }

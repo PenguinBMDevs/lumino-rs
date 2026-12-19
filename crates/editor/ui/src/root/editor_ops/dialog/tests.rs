@@ -101,6 +101,22 @@ fn test_apply_settings_256key_changed() {
 }
 
 #[test]
+fn test_apply_settings_velocity_color_enabled_changed() {
+    let mut root = create_test_root();
+    let old_settings = root.settings.clone();
+
+    let mut new_settings = old_settings.clone();
+    new_settings.display.velocity_color_enabled = !old_settings.display.velocity_color_enabled;
+
+    root.apply_settings(new_settings.clone());
+
+    assert_eq!(
+        root.settings.display.velocity_color_enabled, new_settings.display.velocity_color_enabled,
+        "设置确认后力度颜色显示开关必须同步到主 Root（渲染参数每帧读取）"
+    );
+}
+
+#[test]
 fn test_apply_settings_no_changes() {
     let mut root = create_test_root();
     let old_settings = root.settings.clone();

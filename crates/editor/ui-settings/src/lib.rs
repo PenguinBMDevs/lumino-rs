@@ -138,6 +138,8 @@ pub struct DisplaySettings {
     pub note_count_display: NoteCountDisplay,
     /// 力度面板显示样式（true=曲线折线图，false=柱状图）
     pub velocity_curve_style: bool,
+    /// 力度颜色显示：按 MIDI 力度（0-127）缩放钢琴卷帘音符亮度（50-100%，保留色相与饱和度，默认开启）
+    pub velocity_color_enabled: bool,
     /// 界面语言（已解析的生效值）
     pub language: Language,
     /// 界面语言偏好（跟随系统 / 固定语言；UI-018）

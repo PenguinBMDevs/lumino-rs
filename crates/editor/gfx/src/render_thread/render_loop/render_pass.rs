@@ -204,6 +204,7 @@ fn prepare_note_passes(
         keyboard_width: params.viewport.keyboard_width,
         ruler_height: params.viewport.ruler_height,
         max_key_index: params.viewport.max_key_index,
+        velocity_color_enabled: params.toggles.velocity_color_enabled,
     });
 
     if params.layout.vertical {

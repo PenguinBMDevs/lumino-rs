@@ -50,18 +50,29 @@ fn current_only_plan_out_of_range_is_none() {
     assert_eq!(current_only_plan(None, 0), None);
 }
 
-/// border_width 编码：低 16 位描边宽、高 16 位 = track_idx + 1。
+/// border_width 编码：低 8 位描边宽、bits 8..15 力度、高 16 位 = track_idx + 1。
 ///
 /// CPU 单轨会话依赖这一编码让 shader 认出当前轨（`is_main`）并染主轨蓝。
 #[test]
 fn border_width_encodes_track_index() {
     for track in [0usize, 1, 7, 65_535] {
-        let encoded = onion_border_width(track);
-        assert_eq!(encoded & 0xFFFF, super::super::ONION_SKIN_BORDER_WIDTH);
+        let encoded = onion_border_width(track, 100);
+        assert_eq!(
+            encoded & 0xFF,
+            super::super::ONION_SKIN_BORDER_WIDTH,
+            "track={track} 的边框宽必须落在低 8 位"
+        );
+        assert_eq!(
+            (encoded >> 8) & 0x7F,
+            100,
+            "track={track} 的力度必须落在 bits 8..15"
+        );
         assert_eq!(
             encoded >> 16,
             (track as u32 + 1) & 0xFFFF,
-            "track={track} 的编码必须落在高 16 位"
+            "track={track} 的轨道编码必须落在高 16 位"
         );
     }
+    // 力度超界按 127 截断
+    assert_eq!((onion_border_width(0, 200) >> 8) & 0x7F, 127);
 }

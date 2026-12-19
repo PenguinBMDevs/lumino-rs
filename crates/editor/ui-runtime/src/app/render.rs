@@ -59,10 +59,9 @@ impl NativeApp {
             .map(|doc| {
                 (0..track_count)
                     .map(|track_id| {
-                        // 高 16 位 = track_enc（track_id + 1）：cull shader 据此
-                        // 判断「主音轨 / 洋葱皮可见区间」，低 16 位是描边像素。
+                        // 低 8 位 = 描边像素，bits 8..15 = 力度，高 16 位 = track_enc（track_id + 1）：
+                        // cull shader 据此判断「主音轨 / 洋葱皮可见区间」。
                         // 只写描边宽度（track_enc = 0）会让所有音符被裁掉。
-                        let border_width = note_border_width(track_id);
                         let instances = doc
                             .track_notes(track_id)
                             .iter()
@@ -72,7 +71,7 @@ impl NativeApp {
                                     note.key,
                                     (note.end_tick.saturating_sub(note.start_tick)) as f32,
                                     [0.30, 0.62, 0.95, 1.0],
-                                    border_width,
+                                    note_border_width(track_id, note.velocity),
                                 )
                             })
                             .collect();
@@ -123,6 +122,10 @@ impl NativeApp {
                         ..Default::default()
                     },
                     content_dirty: true,
+                    toggles: lumino_gfx::RenderToggles {
+                        velocity_color_enabled: root.settings().display.velocity_color_enabled,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 }
             })

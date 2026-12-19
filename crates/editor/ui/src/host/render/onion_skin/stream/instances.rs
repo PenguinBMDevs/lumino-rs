@@ -9,22 +9,23 @@ use lumino_midi_model::{ChunkedList, MidiDocument, NoteEvent};
 
 use super::super::{PARALLEL_BUILD_MIN, onion_border_width};
 
-/// 每音符实例写入模板作为常量：`key_color` 低 8 位为 key，高位颜色只算一次。
+/// 每音符实例写入模板作为常量：`key_color` 低 8 位为 key，高位颜色只算一次；
+/// border_width 的边框/轨道位同样只算一次，逐音符仅 OR 入力度位（bits 8..15）。
 #[derive(Clone, Copy)]
 struct InstanceTemplate {
     base_key_color: u32,
-    border_width: u32,
+    border_base: u32,
 }
 
 impl InstanceTemplate {
     fn for_track(track_id: usize) -> Self {
         let color = lumino_extras::palette::current_track_color_f32(track_id);
-        let border_width = onion_border_width(track_id);
+        let border_base = onion_border_width(track_id, 0);
         // 低 8 位 key=0：得到可复用的高位颜色编码，逐音符只需按位或 key。
-        let base_key_color = NoteInstance::new(0.0, 0, 0.0, color, border_width).key_color;
+        let base_key_color = NoteInstance::new(0.0, 0, 0.0, color, border_base).key_color;
         Self {
             base_key_color,
-            border_width,
+            border_base,
         }
     }
 
@@ -36,7 +37,7 @@ impl InstanceTemplate {
                 (note.end_tick - note.start_tick) as f32,
             ],
             key_color: self.base_key_color | note.key as u32,
-            border_width: self.border_width,
+            border_width: lumino_gfx::with_velocity(self.border_base, note.velocity),
         }
     }
 }
@@ -197,5 +198,27 @@ pub(super) fn build_tracks_instance_parts(
             .iter()
             .map(|&track_id| (track_id, Vec::new()))
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumino_gfx::{border_px, note_velocity, track_enc};
+
+    /// 模板构建必须把每条音符的力度写进 border_width bits 8..15（轨道/边框位不变）。
+    #[test]
+    fn test_instance_template_encodes_note_velocity() {
+        let mut document = MidiDocument::empty_with_tracks(2, 480);
+        document.insert_note(1, NoteEvent::new(0, 240, 60, 77, 0));
+
+        let parts = build_track_note_instances(&document, 1);
+        assert_eq!(parts.len(), 1, "小轨应返回单分片");
+        assert_eq!(parts[0].len(), 1);
+        let instance = parts[0][0];
+        assert_eq!(instance.start_length, [0.0, 240.0]);
+        assert_eq!(border_px(instance.border_width), 1);
+        assert_eq!(note_velocity(instance.border_width), 77);
+        assert_eq!(track_enc(instance.border_width), 2);
     }
 }

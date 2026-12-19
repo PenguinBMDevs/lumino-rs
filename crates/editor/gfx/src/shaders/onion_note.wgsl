@@ -75,7 +75,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var color = input.color.rgb;
 
     // 2 像素同色加深描边：**屏幕像素空间**判定（详见 BORDER_PIXEL_SPACE 说明块）
-    let border_px = f32(input.border_width & 0xFFFFu);
+    let border_px = f32(input.border_width & 0xFFu);
     let side_px = border_px * 2.0;
     let local = input.position.xy - input.rect_min;
     var is_border = false;

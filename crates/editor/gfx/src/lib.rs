@@ -94,9 +94,10 @@ pub use lumino_waterfall::texture_waterfall::{
     read_waterfall_track_tile_cache,
 };
 pub use note_renderer::{
-    CameraParams, CameraUniform, CullRange, CullUniform, NoteInstance, NoteRenderer,
-    PREVIEW_BORDER_SENTINEL, RenderUniform, ViewState, calculate_border_width, pack_key_color,
-    unpack_key_color,
+    CameraParams, CameraUniform, CullRange, CullUniform, NOTE_BORDER_PX_MASK, NOTE_TRACK_ENC_SHIFT,
+    NOTE_VELOCITY_MASK, NOTE_VELOCITY_SHIFT, NoteInstance, NoteRenderer, PREVIEW_BORDER_SENTINEL,
+    RenderUniform, ViewState, border_px, calculate_border_width, encode_border_width,
+    note_velocity, pack_key_color, track_enc, unpack_key_color, with_velocity,
 };
 pub use ruler_renderer::{
     RulerPrepareParams, RulerRenderer, RulerTickInstance, RulerViewportUniform,

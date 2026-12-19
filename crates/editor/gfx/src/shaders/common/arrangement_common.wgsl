@@ -11,7 +11,7 @@
 struct NoteInstance {
     start_length: vec2<f32>,  // [start_tick, length_tick]
     key_color: u32,           // 低8位=key, 高24位=RGB
-    border_width: u32,        // 低16位=边框像素宽, 高16位=track_idx+1
+    border_width: u32,        // 低8位=边框像素宽, bits 8..15=力度, 高16位=track_idx+1
 };
 
 // ArrangementNoteUniform（scroll/zoom/viewport/canvas_offset/lane_height/note_height）

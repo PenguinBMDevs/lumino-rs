@@ -28,6 +28,10 @@
 //! - Step 4a 只在**切换点**设闸：加载 MIDI 后禁止切换（`onion_backend_locked`）、
 //!   走带/瀑布流/导出中/视频导出面板仅打开时拒绝切到 CPU、纵向卷帘下切 CPU 会先自动
 //!   退回横向（`host::dialog::apply::onion`）；
+//! - 力度颜色显示（`settings.display.velocity_color_enabled`）只在 GPU 钢琴卷帘
+//!   着色器生效：本 CPU 叠加层绘制的非当前轨保持轨道基色，只随 GPU 渲染的主轨
+//!   会按力度调整亮度——已知差异已在 `lumino-cpu-onion` crate 文档登记（2026-12 确认
+//!   暂不实现 CPU 侧），后续接入时需同步 `NoteStyle` 的力度维度。
 //! - Step 4b 补**入口**闸：已处在 CPU 后端时，纵向卷帘 / 工程走带 / 全屏瀑布流 /
 //!   右侧栏钢琴瀑布预览 / 视频导出面板与开始导出一律拒绝 + Toast
 //!   （`root::handlers::cpu_guard`，Runner 侧另有最终兜底），因此下面的

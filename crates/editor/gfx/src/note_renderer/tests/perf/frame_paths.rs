@@ -58,7 +58,8 @@ pub(super) fn panorama_camera_for(total_ticks: f32) -> CameraUniform {
         keyboard_width: KEYBOARD_W,
         ruler_height: RULER_H,
         max_key_index: (KEY_COUNT - 1) as f32,
-        _padding: [0.0; 3],
+        velocity_color_enabled: 0,
+        _padding: [0.0; 2],
     }
 }
 

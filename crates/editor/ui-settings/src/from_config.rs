@@ -91,6 +91,7 @@ impl DisplaySettings {
             enable_256key: ui_config.enable_256key,
             note_count_display: ui_config.note_count_display,
             velocity_curve_style: ui_config.velocity_curve_style,
+            velocity_color_enabled: ui_config.velocity_color_enabled,
             language: ui_config.language,
             language_preference: ui_config.effective_language_preference(),
             playback_key_colors_enabled: ui_config.playback_key_colors_enabled,

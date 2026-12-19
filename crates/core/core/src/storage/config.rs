@@ -182,6 +182,12 @@ pub struct UiConfig {
     /// 力度面板显示样式（默认曲线=折线图，false=柱状图）
     #[serde(default = "default_true")]
     pub velocity_curve_style: bool,
+    /// 力度颜色显示：按 MIDI 力度（0-127）缩放钢琴卷帘音符亮度（50-100%，保留色相与饱和度，默认开启）
+    ///
+    /// 仅作用于钢琴卷帘文档音符层（主轨 + GPU 洋葱皮）；预览层、走带、
+    /// 视频导出与 CPU 洋葱皮后端不受本开关影响。
+    #[serde(default = "default_true")]
+    pub velocity_color_enabled: bool,
     /// 洋葱皮渲染后端（默认 GPU，旧配置缺字段时落回 GPU，行为不变）
     ///
     /// Step 3 只提供运行时开关（无设置页 UI）；持久化与设置项由 Step 4 接入。
@@ -342,6 +348,7 @@ impl Default for UiConfig {
             enable_256key: false,
             note_count_display: NoteCountDisplay::default(),
             velocity_curve_style: true,
+            velocity_color_enabled: true,
             onion_skin_backend: OnionSkinBackend::Gpu,
             playback_key_colors_enabled: false,
             track_add_behavior: TrackAddBehavior::default(),

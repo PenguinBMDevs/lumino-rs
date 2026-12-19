@@ -46,14 +46,15 @@ struct TrackNote {
     show: bool,
 }
 
-/// 轨道闸门 + 稳定深度 + 主轨染色的唯一实源（三个 quad/点入口共用）。
+/// 轨道闸门 + 稳定深度 + 主轨染色 + 力度明度的唯一实源（三个 quad/点入口共用）。
 ///
 /// - `is_main`：track 编码 == 当前音轨编码（track_idx+1）；
 /// - 非主音轨在「洋葱皮开关关闭」或「该轨静音」时 `show = false`
 ///   （调用方退化为视口外零面积几何，数据仍常驻显存）；
 /// - 深度：主音轨 → 主音轨区（最前，覆盖全部洋葱皮），其余 → 洋葱皮区；
 ///   `source_index` 是 chunk 内源索引，跨 chunk 由 `chunk_start` 续接、跨帧稳定；
-/// - 颜色：主音轨强制主轨蓝（数据无需重传），其余用实例固化调色板色。
+/// - 颜色：主音轨用主轨蓝、其余用实例固化调色板色，再按 `border_width` 中的力度
+///   应用明度缩放（`camera.velocity_color_enabled` 开关；公式见 `velocity_color.wgsl`）。
 fn resolve_track_note(instance: NoteInstance, source_index: u32) -> TrackNote {
     let track_enc = instance.border_width >> 16u;
     let is_main = track_enc == view_state.current_track;
@@ -63,9 +64,14 @@ fn resolve_track_note(instance: NoteInstance, source_index: u32) -> TrackNote {
     let region_bits = select(ONION_DEPTH_REGION_BITS, MAIN_DEPTH_REGION_BITS, is_main);
     let depth = region_depth(region_bits, chunk_info.chunk_start + source_index);
 
-    var color = unpack_key_color(instance.key_color);
+    var base_rgb = unpack_key_color(instance.key_color).rgb;
     if (is_main) {
-        color = vec4<f32>(MAIN_TRACK_COLOR, 1.0);
+        base_rgb = MAIN_TRACK_COLOR;
     }
-    return TrackNote(color, depth, show);
+    let rgb = apply_velocity_brightness(
+        base_rgb,
+        instance.border_width,
+        camera.velocity_color_enabled,
+    );
+    return TrackNote(vec4<f32>(rgb, 1.0), depth, show);
 }

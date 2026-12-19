@@ -75,7 +75,8 @@ fn camera(zoom: [f32; 2], max_key_index: f32) -> CameraUniform {
         keyboard_width: 0.0,
         ruler_height: 0.0,
         max_key_index,
-        _padding: [0.0; 3],
+        velocity_color_enabled: 0,
+        _padding: [0.0; 2],
     }
 }
 

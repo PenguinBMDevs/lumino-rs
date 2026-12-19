@@ -116,6 +116,25 @@ fn test_echo_cave_click_event_does_not_panic() {
     assert_eq!(panel.selected_menu_index, 0);
 }
 
+// ── 力度颜色显示（按力度调整钢琴卷帘音符亮度）──
+
+/// 面板初始化镜像 `UiConfig::velocity_color_enabled`（默认开启），事件可即时切换。
+#[test]
+fn test_velocity_color_enabled_default_and_event() {
+    let panel = SettingsPanel::new(&UiConfig::default());
+    assert!(panel.display.velocity_color_enabled, "力度颜色显示默认开启");
+
+    let config = UiConfig {
+        velocity_color_enabled: false,
+        ..UiConfig::default()
+    };
+    let mut panel = SettingsPanel::new(&config);
+    assert!(!panel.display.velocity_color_enabled, "必须镜像 UiConfig");
+
+    panel.update(Event::VelocityColorEnabledChanged(true));
+    assert!(panel.display.velocity_color_enabled);
+}
+
 // `MENU_INDEX_ABOUT` 的菜单表绑定校验已迁到真实消费侧
 // （`lumino-ui/src/root/view/egui_chrome/dialogs.rs` 的
 // `settings_labels` 单测：索引 9 必须等于「关于」）；本 crate 不再持有

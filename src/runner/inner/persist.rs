@@ -125,6 +125,7 @@ impl RunnerInner {
             || new.display.enable_256key != old.enable_256key
             || new.display.note_count_display != old.note_count_display
             || new.display.velocity_curve_style != old.velocity_curve_style
+            || new.display.velocity_color_enabled != old.velocity_color_enabled
             || new.display.playback_key_colors_enabled != old.playback_key_colors_enabled
             || new.editing.track_add_behavior != old.track_add_behavior
             || new.editing.history_total_limit != old.history_total_limit
@@ -490,6 +491,7 @@ fn persist_editor_fields(
         config.ui.enable_256key = new.display.enable_256key;
         config.ui.note_count_display = new.display.note_count_display;
         config.ui.velocity_curve_style = new.display.velocity_curve_style;
+        config.ui.velocity_color_enabled = new.display.velocity_color_enabled;
         // 洋葱皮渲染后端：锁定/有 MIDI 文档时保留旧配置（见
         // `should_persist_onion_backend`——锁定后运行时值本来也切不动）。
         if persist_onion_backend {

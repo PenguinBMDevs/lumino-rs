@@ -22,6 +22,17 @@ fn test_config_diff_none_for_unchanged_panel() {
     assert!(diff.is_none(), "面板与配置一致时不得触发保存");
 }
 
+/// 力度颜色显示开关变化必须进入 diff（漏接会让设置确认后不落盘、重启丢值）。
+#[test]
+fn test_config_diff_detects_velocity_color_toggle() {
+    let config = UiConfig::default();
+    let mut panel = SettingsPanel::new(&config);
+    panel.display.velocity_color_enabled = !config.velocity_color_enabled;
+
+    let diff = RunnerInner::config_diff(&panel, &config, &config.theme, false);
+    assert!(diff.is_some(), "力度颜色显示开关变化必须产生 diff");
+}
+
 /// 合成器后端切换必须进入 diff，并标记 `synth_changed`
 #[test]
 fn test_config_diff_detects_synth_backend_switch() {

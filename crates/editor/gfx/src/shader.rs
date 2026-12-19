@@ -58,17 +58,19 @@ pub(crate) const NOTE_SHADER_VERTICAL_WGSL: &str = concat!(
     include_str!("shaders/common/note_common.wgsl"),
     include_str!("shaders/note_vertical.wgsl"),
 );
-/// 横向洋葱皮着色器：契约 + 轨道闸门 + 共享裁决 + 横向投影与入口。
+/// 横向洋葱皮着色器：契约 + 轨道闸门 + 力度明度 + 共享裁决 + 横向投影与入口。
 pub(crate) const ONION_NOTE_SHADER_WGSL: &str = concat!(
     include_str!("shaders/common/note_contract.wgsl"),
     include_str!("shaders/common/view_state_gate.wgsl"),
+    include_str!("shaders/common/velocity_color.wgsl"),
     include_str!("shaders/common/onion_note_common.wgsl"),
     include_str!("shaders/onion_note.wgsl"),
 );
-/// 纵向洋葱皮着色器：契约 + 轨道闸门 + 共享裁决 + 纵向投影与入口。
+/// 纵向洋葱皮着色器：契约 + 轨道闸门 + 力度明度 + 共享裁决 + 纵向投影与入口。
 pub(crate) const ONION_NOTE_SHADER_VERTICAL_WGSL: &str = concat!(
     include_str!("shaders/common/note_contract.wgsl"),
     include_str!("shaders/common/view_state_gate.wgsl"),
+    include_str!("shaders/common/velocity_color.wgsl"),
     include_str!("shaders/common/onion_note_common.wgsl"),
     include_str!("shaders/onion_note_vertical.wgsl"),
 );

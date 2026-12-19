@@ -87,7 +87,7 @@ fn vs_main(
     output.color = unpack_color(instance.key_color);
     output.uv = local_offset;
     output.screen_size = vec2<f32>(sw, sh);
-    output.border_width = f32(instance.border_width & 0xFFFFu);
+    output.border_width = f32(instance.border_width & 0xFFu);
     return output;
 }
 

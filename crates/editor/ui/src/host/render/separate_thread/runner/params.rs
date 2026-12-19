@@ -184,6 +184,7 @@ impl Host {
                 skip_scene: !self.root.editor_canvas_visible(),
                 subpixel_notes: subpixel_note_mode,
                 vs_cull: vs_cull_mode,
+                velocity_color_enabled: self.root.settings.display.velocity_color_enabled,
             },
             content_dirty,
             // CPU 洋葱皮（Q3 B）：只在 CPU 后端置位——渲染线程据此跳过 hires 贴图

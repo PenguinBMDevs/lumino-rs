@@ -129,6 +129,13 @@ fn ui_page_reflects_settings_and_maps_actions() {
         Some(Message::Settings(Event::Enable256keyChanged(true)))
     ));
     assert!(matches!(
+        root.settings_action_message(&SettingsAction::UiToggle {
+            field: UiField::VelocityColorEnabled,
+            checked: true,
+        }),
+        Some(Message::Settings(Event::VelocityColorEnabledChanged(true)))
+    ));
+    assert!(matches!(
         root.settings_action_message(&SettingsAction::UiText {
             field: UiField::AutoScrollFixed,
             value: "120".to_owned(),
@@ -196,6 +203,7 @@ fn assert_ui_page_fields(page: &UiPageModel) {
         UiField::SelectionBoxMode,
         UiField::Enable256Key,
         UiField::VelocityCurveStyle,
+        UiField::VelocityColorEnabled,
         UiField::PlaybackKeyColors,
         UiField::AutomationLineThickness,
         UiField::MonitorRefreshInterval,

@@ -7,3 +7,4 @@ mod export_path;
 mod perf;
 mod point;
 mod support;
+mod velocity_color;

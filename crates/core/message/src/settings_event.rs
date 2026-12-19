@@ -101,6 +101,8 @@ pub enum Event {
     Enable256keyChanged(bool),
     /// 力度面板显示样式变更（曲线/柱状）
     VelocityCurveStyleChanged(bool),
+    /// 力度颜色显示开关变更（按力度调整钢琴卷帘音符亮度，保留色相与饱和度）
+    VelocityColorEnabledChanged(bool),
     /// 音符总量统计显示位置变更（工程设置面板 / 下边栏；UI-015）
     NoteCountDisplayChanged(NoteCountDisplay),
     /// 选中 MIDI 设备（设备序号）

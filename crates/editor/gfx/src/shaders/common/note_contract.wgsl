@@ -20,7 +20,7 @@ struct NoteInstance {
     start_length: vec2<f32>,
     /// 低 8 位 = key，高 24 位 = RGB
     key_color: u32,
-    /// 低 16 位 = 边框像素宽，高 16 位 = 轨道编码（track_idx+1）
+    /// 低 8 位 = 边框像素宽，bits 8..15 = MIDI 力度（7 位），高 16 位 = 轨道编码（track_idx+1）
     border_width: u32,
 }
 
@@ -34,6 +34,8 @@ struct CameraUniform {
     keyboard_width: f32,
     ruler_height: f32,
     max_key_index: f32,
+    /// 力度颜色显示开关（0 = 关闭，非 0 = 按力度调整亮度）；占原 padding 槽位，布局仍 64B
+    velocity_color_enabled: u32,
     _padding: vec2<f32>,
 }
 

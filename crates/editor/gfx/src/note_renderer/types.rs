@@ -5,7 +5,9 @@
 //! `crate::NoteInstance` 等旧路径可用，且与 note-core 是同一个类型。
 
 pub use lumino_note_core::{
-    NoteInstance, PREVIEW_BORDER_SENTINEL, pack_key_color, unpack_key_color,
+    NOTE_BORDER_PX_MASK, NOTE_TRACK_ENC_SHIFT, NOTE_VELOCITY_MASK, NOTE_VELOCITY_SHIFT,
+    NoteInstance, PREVIEW_BORDER_SENTINEL, border_px, encode_border_width, note_velocity,
+    pack_key_color, track_enc, unpack_key_color, with_velocity,
 };
 
 /// 计算音符边框像素宽度（复刻 wasabi `utils::calculate_border_width`）
@@ -47,8 +49,13 @@ pub struct CameraUniform {
     pub ruler_height: f32,
     /// 最大琴键索引
     pub max_key_index: f32,
+    /// 力度颜色显示开关：0 = 关闭（保持基础色），非 0 = 按力度调整亮度
+    ///
+    /// 占原 12 字节 padding 的第一字（offset 52）；后 8 字节仍为对齐填充，
+    /// 总大小保持 64 字节，WGSL `CameraUniform` 布局逐字对齐。
+    pub velocity_color_enabled: u32,
     /// 对齐填充（保持 16 字节对齐，64 字节）
-    pub _padding: [f32; 3],
+    pub _padding: [f32; 2],
 }
 
 /// 相机/视口参数（摄像头 uniform 的友好输入类型）
@@ -69,6 +76,8 @@ pub struct CameraParams {
     pub ruler_height: f32,
     /// 最大琴键索引
     pub max_key_index: f32,
+    /// 力度颜色显示开关（钢琴卷帘文档音符层按力度调整亮度）
+    pub velocity_color_enabled: bool,
 }
 
 impl CameraUniform {
@@ -87,7 +96,8 @@ impl CameraUniform {
             keyboard_width: params.keyboard_width,
             ruler_height: params.ruler_height,
             max_key_index: params.max_key_index,
-            _padding: [0.0; 3],
+            velocity_color_enabled: if params.velocity_color_enabled { 1 } else { 0 },
+            _padding: [0.0; 2],
         }
     }
 }
@@ -103,7 +113,8 @@ impl Default for CameraUniform {
             keyboard_width: 0.0,
             ruler_height: 0.0,
             max_key_index: 0.0,
-            _padding: [0.0; 3],
+            velocity_color_enabled: 0,
+            _padding: [0.0; 2],
         }
     }
 }

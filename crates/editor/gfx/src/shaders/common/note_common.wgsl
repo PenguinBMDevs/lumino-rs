@@ -145,8 +145,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     var is_border = false;
     if (half_width_pixels > 0.0 && half_height_pixels > 0.0) {
-        // 边框宽 = 低 16 位（高 16 位被深度编码占用）
-        let border_px = f32(input.border_width & 0xFFFFu);
+        // 边框宽 = 低 8 位（bits 8..15 为力度位，高 16 位被深度编码占用）
+        let border_px = f32(input.border_width & 0xFFu);
         let horiz_margin = 1.0 / half_width_pixels * border_px;
         let vert_margin = 1.0 / half_height_pixels * border_px;
         is_border = input.uv.x < horiz_margin

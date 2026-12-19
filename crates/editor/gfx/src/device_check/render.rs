@@ -107,6 +107,7 @@ fn test_camera() -> crate::CameraUniform {
         keyboard_width: 0.0,
         ruler_height: 0.0,
         max_key_index: 127.0,
+        velocity_color_enabled: false,
     })
 }
 

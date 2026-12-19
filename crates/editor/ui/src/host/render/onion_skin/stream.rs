@@ -217,8 +217,8 @@ fn send_track_chunked(
 ) {
     let doc_notes = document.track_notes(track_id);
     let color = lumino_extras::palette::current_track_color_f32(track_id);
-    // 轨道索引编码进 border_width 高 16 位（统一编码：主音轨判定 + 稳定深度）
-    let border_width = onion_border_width(track_id);
+    // 轨道索引编码进 border_width 高 16 位（统一编码：主音轨判定 + 稳定深度）；
+    // 力度写入 bits 8..15（钢琴卷帘音符颜色亮度，预览层不读取）。
     let total = doc_notes.len();
     let mut chunk: Vec<NoteInstance> = Vec::with_capacity(total.min(STREAMING_CHUNK_SIZE));
     let mut pushed = 0usize;
@@ -228,7 +228,7 @@ fn send_track_chunked(
             ne.key,
             (ne.end_tick - ne.start_tick) as f32,
             color,
-            border_width,
+            onion_border_width(track_id, ne.velocity),
         ));
         pushed += 1;
         if chunk.len() >= STREAMING_CHUNK_SIZE {

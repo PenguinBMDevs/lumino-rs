@@ -160,6 +160,8 @@ pub enum UiField {
     Enable256Key,
     /// 力度面板曲线样式。
     VelocityCurveStyle,
+    /// 力度颜色显示（按力度调整钢琴卷帘音符亮度，保留色相与饱和度）。
+    VelocityColorEnabled,
     /// 播放时键盘颜色指示。
     PlaybackKeyColors,
     /// 自动化曲线连线粗细。

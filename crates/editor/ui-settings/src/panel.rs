@@ -62,7 +62,8 @@ impl SettingsPanel {
             | Event::IconHiDPIChanged(_)
             | Event::Enable256keyChanged(_)
             | Event::NoteCountDisplayChanged(_)
-            | Event::VelocityCurveStyleChanged(_) => self.update_view_settings(event),
+            | Event::VelocityCurveStyleChanged(_)
+            | Event::VelocityColorEnabledChanged(_) => self.update_view_settings(event),
 
             Event::DeviceSelected(_)
             | Event::ScanMidiDevices

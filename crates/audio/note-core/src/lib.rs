@@ -23,7 +23,11 @@ pub use batch_edit::{BatchEditOperation, parse_batch_edit_input};
 pub use channels::{ChannelMode, MIN_NOTE_TICKS, apply_channel_mode, resolve_single_channel};
 pub use font_scanner::{FontInfo, get_cached_fonts, prewarm_font_cache, scan_system_fonts};
 pub use history::{EditorSnapshot, History, HistoryEntry, MoveOp, OpKind, OperationEntry};
-pub use instance::{NoteInstance, PREVIEW_BORDER_SENTINEL, pack_key_color, unpack_key_color};
+pub use instance::{
+    NOTE_BORDER_PX_MASK, NOTE_TRACK_ENC_SHIFT, NOTE_VELOCITY_MASK, NOTE_VELOCITY_SHIFT,
+    NoteInstance, PREVIEW_BORDER_SENTINEL, border_px, encode_border_width, note_velocity,
+    pack_key_color, track_enc, unpack_key_color, with_velocity,
+};
 pub use midi_types::{
     BendDisplay, BendPoint, CC_CONTROLLER_NAMES, CcDisplay, CcPoint, EditMode, PITCH_BEND_CENTER,
     TempoPoint, VelocityPoint,

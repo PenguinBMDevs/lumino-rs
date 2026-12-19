@@ -199,6 +199,31 @@ fn test_first_screen_opacity_default_and_legacy() {
     );
 }
 
+/// 力度颜色显示：默认开启（1-127 → 亮度 50-100%，保留色相与饱和度），旧配置缺字段时同样回填为开启。
+#[test]
+fn test_velocity_color_enabled_default_and_legacy() {
+    assert!(
+        UiConfig::default().velocity_color_enabled,
+        "力度颜色显示默认应为开启"
+    );
+
+    let mut value = serde_json::to_value(UiConfig::default()).expect("UiConfig 应能序列化为 JSON");
+    let removed = value
+        .as_object_mut()
+        .expect("序列化结果应为对象")
+        .remove("velocity_color_enabled");
+    assert!(
+        removed.is_some(),
+        "默认配置应写出 velocity_color_enabled 字段"
+    );
+
+    let restored: UiConfig = serde_json::from_value(value).expect("缺少新字段的旧配置应能反序列化");
+    assert!(
+        restored.velocity_color_enabled,
+        "旧配置缺字段应按默认开启回填"
+    );
+}
+
 /// 文件菜单「最近打开」：新字段可往返；旧配置缺 `recent_files` 时落为空列表。
 #[test]
 fn test_recent_files_roundtrip_and_legacy_default() {

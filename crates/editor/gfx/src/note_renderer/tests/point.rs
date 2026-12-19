@@ -41,7 +41,8 @@ fn subpixel_camera() -> CameraUniform {
         keyboard_width: 0.0,
         ruler_height: 0.0,
         max_key_index: 127.0,
-        _padding: [0.0; 3],
+        velocity_color_enabled: 0,
+        _padding: [0.0; 2],
     }
 }
 

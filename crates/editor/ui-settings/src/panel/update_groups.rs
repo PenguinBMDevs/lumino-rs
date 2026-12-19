@@ -220,6 +220,9 @@ impl SettingsPanel {
             Event::VelocityCurveStyleChanged(enabled) => {
                 self.display.velocity_curve_style = enabled;
             }
+            Event::VelocityColorEnabledChanged(enabled) => {
+                self.display.velocity_color_enabled = enabled;
+            }
             _ => {}
         }
     }

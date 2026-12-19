@@ -22,6 +22,10 @@ fn style_constants_match_production_sources() {
         )),
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
+            "/../gfx/src/shaders/common/velocity_color.wgsl"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
             "/../gfx/src/shaders/common/onion_note_common.wgsl"
         )),
         include_str!(concat!(
@@ -32,7 +36,13 @@ fn style_constants_match_production_sources() {
     // 主轨蓝、边框因子、每侧 2px 的着色器算法、音符不透明输出。
     assert!(onion.contains("const MAIN_TRACK_COLOR: vec3<f32> = vec3<f32>(0.2, 0.55, 1.0);"));
     assert!(onion.contains("const BORDER_DARKEN_FACTOR: f32 = 0.4;"));
-    assert!(onion.contains("let border_px = f32(input.border_width & 0xFFFFu);"));
+    // border_width 位布局：低 8 位边框宽 + bits 8..15 力度（CPU 后端未实现力度着色）
+    assert!(onion.contains("let border_px = f32(input.border_width & 0xFFu);"));
+    // 力度明度只进入 onion 家族，不进入预览家族。
+    assert!(onion.contains("fn apply_velocity_brightness("));
+    // 明度下限 50%：低力度音符暗但仍保有清晰色相与对比度。
+    assert!(onion.contains("const VELOCITY_MIN_BRIGHTNESS: f32 = 0.50;"));
+    assert!(onion.contains("return rgb * brightness;"));
     assert!(onion.contains("color = color * BORDER_DARKEN_FACTOR;"));
     assert!(onion.contains("return vec4<f32>(color, 1.0);"));
 

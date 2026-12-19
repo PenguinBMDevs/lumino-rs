@@ -83,7 +83,8 @@ pub fn gpu_camera(cam: &CanvasCamera) -> CameraUniform {
         keyboard_width: 0.0,
         ruler_height: 0.0,
         max_key_index: cam.max_key() as f32,
-        _padding: [0.0; 3],
+        velocity_color_enabled: 0,
+        _padding: [0.0; 2],
     }
 }
 

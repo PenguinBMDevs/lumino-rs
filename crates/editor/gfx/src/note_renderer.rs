@@ -3,8 +3,10 @@ pub mod types;
 use crate::gpu_resource_tracker::TrackedBuffer;
 
 pub use types::{
-    CameraParams, CameraUniform, CullRange, CullUniform, NoteInstance, PREVIEW_BORDER_SENTINEL,
-    RenderUniform, ViewState, calculate_border_width, pack_key_color, unpack_key_color,
+    CameraParams, CameraUniform, CullRange, CullUniform, NOTE_BORDER_PX_MASK, NOTE_TRACK_ENC_SHIFT,
+    NOTE_VELOCITY_MASK, NOTE_VELOCITY_SHIFT, NoteInstance, PREVIEW_BORDER_SENTINEL, RenderUniform,
+    ViewState, border_px, calculate_border_width, encode_border_width, note_velocity,
+    pack_key_color, track_enc, unpack_key_color, with_velocity,
 };
 
 // 子模块
@@ -245,7 +247,8 @@ mod inline_tests {
             keyboard_width: 60.0,
             ruler_height: 30.0,
             max_key_index: 127.0,
-            _padding: [0.0; 3],
+            velocity_color_enabled: 0,
+            _padding: [0.0; 2],
         };
 
         assert_eq!(camera.scroll, [0.0, 0.0]);

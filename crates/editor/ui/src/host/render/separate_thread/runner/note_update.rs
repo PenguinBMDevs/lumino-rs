@@ -11,10 +11,11 @@ use lumino_gfx::{NoteEvent, NoteInstance, OnionSkinStreamMsg};
 /// 主音轨音符描边：固定 1 像素（用户要求）
 const MAIN_TRACK_BORDER_WIDTH: u32 = 1;
 
-/// 编码当前音轨实例的 border_width：低 16 位 = 固定 1 像素描边，
-/// 高 16 位 = track_idx + 1（统一全量渲染中 VS 据此判断主音轨并输出稳定深度）。
-fn main_track_border_width(track_idx: usize) -> u32 {
-    MAIN_TRACK_BORDER_WIDTH | (((track_idx as u32) + 1) << 16)
+/// 编码当前音轨实例的 border_width：低 8 位 = 固定 1 像素描边，
+/// bits 8..15 = 力度，高 16 位 = track_idx + 1（统一全量渲染中 VS 据此判断主音轨
+/// 并输出稳定深度）。
+fn main_track_border_width(track_idx: usize, velocity: u8) -> u32 {
+    lumino_gfx::encode_border_width(MAIN_TRACK_BORDER_WIDTH, (track_idx as u32) + 1, velocity)
 }
 
 /// ghost 拖动可见索引收集的 overscan 因子（与历史可见收集一致）
@@ -161,7 +162,6 @@ fn apply_main_track_note_delta(root: &mut Host) {
         root.render_ctx.mark_render_content_dirty();
         let current_track = root.root.editor.editor_state.data.current_track;
         let color = lumino_extras::palette::current_track_color_f32(current_track);
-        let border_width = main_track_border_width(current_track);
         // 合并连续 UpdateRange；遇到 Insert/Remove 时先 flush 当前 UpdateRange
         let mut max_len_observed = 0u32;
         let mut update_segments: Vec<(usize, Vec<NoteInstance>)> = Vec::new();
@@ -178,7 +178,7 @@ fn apply_main_track_note_delta(root: &mut Host) {
                             note.key as u8,
                             note.length,
                             color,
-                            border_width,
+                            main_track_border_width(current_track, note.velocity),
                         );
                         match update_segments.last_mut() {
                             Some((next, insts)) if *next == idx => {
@@ -199,7 +199,7 @@ fn apply_main_track_note_delta(root: &mut Host) {
                         note.key as u8,
                         note.length,
                         color,
-                        border_width,
+                        main_track_border_width(current_track, note.velocity),
                     );
                     root.send_note_event_to_render_thread(NoteEvent::Insert {
                         index: *index,
@@ -258,7 +258,6 @@ fn ghost_drag_preview_instances(root: &mut Host) -> Vec<NoteInstance> {
         let copy_active = editor.has_pending_copy_drag();
         let current_track = root.root.editor.editor_state.data.current_track;
         let track_color = lumino_extras::palette::current_track_color_f32(current_track);
-        let track_border_width = main_track_border_width(current_track);
 
         if copy_active {
             // 复制副本 → 合并到预览列表（原件已在 GPU 段原位，副本叠加渲染）
@@ -285,8 +284,20 @@ fn ghost_drag_preview_instances(root: &mut Host) -> Vec<NoteInstance> {
                 // 合并连续段（段元组 (下一个位置, 实例列表)）
                 let mut segments: Vec<(usize, Vec<NoteInstance>)> = Vec::new();
                 for (idx, (tick, key, length)) in positions {
-                    let instance =
-                        NoteInstance::new(tick, key as u8, length, track_color, track_border_width);
+                    let velocity = root
+                        .root
+                        .editor
+                        .editor_state
+                        .data
+                        .get_note_view(idx)
+                        .map_or(100, |note| note.velocity);
+                    let instance = NoteInstance::new(
+                        tick,
+                        key as u8,
+                        length,
+                        track_color,
+                        main_track_border_width(current_track, velocity),
+                    );
                     match segments.last_mut() {
                         Some((next, insts)) if *next == idx => {
                             insts.push(instance);
@@ -470,5 +481,16 @@ mod tests {
         assert_eq!(chunks.len(), 1, "小负载不拆分");
         assert_eq!(chunks[0].0, 7);
         assert_eq!(chunks[0].1.len(), 2);
+    }
+
+    /// 主轨实例编码：边框 1px + 力度（bits 8..15）+ track_enc（高 16 位）。
+    ///
+    /// 漏写力度位会让主轨音符在默认开启的力度颜色显示下变成全灰（velocity = 0）。
+    #[test]
+    fn test_main_track_border_width_encodes_velocity() {
+        let border = main_track_border_width(3, 100);
+        assert_eq!(lumino_gfx::border_px(border), 1);
+        assert_eq!(lumino_gfx::note_velocity(border), 100);
+        assert_eq!(lumino_gfx::track_enc(border), 4);
     }
 }
