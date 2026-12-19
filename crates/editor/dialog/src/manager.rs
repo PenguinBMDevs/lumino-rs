@@ -71,7 +71,7 @@ pub struct DialogManager {
     dialogs: HashMap<WindowId, DialogWindow>,
     /// 等待初始化的对话框配置
     pending_dialogs: Vec<PendingDialog>,
-    /// 正在分帧初始化的对话框（已创建窗口，但 GFX/UI 尚未就绪）
+    /// 正在分帧初始化的对话框（已创建窗口与 GFX，但 UI 尚未就绪）
     /// 元组保存对应的 PendingDialog，阶段 3 需要其中的配置数据。
     initializing: Vec<(DialogWindow, PendingDialog)>,
     /// 窗口归属集合：**已创建**的对话框窗口 id（无论 UI 是否就绪）。

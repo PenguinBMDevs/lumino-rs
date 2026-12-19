@@ -12,7 +12,7 @@ impl DialogWindow {
     pub fn handle_event(&mut self, event: WindowEvent) {
         // 先把事件交给 egui：对话框的输入框 / 下拉 / 浮层同样由它翻译。
         // 克隆窗口句柄，避免闭包同时借用 `egui_input` 与 `window` 两个字段。
-        let window = self.window.clone();
+        let window = self.native.window.clone();
         let egui = self
             .egui_input
             .as_mut()
@@ -27,7 +27,7 @@ impl DialogWindow {
             // 不变，只有 DPI 变）。视口里缓存着缩放因子，必须按当前窗口状态重建，
             // 否则布局按旧 DPI 换算、渲染按旧 DPI 缩放，而光标用的是新 DPI。
             WindowEvent::ScaleFactorChanged { .. } => {
-                let size = self.window.inner_size();
+                let size = self.native.window.inner_size();
                 self.apply_window_size(size.width, size.height);
             }
             WindowEvent::CloseRequested => {
@@ -77,9 +77,9 @@ impl DialogWindow {
         if width == 0 || height == 0 {
             return;
         }
-        if let (Some(gfx), Some(ui)) = (self.gfx.as_mut(), self.ui.as_mut()) {
+        if let Some(ui) = self.ui.as_mut() {
             ui.resize(width, height);
-            gfx.resize(width, height);
+            self.native.gfx.resize(width, height);
         }
     }
 
@@ -106,19 +106,19 @@ impl DialogWindow {
                     self.should_close = true;
                 }
                 TrafficAction::Minimize => {
-                    self.window.set_minimized(true);
+                    self.native.window.set_minimized(true);
                 }
                 TrafficAction::ToggleMaximize => {
                     // 不可缩放的对话框无需响应最大化
-                    if self.window.is_resizable() {
-                        let is_max = self.window.is_maximized();
-                        self.window.set_maximized(!is_max);
+                    if self.native.window.is_resizable() {
+                        let is_max = self.native.window.is_maximized();
+                        self.native.window.set_maximized(!is_max);
                     }
                 }
             }
         }
 
-        if drag && let Err(e) = self.window.drag_window() {
+        if drag && let Err(e) = self.native.window.drag_window() {
             tracing::warn!("拖动对话框窗口失败: {}", e);
             if let Some(ui) = self.ui.as_mut() {
                 ui.release_left_mouse_button();

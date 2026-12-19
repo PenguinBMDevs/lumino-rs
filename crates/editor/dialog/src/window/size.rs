@@ -3,8 +3,7 @@
 //! # 时序
 //!
 //! ```text
-//! 阶段 1  建窗（hidden，种子尺寸）+ 认领窗口归属
-//! 阶段 2  建 GFX
+//! 阶段 1  建窗（hidden，种子尺寸）+ GFX + 认领窗口归属
 //! 阶段 3  建 Host（viewport = 种子尺寸）+ 注入状态
 //! 入册后首帧  measure_dialog_window_size → request_inner_size → 同步 viewport
 //!             → 居中到主窗口 → set_visible(true) → 首次 redraw
@@ -55,27 +54,27 @@ impl DialogWindow {
             self.dialog_type,
             target,
             work_area.map(|area| area.logical_size),
-            self.window.is_resizable(),
+            self.native.window.is_resizable(),
         ) {
-            self.window.set_min_inner_size(Some(minimum));
+            self.native.window.set_min_inner_size(Some(minimum));
         }
 
         // Windows 上 `request_inner_size` 恒返回 `None`（请求交给显示系统，
         // 真实尺寸由 `WindowEvent::Resized` 回送）——所以绝不能靠返回值判断成败，
         // 下面回读 `inner_size()` 并立即对齐渲染侧。
-        let applied = self.window.request_inner_size(target);
+        let applied = self.native.window.request_inner_size(target);
 
-        let physical = self.window.inner_size();
+        let physical = self.native.window.inner_size();
         self.sync_render_size(physical);
 
         self.center_on_parent(work_area.as_ref(), physical);
 
         // 显示：**测量失败也必须显示**（此时用种子尺寸），绝不允许窗口不可见。
-        self.window.set_visible(true);
+        self.native.window.set_visible(true);
         // 显式聚焦：Windows 上首次点击未激活窗口可能只用于激活、不投递给控件，
         // 表现为“必须先点一下输入框，下拉/按钮才响应”。对话框打开即聚焦，
         // 保证第一次点击就落到目标控件。
-        self.window.focus_window();
+        self.native.window.focus_window();
 
         tracing::debug!(
             "对话框尺寸已应用: {:?} 目标={:?} 同步返回={:?} 实际={:?} 工作区={:?}",
@@ -115,9 +114,9 @@ impl DialogWindow {
             return;
         }
 
-        if let (Some(gfx), Some(ui)) = (self.gfx.as_mut(), self.ui.as_mut()) {
+        if let Some(ui) = self.ui.as_mut() {
             ui.resize(physical.width, physical.height);
-            gfx.resize(physical.width, physical.height);
+            self.native.gfx.resize(physical.width, physical.height);
         }
     }
 
@@ -135,7 +134,7 @@ impl DialogWindow {
         let anchor_size = parent.outer_size();
 
         let position = centered_position(anchor_position, anchor_size, target, work_area);
-        self.window.set_outer_position(position);
+        self.native.window.set_outer_position(position);
     }
 }
 

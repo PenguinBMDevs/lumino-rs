@@ -9,22 +9,22 @@ use super::DialogWindow;
 impl DialogWindow {
     /// 获取窗口 ID
     pub fn window_id(&self) -> WindowId {
-        self.window.id()
+        self.native.window.id()
     }
 
     /// 获取底层 winit 窗口引用（用于定位悬浮窗/获取窗口位置）
     pub fn window(&self) -> &Arc<Window> {
-        &self.window
+        &self.native.window
     }
 
     /// 设置窗口标题
     pub fn set_window_title(&self, title: &str) {
-        self.window.set_title(title);
+        self.native.window.set_title(title);
     }
 
     /// 请求窗口重绘
     pub fn request_redraw(&self) {
-        self.window.request_redraw();
+        self.native.window.request_redraw();
     }
 
     /// 是否应关闭

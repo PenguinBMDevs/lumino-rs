@@ -1,7 +1,5 @@
 //! 对话框窗口 - GFX 与 UI 初始化
 
-use std::sync::Arc;
-
 use lumino_core::{storage::config::UiConfig, tr};
 use lumino_ui::host::{update_root, update_root_if_changed};
 use lumino_ui::state::root_state::DialogType;
@@ -11,37 +9,9 @@ use crate::manager::PendingDialog;
 use super::DialogWindow;
 
 impl DialogWindow {
-    /// 获取 GFX 上下文的引用（用于判断当前处于哪个初始化阶段）
-    pub(crate) fn gfx_ref(&self) -> Option<&lumino_gfx::Context> {
-        self.gfx.as_ref()
-    }
-
-    /// 第二阶段：为已有窗口创建 GFX 上下文
-    pub fn initialize_gfx(&mut self) -> Result<(), String> {
-        puffin::profile_scope!("dialog_init_phase_gfx");
-        let physical_size = self.window.inner_size();
-
-        if physical_size.width == 0 || physical_size.height == 0 {
-            return Err("窗口大小为零，无法初始化".to_string());
-        }
-
-        let gfx = lumino_gfx::Context::new_blocking(
-            {
-                let window = Arc::clone(&self.window);
-                move |instance| instance.create_surface(Arc::clone(&window))
-            },
-            physical_size.width,
-            physical_size.height,
-        )
-        .map_err(|e| format!("初始化图形上下文失败: {e}"))?;
-
-        self.gfx = Some(gfx);
-        Ok(())
-    }
-
     /// 第三阶段：初始化 UI 并显示窗口
     ///
-    /// 假设 GFX 已通过 `initialize_gfx` 初始化完成。本方法集中处理所有
+    /// GFX 已在建窗阶段由 `NativeWindow` 创建。本方法集中处理所有
     /// 对话框类型的 UI 创建与状态同步，避免为每种类型单独写一个初始化函数。
     pub fn initialize_ui(
         &mut self,
@@ -50,34 +20,28 @@ impl DialogWindow {
         pending: &PendingDialog,
     ) -> Result<(), String> {
         puffin::profile_scope!("dialog_init_phase_ui");
-        let physical_size = self.window.inner_size();
-
-        if physical_size.width == 0 || physical_size.height == 0 {
-            return Err("窗口大小为零，无法初始化".to_string());
-        }
-
-        let gfx = self.gfx.as_ref().ok_or("GFX 未初始化")?;
+        let physical_size = self.native.size;
 
         if let Some(title) = pending.pending_title.as_deref() {
-            self.window.set_title(title);
+            self.native.window.set_title(title);
         }
 
         // 窗口按 trait 对象注入：`Host` 不再依赖具体 winit 窗口类型。
-        let host_window = lumino_ui::host::host_window(self.window.clone());
+        let host_window = lumino_ui::host::host_window(self.native.window.clone());
         let mut ui = match self.dialog_type {
             DialogType::Settings => lumino_ui::Host::new_settings_dialog(
                 host_window.clone(),
                 physical_size.width,
                 physical_size.height,
                 ui_config,
-                gfx,
+                &self.native.gfx,
             ),
             _ => lumino_ui::Host::new_dialog(
                 host_window,
                 physical_size.width,
                 physical_size.height,
                 ui_config,
-                gfx,
+                &self.native.gfx,
                 self.dialog_type,
             ),
         };
@@ -97,7 +61,7 @@ impl DialogWindow {
         if let Some(ui) = self.ui.as_ref() {
             self.egui_input = Some(lumino_ui_runtime::EguiInput::new(
                 ui.egui_context(),
-                &self.window,
+                &self.native.window,
                 None,
             ));
         }

@@ -286,16 +286,14 @@ impl DialogManager {
     /// 分帧处理等待中的对话框初始化。
     ///
     /// 将原本在 `about_to_wait` 中单次同步完成的「创建窗口 + GFX + UI」拆开，
-    /// 避免阻塞事件循环 900ms+。**真实时序**如下（与早期注释「每帧最多推进一个
-    /// 阶段」不同——那是个错误描述，REF-001 阶段 G-3 已纠正）：
+    /// 避免阻塞事件循环 900ms+。**真实时序**如下：
     ///
     /// | 帧 | 推进的步骤 | 依据 |
     /// |----|-----------|------|
-    /// | N   | 阶段 1 建窗（hidden）→ **同一次调用内**连做阶段 2 建 wgpu 上下文 | 建窗后 `initializing` 非空，函数尾部立刻命中 `gfx_ref().is_none()` 分支 |
-    /// | N+1 | 阶段 3 建 egui Host、注入状态、测量尺寸并显示窗口 | 需要上一帧的 gfx；UI 创建含字体扫描，是当初 900ms 卡顿的主因 |
+    /// | N   | 阶段 1 建窗（hidden）并由 `NativeWindow` 同步创建 wgpu 上下文 | 本帧不进入阶段 3（`created_now` 早退） |
+    /// | N+1 | 阶段 3 建 egui Host、注入状态；入册后首帧测量尺寸并显示窗口 | UI 创建含字体扫描，是当初 900ms 卡顿的主因 |
     ///
-    /// 即：**每帧最多推进到「下一个阶段」，而阶段 1 与阶段 2 会在同一帧连做**，
-    /// 阶段 3 至少晚一帧。若真要"一帧一阶段"，需把阶段 2 挪到下一次调用的开头。
+    /// 即：**建窗与 GFX 在同一帧完成，阶段 3 至少晚一帧**。
     pub fn process_initialization_step(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -310,7 +308,8 @@ impl DialogManager {
             return;
         }
 
-        // 阶段 1：从 pending 队列取出一个请求，仅创建窗口。
+        let mut created_now = false;
+        // 阶段 1：从 pending 队列取出一个请求，创建隐藏窗口与 GFX。
         // 限制同时初始化的窗口数量，避免一帧内堆积多个窗口创建。
         if self.initializing.is_empty()
             && let Some(pending) = self.pending_dialogs.pop()
@@ -323,57 +322,48 @@ impl DialogManager {
                 ui_config,
             ) {
                 Ok(dialog) => {
-                    // REF-001 P0-1：建窗成功即认领窗口归属——此后（含阶段 2/3
+                    // REF-001 P0-1：建窗成功即认领窗口归属——此后（含阶段 3
                     // 的整个初始化窗口期）该窗口的事件都不会再落到主窗口分支。
                     let window_id = dialog.window_id();
                     self.claim_window(window_id);
                     tracing::info!("对话框窗口已创建: {:?}", pending.dialog_type);
                     self.initializing.push((dialog, pending));
+                    created_now = true;
                 }
                 Err(e) => {
-                    tracing::error!("创建对话框窗口失败: {}", e);
-                }
-            }
-        }
-
-        // 推进当前正在初始化的对话框一个阶段。
-        if let Some((dialog, pending)) = self.initializing.first_mut() {
-            let window_id = dialog.window_id();
-            if dialog.gfx_ref().is_none() {
-                // 阶段 2：创建 GFX。
-                puffin::profile_scope!("dialog_manager_init_gfx");
-                if let Err(e) = dialog.initialize_gfx() {
                     if lumino_gfx::device_lost() {
-                        // REND-020（#166）：守卫拒绝（停帧窗口）——窗口丢弃、请求回队，
-                        // 重连完成后重试；入口早退保证不会逐帧重建窗口。
-                        let (_, pending) = self.initializing.remove(0);
-                        self.release_window(window_id);
+                        // REND-020（#166）：停帧窗口内建 Context 被拒绝——请求回队，
+                        // 重连完成后重试；已创建的窗口随 Err 一起销毁，无需释放归属。
                         tracing::info!(
                             "REND-020：停帧窗口内对话框初始化延后（{:?}），待重连完成后重试",
                             pending.dialog_type
                         );
                         self.pending_dialogs.push(pending);
                     } else {
-                        tracing::error!("初始化对话框 GFX 失败: {}", e);
-                        self.initializing.remove(0);
-                        // 窗口随 DialogWindow 一起销毁，必须释放归属：
-                        // claimed_windows 只增不减会泄漏，且窗口 id 不会复用。
-                        self.release_window(window_id);
+                        tracing::error!("初始化对话框窗口失败: {}", e);
                     }
                 }
+            }
+        }
+
+        // 建窗与 GFX 已在本帧完成；UI 创建（字体扫描等）留到下一帧。
+        if created_now {
+            return;
+        }
+
+        // 阶段 3：创建 UI 并迁入 `dialogs`。
+        if let Some((dialog, pending)) = self.initializing.first_mut() {
+            let window_id = dialog.window_id();
+            puffin::profile_scope!("dialog_manager_init_ui");
+            if let Err(e) = dialog.initialize_ui(ui_config, main_ui, pending) {
+                tracing::error!("初始化对话框 UI 失败: {}", e);
+                self.initializing.remove(0);
+                self.release_window(window_id);
             } else {
-                // 阶段 3：创建 UI 并显示窗口。
-                puffin::profile_scope!("dialog_manager_init_ui");
-                if let Err(e) = dialog.initialize_ui(ui_config, main_ui, pending) {
-                    tracing::error!("初始化对话框 UI 失败: {}", e);
-                    self.initializing.remove(0);
-                    self.release_window(window_id);
-                } else {
-                    let (dialog, _) = self.initializing.remove(0);
-                    tracing::info!("对话框已就绪: {:?}", dialog.dialog_type);
-                    // 归属保留：窗口从 initializing 迁到 dialogs，仍属对话框窗口。
-                    self.dialogs.insert(window_id, dialog);
-                }
+                let (dialog, _) = self.initializing.remove(0);
+                tracing::info!("对话框已就绪: {:?}", dialog.dialog_type);
+                // 归属保留：窗口从 initializing 迁到 dialogs，仍属对话框窗口。
+                self.dialogs.insert(window_id, dialog);
             }
         }
     }

@@ -119,7 +119,7 @@ impl WindowManager {
         // 在 Windows 上设置自定义拉伸区域（仅自定义标题栏模式）
         #[cfg(target_os = "windows")]
         if !ui_config.use_native_titlebar {
-            crate::platform::windows::setup_resize_border(&window)?;
+            lumino_ui_runtime::setup_resize_border(&window)?;
         }
 
         // egui 输入 / 输出桥：与 `Host` 共用同一个 `egui::Context`。
