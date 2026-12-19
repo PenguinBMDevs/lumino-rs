@@ -124,25 +124,38 @@ pub fn show(ui: &egui::Ui, full: Rect, model: &ArrangementModel) -> Option<Arran
     if let Some(action) = ruler_input(ui, ruler, &model.ruler) {
         return Some(action);
     }
-    // 轨道列滚轮：指针停在左侧 160px 时也要能滚动（泳道命中区只覆盖右侧画布）。
+    // 轨道列滚轮：指针停在左侧 160px 时 Ctrl+滚轮缩放音轨高度（与旧 iced 行为一致），
+    // 其余手势滚动视图（泳道命中区只覆盖右侧画布）。
     // 与泳道 / 钢琴卷帘同一份手势解析：双轴触控板滑动、Shift+滚轮转横向。
     if let Some(pos) = ui.ctx().input(|i| i.pointer.interact_pos())
         && lanes.contains(pos)
         // 下拉菜单 / 弹层盖住轨道列时不得滚轮穿透（与泳道同一门控）
         && !super::floating::pointer_over_higher_layer(ui, pos)
-        && !ui.ctx().input(|i| i.modifiers.ctrl)
         && let Some(gesture) = wheel::WheelGesture::collect(ui)
     {
-        let (scroll_x, scroll_y) = gesture.scroll_targets(
-            ui.ctx().input(|i| i.modifiers.shift),
-            model.ruler.scroll_x,
-            model.track_list.scroll_y,
-        );
-        if let Some(x) = scroll_x {
-            push_lane_action(ui.ctx(), LaneAction::ScrollX(x));
-        }
-        if let Some(y) = scroll_y {
-            push_lane_action(ui.ctx(), LaneAction::ScrollY(y));
+        if ui.ctx().input(|i| i.modifiers.ctrl) {
+            let step = gesture.zoom_lines().clamp(-1.0, 1.0);
+            if let Some(factor) = zoom_factor_for_step(step)
+                && let Some(zoom_y) = arrangement_zoom_y(model)
+            {
+                let ratio = ((pos.y - lanes.top()) / lanes.height().max(1.0)).clamp(0.0, 1.0);
+                return Some(ArrangementAction::ZoomY {
+                    zoom: zoom_y * factor,
+                    fixed_ratio: ratio,
+                });
+            }
+        } else {
+            let (scroll_x, scroll_y) = gesture.scroll_targets(
+                ui.ctx().input(|i| i.modifiers.shift),
+                model.ruler.scroll_x,
+                model.track_list.scroll_y,
+            );
+            if let Some(x) = scroll_x {
+                push_lane_action(ui.ctx(), LaneAction::ScrollX(x));
+            }
+            if let Some(y) = scroll_y {
+                push_lane_action(ui.ctx(), LaneAction::ScrollY(y));
+            }
         }
     }
     // 泳道区：同一份交互逻辑（`lumino-arrangement-core`）的 egui 适配。
@@ -328,11 +341,25 @@ fn tick_at(rect: Rect, model: &ArrangementRulerModel, x: f32) -> f64 {
 /// Point 除以 50 换算成行（与 上一代 的 `PIXEL_TO_LINE_SCALE` 一致），
 /// 再钳到 ±1 行、每行 10%。
 fn zoom_factor(ui: &egui::Ui) -> Option<f32> {
-    const WHEEL_STEP: f32 = 0.1;
     let step = wheel::WheelGesture::collect(ui)?
         .zoom_lines()
         .clamp(-1.0, 1.0);
+    zoom_factor_for_step(step)
+}
+
+/// 已钳到 ±1 的滚轮刻度 → 缩放因子（每刻度 10%）。
+fn zoom_factor_for_step(step: f32) -> Option<f32> {
+    const WHEEL_STEP: f32 = 0.1;
     (step.abs() > f32::EPSILON).then_some(1.0 + step * WHEEL_STEP)
+}
+
+/// 当前走带纵向缩放倍率（优先取滚动条模型，缺省由行高比例反推）。
+fn arrangement_zoom_y(model: &ArrangementModel) -> Option<f32> {
+    if let Some(bars) = model.scrollbars {
+        return Some(bars.zoom_y.max(1e-6));
+    }
+    let lane = model.lane.as_ref()?;
+    Some((model.track_list.track_height / lane.track_height.max(1e-6)).max(1e-6))
 }
 
 #[cfg(test)]

@@ -152,9 +152,9 @@ fn draw_arrangement(
     let arr_scissor_h = ((viewport.canvas_size.1 * viewport.scale_factor) as u32)
         .min(height.saturating_sub(arr_scissor_y));
 
-    // GPU 裁剪计算 pass：全量单次分发覆盖整份共享缓冲，输出可见实例索引 +
-    // indirect 计数（绘制阶段 draw_indirect 一次性提交，CPU 零参与）
-    renderers.arrangement.run_cull(encoder);
+    // 音符层准备 pass：精确路径走 GPU 裁剪（输出可见索引 + indirect 计数）；
+    // LOD 激活时改为清空 cell + 聚合 compute（同一套区间 dispatch）。
+    renderers.arrangement.run_note_pass(encoder);
 
     let view = &config.view;
     let depth_stencil_attachment = config.depth_attachment();

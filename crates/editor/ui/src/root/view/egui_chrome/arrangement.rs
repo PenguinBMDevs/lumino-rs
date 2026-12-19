@@ -200,13 +200,13 @@ fn arrangement_track_rows(root: &Root) -> Vec<ArrangementTrackRow> {
 /// 两条滚动条的最大滚动量。
 fn arrangement_scroll_extents(root: &Root) -> (f32, f32) {
     let vp = &root.arrangement_view.viewport;
-    // 两条滚动条：与 上一代 `view_arrangement` 同口径。
-    const TRACK_HEIGHT: f32 = 48.0;
+    // 两条滚动条：与 `handle_arrangement_scroll_{x,y}` 同口径。
     let max_tick_val = vp
         .cached_max_tick_end
         .max(vp.total_ticks as f32)
-        .max(960.0 * 4.0);
+        .max(lumino_ui_core::constants::editor::DEFAULT_MIN_TICKS);
     let max_scroll_x = (max_tick_val * vp.zoom_x).max(vp.canvas_size.x);
-    let max_scroll_y = root.sidebar.tracks.len() as f32 * TRACK_HEIGHT * vp.zoom_y;
+    let track_count = root.sidebar.tracks.len().max(1) as f32;
+    let max_scroll_y = track_count * vp.track_height * vp.zoom_y;
     (max_scroll_x, max_scroll_y)
 }

@@ -275,10 +275,24 @@ fn sync_arrangement_canvas_geometry(root: &mut Host, logical_width: f32, logical
         th,
         tbo,
     );
-    root.root.arrangement_view.viewport.canvas_size =
-        lumino_message::types::geometry::Point2::new(geometry.size.x, geometry.size.y);
-    root.root.arrangement_view.viewport.canvas_offset =
+    let track_count = root.root.sidebar.tracks.len().max(1);
+    let vp = &mut root.root.arrangement_view.viewport;
+    let previous_canvas_h = vp.canvas_size.y;
+    let previous_total_h = track_count as f32 * vp.track_height * vp.zoom_y;
+    let was_filled = previous_total_h + 0.5 >= previous_canvas_h;
+    vp.canvas_size = lumino_message::types::geometry::Point2::new(geometry.size.x, geometry.size.y);
+    vp.canvas_offset =
         lumino_message::types::geometry::Point2::new(geometry.offset.x, geometry.offset.y);
+    // 视口变高后若原本刚好铺满，按新视口重新钳到“全部轨道铺满”，避免底部露白；
+    // 本来就不足视口的少量轨道保持原缩放，不强行放大。
+    if was_filled
+        && let Some(fit) = vp.fit_zoom_y(track_count)
+        && vp.zoom_y < fit
+    {
+        vp.zoom_y = fit.min(crate::constants::editor::zoom::MAX_ARRANGEMENT_ZOOM_Y);
+    }
+    // 视口/轨道数量变化后立即钳正纵向滚动，避免滚动偏移越过轨道尾部露出空白。
+    vp.clamp_scroll_y(track_count);
 }
 
 /// 各泳道可见性（静音/隐藏）与 side bar 对齐；非走带模式为空。

@@ -44,6 +44,7 @@ struct NoteBufferStage {
     view_state_buffer: TrackedBuffer,
     cull_uniform_buffer: TrackedBuffer,
     cull_uniform_buffer_size: u64,
+    range_uniform_buffer: TrackedBuffer,
 }
 
 impl NoteRenderer {
@@ -181,6 +182,9 @@ impl NoteRenderer {
             view_state_buffer: buffers.view_state_buffer,
             cull_uniform_buffer: buffers.cull_uniform_buffer,
             cull_uniform_buffer_size: buffers.cull_uniform_buffer_size,
+            range_uniform_buffer: buffers.range_uniform_buffer,
+            cull_ranges: None,
+            cull_dispatch_scratch: Vec::new(),
             render_bind_groups,
             cull_bind_groups,
             render_bind_group_layout: layouts.render,
@@ -392,6 +396,16 @@ impl NoteRenderer {
             },
         );
 
+        // cull 范围裁剪 uniform（MAX_RANGE_SLOTS 槽位，动态 offset 每区间一个槽位）
+        let range_uniform_buffer = TrackedBuffer::new_init(
+            device,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("note_cull_range_uniform"),
+                contents: &vec![0u8; (super::chunk::MAX_RANGE_SLOTS as u64 * slot_align) as usize],
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            },
+        );
+
         NoteBufferStage {
             max_capacity,
             chunk_layout,
@@ -403,6 +417,7 @@ impl NoteRenderer {
             view_state_buffer,
             cull_uniform_buffer,
             cull_uniform_buffer_size,
+            range_uniform_buffer,
         }
     }
 
@@ -436,6 +451,7 @@ impl NoteRenderer {
             &buffers.cull_uniform_buffer_size,
             buffers.viewport_buffer.inner(),
             buffers.view_state_buffer.inner(),
+            buffers.range_uniform_buffer.inner(),
             &layouts.cull,
         );
 

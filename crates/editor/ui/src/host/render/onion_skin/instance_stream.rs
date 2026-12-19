@@ -44,6 +44,31 @@ impl Host {
 
         let fp = OnionSkinState::collect_fingerprint(self);
         let action = self.render_ctx.onion_skin_state.decide_action(&fp);
+        // cull 裁剪计划的每轨 max_len 上界缓存维护：
+        // - Full（加载/undo/未知变化/调色板）：整表重置，后续按需重扫；
+        // - Delta（整轨段替换 / 主轨结构性重建）：目标轨失效，下次可见时重扫；
+        // - 非目标脏轨（如静音洋葱皮轨）：也失效，避免解除静音后沿用旧上界。
+        // 主轨段内事件由 `apply_main_track_note_delta` 以新音符长度单调抬高。
+        match &action {
+            OnionSkinAction::Full => {
+                self.render_ctx.onion_skin_state.reset_track_max_lens();
+            }
+            OnionSkinAction::Delta(tracks) => {
+                for &track in tracks {
+                    self.render_ctx
+                        .onion_skin_state
+                        .invalidate_track_max_len(track);
+                }
+            }
+            OnionSkinAction::None | OnionSkinAction::ViewState => {}
+        }
+        if let Some(dirty) = &fp.onion_dirty_tracks {
+            for &track in dirty {
+                self.render_ctx
+                    .onion_skin_state
+                    .invalidate_track_max_len(track);
+            }
+        }
         let last_track_count = self.render_ctx.onion_skin_state.last_track_count();
         let layout_changed = fp.track_count != last_track_count;
         // 待发区间删除（非当前轨）：即使决策为 None（如受影响轨全静音，

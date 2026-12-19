@@ -12,10 +12,17 @@
 
 mod draw;
 mod init;
+mod lod;
 mod prepare;
 mod types;
 
+#[cfg(test)]
+mod tests;
+
+use crate::CullRange;
 use crate::gpu_resource_tracker::TrackedBuffer;
+
+use types::ArrangementCullDispatch;
 
 pub use types::{
     ARRANGEMENT_NOTE_BORDER_DARKEN_FACTOR, ARRANGEMENT_NOTE_HEIGHT, ArrangementNoteInstance,
@@ -67,13 +74,35 @@ pub struct ArrangementRenderer {
     note_source: wgpu::Buffer,
     /// 当前共享缓冲中的实例总数（cull 循环上界）
     note_instance_count: u32,
+    /// cull 范围裁剪 uniform 缓冲区（MAX_CULL_RANGE_SLOTS × slot_align；动态 offset）
+    note_range_uniform_buffer: TrackedBuffer,
+    /// cull 范围 uniform 槽位字节对齐（≥ min_uniform_buffer_offset_alignment）
+    range_slot_align: u64,
+    /// 本帧解析后的 cull 扫描区间（`None` = 全量 cull；`Some(vec![])` = 跳过整帧）
+    cull_ranges: Option<Vec<CullRange>>,
+    /// 本帧 cull dispatch 规划（prepare 写入、run_cull 消费，热路径零分配复用）
+    cull_dispatches: Vec<ArrangementCullDispatch>,
+    /// 概览 LOD：GPU cell-mask 聚合与渲染资源（`None` 计划 = 精确路径）
+    lod: lod::ArrangementLodState,
+}
+
+impl ArrangementRenderer {
+    /// 设置本帧 cull 扫描区间（渲染循环每帧调用）：
+    /// - `None`：全量扫描（默认 / 兜底 / 视频导出路径）；
+    /// - `Some(ranges)`：只扫描这些全局实例区间（空列表 = 本帧不扫描任何实例）。
+    ///
+    /// 区间须为已排序、互不重叠的半开区间 `[start, end)`；仅缩小扫描范围，
+    /// 可见性/泳道/静音判定仍由 `arrangement_cull.wgsl` 负责。
+    pub fn set_cull_ranges(&mut self, ranges: Option<Vec<CullRange>>) {
+        self.cull_ranges = ranges;
+    }
 }
 
 /// 顶点着色器代码
 const VERTEX_SHADER: &str = include_str!("shaders/arrangement.wgsl");
 
-/// 音符 GPU 裁剪计算着色器
-const NOTE_CULL_SHADER: &str = include_str!("shaders/arrangement_cull.wgsl");
+/// 音符 GPU 裁剪计算着色器（共享声明 + 区间裁剪入口，见 `crate::shader`）
+const NOTE_CULL_SHADER: &str = crate::shader::ARRANGEMENT_CULL_SHADER_WGSL;
 
 /// 初始实例缓冲区大小
 const INITIAL_CAPACITY: usize = 4096;
@@ -83,3 +112,14 @@ const INITIAL_LANE_CAPACITY: usize = 1024;
 
 /// 可见索引缓冲初始容量（全局源索引 u32 个数）
 const INITIAL_VISIBLE_CAPACITY: usize = 1 << 20;
+
+/// cull 范围 uniform 槽位上限（与 `note_renderer::chunk::MAX_RANGE_SLOTS` 同量级）。
+///
+/// 超限时该帧保守回退全量扫描（每个区间一个动态 uniform 槽位）。
+const MAX_CULL_RANGE_SLOTS: usize = 1024;
+
+/// cull 计算 workgroup 大小（与 `arrangement_cull.wgsl` 的 `@workgroup_size(256)` 一致）
+const CULL_WORKGROUP_SIZE: u32 = 256;
+
+/// wgpu 单维 dispatch 上限（超限时拆 y 行，shader 用 `dispatch_cols` 线性化）
+const MAX_DISPATCH_X: u32 = 65535;

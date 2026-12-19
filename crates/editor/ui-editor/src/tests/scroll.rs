@@ -63,6 +63,46 @@ fn test_zoom_x_stops_active_scroll_animation() {
     );
 }
 
+/// 纵向卷帘音高轴：最大缩放恢复声明上限，且不再受“填满视口”动态下限钳制。
+#[test]
+fn test_vertical_keyboard_zoom_clamps_max_and_allows_shrink() {
+    use lumino_ui_core::constants::editor::zoom::{MAX_ZOOM_X, MAX_ZOOM_Y};
+
+    let mut editor = Editor::new();
+    editor.editor_state.canvas.size_x = 600.0;
+    editor.editor_state.canvas.size_y = 800.0;
+    editor.editor_state.is_vertical_roll = true;
+
+    editor.set_vertical_keyboard_zoom(1000.0, 0.5);
+    let actual = editor.editor_state.view.zoom_y;
+    assert!(
+        (actual - MAX_ZOOM_Y).abs() < 1e-4,
+        "纵向卷帘音高轴应钳到最大缩放 {MAX_ZOOM_Y}，实际 {actual}"
+    );
+
+    // 旧动态最小缩放为 600/128 ≈ 4.69；取消最小缩放后应允许缩到远低于该值。
+    editor.set_vertical_keyboard_zoom(0.01, 0.5);
+    let shrunk = editor.editor_state.view.zoom_y;
+    assert!(
+        (shrunk - 0.01).abs() < 1e-6,
+        "纵向卷帘音高轴应允许缩到 0.01，实际 {shrunk}"
+    );
+
+    // 纵向时间轴（Y 向）同样只钳最大、不设最小。
+    editor.set_vertical_time_zoom(1000.0, 0.5);
+    let zoom_x = editor.editor_state.view.zoom_x;
+    assert!(
+        (zoom_x - MAX_ZOOM_X).abs() < 1e-6,
+        "纵向时间轴应钳到最大缩放 {MAX_ZOOM_X}，实际 {zoom_x}"
+    );
+    editor.set_vertical_time_zoom(0.00001, 0.5);
+    let zoom_x = editor.editor_state.view.zoom_x;
+    assert!(
+        (zoom_x - 0.00001).abs() < 1e-10,
+        "纵向时间轴应允许缩到 0.00001，实际 {zoom_x}"
+    );
+}
+
 /// 同 X 轴：Y 向缩放（键盘区 Ctrl+滚轮）同样必须终止遗留的平滑滚动动画
 #[test]
 fn test_zoom_y_stops_active_scroll_animation() {

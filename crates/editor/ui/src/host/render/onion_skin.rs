@@ -40,6 +40,7 @@
 //! - `instance_stream`：`Host::stream_onion_skin_instances` 每帧调度
 //! - `tests`：状态机决策测试
 
+mod cull_plan;
 mod decide;
 mod fingerprint;
 mod instance_stream;
@@ -49,6 +50,10 @@ mod stream;
 
 use crate::host::Host;
 
+pub(crate) use cull_plan::{
+    OnionCullCamera, OnionCullVisibility, build_cull_plan_with_visible, build_onion_cull_plan,
+    note_length_upper,
+};
 pub(crate) use decide::OnionSkinAction;
 pub(crate) use fingerprint::OnionSkinFingerprint;
 pub(crate) use fingerprint::mute_fingerprint_of;

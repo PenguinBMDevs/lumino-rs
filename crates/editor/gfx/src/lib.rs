@@ -94,8 +94,9 @@ pub use lumino_waterfall::texture_waterfall::{
     read_waterfall_track_tile_cache,
 };
 pub use note_renderer::{
-    CameraParams, CameraUniform, CullUniform, NoteInstance, NoteRenderer, PREVIEW_BORDER_SENTINEL,
-    RenderUniform, ViewState, calculate_border_width, pack_key_color, unpack_key_color,
+    CameraParams, CameraUniform, CullRange, CullUniform, NoteInstance, NoteRenderer,
+    PREVIEW_BORDER_SENTINEL, RenderUniform, ViewState, calculate_border_width, pack_key_color,
+    unpack_key_color,
 };
 pub use ruler_renderer::{
     RulerPrepareParams, RulerRenderer, RulerTickInstance, RulerViewportUniform,
@@ -105,9 +106,9 @@ pub use miditrail_renderer::{
     MiditrailNoteGpu, MiditrailRenderer, MiditrailUniformGpu, MiditrailViewMode, pack_color,
 };
 pub use render_thread::{
-    ArrangementParams, OnionParams, RenderColors, RenderInstances, RenderParams, RenderToggles,
-    RollLayout, TimeBaseParams, VideoExportParams, VideoExportStyle, ViewportParams,
-    WgpuRenderThread,
+    ArrangementLodPlan, ArrangementNotePlan, ArrangementParams, OnionCullPlan, OnionParams,
+    OnionTrackCullRange, RenderColors, RenderInstances, RenderParams, RenderToggles, RollLayout,
+    TimeBaseParams, VideoExportParams, VideoExportStyle, ViewportParams, WgpuRenderThread,
 };
 /// MidiConsole 独立 GPU 渲染器。
 ///

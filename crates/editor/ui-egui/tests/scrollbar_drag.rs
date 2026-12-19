@@ -181,6 +181,164 @@ fn overlay_above_scrollbar_blocks_track_press() {
     );
 }
 
+/// 可写回缩放结果的滚动条夹具：模拟生产侧收到 `Zoom` 后钳制并更新模型。
+struct LiveHarness {
+    ui: Harness<'static>,
+    model: Rc<RefCell<ScrollbarModel>>,
+}
+
+fn live_harness(
+    model: ScrollbarModel,
+    apply: impl Fn(&mut ScrollbarModel, ScrollbarAction) + 'static,
+) -> LiveHarness {
+    let current = Rc::new(RefCell::new(model));
+    let current_w = current.clone();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 600.0))
+        .with_accessibility_check(false)
+        .build_ui(move |ui| {
+            let model = *current_w.borrow();
+            if let Some(action) = scrollbar::show_raw(ui, "test", &model) {
+                apply(&mut current_w.borrow_mut(), action);
+            }
+        });
+    harness.run();
+    LiveHarness {
+        ui: harness,
+        model: current,
+    }
+}
+
+/// 水平边缘缩放：从默认微小缩放开始应能连续拖到上限，且到顶后反向立即响应。
+///
+/// 回归背景：旧实现用固定 `start_thumb` 与 `.max(0.05)` 比例下限，拖到约 20 倍
+/// 就进入“假最大”（之后继续拖 zoom 不再变化）；到顶后还按起点累计，反向有死区。
+#[test]
+fn horizontal_edge_drag_reaches_max_and_does_not_stick() {
+    const TICKS: f32 = 768_000.0;
+    const MAX_ZOOM: f32 = 10.0;
+    let model = ScrollbarModel {
+        rect: egui::Rect::from_min_size(egui::pos2(100.0, 380.0), egui::vec2(500.0, 20.0)),
+        scroll: 0.0,
+        max_scroll: TICKS * 0.026,
+        zoom: 0.026,
+        viewport: Some(500.0),
+        thumb_ratio: None,
+        vertical: false,
+    };
+    let mut live = live_harness(model, move |m, action| {
+        if let ScrollbarAction::Zoom { zoom, .. } = action {
+            let z = zoom.min(MAX_ZOOM);
+            m.zoom = z;
+            m.max_scroll = TICKS * z;
+        }
+    });
+    // 初始内容极宽，滑块已钳到最小 20px：x∈[102,122]。按住右缘向左拖。
+    press(&mut live.ui, egui::pos2(120.0, 390.0));
+    move_to(&mut live.ui, egui::pos2(80.0, 390.0));
+    let first = live.model.borrow().zoom;
+    move_to(&mut live.ui, egui::pos2(20.0, 390.0));
+    let second = live.model.borrow().zoom;
+    move_to(&mut live.ui, egui::pos2(0.0, 390.0));
+    let reached = live.model.borrow().zoom;
+
+    assert!(
+        second > first * 2.0,
+        "持续向内拖应继续放大，不能停在假最大：first={first}, second={second}"
+    );
+    assert!(
+        (reached - MAX_ZOOM).abs() < 1e-3,
+        "一次连续拖拽应能到横向最大缩放 {MAX_ZOOM}，实际 {reached}（中间 {first} → {second}）"
+    );
+
+    // 到顶后反向拖动应立即变小（旧累计基线会卡在最大直到拖回起点）。
+    move_to(&mut live.ui, egui::pos2(10.0, 390.0));
+    let backed = live.model.borrow().zoom;
+    assert!(
+        backed < reached * 0.95,
+        "到顶后反向拖 10px 应立即缩小，不能卡住：{reached} → {backed}"
+    );
+    release(&mut live.ui, egui::pos2(10.0, 390.0));
+}
+
+/// 垂直边缘缩放：从起点 0.2 一次上拖应能到最大 5，反向也能立即缩小。
+///
+/// 旧实现同时踩两个坑：比例下限 `.max(0.05)` 把放大封在 20 倍（0.2 → 2.0 假最大），
+/// 且 `content_fits` 直接吞掉缩小方向，回拖完全卡死。
+#[test]
+fn vertical_edge_drag_reaches_max_and_can_back_off() {
+    const TRACKS: f32 = 1.0;
+    const TRACK_HEIGHT: f32 = 48.0;
+    const START_ZOOM: f32 = 0.2;
+    const MAX_ZOOM: f32 = 5.0;
+    let model = ScrollbarModel {
+        rect: egui::Rect::from_min_size(egui::pos2(380.0, 0.0), egui::vec2(20.0, 500.0)),
+        scroll: 0.0,
+        max_scroll: TRACKS * TRACK_HEIGHT * START_ZOOM,
+        zoom: START_ZOOM,
+        viewport: Some(500.0),
+        thumb_ratio: None,
+        vertical: true,
+    };
+    let mut live = live_harness(model, move |m, action| {
+        if let ScrollbarAction::Zoom { zoom, .. } = action {
+            let z = zoom.min(MAX_ZOOM);
+            m.zoom = z;
+            m.max_scroll = TRACKS * TRACK_HEIGHT * z;
+        }
+    });
+    // 单轨在起点缩放下内容高 9.6px < 视口 500px：滑块占满轨道 y∈[2,498]。
+    // 按住下缘向上拖到顶端（496px 行程）。
+    press(&mut live.ui, egui::pos2(390.0, 496.0));
+    move_to(&mut live.ui, egui::pos2(390.0, 0.0));
+    let reached = live.model.borrow().zoom;
+    assert!(
+        (reached - MAX_ZOOM).abs() < 1e-3,
+        "竖向从 {START_ZOOM} 一次上拖应到最大 {MAX_ZOOM}，实际 {reached}"
+    );
+
+    // 反向拖动立即缩小；旧实现 content_fits=true 时直接忽略缩小方向，彻底卡死。
+    move_to(&mut live.ui, egui::pos2(390.0, 60.0));
+    let backed = live.model.borrow().zoom;
+    assert!(
+        backed < reached * 0.95,
+        "到顶后反向拖动应立即缩小，不能被 content_fits 锁死：{reached} → {backed}"
+    );
+    release(&mut live.ui, egui::pos2(390.0, 60.0));
+}
+
+/// 缩小方向不设下限：低于旧最小缩放 0.2 的目标值也必须原样接受。
+#[test]
+fn vertical_edge_drag_allows_shrink_below_old_min() {
+    const START_ZOOM: f32 = 0.2;
+    const MAX_ZOOM: f32 = 5.0;
+    let model = ScrollbarModel {
+        rect: egui::Rect::from_min_size(egui::pos2(380.0, 0.0), egui::vec2(20.0, 500.0)),
+        scroll: 0.0,
+        max_scroll: 48.0 * START_ZOOM,
+        zoom: START_ZOOM,
+        viewport: Some(500.0),
+        thumb_ratio: None,
+        vertical: true,
+    };
+    let mut live = live_harness(model, move |m, action| {
+        if let ScrollbarAction::Zoom { zoom, .. } = action {
+            let z = zoom.min(MAX_ZOOM);
+            m.zoom = z;
+            m.max_scroll = 48.0 * z;
+        }
+    });
+    // 滑块占满轨道 y∈[2,498]；按住下缘向下拖 100px 走缩小方向。
+    press(&mut live.ui, egui::pos2(390.0, 496.0));
+    move_to(&mut live.ui, egui::pos2(390.0, 596.0));
+    let reached = live.model.borrow().zoom;
+    assert!(
+        reached > 0.0 && reached < START_ZOOM && reached.is_finite(),
+        "缩小应能低于旧最小值 {START_ZOOM}，实际 {reached}"
+    );
+    release(&mut live.ui, egui::pos2(390.0, 596.0));
+}
+
 /// 垂直滚动条：拖拽产生带 `vertical = true` 的 Scroll。
 #[test]
 fn vertical_drag_is_marked_vertical() {

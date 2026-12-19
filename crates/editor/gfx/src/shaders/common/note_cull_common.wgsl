@@ -28,6 +28,17 @@ struct DrawIndirectArgs {
 @group(0) @binding(3) var<storage, read_write> visible_instances: array<u32>;
 @group(0) @binding(4) var<storage, read_write> indirect_args: DrawIndirectArgs;
 @group(0) @binding(5) var<uniform> view_state: ViewState;
+// 2026-12-19：cull 范围裁剪 uniform（动态 offset 每区间一槽位）。
+// `start/len` 为本 chunk 内的实例子区间；`dispatch_cols` 为该区间 2D dispatch
+// 的 x 维度（一维可容纳时 = 总 workgroup 数，超 65535 时固定 65535）。
+// 旧全量路径 = 每 chunk 一个 `(start=0, len=chunk_count)` 区间，输出逐位不变。
+struct CullRangeInfo {
+    start: u32,
+    len: u32,
+    dispatch_cols: u32,
+    _padding: u32,
+}
+@group(0) @binding(6) var<uniform> cull_range: CullRangeInfo;
 
 /// 轨道闸门：该实例是否允许进入可见列表（判据与 `onion_note` 的 `show` 同义）。
 ///

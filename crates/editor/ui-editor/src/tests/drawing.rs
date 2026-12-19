@@ -90,26 +90,50 @@ fn test_snap_tick() {
     assert_eq!(snapped4, 240.0);
 }
 
-/// 测试缩放限制
+/// 测试缩放限制：仅最大缩放有声明上限，最小缩放不设下限。
 #[test]
 fn test_zoom_limits() {
     let mut editor = Editor::new();
     editor.editor_state.canvas.size_x = 800.0;
     editor.editor_state.canvas.size_y = 600.0;
 
-    // 测试 X 轴最小缩放
-    editor.set_zoom_x(0.0001, 0.5);
-    assert!(editor.editor_state.view.zoom_x >= zoom::MIN_ZOOM_X);
+    // 最小缩放已取消：低于旧下限（X 0.001 / Y 0.5 与“填满视口”动态下限）必须原样保留。
+    editor.set_zoom_x(0.00001, 0.5);
+    assert!(
+        (editor.editor_state.view.zoom_x - 0.00001).abs() < 1e-10,
+        "横向不应再有最小缩放，实际 {}",
+        editor.editor_state.view.zoom_x
+    );
+    editor.set_zoom_y(0.0001, 0.5);
+    assert!(
+        (editor.editor_state.view.zoom_y - 0.0001).abs() < 1e-9,
+        "纵向不应再有最小缩放，实际 {}",
+        editor.editor_state.view.zoom_y
+    );
 
-    // 测试 X 轴最大缩放
-    editor.set_zoom_x(100.0, 0.5);
-    assert!(editor.editor_state.view.zoom_x <= zoom::MAX_ZOOM_X);
+    // 最大缩放恢复声明上限。
+    editor.set_zoom_x(1000.0, 0.5);
+    assert!(
+        (editor.editor_state.view.zoom_x - zoom::MAX_ZOOM_X).abs() < 1e-6,
+        "横向应钳到最大缩放 {}，实际 {}",
+        zoom::MAX_ZOOM_X,
+        editor.editor_state.view.zoom_x
+    );
+    editor.set_zoom_y(432.5, 0.5);
+    assert!(
+        (editor.editor_state.view.zoom_y - zoom::MAX_ZOOM_Y).abs() < 1e-4,
+        "纵向应钳到最大缩放 {}，实际 {}",
+        zoom::MAX_ZOOM_Y,
+        editor.editor_state.view.zoom_y
+    );
 
-    // 测试 Y 轴最小缩放
-    editor.set_zoom_y(1.0, 0.5);
-    assert!(editor.editor_state.view.zoom_y >= zoom::MIN_ZOOM_Y);
-
-    // 测试 Y 轴最大缩放
-    editor.set_zoom_y(200.0, 0.5);
-    assert!(editor.editor_state.view.zoom_y <= zoom::MAX_ZOOM_Y);
+    // 非正 / 非有限的目标值忽略，保持旧值。
+    let kept_x = editor.editor_state.view.zoom_x;
+    let kept_y = editor.editor_state.view.zoom_y;
+    editor.set_zoom_x(0.0, 0.5);
+    editor.set_zoom_x(f32::NAN, 0.5);
+    editor.set_zoom_y(-1.0, 0.5);
+    editor.set_zoom_y(f32::INFINITY, 0.5);
+    assert_eq!(editor.editor_state.view.zoom_x, kept_x);
+    assert_eq!(editor.editor_state.view.zoom_y, kept_y);
 }

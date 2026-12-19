@@ -1,5 +1,7 @@
 //! 渲染参数构建 — build_render_params
 
+mod plans;
+
 use crate::RenderParams;
 use crate::host::Host;
 use crate::host::render::data::{GridColors, RenderData};
@@ -8,6 +10,8 @@ use lumino_gfx::{
     ArrangementParams, ArrangementUniform, OnionParams, RenderColors, RenderInstances,
     RenderToggles, RollLayout, TimeBaseParams, ViewportParams,
 };
+
+use plans::{build_arrangement_note_plan_for_frame, build_onion_cull_plan_for_frame};
 
 /// VS cull 直绘的可见占比阈值（PREF-005）。
 ///
@@ -108,6 +112,11 @@ impl Host {
             ppq_f32,
             &self.root.editor.editor_state.data.time_signatures,
         );
+        let vertical = self.root.editor.editor_state.is_vertical_roll;
+        let onion_cull_plan =
+            build_onion_cull_plan_for_frame(self, &data, &view, vertical, base.is_arrangement_mode);
+        let arrangement_note_plan =
+            build_arrangement_note_plan_for_frame(self, &data, &view, base.is_arrangement_mode);
 
         RenderParams {
             viewport: ViewportParams {
@@ -154,6 +163,13 @@ impl Host {
                     .collect(),
                 track_visible: data.arrangement_track_visible,
                 uniform: arrangement_uniform,
+                note_plan: if arrangement_note_plan.cull.enabled
+                    || arrangement_note_plan.lod.is_some()
+                {
+                    Some(Box::new(arrangement_note_plan))
+                } else {
+                    None
+                },
                 ..ArrangementParams::default()
             },
             velocity_panel_rect,
@@ -161,7 +177,7 @@ impl Host {
             // 导出面板 / 渲染器入口 / 卷帘关闭时，渲染线程只处理命令与音符缓冲
             // 发布（瀑布流预览依赖），跳过网格/音符/洋葱皮这块最贵的 GPU 工作。
             layout: RollLayout {
-                vertical: self.root.editor.editor_state.is_vertical_roll,
+                vertical,
                 skip_chrome: piano_roll.is_some(),
             },
             toggles: RenderToggles {
@@ -179,6 +195,13 @@ impl Host {
                 // 洋葱皮叠加层——GPU 实例层由 `SetViewState.onion_visible` 走 uniform，
                 // 两条路径都从同一真源取值，关闭即「彻底关闭」。
                 visible: self.onion_skin_visible(),
+                // GPU cull 范围裁剪：按 tick 窗口 + 可见音轨给每轨候选区间；
+                // 版本不匹配/streaming/ghost 拖动等默认关闭（旧全量 cull）。
+                cull_plan: if onion_cull_plan.enabled {
+                    Some(Box::new(onion_cull_plan))
+                } else {
+                    None
+                },
             },
             ..RenderParams::default()
         }

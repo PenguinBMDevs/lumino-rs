@@ -335,3 +335,13 @@ fn test_ghost_min_width_matches_real_note() {
         out[0].w
     );
 }
+
+/// 极小缩放下可见轨道范围必须饱和收敛，不得因 `+1` 溢出回绕成空范围（整屏空白）。
+#[test]
+fn test_visible_track_range_saturates_on_tiny_zoom() {
+    let mut vp = viewport();
+    vp.zoom_y = 1.0e-30;
+    let (first, last) = visible_trk_range(&vp, vp.canvas_size[1], 4);
+    assert_eq!(first, 0, "极小缩放应从首轨开始可见");
+    assert_eq!(last, 4, "可见范围应收敛到全部 4 条轨道，不能溢出为空");
+}
