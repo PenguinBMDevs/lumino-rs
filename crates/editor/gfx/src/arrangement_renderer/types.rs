@@ -51,8 +51,9 @@ pub struct ArrangementUniform {
 /// ghost 的高度与纵向位置就会和真实音符错开。
 pub const ARRANGEMENT_NOTE_HEIGHT: f32 = 4.0;
 
-/// 走带音符描边加深系数 —— 必须与 `shaders/arrangement_note.wgsl` 及
-/// `shaders/arrangement.wgsl` 中的 `BORDER_DARKEN_FACTOR` 保持同值。
+/// 走带音符描边加深系数 —— 必须与 `shaders/arrangement_note.wgsl`、
+/// `shaders/arrangement_lod.wgsl` 及 `shaders/arrangement.wgsl` 中的
+/// `BORDER_DARKEN_FACTOR` 保持同值。
 ///
 /// 为什么 CPU 侧也需要它：走带音符层复用洋葱皮共享缓冲，其 `border_width`
 /// 低 16 位恒为 1（`host::render::onion_skin::onion_border_width`），而

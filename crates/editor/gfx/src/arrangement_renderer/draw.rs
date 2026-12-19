@@ -39,7 +39,7 @@ impl ArrangementRenderer {
     pub fn draw<'r>(&'r self, render_pass: &mut wgpu::RenderPass<'r>) {
         puffin::profile_scope!("arrangement::draw");
         crate::profiling::tracy_span!("gfx.arrangement.draw_encode");
-        if self.overlay_count == 0 && self.note_draw_bind_group.is_none() {
+        if self.overlay_count == 0 && !self.lod.active && self.note_draw_bind_group.is_none() {
             return;
         }
 
@@ -51,8 +51,15 @@ impl ArrangementRenderer {
             render_pass.draw(0..6, 0..self.overlay_back_len);
         }
 
-        // ── 音符（GPU 裁剪结果，draw_indirect 一次性提交）──
-        if let Some(draw_bg) = self.note_draw_bind_group.as_ref() {
+        // ── 音符：LOD 激活画 cell 网格，否则精确路径（cull 结果 draw_indirect）──
+        if self.lod.active {
+            if let Some(lod_bg) = self.lod.render_bind_group.as_ref() {
+                crate::profiling::tracy_span!("gfx.arrangement.lod_draw_encode");
+                render_pass.set_pipeline(&self.lod.render_pipeline);
+                render_pass.set_bind_group(0, lod_bg, &[]);
+                render_pass.draw(0..4, 0..self.lod.active_cells);
+            }
+        } else if let Some(draw_bg) = self.note_draw_bind_group.as_ref() {
             render_pass.set_pipeline(&self.note_pipeline);
             render_pass.set_bind_group(0, draw_bg, &[]);
             render_pass.set_vertex_buffer(0, self.note_visible_buffer.inner().slice(..));

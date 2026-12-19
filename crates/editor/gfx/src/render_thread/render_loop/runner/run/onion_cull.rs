@@ -6,8 +6,8 @@
 //! 区间映射为全局实例区间。任何版本不匹配、流式会话进行中、段表与计划不一致
 //! 都返回 `None`（旧全量 cull 兜底）。
 
-use crate::CullRange;
 use crate::render_thread::params::OnionCullPlan;
+use crate::{ArrangementLodPlan, ArrangementNotePlan, CullRange};
 
 use super::super::onion_segments::OnionSegment;
 
@@ -92,6 +92,34 @@ pub(super) fn resolve_track_cull_ranges(
         merged.push(r);
     }
     Some(merged)
+}
+
+/// 解析走带渲染计划（cull + 可选 LOD）：LOD 只在 cull 版本栅栏解析成功时启用。
+///
+/// 版本不匹配 / 流式会话中 / 计划缺失时两者都返回 `None`（回退全量 cull + 精确渲染）。
+pub(super) fn resolve_arrangement_note_plan(
+    plan: Option<&ArrangementNotePlan>,
+    applied_seq: u64,
+    streaming: bool,
+    segments: &[OnionSegment],
+    total_instances: usize,
+) -> (Option<Vec<CullRange>>, Option<ArrangementLodPlan>) {
+    let Some(plan) = plan else {
+        return (None, None);
+    };
+    let ranges = resolve_track_cull_ranges(
+        &plan.cull,
+        applied_seq,
+        streaming,
+        segments,
+        total_instances,
+    );
+    let lod = if ranges.is_some() {
+        plan.lod.clone()
+    } else {
+        None
+    };
+    (ranges, lod)
 }
 
 #[cfg(test)]
@@ -228,5 +256,49 @@ mod tests {
         assert!(!p.enabled);
         assert_eq!(p.data_seq, 0);
         assert!(p.tracks.is_empty());
+    }
+
+    #[test]
+    fn arrangement_plan_lod_requires_valid_cull_version_gate() {
+        let plan = ArrangementNotePlan {
+            cull: OnionCullPlan {
+                data_seq: 7,
+                enabled: true,
+                tracks: vec![crate::OnionTrackCullRange {
+                    track_id: 0,
+                    lo: 0,
+                    hi: 5,
+                }],
+            },
+            lod: Some(ArrangementLodPlan {
+                first_lane: 0,
+                lane_count: 1,
+                columns: 10,
+                cell_px: 1.0,
+                lane_colors: vec![0x0012_3456],
+            }),
+        };
+        let segments = [seg(0, 0, 10)];
+        let (ranges, lod) = resolve_arrangement_note_plan(Some(&plan), 7, false, &segments, 10);
+        assert!(
+            ranges.is_some() && lod.is_some(),
+            "版本一致时 cull 与 LOD 同时启用"
+        );
+
+        let (ranges, lod) = resolve_arrangement_note_plan(Some(&plan), 6, false, &segments, 10);
+        assert!(
+            ranges.is_none() && lod.is_none(),
+            "序号不匹配必须同时禁用 LOD"
+        );
+        let (ranges, lod) = resolve_arrangement_note_plan(Some(&plan), 7, true, &segments, 10);
+        assert!(
+            ranges.is_none() && lod.is_none(),
+            "流式会话中必须同时禁用 LOD"
+        );
+        let (ranges, lod) = resolve_arrangement_note_plan(None, 7, false, &segments, 10);
+        assert!(
+            ranges.is_none() && lod.is_none(),
+            "无计划必须回退精确全量路径"
+        );
     }
 }

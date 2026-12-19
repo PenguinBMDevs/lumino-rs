@@ -161,6 +161,8 @@ impl ArrangementRenderer {
 
         self.bind_note_source(device, queue, note_source, note_instance_count, lane_index);
         self.upload_note_cull_inputs(device, queue, note_instance_count, note_uniform);
+        // LOD 依赖上面的 note_source / lane_index / dispatches 已就绪，必须最后准备
+        self.prepare_lod(device, queue);
 
         let upload_ms = note_t0.elapsed().as_secs_f64() * 1000.0;
         let cull_scan_instances: u64 = self.cull_dispatches.iter().map(|d| u64::from(d.len)).sum();
@@ -178,6 +180,8 @@ impl ArrangementRenderer {
             note_instance_count,
             cull_scan_instances,
             cull_dispatch_slots = self.cull_dispatches.len(),
+            lod_active = self.lod.active,
+            lod_cells = self.lod.active_cells,
             upload_ms,
             "gpu_upload_notes(reused_gpu_buffer)"
         );

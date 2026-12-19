@@ -7,8 +7,8 @@ use crate::gpu_resource_tracker::{self, TrackedBuffer};
 use crate::pipeline::{ComputePipelineBuilder, RenderPipelineBuilder};
 use crate::shader::create_shader_module;
 
-/// 走带音符着色器（直接复用钢琴卷帘常驻 GPU 音符缓冲）
-const NOTE_VERTEX_SHADER: &str = include_str!("../shaders/arrangement_note.wgsl");
+/// 走带音符着色器（共享声明 + 精确渲染入口，见 `crate::shader`）
+const NOTE_VERTEX_SHADER: &str = crate::shader::ARRANGEMENT_NOTE_SHADER_WGSL;
 
 /// 覆盖层资源：管线、uniform、实例缓冲与绑定组。
 struct OverlayResources {
@@ -60,6 +60,7 @@ impl ArrangementRenderer {
         let overlay = Self::create_overlay_resources(device, format, needs_depth);
         let note_draw = Self::create_note_draw_resources(device, format, needs_depth);
         let note_cull = Self::create_note_cull_resources(device);
+        let lod = super::lod::ArrangementLodState::new(device, format, needs_depth);
         // 动态 uniform offset 对齐：设备下限与 256 取大，保证每槽位安全寻址
         let range_slot_align =
             u64::from(device.limits().min_uniform_buffer_offset_alignment.max(256));
@@ -91,6 +92,7 @@ impl ArrangementRenderer {
             range_slot_align,
             cull_ranges: None,
             cull_dispatches: Vec::new(),
+            lod,
         }
     }
 

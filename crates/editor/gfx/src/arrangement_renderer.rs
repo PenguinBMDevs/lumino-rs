@@ -12,6 +12,7 @@
 
 mod draw;
 mod init;
+mod lod;
 mod prepare;
 mod types;
 
@@ -81,6 +82,8 @@ pub struct ArrangementRenderer {
     cull_ranges: Option<Vec<CullRange>>,
     /// 本帧 cull dispatch 规划（prepare 写入、run_cull 消费，热路径零分配复用）
     cull_dispatches: Vec<ArrangementCullDispatch>,
+    /// 概览 LOD：GPU cell-mask 聚合与渲染资源（`None` 计划 = 精确路径）
+    lod: lod::ArrangementLodState,
 }
 
 impl ArrangementRenderer {
@@ -98,8 +101,8 @@ impl ArrangementRenderer {
 /// 顶点着色器代码
 const VERTEX_SHADER: &str = include_str!("shaders/arrangement.wgsl");
 
-/// 音符 GPU 裁剪计算着色器
-const NOTE_CULL_SHADER: &str = include_str!("shaders/arrangement_cull.wgsl");
+/// 音符 GPU 裁剪计算着色器（共享声明 + 区间裁剪入口，见 `crate::shader`）
+const NOTE_CULL_SHADER: &str = crate::shader::ARRANGEMENT_CULL_SHADER_WGSL;
 
 /// 初始实例缓冲区大小
 const INITIAL_CAPACITY: usize = 4096;

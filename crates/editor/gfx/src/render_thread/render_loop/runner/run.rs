@@ -24,7 +24,7 @@ mod onion_stream;
 
 use arrangement::prepare_arrangement_note_data;
 use deferred_commands::process_deferred_commands;
-use onion_cull::resolve_track_cull_ranges;
+use onion_cull::{resolve_arrangement_note_plan, resolve_track_cull_ranges};
 use onion_stream::drain_onion_skin_stream;
 
 /// 运行渲染线程主循环（panic 兜底外层）。
@@ -277,21 +277,51 @@ impl LoopState {
         // 供 prepare_renderers 直接驱动走带音符 GPU 裁剪 + draw_indirect 管线。
         if params.arrangement.active {
             prepare_arrangement_note_data(params);
-            // 走带 cull 区间裁剪：与卷帘洋葱皮共用段表解析与版本栅栏
-            // （`data_seq == applied_mutation_seq`、非流式才启用；否则 None = 全量）。
-            let arrangement_cull_ranges = match params.arrangement.cull_plan.as_deref() {
-                Some(plan) => resolve_track_cull_ranges(
-                    plan,
-                    self.onion.applied_mutation_seq,
-                    self.onion.streaming_in_progress,
-                    &self.onion.segments,
-                    self.renderers.onion_skin.gpu_instance_count(),
-                ),
-                None => None,
-            };
+            // 走带 cull 区间裁剪 + LOD：与卷帘洋葱皮共用段表解析与版本栅栏
+            // （`data_seq == applied_mutation_seq`、非流式才启用；LOD 仅在 cull
+            // 计划解析成功时启用；否则回退精确全量路径）。
+            let (arrangement_cull_ranges, arrangement_lod_plan) = resolve_arrangement_note_plan(
+                params.arrangement.note_plan.as_deref(),
+                self.onion.applied_mutation_seq,
+                self.onion.streaming_in_progress,
+                &self.onion.segments,
+                self.renderers.onion_skin.gpu_instance_count(),
+            );
+            crate::profiling::tracy_plot!(
+                "gfx.arrangement.cull_gate_ok",
+                if arrangement_cull_ranges.is_some() {
+                    1.0
+                } else {
+                    0.0
+                }
+            );
+            crate::profiling::tracy_plot!(
+                "gfx.arrangement.lod_plan_ok",
+                if arrangement_lod_plan.is_some() {
+                    1.0
+                } else {
+                    0.0
+                }
+            );
+            if let Some(plan) = params.arrangement.note_plan.as_deref() {
+                tracing::debug!(
+                    target: "lumino_gfx::perf_arrangement",
+                    data_seq = plan.cull.data_seq,
+                    applied_seq = self.onion.applied_mutation_seq,
+                    streaming = self.onion.streaming_in_progress,
+                    plan_enabled = plan.cull.enabled,
+                    has_lod_plan = plan.lod.is_some(),
+                    ranges_ok = arrangement_cull_ranges.is_some(),
+                    lod_ok = arrangement_lod_plan.is_some(),
+                    "arrangement_note_plan_resolve"
+                );
+            }
             self.renderers
                 .arrangement
                 .set_cull_ranges(arrangement_cull_ranges);
+            self.renderers
+                .arrangement
+                .set_lod_plan(arrangement_lod_plan);
         }
 
         // 全屏瀑布流播放器模式：与钢琴卷帘完全隔离，跳过卷帘 3D 场景绘制

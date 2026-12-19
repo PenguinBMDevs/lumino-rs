@@ -106,9 +106,9 @@ pub use miditrail_renderer::{
     MiditrailNoteGpu, MiditrailRenderer, MiditrailUniformGpu, MiditrailViewMode, pack_color,
 };
 pub use render_thread::{
-    ArrangementParams, OnionCullPlan, OnionParams, OnionTrackCullRange, RenderColors,
-    RenderInstances, RenderParams, RenderToggles, RollLayout, TimeBaseParams, VideoExportParams,
-    VideoExportStyle, ViewportParams, WgpuRenderThread,
+    ArrangementLodPlan, ArrangementNotePlan, ArrangementParams, OnionCullPlan, OnionParams,
+    OnionTrackCullRange, RenderColors, RenderInstances, RenderParams, RenderToggles, RollLayout,
+    TimeBaseParams, VideoExportParams, VideoExportStyle, ViewportParams, WgpuRenderThread,
 };
 /// MidiConsole 独立 GPU 渲染器。
 ///

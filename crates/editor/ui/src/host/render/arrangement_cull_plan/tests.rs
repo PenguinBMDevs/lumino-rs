@@ -35,6 +35,7 @@ fn view<'a>(
         zoom_y: 1.0,
         track_height: TRACK_HEIGHT,
         canvas_offset_y: 0.0,
+        canvas_width: 1000.0,
         viewport_height,
         note_height: NOTE_HEIGHT,
     }
@@ -224,4 +225,162 @@ fn degenerate_camera_or_view_disables_plan() {
     let v = view(&order, &visible, 100.0);
     let plan = build_arrangement_cull_plan(&mut state, None, &horizontal_camera(), &v, 1);
     assert!(!plan.enabled, "无文档时禁用裁剪计划");
+}
+
+#[test]
+fn lod_gate_thresholds_and_degenerate_inputs() {
+    assert_eq!(
+        lod_gate_conditions(0, 100, true),
+        (false, false),
+        "零候选不得启用"
+    );
+    assert_eq!(
+        lod_gate_conditions(10_000_000, 0, true),
+        (false, false),
+        "零 cell 不得启用"
+    );
+    assert_eq!(
+        lod_gate_conditions(LOD_STAY_CANDIDATES, 100, true),
+        (false, true),
+        "仅达保持阈值：不进入但满足保持条件"
+    );
+    assert_eq!(
+        lod_gate_conditions(LOD_ENTER_CANDIDATES, 100, true),
+        (true, true),
+        "恰好达到进入阈值（候选数 + 覆盖倍数）应进入"
+    );
+    assert_eq!(
+        lod_gate_conditions(600_000, LOD_ENTER_OVER_CELLS * 100, true),
+        (true, true),
+        "候选恰为 cells×8 时应进入"
+    );
+    assert_eq!(
+        lod_gate_conditions(700_000, 100_000, true),
+        (false, true),
+        "覆盖倍数跌入保持窗口：不进入但满足保持"
+    );
+    assert_eq!(
+        lod_gate_conditions(10_000_000, 3_000_000, true),
+        (false, false),
+        "候选不足以覆盖 cell 网格应退出（避免 LOD 固定成本倒挂）"
+    );
+    assert_eq!(
+        lod_gate_conditions(10_000_000, 100, false),
+        (false, false),
+        "计划不合格/版本禁止时不得启用"
+    );
+}
+
+#[test]
+fn lod_state_gate_is_hysteretic() {
+    let mut state = OnionSkinState::default();
+    assert!(!state.update_arrangement_lod_gate(false, false));
+    assert!(
+        !state.update_arrangement_lod_gate(false, true),
+        "未激活时仅满足 stay 不会进入"
+    );
+    assert!(
+        state.update_arrangement_lod_gate(true, true),
+        "满足进入条件即激活"
+    );
+    assert!(
+        state.update_arrangement_lod_gate(false, true),
+        "enter 跌落但 stay 仍满足：保持"
+    );
+    assert!(
+        !state.update_arrangement_lod_gate(false, false),
+        "stay 失败：退出"
+    );
+}
+
+#[test]
+fn visible_lane_span_tracks_vertical_scroll() {
+    let order = [0usize, 1, 2, 3, 4];
+    let visible = [true; 5];
+    let v = view(&order, &visible, 100.0);
+    assert_eq!(arrangement_visible_lane_span(&v, 5), Some((0, 3)));
+    let mut scrolled = view(&order, &visible, 100.0);
+    scrolled.scroll_y = 2.0 * TRACK_HEIGHT;
+    assert_eq!(
+        arrangement_visible_lane_span(&scrolled, 5),
+        Some((1, 4)),
+        "下滚 96px 后可见泳道段为 1..=4（含低音溢出边界）"
+    );
+    assert_eq!(
+        arrangement_visible_lane_span(&view(&order, &visible, 100.0), 0),
+        Some((0, 0)),
+        "零泳道返回空段"
+    );
+}
+
+fn low_lod_gate() -> LodGateThresholds {
+    LodGateThresholds {
+        enter_candidates: 1,
+        stay_candidates: 1,
+        enter_over_cells: 0,
+        stay_over_cells: 0,
+    }
+}
+
+#[test]
+fn lod_plan_carries_lane_colors_and_columns_with_custom_gate() {
+    // 小文档 + 放宽阈值：验证计划字段/泳道色映射（生产阈值由默认门控守住）
+    let doc = document(3, &[(0, 100, 150), (1, 100, 150), (2, 100, 150)]);
+    let order = [2usize, 0, 1];
+    let visible = [true, true, true];
+    let mut v = view(&order, &visible, 100.0);
+    v.canvas_width = 320.0;
+    let mut state = OnionSkinState::default();
+    let plan = build_arrangement_note_plan_with_gate(
+        &mut state,
+        Some(&doc),
+        &camera(0.0, 0.01, 1000.0),
+        &v,
+        55,
+        &low_lod_gate(),
+    );
+    assert!(plan.cull.enabled);
+    let lod = plan.lod.expect("自定义低阈值应启用 LOD");
+    assert_eq!((lod.first_lane, lod.lane_count), (0, 3));
+    assert_eq!(lod.columns, 320, "列数 = ceil(canvas_width / 1px)");
+    assert_eq!(lod.cell_px, 1.0);
+    assert_eq!(
+        lod.lane_colors,
+        vec![
+            pack_track_color_rgb(2),
+            pack_track_color_rgb(0),
+            pack_track_color_rgb(1)
+        ],
+        "泳道色必须按 track_order 映射文档轨调色板色"
+    );
+}
+
+#[test]
+fn lod_disabled_when_track_missing_from_order_or_gate_default() {
+    // 文档 2 轨但 track_order 只列 0：缺失轨颜色不可按泳道取 → 禁用 LOD（cull 仍工作）
+    let doc = document(2, &[(0, 100, 150), (1, 100, 150)]);
+    let order = [0usize];
+    let visible = [true];
+    let v = view(&order, &visible, 100.0);
+    let mut state = OnionSkinState::default();
+    let plan = build_arrangement_note_plan_with_gate(
+        &mut state,
+        Some(&doc),
+        &horizontal_camera(),
+        &v,
+        1,
+        &low_lod_gate(),
+    );
+    assert!(plan.cull.enabled, "cull 计划仍应启用");
+    assert!(plan.lod.is_none(), "缺失轨颜色映射时不得启用 LOD");
+
+    // 默认阈值（候选数 < 50 万）：小文档绝不启用 LOD
+    let plan = build_arrangement_note_plan(
+        &mut state,
+        Some(&doc),
+        &horizontal_camera(),
+        &view(&[0usize, 1], &[true, true], 100.0),
+        2,
+    );
+    assert!(plan.lod.is_none(), "候选数未达生产阈值不得启用 LOD");
 }

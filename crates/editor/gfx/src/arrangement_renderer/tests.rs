@@ -1,5 +1,7 @@
 //! 走带渲染器测试：cull 区间规划纯逻辑 + 真机 GPU 像素等价。
 
+mod lod;
+
 use super::prepare::plan_cull_dispatches;
 use super::types::ArrangementCullDispatch;
 use super::{

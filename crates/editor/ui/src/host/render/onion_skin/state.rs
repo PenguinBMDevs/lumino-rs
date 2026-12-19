@@ -81,6 +81,8 @@ pub(crate) struct OnionSkinState {
     /// 仅用于 cull tick 窗口向左回看（跨入视口的早开始音符），只增不减（删除后
     /// 保留旧上界，仅多扫描、不影响正确性）；Full 会话/脏轨刷新时重置或失效。
     pub(super) track_max_lens: Vec<Option<u32>>,
+    /// 走带概览 LOD 迟滞门控状态（true = 当前使用覆盖 LOD）。
+    pub(super) arrangement_lod_active: bool,
 }
 
 impl Default for OnionSkinState {
@@ -99,6 +101,7 @@ impl Default for OnionSkinState {
             degrade_retry_at: None,
             degrade_warn_at: None,
             track_max_lens: Vec::new(),
+            arrangement_lod_active: false,
         }
     }
 }
@@ -179,6 +182,19 @@ impl OnionSkinState {
         {
             *cur = len_upper;
         }
+    }
+
+    /// 走带概览 LOD 迟滞门控：`enter` 为进入条件、`stay` 为保持条件，
+    /// 返回更新后的激活状态（进入后仅在 `stay` 失败时退出，避免阈值抖动）。
+    pub(crate) fn update_arrangement_lod_gate(&mut self, enter: bool, stay: bool) -> bool {
+        if self.arrangement_lod_active {
+            if !stay {
+                self.arrangement_lod_active = false;
+            }
+        } else if enter {
+            self.arrangement_lod_active = true;
+        }
+        self.arrangement_lod_active
     }
 
     /// 取指定轨最长音符长度上界（tick）；`None` 时惰性扫描整轨一次并缓存。

@@ -8,7 +8,7 @@ mod time_base;
 mod toggles;
 mod viewport;
 
-pub use arrangement::ArrangementParams;
+pub use arrangement::{ArrangementLodPlan, ArrangementNotePlan, ArrangementParams};
 pub use colors::RenderColors;
 pub use export::{VideoExportParams, VideoExportStyle};
 pub use instances::RenderInstances;

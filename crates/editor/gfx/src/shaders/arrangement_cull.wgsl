@@ -10,46 +10,9 @@
 // 范围裁剪（binding 6 `CullRangeInfo`）：与 cull.wgsl 同协议——每个候选实例区间
 // 一次 dispatch，`start/len` 为该区间全局实例下标范围；全量兜底 = 一个
 // `(start=0, len=instance_count)` 区间。只缩小扫描范围，可见性判定逐字不变。
-
-struct NoteInstance {
-    start_length: vec2<f32>,  // [start_tick, length_tick]
-    key_color: u32,           // 低8位=key, 高24位=RGB
-    border_width: u32,        // 低16位=边框像素宽, 高16位=track_idx+1
-};
-
-struct Uniforms {
-    scroll: vec2<f32>,
-    zoom: vec2<f32>,
-    viewport_size: vec2<f32>,
-    canvas_offset: vec2<f32>,
-    lane_height: f32,
-    note_height: f32,
-    _pad: vec2<f32>,
-};
-
-struct CullUniform {
-    instance_count: u32,
-    chunk_start: u32,
-    chunk_count: u32,
-    _padding: u32,
-};
-
-struct DrawIndirectArgs {
-    vertex_count: u32,
-    instance_count: atomic<u32>,
-    first_vertex: u32,
-    first_instance: u32,
-    _padding: vec4<u32>,
-};
-
-// 本次 dispatch 的实例区间：start/len 为全局实例下标范围（单 chunk 无 chunk_start），
-// dispatch_cols 为 2D dispatch 的 x 维宽度（一维可容纳时 = 总 workgroup 数）。
-struct CullRangeInfo {
-    start: u32,
-    len: u32,
-    dispatch_cols: u32,
-    _padding: u32,
-};
+//
+// 共享声明（NoteInstance / Uniforms / CullUniform / DrawIndirectArgs / CullRangeInfo）
+// 在 `common/arrangement_common.wgsl`，由 `crate::shader` 编译期拼装。
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<uniform> cull_info: CullUniform;

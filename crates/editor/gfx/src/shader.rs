@@ -72,6 +72,26 @@ pub(crate) const ONION_NOTE_SHADER_VERTICAL_WGSL: &str = concat!(
     include_str!("shaders/common/onion_note_common.wgsl"),
     include_str!("shaders/onion_note_vertical.wgsl"),
 );
+/// 走带音符裁剪 compute 着色器：共享声明 + 区间裁剪入口。
+pub(crate) const ARRANGEMENT_CULL_SHADER_WGSL: &str = concat!(
+    include_str!("shaders/common/arrangement_common.wgsl"),
+    include_str!("shaders/arrangement_cull.wgsl"),
+);
+/// 走带音符绘制着色器：共享声明 + 精确渲染入口。
+pub(crate) const ARRANGEMENT_NOTE_SHADER_WGSL: &str = concat!(
+    include_str!("shaders/common/arrangement_common.wgsl"),
+    include_str!("shaders/arrangement_note.wgsl"),
+);
+/// 走带 LOD 聚合 compute 着色器：共享声明 + cell 掩码聚合入口。
+pub(crate) const ARRANGEMENT_LOD_AGGREGATE_SHADER_WGSL: &str = concat!(
+    include_str!("shaders/common/arrangement_common.wgsl"),
+    include_str!("shaders/arrangement_lod_aggregate.wgsl"),
+);
+/// 走带 LOD 渲染着色器：共享声明 + cell 绘制入口。
+pub(crate) const ARRANGEMENT_LOD_SHADER_WGSL: &str = concat!(
+    include_str!("shaders/common/arrangement_common.wgsl"),
+    include_str!("shaders/arrangement_lod.wgsl"),
+);
 /// 横向无限网格着色器：共享声明 + 横向片元。
 pub(crate) const GRID_SHADER_WGSL: &str = concat!(
     include_str!("shaders/common/infinite_grid_common.wgsl"),

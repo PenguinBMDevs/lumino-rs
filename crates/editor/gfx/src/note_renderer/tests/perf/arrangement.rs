@@ -21,8 +21,8 @@ use super::measure::*;
 use super::*;
 
 use crate::{
-    ARRANGEMENT_NOTE_HEIGHT, ArrangementNoteUniform, ArrangementRenderer, ArrangementUniform,
-    CullRange, NoteInstance,
+    ARRANGEMENT_NOTE_HEIGHT, ArrangementLodPlan, ArrangementNoteUniform, ArrangementRenderer,
+    ArrangementUniform, CullRange, NoteInstance,
 };
 
 /// 走带基准轨道数（与 4444W / 300 轨评估口径一致的轨道量）
@@ -109,13 +109,32 @@ struct ArrangementBench<'a> {
 }
 
 impl ArrangementBench<'_> {
-    /// 单次 `median_time` 测量；`with_draw = false` 只测 prepare + cull compute，
-    /// `true` 测 prepare + cull compute + render pass（真实帧形状）。
+    /// 单次 `median_time` 测量；`with_draw = false` 只测 prepare + 音符准备 pass，
+    /// `true` 测 prepare + 音符准备 pass + render pass（真实帧形状）。
     fn measure(&mut self, ranges: Option<Vec<CullRange>>, with_draw: bool) -> f64 {
+        self.measure_with_lod(ranges, None, with_draw)
+    }
+
+    fn measure_lod(
+        &mut self,
+        ranges: Option<Vec<CullRange>>,
+        lod: Option<ArrangementLodPlan>,
+        with_draw: bool,
+    ) -> f64 {
+        self.measure_with_lod(ranges, lod, with_draw)
+    }
+
+    fn measure_with_lod(
+        &mut self,
+        ranges: Option<Vec<CullRange>>,
+        lod: Option<ArrangementLodPlan>,
+        with_draw: bool,
+    ) -> f64 {
         let device = self.gpu.device.clone();
         let queue = self.gpu.queue.clone();
         let iters = self.iters;
         self.renderer.set_cull_ranges(ranges);
+        self.renderer.set_lod_plan(lod);
         ms(median_time(&device, &queue, iters, |enc| {
             self.renderer.prepare(
                 &device,
@@ -128,7 +147,7 @@ impl ArrangementBench<'_> {
                 self.note_uniform,
                 self.lane_index,
             );
-            self.renderer.run_cull(enc);
+            self.renderer.run_note_pass(enc);
             if with_draw {
                 let mut pass = self.targets.begin_pass(enc, "arrangement_perf_draw");
                 self.renderer.draw(&mut pass);
@@ -193,6 +212,176 @@ fn measure_pair(
         full_total: best[2],
         range_total: best[3],
     }
+}
+
+/// 偏斜负载：全部音符集中在 `ARR_VISIBLE_LANES` 条可见泳道（黑乐谱重轨形态）。
+fn synth_arrangement_notes_skewed(count: usize) -> (Vec<NoteInstance>, Vec<f32>) {
+    let tracks = ARR_VISIBLE_LANES;
+    let mut notes = Vec::with_capacity(count);
+    let per_track = count / tracks;
+    let remainder = count % tracks;
+    for track in 0..tracks {
+        let n = per_track + usize::from(track < remainder);
+        let track_enc = (track as u32 + 1) << 16;
+        for i in 0..n {
+            let tick = if n <= 1 {
+                0.0
+            } else {
+                i as f32 * TOTAL_TICKS / n as f32
+            };
+            let key = 21 + ((track * 7 + i * 13) % 88) as u8;
+            notes.push(NoteInstance::new(
+                tick,
+                key,
+                NOTE_LEN,
+                [0.2, 0.55, 1.0, 1.0],
+                track_enc | 1,
+            ));
+        }
+    }
+    let lane_index: Vec<f32> = (0..tracks).map(|t| t as f32).collect();
+    (notes, lane_index)
+}
+
+fn bench_lod_plan(columns: u32) -> ArrangementLodPlan {
+    let packed = NoteInstance::new(0.0, 0, 1.0, [0.2, 0.55, 1.0, 1.0], 1).key_color >> 8;
+    ArrangementLodPlan {
+        first_lane: 0,
+        lane_count: ARR_VISIBLE_LANES as u32,
+        columns,
+        cell_px: 1.0,
+        lane_colors: vec![packed; ARR_VISIBLE_LANES],
+    }
+}
+
+/// LOD A/B 测量：`(exact_total, lod_total, lod_agg_only)`（ms），双向轮转取最小。
+fn measure_lod_pair(
+    gpu: &BenchGpu,
+    notes: &[NoteInstance],
+    lane_index: &[f32],
+    note_uniform: ArrangementNoteUniform,
+    ranges: Vec<CullRange>,
+    lod: ArrangementLodPlan,
+    iters: usize,
+) -> (f64, f64, f64) {
+    let source = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("arrangement_lod_bench_source"),
+        size: std::mem::size_of_val(notes) as u64,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    gpu.queue
+        .write_buffer(&source, 0, bytemuck::cast_slice(notes));
+    let mut bench = ArrangementBench {
+        gpu,
+        source: &source,
+        instance_count: notes.len(),
+        lane_index,
+        note_uniform,
+        targets: BenchTargets::new(
+            gpu,
+            "arrangement_lod_perf_color",
+            "arrangement_lod_perf_depth",
+        ),
+        renderer: ArrangementRenderer::new(&gpu.device, gpu.format),
+        iters,
+    };
+    let mut best = [f64::INFINITY; 3];
+    for reversed in [false, true] {
+        let order: [usize; 3] = if reversed { [2, 1, 0] } else { [0, 1, 2] };
+        for metric in order {
+            let value = match metric {
+                0 => bench.measure(Some(ranges.clone()), true),
+                1 => bench.measure_lod(Some(ranges.clone()), Some(lod.clone()), true),
+                _ => bench.measure_lod(Some(ranges.clone()), Some(lod.clone()), false),
+            };
+            best[metric] = best[metric].min(value);
+        }
+    }
+    (best[0], best[1], best[2])
+}
+
+fn print_lod_row(count: usize, scene: &str, exact: f64, lod: f64, agg: f64) {
+    eprintln!(
+        "{:>12} {:>12} {:>10.3} {:>10.3} {:>10.3} {:>7.2}x",
+        count,
+        scene,
+        exact,
+        lod,
+        agg,
+        exact / lod.max(f64::EPSILON)
+    );
+}
+
+fn run_lod_bench(gpu: &BenchGpu, counts: &[usize], iters: usize) {
+    eprintln!(
+        "\n=== 走带 LOD 覆盖聚合 A/B · adapter={} · tracks={ARR_TRACKS} · 可见泳道={ARR_VISIBLE_LANES} · {iters} 轮中位数 ===",
+        gpu.adapter_info
+    );
+    eprintln!(
+        "{:>12} {:>12} {:>10} {:>10} {:>10} {:>8}",
+        "notes", "scene", "exact_ms", "lod_ms", "agg_only", "ratio"
+    );
+    for &count in counts {
+        let (notes, lane_index) = synth_arrangement_notes(count);
+        let uniform = arrangement_note_uniform(BENCH_W as f32 / TOTAL_TICKS);
+        let (e, l, a) = measure_lod_pair(
+            gpu,
+            &notes,
+            &lane_index,
+            uniform,
+            visible_track_ranges(count, 1.0),
+            bench_lod_plan(BENCH_W),
+            iters,
+        );
+        print_lod_row(count, "overview", e, l, a);
+
+        let zoomed_uniform = arrangement_note_uniform(
+            BENCH_W as f32 / (TOTAL_TICKS * ARR_ZOOM_TICK_FRACTION as f32),
+        );
+        let (e, l, a) = measure_lod_pair(
+            gpu,
+            &notes,
+            &lane_index,
+            zoomed_uniform,
+            visible_track_ranges(count, ARR_ZOOM_TICK_FRACTION),
+            bench_lod_plan(BENCH_W),
+            iters,
+        );
+        print_lod_row(count, "zoomed2%", e, l, a);
+
+        let (skew_notes, skew_lane) = synth_arrangement_notes_skewed(count);
+        let skew_ranges = vec![CullRange {
+            start: 0,
+            end: count as u32,
+        }];
+        let (e, l, a) = measure_lod_pair(
+            gpu,
+            &skew_notes,
+            &skew_lane,
+            uniform,
+            skew_ranges,
+            bench_lod_plan(BENCH_W),
+            iters,
+        );
+        print_lod_row(count, "heavy-skew", e, l, a);
+    }
+}
+
+/// 走带概览 LOD GPU 基准（exact vs cell-mask LOD）。
+///
+/// 场景：overview（21/300 可见泳道）、zoom2%（音符变宽，应保持精确路径）、
+/// heavy-skew（全部音符落可见泳道，原子竞争最坏档）。
+#[test]
+#[ignore = "GPU 基准：需显式 --ignored 运行，见模块头注释"]
+fn bench_arrangement_lod() {
+    #[cfg(feature = "tracy")]
+    let _tracy_client = tracy_client::Client::start();
+    let gpu = BenchGpu::new();
+    let counts = env_counts(&gpu);
+    let iters = env_iters();
+    assert!(!counts.is_empty(), "无可测档位（设备容量过小？）");
+    run_lod_bench(&gpu, &counts, iters);
 }
 
 #[test]

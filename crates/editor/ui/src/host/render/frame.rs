@@ -107,6 +107,14 @@ fn update_frame_stats(root: &mut Host) {
         let memory_mb = tracked_mb.max(rss_mb) as f32;
         let gpu_frame_time = root.last_gpu_frame_time_ms;
 
+        tracing::debug!(
+            target: "lumino_ui::perf",
+            fps,
+            cpu_usage,
+            memory_mb,
+            gpu_frame_time,
+            "ui_fps"
+        );
         let perf_data = PerfData::new(fps, cpu_usage, memory_mb, gpu_frame_time);
         root.route_message(window::Event::perf_update(perf_data));
 
