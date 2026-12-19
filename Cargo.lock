@@ -3901,6 +3901,7 @@ dependencies = [
  "lumino-cpu-onion",
  "lumino-diagnostics",
  "lumino-extras",
+ "lumino-gpu-adapter",
  "lumino-midi-loader",
  "lumino-midi-model",
  "lumino-note-core",
@@ -3915,6 +3916,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lumino-gpu-adapter"
+version = "0.2.1"
+dependencies = [
+ "tracing",
+ "wgpu",
+]
+
+[[package]]
 name = "lumino-gpu-synth"
 version = "0.1.0"
 dependencies = [
@@ -3922,6 +3931,7 @@ dependencies = [
  "cpal",
  "lumino-core",
  "lumino-diagnostics",
+ "lumino-gpu-adapter",
  "lumino-midly",
  "naga",
  "pollster",
@@ -4218,6 +4228,7 @@ dependencies = [
  "egui-winit",
  "lumino-core",
  "lumino-gfx",
+ "lumino-gpu-adapter",
  "lumino-message",
  "lumino-midi-loader",
  "lumino-ui",

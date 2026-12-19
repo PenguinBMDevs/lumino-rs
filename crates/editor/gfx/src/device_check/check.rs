@@ -89,24 +89,25 @@ fn check_inner(when: FallbackDiagnostics) -> GpuCheckReport {
     });
     let mut adapters = enumerate(&instance, required_backends());
 
-    let adapter =
-        match futures::executor::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: None,
-            apply_limit_buckets: false,
-        })) {
-            Ok(adapter) => adapter,
-            Err(e) => {
-                tracing::warn!("未找到 {} 适配器: {e}", required_backend_name());
-                let mut report = GpuCheckReport::failed(GpuCheckFailure::NoAdapter);
-                adapters.sort_by_key(|a| a.fingerprint());
-                report.adapters = adapters;
-                report.fallback_adapters = fallback_adapters_with(when, false, enumerate_fallback);
-                report.duration_ms = started.elapsed().as_millis() as u64;
-                return report;
-            }
-        };
+    // 统一选卡入口（lumino-gpu-adapter）：`WGPU_ADAPTER_NAME` > 默认 HighPerformance
+    // （独立显卡优先，可被 `WGPU_POWER_PREF` 覆盖）。无 surface 约束，后端由上面的
+    // `required_backends()` 实例决定。
+    let adapter = match futures::executor::block_on(lumino_gpu_adapter::select_adapter(
+        &instance,
+        None,
+        "设备检测",
+    )) {
+        Ok(adapter) => adapter,
+        Err(e) => {
+            tracing::warn!("未找到 {} 适配器: {e}", required_backend_name());
+            let mut report = GpuCheckReport::failed(GpuCheckFailure::NoAdapter);
+            adapters.sort_by_key(|a| a.fingerprint());
+            report.adapters = adapters;
+            report.fallback_adapters = fallback_adapters_with(when, false, enumerate_fallback);
+            report.duration_ms = started.elapsed().as_millis() as u64;
+            return report;
+        }
+    };
 
     let chosen = GpuAdapterSummary::from_info(&adapter.get_info());
     let fingerprint = chosen.fingerprint();

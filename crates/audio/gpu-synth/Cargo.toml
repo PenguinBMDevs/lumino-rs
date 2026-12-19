@@ -21,6 +21,8 @@ gpu-reconnect-test = []
 
 [dependencies]
 lumino-core = { workspace = true }
+# 选卡统一入口：默认 HighPerformance（独立显卡优先）+ WGPU_ADAPTER_NAME / WGPU_POWER_PREF 覆盖。
+lumino-gpu-adapter = { workspace = true }
 # REF-LGS-020：音源加载前的可用内存预检（MemoryMonitor，跨平台）。
 lumino-diagnostics = { workspace = true }
 wgpu = { workspace = true }
