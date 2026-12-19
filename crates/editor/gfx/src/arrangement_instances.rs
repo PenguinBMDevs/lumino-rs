@@ -280,11 +280,18 @@ fn trk_screen_y(viewport: &ArrangementViewport, i: usize) -> f32 {
 }
 
 fn visible_trk_range(viewport: &ArrangementViewport, h: f32, nt: usize) -> (usize, usize) {
+    if nt == 0 {
+        return (0, 0);
+    }
     let effective_track_height = viewport.track_height * viewport.zoom_y;
+    if !effective_track_height.is_finite() || effective_track_height <= 0.0 {
+        return (0, 0);
+    }
+    // 取消最小缩放后 zoom_y 可以极小，可见条数必须饱和相加，避免溢出回绕成 0 条泳道。
     let f =
         ((viewport.scroll_y / effective_track_height).floor() as usize).min(nt.saturating_sub(1));
-    let c = (h / effective_track_height).ceil() as usize + 1;
-    (f, (f + c).min(nt))
+    let c = ((h / effective_track_height).ceil() as usize).saturating_add(1);
+    (f, f.saturating_add(c).min(nt))
 }
 
 fn tick_to_x(viewport: &ArrangementViewport, tick: f64) -> f32 {

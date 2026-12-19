@@ -2,85 +2,16 @@
 //!
 //! 像素基线仍由 `settings_bands.rs` 负责；这里只验证「点击 → SettingsAction」。
 
-use std::cell::RefCell;
-use std::rc::Rc;
+mod common;
 
-use egui_kittest::Harness;
+use common::{click, settings_harness as harness, settings_snapshot as snapshot};
 use egui_kittest::kittest::Queryable;
 use lumino_ui_egui::chrome::{
-    self, AudioControlModel, AudioField, AudioPageModel, AudioRowModel, ChromeModel, CompatLine,
-    CompatibilityPageModel, DialogModel, OnionSkinPageModel, SettingsLabels, SettingsPageModel,
-    SettingsPalette, SettingsSnapshot, ThemeCardModel, UiField, UiPageModel, UiRow,
+    AudioControlModel, AudioField, AudioPageModel, AudioRowModel, CompatLine,
+    CompatibilityPageModel, OnionSkinPageModel, SettingsPageModel, ThemeCardModel, UiField,
+    UiPageModel, UiRow,
 };
-use lumino_ui_egui::settings::{SettingsAction, take_action};
-
-fn labels() -> SettingsLabels {
-    SettingsLabels {
-        menu: (0..10).map(|index| format!("M{index}")).collect(),
-        title: "General".to_owned(),
-        eraser_label: "Eraser".to_owned(),
-        eraser_options: vec!["Default".to_owned(), "Direct".to_owned()],
-        track_add_label: "Track".to_owned(),
-        track_add_options: vec!["Auto".to_owned(), "Stay".to_owned()],
-        log_section: "Log".to_owned(),
-        log_label: "Keep".to_owned(),
-        log_placeholder: "10".to_owned(),
-        confirm: "OK".to_owned(),
-    }
-}
-
-fn snapshot(page: SettingsPageModel) -> ChromeModel {
-    ChromeModel {
-        dialog: Some(DialogModel::Settings(Box::new(SettingsSnapshot {
-            titlebar: true,
-            palette: SettingsPalette::DARK,
-            labels: labels(),
-            selected: 0,
-            eraser: "Default".to_owned(),
-            track_add: "Auto".to_owned(),
-            log_retention: "10".to_owned(),
-            page,
-        }))),
-        ..ChromeModel::default()
-    }
-}
-
-fn harness(model: ChromeModel) -> (Harness<'static>, Rc<RefCell<Vec<SettingsAction>>>) {
-    let actions = Rc::new(RefCell::new(Vec::new()));
-    let actions_w = actions.clone();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1200.0, 800.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let mut icons = lumino_ui_egui::icons::IconCache::default();
-            chrome::show_bands(ui, &model, &mut icons);
-            if let Some(action) = take_action(ui.ctx()) {
-                actions_w.borrow_mut().push(action);
-            }
-        });
-    harness.run();
-    (harness, actions)
-}
-
-fn click(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    harness
-        .input_mut()
-        .events
-        .push(egui::Event::PointerMoved(pos));
-    harness.input_mut().events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    });
-    harness.input_mut().events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    harness.run();
-}
+use lumino_ui_egui::settings::SettingsAction;
 
 /// 菜单：行高 52、容器内边距 20、外边距 16 → 行矩形由页面记录。
 #[test]

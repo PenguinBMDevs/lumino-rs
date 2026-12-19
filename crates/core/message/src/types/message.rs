@@ -5,6 +5,7 @@
 
 use crate::events::Event;
 
+use crate::archive_midi_select::ArchiveMidiSelectAction;
 use crate::audio_export::AudioExportAction;
 use crate::autosave_recover::AutosaveRecoverAction;
 use crate::batch_edit::BatchEditAction;
@@ -176,6 +177,8 @@ pub enum Message<W, S, Se, T> {
     BatchEdit(BatchEditAction),
     /// 找回删除音轨对话框动作
     RecoverTrack(RecoverTrackAction),
+    /// 压缩包多文件选择对话框动作（MIDI-LOADER-001）
+    ArchiveMidiSelect(ArchiveMidiSelectAction),
     /// 视频导出动作
     VideoExport(VideoExportAction),
     /// 视频剪辑动作（瀑布流预览交互）

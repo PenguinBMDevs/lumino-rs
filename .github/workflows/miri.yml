@@ -1,0 +1,102 @@
+name: Miri
+
+# 手动全仓 Miri 扫描：仅在手动触发时运行，不再定时触发，也不阻塞普通 PR。
+#
+# 矩阵由 `cargo metadata --no-deps` 动态生成：每个 workspace crate 单独占一台
+# ubuntu-latest（一机一 crate 并行），跑该 crate 的 lib 单元测试。
+# 集成测试依赖 GPU / ffmpeg / 外部协作服务器或系统 FFI，不在 Miri 语义内，故只跑 --lib。
+#
+# 说明：FFI / 全局分配器相关的 crate（例如 lumino-rs 的 TaggedAlloc -> mimalloc、
+# lumino-platform 的 Win32 / portal FFI）在 Miri 下会报不支持的外部调用；
+# 本工作流用于人工排查 UB 与暴露边界，失败项按输出逐 crate 处理，不伪装成绿。
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: miri
+  cancel-in-progress: false
+
+env:
+  CARGO_NET_RETRY: 10
+  # Miri 下放行 env / 文件系统 / 时间读取，并忽略纯泄漏检查（只关注 UB）。
+  MIRIFLAGS: -Zmiri-disable-isolation -Zmiri-ignore-leaks
+
+jobs:
+  list-crates:
+    name: List workspace crates
+    runs-on: ubuntu-latest
+    outputs:
+      crates: ${{ steps.list.outputs.crates }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Enumerate workspace package names
+        id: list
+        shell: bash
+        run: |
+          set -euo pipefail
+          crates="$(python3 - <<'PY'
+          import json
+          import subprocess
+
+          meta = json.loads(
+              subprocess.check_output(
+                  ["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"]
+              )
+          )
+          print(json.dumps(sorted(package["name"] for package in meta["packages"])))
+          PY
+          )"
+          echo "crates=$crates" >> "$GITHUB_OUTPUT"
+
+  miri:
+    name: Miri (${{ matrix.crate }})
+    needs: list-crates
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: ${{ fromJson(needs.list-crates.outputs.crates) }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install system dependencies (Ubuntu)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            mesa-vulkan-drivers \
+            libssl-dev \
+            libasound2-dev \
+            libvulkan-dev \
+            libx11-dev \
+            libwayland-dev \
+            libfontconfig-dev \
+            libfreetype6-dev \
+            libxkbcommon-dev \
+            libegl1-mesa-dev
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri, rust-src
+
+      - name: Cache cargo git dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/git
+          key: cargo-git-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-git-${{ runner.os }}-
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+
+      - name: Run Miri lib tests
+        run: >-
+          cargo +nightly miri nextest run -P miri -p "${{ matrix.crate }}" --lib
+          --no-fail-fast

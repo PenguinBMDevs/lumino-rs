@@ -22,9 +22,24 @@ use defaults::*;
 /// 用于防止黑 MIDI 声部风暴一次性全量进入 dispatch 导致实时欠载（无声/断续）。
 pub const LGS_AUTO_MAX_VOICES: usize = 16_384;
 
+/// 配置结构版本（AUD-003 引入）。
+///
+/// 字段缺失 = 0，表示本字段引入前的旧配置；`ConfigWrapper` 加载时按版本执行
+/// 一次性迁移。默认值语义变更时递增本常量，已发布的版本号不复用。
+pub const CONFIG_SCHEMA_VERSION: u32 = 1;
+
+/// LGS (GPU) 内部渲染采样率的「跟随输出设备」哨兵值（AUD-003）。
+///
+/// 0 不是合法采样率：初始化 LGS 前由 `resolve_lgs_sample_rate` 解析为设备默认率
+/// （探测失败回退 48000），因此不会进入 `SynthConfig::validate`。
+pub const LGS_SAMPLE_RATE_FOLLOW_DEVICE: u32 = 0;
+
 /// 用户界面配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
+    /// 配置结构版本；缺失 = 0（AUD-003 之前的配置）
+    #[serde(default)]
+    pub schema_version: u32,
     /// 用户界面配置
     pub ui: UiConfig,
 }
@@ -33,6 +48,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            schema_version: CONFIG_SCHEMA_VERSION,
             ui: UiConfig::default(),
         }
     }
@@ -114,7 +130,11 @@ pub struct UiConfig {
     /// 关闭时不存在任何 NoteOn 丢弃路径。
     #[serde(default)]
     pub xsynth_soft_nps_gate: bool,
-    /// LGS (GPU) 渲染采样率（Hz），GPU 合成管线以此速率渲染
+    /// LGS (GPU) 渲染采样率（Hz），GPU 合成管线以此速率渲染。
+    ///
+    /// [`LGS_SAMPLE_RATE_FOLLOW_DEVICE`]（0）= 跟随输出设备的默认采样率；
+    /// 标准档为 44100 / 48000 / 64000 / 88200 / 96000 / 192000。设备率与内部率
+    /// 不同时由 `SincResampler` 转换输出（AUD-003）。
     #[serde(default = "default_lgs_sample_rate")]
     pub lgs_sample_rate: u32,
     /// LGS (GPU) 每块渲染帧数（GPU 一次 dispatch 的帧数，2 的幂，至少 16）
@@ -162,6 +182,12 @@ pub struct UiConfig {
     /// 力度面板显示样式（默认曲线=折线图，false=柱状图）
     #[serde(default = "default_true")]
     pub velocity_curve_style: bool,
+    /// 力度颜色显示：按 MIDI 力度（0-127）缩放钢琴卷帘音符亮度（50-100%，保留色相与饱和度，默认开启）
+    ///
+    /// 仅作用于钢琴卷帘文档音符层（主轨 + GPU 洋葱皮）；预览层、走带、
+    /// 视频导出与 CPU 洋葱皮后端不受本开关影响。
+    #[serde(default = "default_true")]
+    pub velocity_color_enabled: bool,
     /// 洋葱皮渲染后端（默认 GPU，旧配置缺字段时落回 GPU，行为不变）
     ///
     /// Step 3 只提供运行时开关（无设置页 UI）；持久化与设置项由 Step 4 接入。
@@ -322,6 +348,7 @@ impl Default for UiConfig {
             enable_256key: false,
             note_count_display: NoteCountDisplay::default(),
             velocity_curve_style: true,
+            velocity_color_enabled: true,
             onion_skin_backend: OnionSkinBackend::Gpu,
             playback_key_colors_enabled: false,
             track_add_behavior: TrackAddBehavior::default(),

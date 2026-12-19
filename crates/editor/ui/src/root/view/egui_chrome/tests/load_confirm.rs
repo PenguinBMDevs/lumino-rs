@@ -15,9 +15,9 @@ fn dialog_root() -> Root {
 #[test]
 fn load_confirm_model_mirrors_state() {
     let mut root = dialog_root();
-    root.state.load_confirm_dialog.file_name = "huge.lmpj".to_owned();
-    root.state.load_confirm_dialog.file_path = "D:/projects/huge.lmpj".to_owned();
-    root.state.load_confirm_dialog.size_mb = 128.44;
+    root.state.dialogs.load_confirm_dialog.file_name = "huge.lmpj".to_owned();
+    root.state.dialogs.load_confirm_dialog.file_path = "D:/projects/huge.lmpj".to_owned();
+    root.state.dialogs.load_confirm_dialog.size_mb = 128.44;
 
     let model = root.egui_chrome_model();
     let Some(DialogModel::LoadConfirm(panel)) = model.dialog else {

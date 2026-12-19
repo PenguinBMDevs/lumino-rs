@@ -240,20 +240,6 @@ pub fn start_file_logging(log_dir: PathBuf, retention: usize) {
     tracing::info!("文件日志已启动，存储目录: {}", log_dir.display());
 }
 
-/// 更新日志保留份数
-///
-/// 实际清理在下次启动时执行。
-#[allow(dead_code)]
-pub fn update_retention(retention: usize) {
-    LOG_RETENTION.store(retention, Ordering::Relaxed);
-}
-
-/// 获取当前日志保留份数
-#[allow(dead_code)]
-pub fn retention_count() -> usize {
-    LOG_RETENTION.load(Ordering::Relaxed)
-}
-
 /// 清理旧日志文件，仅保留最新的 `retention` 份
 fn cleanup_old_logs(log_dir: &PathBuf, retention: usize) {
     if retention == 0 {

@@ -130,7 +130,10 @@ fn test_text_params_update_enters_parametric_and_can_revert() {
         "改参数必须自动进入 Parametric"
     );
 
-    editor.set_text_layout_mode(lumino_core::TextLayoutMode::LegacyBox);
+    editor
+        .editor_state
+        .text_tool
+        .set_layout_mode(lumino_core::TextLayoutMode::LegacyBox);
     assert_eq!(
         editor.editor_state.text_tool.layout_mode,
         lumino_core::TextLayoutMode::LegacyBox

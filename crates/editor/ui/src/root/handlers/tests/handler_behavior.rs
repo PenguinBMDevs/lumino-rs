@@ -9,12 +9,12 @@ fn test_collaboration_handler_opens_dialog() {
     let mut handler = CollaborationHandler::new();
     let mut root = create_root();
 
-    assert!(!root.state.collaboration_dialog.is_open);
+    assert!(!root.state.dialogs.collaboration_dialog.is_open);
     handler.handle(
         &mut root,
         Message::Collaboration(lumino_message::CollaborationAction::OpenDialog),
     );
-    assert!(root.state.collaboration_dialog.is_open);
+    assert!(root.state.dialogs.collaboration_dialog.is_open);
 }
 
 #[test]

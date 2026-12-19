@@ -248,6 +248,18 @@ fn xsynth_voice_rows(
     let settings = &root.settings;
     let synth = &settings.synth;
 
+    // AUD-003：XSynth 未解耦内部采样率，明确标注「跟随设备」，避免与 LGS 混淆。
+    rows.push(row(
+        AudioField::XSynthSampleRate,
+        translations.xsynth_sample_rate.to_owned(),
+        translations.xsynth_sample_rate_hint.to_owned(),
+        AudioControlModel::Static {
+            text: tr!("跟随设备").to_string(),
+            dim: true,
+        },
+        160.0,
+    ));
+
     rows.push(row(
         AudioField::XSynthBuffer,
         format!(

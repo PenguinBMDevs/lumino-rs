@@ -1,6 +1,12 @@
 //! GPU 渲染输入构建 — SynthConfig 与 MidiExportData
 
 use super::*;
+use crate::midi::{
+    MidiControlChangeEvent, MidiExportData, MidiExportOptions, MidiKeySignatureEvent,
+    MidiNoteEvent, MidiPitchBendEvent, MidiProgramChangeEvent, MidiTempoEvent,
+    MidiTimeSignatureEvent, MidiTrackData,
+};
+use lumino_midi_loader::bpm_to_tempo;
 
 /// REF-LGS-009：离线导出的**默认** GPU 渲染块长（帧）。
 ///
@@ -130,13 +136,6 @@ pub(super) fn build_export_data(
     doc: &MidiDocument,
     config: &AudioRenderConfig,
 ) -> crate::midi::MidiExportData {
-    use crate::midi::{
-        MidiControlChangeEvent, MidiExportData, MidiExportOptions, MidiKeySignatureEvent,
-        MidiNoteEvent, MidiPitchBendEvent, MidiProgramChangeEvent, MidiTempoEvent,
-        MidiTimeSignatureEvent, MidiTrackData,
-    };
-    use lumino_midi_loader::bpm_to_tempo;
-
     let mut pc_by_track: std::collections::HashMap<u16, Vec<MidiProgramChangeEvent>> =
         Default::default();
     let mut cc_by_track: std::collections::HashMap<u16, Vec<MidiControlChangeEvent>> =
@@ -190,96 +189,7 @@ pub(super) fn build_export_data(
     }
 
     let tracks: Vec<MidiTrackData> = (0..doc.track_count())
-        .map(|i| {
-            let track_id = i as u16;
-            let mut notes: Vec<MidiNoteEvent> = Vec::new();
-            for n in doc.notes[i].iter() {
-                // 键位过滤
-                if config.filter_key && (n.key < config.key_low || n.key > config.key_high) {
-                    continue;
-                }
-                // 力度过滤
-                if config.filter_velocity
-                    && (n.velocity < config.velocity_low || n.velocity > config.velocity_high)
-                {
-                    continue;
-                }
-                // note_force_end_delay 在 MIDI 层通过延长 duration 体现（毫秒→tick 近似）
-                let mut duration = n.length().max(1);
-                if config.note_force_end_delay > 0 {
-                    // 粗略换算：delay_ms * ppqn * bpm / 60000，取当前文档首 tempo 近似
-                    let bpm = doc.tempo_changes.first().map(|(_, b)| *b).unwrap_or(120.0) as f64;
-                    let ppqn = doc.division as f64;
-                    let extra_ticks =
-                        (config.note_force_end_delay as f64 * ppqn * bpm / 60000.0) as u32;
-                    duration = duration.saturating_add(extra_ticks);
-                }
-                notes.push(MidiNoteEvent {
-                    tick: n.start_tick,
-                    channel: n.channel,
-                    key: n.key,
-                    velocity: n.velocity,
-                    release_velocity: n.release_velocity,
-                    duration,
-                });
-            }
-            let (program_changes, control_changes, pitch_bends) = (
-                pc_by_track.get(&track_id).cloned().unwrap_or_default(),
-                cc_by_track.get(&track_id).cloned().unwrap_or_default(),
-                pb_by_track.get(&track_id).cloned().unwrap_or_default(),
-            );
-            MidiTrackData {
-                notes,
-                tempos: if i == 0 {
-                    doc.tempo_changes
-                        .iter()
-                        .map(|&(tick, bpm)| MidiTempoEvent {
-                            tick,
-                            tempo: bpm_to_tempo(bpm as f64),
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                },
-                time_signatures: if i == 0 {
-                    doc.time_signatures
-                        .iter()
-                        .map(|&(tick, num, den)| MidiTimeSignatureEvent {
-                            tick,
-                            numerator: num,
-                            denominator: human_denom_to_pow2(den),
-                            clocks_per_tick: 24,
-                            notated_32nd_notes_per_beat: 8,
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                },
-                key_signatures: if i == 0 {
-                    doc.key_signatures
-                        .iter()
-                        .map(|&(tick, sharps, is_minor)| MidiKeySignatureEvent {
-                            tick,
-                            key: sharps,
-                            is_major: !is_minor,
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                },
-                program_changes,
-                control_changes,
-                pitch_bends,
-                name: doc.track_name(i).map(|s| s.to_string()),
-                // REND-002 #87：FF 21 端口随轨道写回 SMF（writer 已支持）；
-                // 端口 0 不写，保持单端口文件无 FF 21 的历史形态。
-                midi_port: {
-                    let p = doc.track_port(track_id);
-                    (p != 0).then_some(p)
-                },
-                ..Default::default()
-            }
-        })
+        .map(|i| build_track(i, doc, config, &pc_by_track, &cc_by_track, &pb_by_track))
         .collect();
 
     MidiExportData {
@@ -288,6 +198,102 @@ pub(super) fn build_export_data(
             ppqn: doc.division,
         },
         tracks,
+    }
+}
+fn build_track(
+    i: usize,
+    doc: &MidiDocument,
+    config: &AudioRenderConfig,
+    pc_by_track: &std::collections::HashMap<u16, Vec<MidiProgramChangeEvent>>,
+    cc_by_track: &std::collections::HashMap<u16, Vec<MidiControlChangeEvent>>,
+    pb_by_track: &std::collections::HashMap<u16, Vec<MidiPitchBendEvent>>,
+) -> MidiTrackData {
+    let track_id = i as u16;
+    let mut notes: Vec<MidiNoteEvent> = Vec::new();
+    for n in doc.notes[i].iter() {
+        // 键位过滤
+        if config.filter_key && (n.key < config.key_low || n.key > config.key_high) {
+            continue;
+        }
+        // 力度过滤
+        if config.filter_velocity
+            && (n.velocity < config.velocity_low || n.velocity > config.velocity_high)
+        {
+            continue;
+        }
+        // note_force_end_delay 在 MIDI 层通过延长 duration 体现（毫秒→tick 近似）
+        let mut duration = n.length().max(1);
+        if config.note_force_end_delay > 0 {
+            // 粗略换算：delay_ms * ppqn * bpm / 60000，取当前文档首 tempo 近似
+            let bpm = doc.tempo_changes.first().map(|(_, b)| *b).unwrap_or(120.0) as f64;
+            let ppqn = doc.division as f64;
+            let extra_ticks = (config.note_force_end_delay as f64 * ppqn * bpm / 60000.0) as u32;
+            duration = duration.saturating_add(extra_ticks);
+        }
+        notes.push(MidiNoteEvent {
+            tick: n.start_tick,
+            channel: n.channel,
+            key: n.key,
+            velocity: n.velocity,
+            release_velocity: n.release_velocity,
+            duration,
+        });
+    }
+    let (program_changes, control_changes, pitch_bends) = (
+        pc_by_track.get(&track_id).cloned().unwrap_or_default(),
+        cc_by_track.get(&track_id).cloned().unwrap_or_default(),
+        pb_by_track.get(&track_id).cloned().unwrap_or_default(),
+    );
+    MidiTrackData {
+        notes,
+        tempos: if i == 0 {
+            doc.tempo_changes
+                .iter()
+                .map(|&(tick, bpm)| MidiTempoEvent {
+                    tick,
+                    tempo: bpm_to_tempo(bpm as f64),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
+        time_signatures: if i == 0 {
+            doc.time_signatures
+                .iter()
+                .map(|&(tick, num, den)| MidiTimeSignatureEvent {
+                    tick,
+                    numerator: num,
+                    denominator: human_denom_to_pow2(den),
+                    clocks_per_tick: 24,
+                    notated_32nd_notes_per_beat: 8,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
+        key_signatures: if i == 0 {
+            doc.key_signatures
+                .iter()
+                .map(|&(tick, sharps, is_minor)| MidiKeySignatureEvent {
+                    tick,
+                    key: sharps,
+                    is_major: !is_minor,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
+        program_changes,
+        control_changes,
+        pitch_bends,
+        name: doc.track_name(i).map(|s| s.to_string()),
+        // REND-002 #87：FF 21 端口随轨道写回 SMF（writer 已支持）；
+        // 端口 0 不写，保持单端口文件无 FF 21 的历史形态。
+        midi_port: {
+            let p = doc.track_port(track_id);
+            (p != 0).then_some(p)
+        },
+        ..Default::default()
     }
 }
 

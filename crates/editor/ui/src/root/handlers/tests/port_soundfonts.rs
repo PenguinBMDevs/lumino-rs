@@ -22,14 +22,18 @@ fn dialog_root() -> Root {
 fn clear_updates_draft_without_closing() {
     let mut root = dialog_root();
     assert_eq!(
-        root.state.port_soundfonts_dialog.first_path(1),
+        root.state.dialogs.port_soundfonts_dialog.first_path(1),
         Some("D:/音色库/port1.sf2")
     );
 
     root.update(Message::PortSoundfonts(PortSoundfontsAction::Clear(1)));
 
     assert!(
-        root.state.port_soundfonts_dialog.first_path(1).is_none(),
+        root.state
+            .dialogs
+            .port_soundfonts_dialog
+            .first_path(1)
+            .is_none(),
         "清除后该端口应回退全局"
     );
     assert!(

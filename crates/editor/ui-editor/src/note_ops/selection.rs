@@ -3,9 +3,7 @@
 //! `selected_bounds` 缓存随选中集合变更增量维护，避免后续
 //! `get_selection_box_bounds()` 走 O(N) 全量扫描。
 
-use lumino_editor_state::SelectionSet;
-
-use super::{Bounds, Editor};
+use super::Editor;
 use crate::Note;
 
 impl Editor {
@@ -54,43 +52,27 @@ impl Editor {
         true
     }
 
+    /// 批量插入连续索引区间 `[start, start + len)` 为选中，并写入包围盒缓存。
+    ///
+    /// 用于粘贴等已知新音符索引连续的场景，避免逐条 `selection_insert`
+    /// （每次 `get_note_view` + 边界更新）的 O(N) 常数爆炸。
+    pub(crate) fn selection_set_range(
+        &mut self,
+        start: usize,
+        len: usize,
+        bounds: Option<(f32, f32, u16, u16)>,
+    ) {
+        self.editor_state
+            .interaction
+            .selected_notes
+            .insert_range(start, len);
+        self.selection_ui.set_bounds(bounds);
+    }
+
     /// 清空选中集合，并清除选择框边界缓存。
     pub fn selection_clear(&mut self) {
         self.editor_state.interaction.selected_notes.clear();
         self.selection_ui.set_bounds(None);
-    }
-
-    /// 替换选中集合，并重建选择框边界缓存。
-    ///
-    /// 性能优化：直接扫描新集合重建 selected_bounds，避免首次调用
-    /// `get_selection_box_bounds()` 时做 O(N) 兜底扫描。
-    /// 对超大选中集（1600W）的首次调用，将 O(N) 从 `get_selection_box_bounds`
-    /// 和 `selection_box::draw` 各一次合并为一次，消除双重扫描。
-    pub fn selection_assign(&mut self, new_set: SelectionSet) {
-        let data = &self.editor_state.data;
-        let mut bounds = Bounds::default();
-        let track = data.current_track_notes();
-        // 大选中集（≥ 轨道 1/8）：顺序扫描轨道 + 集合命中，避免逐元素随机
-        // `get_note_view` 在百万级选中集下的缓存未命中；小集合仍逐元素扫描
-        // （避免为少量选中全轨扫描）。
-        if !new_set.is_empty() && new_set.len() * 8 > track.len() {
-            for (i, n) in track.iter().enumerate() {
-                if !new_set.contains(&i) {
-                    continue;
-                }
-                let tick = n.start_tick as f32;
-                let length = (n.end_tick - n.start_tick) as f32;
-                bounds.add(tick, tick + length, n.key as u16);
-            }
-        } else {
-            for i in new_set.iter() {
-                if let Some(n) = data.get_note_view(i) {
-                    bounds.add(n.tick, n.tick + n.length, n.key);
-                }
-            }
-        }
-        self.editor_state.interaction.selected_notes = new_set;
-        self.selection_ui.set_bounds(bounds.get());
     }
 
     /// 按参数全等（tick/key/length/velocity/channel）匹配并选中音符
@@ -132,6 +114,14 @@ impl Editor {
     pub fn selected_fingerprints(&self) -> Vec<(usize, f32, u16, f32)> {
         let track = self.editor_state.data.current_track;
         let selected = &self.editor_state.interaction.selected_notes;
+        if selected.len() > crate::note_ops::selection_remap::MAX_CAPTURE_ENTRIES {
+            tracing::warn!(
+                "选中 {} 个音符超过协作指纹上限 {}，本次不广播/不锁定",
+                selected.len(),
+                crate::note_ops::selection_remap::MAX_CAPTURE_ENTRIES
+            );
+            return Vec::new();
+        }
         let mut out = Vec::with_capacity(selected.len());
         for (i, n) in self
             .editor_state

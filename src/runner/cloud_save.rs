@@ -24,14 +24,15 @@ impl RunnerInner {
     /// 后台执行：导出当前工程归档到临时目录 → 上传到云目标目录
     pub(super) fn run_cloud_save(&mut self, id: String, dir_path: String) {
         // 云上传串行限制：已有上传进行中则忽略（避免并发写云导致文件混乱）
-        if self.cloud_saving.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.save_gate.is_cloud_saving() {
             tracing::warn!("云上传进行中，忽略保存到云请求");
             self.window_state.window.ui_mut().cloud_state_mut().notice =
                 Some(tr!("正在上传中，请稍候再试").to_string());
             return;
         }
         // 上传进行中：禁止关闭软件（完成后在 apply_cloud_save_result 清除）
-        self.cloud_saving
+        self.save_gate
+            .cloud_saving()
             .store(true, std::sync::atomic::Ordering::SeqCst);
 
         let file_stem = self
@@ -61,7 +62,7 @@ impl RunnerInner {
             0.1,
         ));
 
-        let mgr = Arc::clone(&self.cloud);
+        let mgr = Arc::clone(self.cloud.manager());
         // 克隆事件回传所需的闭包参数：panic 分支也要能补发 SaveToCloudResult，
         // 否则 cloud_saving 永久置位 → 软件无法关闭（DEBT-23 下沉引入的风险面）。
         let progress_tx_panic = progress_tx.clone();
@@ -115,11 +116,12 @@ impl RunnerInner {
         local_path: std::path::PathBuf,
     ) {
         // 云上传串行限制：已有上传进行中则忽略本次回传
-        if self.cloud_saving.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.save_gate.is_cloud_saving() {
             tracing::warn!("云上传进行中，忽略本次自动回传");
             return;
         }
-        self.cloud_saving
+        self.save_gate
+            .cloud_saving()
             .store(true, std::sync::atomic::Ordering::SeqCst);
 
         // 临时名：原路径追加 `.saving`（同目录内，重命名无需跨目录）
@@ -129,7 +131,7 @@ impl RunnerInner {
         let progress_tx = self.window_state.cloud_progress_tx.clone();
         let _ = progress_tx.send((trf!("正在上传 {tmp_remote}", tmp_remote = tmp_remote), 0.2));
 
-        let mgr = Arc::clone(&self.cloud);
+        let mgr = Arc::clone(self.cloud.manager());
         std::thread::spawn(move || {
             let mut mgr = lock_cloud(&mgr);
             // 失败阶段标记：0=上传失败 / 1=删除失败 / 2=重命名失败
@@ -199,21 +201,22 @@ impl RunnerInner {
         file_name: String,
     ) {
         // 云上传串行限制：已有上传进行中则忽略（避免并发写云导致文件混乱）
-        if self.cloud_saving.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.save_gate.is_cloud_saving() {
             tracing::warn!("云上传进行中，忽略素材上传请求");
             self.window_state.window.ui_mut().cloud_state_mut().notice =
                 Some(tr!("正在上传中，请稍候再试").to_string());
             return;
         }
         // 上传进行中：禁止关闭软件（完成后在 apply_cloud_upload_result 清除）
-        self.cloud_saving
+        self.save_gate
+            .cloud_saving()
             .store(true, std::sync::atomic::Ordering::SeqCst);
 
         // 云进度悬浮窗：开始上传
         let progress_tx = self.window_state.cloud_progress_tx.clone();
         let _ = progress_tx.send((trf!("正在上传素材 {file_name}", file_name = file_name), 0.2));
 
-        let mgr = Arc::clone(&self.cloud);
+        let mgr = Arc::clone(self.cloud.manager());
         std::thread::spawn(move || {
             // 远程路径 = 目标目录 / 文件名
             let remote = if dir_path.is_empty() {
@@ -249,7 +252,8 @@ impl RunnerInner {
     /// 注入素材上传结果
     pub(super) fn apply_cloud_upload_result(&mut self, ok: bool, error: Option<String>) {
         // 云上传结束（与保存到云共用串行标志）
-        self.cloud_saving
+        self.save_gate
+            .cloud_saving()
             .store(false, std::sync::atomic::Ordering::SeqCst);
         let failed = {
             let state = self.window_state.window.ui_mut().cloud_state_mut();
@@ -295,7 +299,8 @@ impl RunnerInner {
     /// 注入保存结果
     pub(super) fn apply_cloud_save_result(&mut self, ok: bool, error: Option<String>) {
         // 云上传结束（手动保存到云 / Ctrl+S 自动回传共用同一结果事件）
-        self.cloud_saving
+        self.save_gate
+            .cloud_saving()
             .store(false, std::sync::atomic::Ordering::SeqCst);
         let failed = {
             let state = self.window_state.window.ui_mut().cloud_state_mut();

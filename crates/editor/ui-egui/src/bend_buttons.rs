@@ -62,15 +62,8 @@ impl BendButtonsModel {
 
 const ACTION_ID: &str = "lumino.bend-buttons.action";
 
-/// 记录本帧弯折动作（一帧一条）。
-pub fn push_action(ctx: &egui::Context, bend: lumino_editor_state::AnchorBend) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push(ctx, bend);
-}
-
-/// 取走本帧弯折动作。
-pub fn take_action(ctx: &egui::Context) -> Option<lumino_editor_state::AnchorBend> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧弯折动作（后写覆盖先写）。
+crate::action_slot::define_action_channel!(lumino_editor_state::AnchorBend, ACTION_ID, overwrite);
 
 /// 绘制两个按钮并返回本帧动作。
 pub fn show(ui: &egui::Ui, model: &BendButtonsModel) -> Option<lumino_editor_state::AnchorBend> {

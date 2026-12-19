@@ -39,7 +39,7 @@ impl Root {
                     .collect()
             });
         let Some(mapped) = mapped else {
-            self.rollback_track_channel_change(track_id, old_channel);
+            rollback_track_channel_change(self, track_id, old_channel);
             return;
         };
         self.editor
@@ -82,18 +82,18 @@ impl Root {
             new_channel + 1
         );
     }
+}
 
-    /// 通道改动无法写入文档时回滚 sidebar（标签/排序），避免 UI 与文档静默分叉。
-    fn rollback_track_channel_change(&mut self, track_id: usize, old_channel: u8) {
-        if let Some(track) = self.sidebar.tracks.iter_mut().find(|t| t.id == track_id) {
-            track.channel = old_channel;
-            track.display_label = Sidebar::track_label(track.port, old_channel);
-        }
-        self.sidebar
-            .tracks
-            .sort_by_key(|t| (t.port, t.channel, t.id));
-        self.sync_track_visual_order();
-        self.statusbar
-            .set_status_message(Some(tr!("通道修改未应用：文档不可用").to_string()));
+/// 通道改动无法写入文档时回滚 sidebar（标签/排序），避免 UI 与文档静默分叉。
+fn rollback_track_channel_change(root: &mut Root, track_id: usize, old_channel: u8) {
+    if let Some(track) = root.sidebar.tracks.iter_mut().find(|t| t.id == track_id) {
+        track.channel = old_channel;
+        track.display_label = Sidebar::track_label(track.port, old_channel);
     }
+    root.sidebar
+        .tracks
+        .sort_by_key(|t| (t.port, t.channel, t.id));
+    root.sync_track_visual_order();
+    root.statusbar
+        .set_status_message(Some(tr!("通道修改未应用：文档不可用").to_string()));
 }

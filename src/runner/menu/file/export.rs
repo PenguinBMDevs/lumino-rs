@@ -86,8 +86,10 @@ impl RunnerInner {
         // 元数据装配归一到一处。file_stem 作 project_name（原导出未设 name=默认
         // Untitled，快照补成文件名，与本地保存对齐、正向补全，不回退）。
         // 保存对话框为模态、期间不可编辑，因此快照放在路径确认前后语义等价。
-        let Some(snapshot) = self.snapshot_lmpj_project(Path::new(&format!("{file_stem}.lmpj")))
-        else {
+        let snapshot_opt = crate::profiling::tracy_zone!("app.export_project.snapshot", {
+            self.snapshot_lmpj_project(Path::new(&format!("{file_stem}.lmpj")))
+        });
+        let Some(snapshot) = snapshot_opt else {
             tracing::warn!("没有加载的 MIDI 文件，无法导出工程");
             return;
         };
@@ -108,8 +110,14 @@ impl RunnerInner {
                 // DEBT-23：组包在后台线程完成（主线程只做了 COW 快照）。
                 // spawn_blocking 的 panic 由下方 Err(e) 分支收口（JoinError），
                 // 本路径无 saving 标志，不会像云保存裸 spawn 那样留下未清标志。
-                let project = snapshot.into_project();
-                lumino_export::save_project_to_folder_with_entry(&project, path_clone, key_count)
+                let project = crate::profiling::tracy_zone!("app.export_project.build", {
+                    snapshot.into_project()
+                });
+                crate::profiling::tracy_zone!("app.export_project.save", {
+                    lumino_export::save_project_to_folder_with_entry(
+                        &project, path_clone, key_count,
+                    )
+                })
             })
             .await
             {

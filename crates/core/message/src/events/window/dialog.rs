@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use lumino_midi_loader::MidiDocument;
+use lumino_midi_model::MidiDocument;
 
 pub use super::audio::{AudioBackend, AudioChannels, AudioFormat, Interpolation, ThreadingOption};
 pub use super::video::{

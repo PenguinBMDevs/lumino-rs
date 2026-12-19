@@ -23,7 +23,7 @@ fn to_events(notes: &[Note]) -> Vec<lumino_midi_loader::NoteEvent> {
 fn test_build_velocity_points_empty() {
     let notes: lumino_midi_loader::ChunkedList<lumino_midi_loader::NoteEvent> =
         lumino_midi_loader::ChunkedList::new();
-    let points = VelocityPanel::build_velocity_points(&notes);
+    let points = VelocityPanel::build_velocity_points(&notes, None);
     assert!(points.is_empty());
 }
 
@@ -33,7 +33,7 @@ fn test_build_velocity_points_single_note() {
         lumino_midi_loader::ChunkedList::from_sorted(to_events(&[
             Note::new(0.0, 60, 480.0).with_velocity(100)
         ]));
-    let points = VelocityPanel::build_velocity_points(&notes);
+    let points = VelocityPanel::build_velocity_points(&notes, None);
 
     assert_eq!(points.len(), 1);
     assert_eq!(points[0].note_index, 0);
@@ -50,7 +50,7 @@ fn test_build_velocity_points_multiple_notes() {
         Note::new(480.0, 72, 120.0).with_velocity(60),
     ]));
 
-    let points = VelocityPanel::build_velocity_points(&notes);
+    let points = VelocityPanel::build_velocity_points(&notes, None);
     assert_eq!(points.len(), 4);
     assert_eq!(points[0].tick, 0.0);
     assert_eq!(points[0].note_index, 1);

@@ -49,6 +49,24 @@ fn editor_with_selection() -> Editor {
     editor
 }
 
+/// 重叠矩形命中同一音符时不能重复移动/计数（写路径窗口化后的去重）。
+#[test]
+fn test_arrangement_move_overlapping_rects_deduplicates() {
+    let mut editor = editor_with_selection();
+    editor
+        .editor_state
+        .data
+        .arrange_selection
+        .add_rect_track(50, 450, 0, 127, 0, 0);
+
+    assert_eq!(
+        editor.arrange_move_notes(1000, 0),
+        2,
+        "重叠矩形不能重复计数"
+    );
+    assert_eq!(track_values(&editor, 0), vec![(1100, 60), (1300, 60)]);
+}
+
 /// 走带拖动移动必须进历史栈：Ctrl+Z 能把音符撤回原位
 #[test]
 fn test_arrangement_move_is_undoable() {

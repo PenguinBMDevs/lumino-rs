@@ -48,7 +48,7 @@ impl ChannelMode {
 /// use lumino_gpu_synth::{InterpolationMode, SynthConfig};
 ///
 /// let config = SynthConfig {
-///     sample_rate: 64_000,
+///     sample_rate: 48_000,
 ///     ..SynthConfig::default()
 /// };
 /// ```
@@ -56,7 +56,7 @@ impl ChannelMode {
 pub struct SynthConfig {
     /// Output sample rate in Hz.
     ///
-    /// Default: `64_000` (matches the reference render).
+    /// Default: `48_000` (standard rate, matches the reference render).
     pub sample_rate: u32,
 
     /// Maximum number of concurrently active voices.
@@ -160,7 +160,7 @@ pub struct SynthConfig {
 impl Default for SynthConfig {
     fn default() -> Self {
         Self {
-            sample_rate: 64_000,
+            sample_rate: 48_000,
             max_voices: 0,         // 0 = unlimited — black MIDI must never drop a voice
             max_voices_per_key: 4, // 4 per (ch,key) as requested
             midi_channels: 16,

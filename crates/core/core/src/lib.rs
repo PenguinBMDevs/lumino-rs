@@ -2,6 +2,8 @@
 //!
 //! 提供基础错误类型、共享领域类型、视图状态、滚动动画和存储配置。
 
+/// 共享自动化值类型模块
+pub mod automation;
 /// 核心错误类型与结果别名
 pub mod error;
 /// 运行时文案目录（i18n 长尾覆盖层：原文即 key，见模块文档）
@@ -25,6 +27,7 @@ pub mod types;
 /// 视图状态模块
 pub mod view_state;
 
+pub use automation::{AutomationEdit, AutomationTarget, SegmentShape};
 pub use error::{CoreError, Result};
 pub use i2m::I2mSettings;
 pub use locale::{LanguagePreference, detect_system_language};

@@ -1,7 +1,7 @@
 //! 异步批量提交的 CPU 洋葱皮密度增量（`tests.rs` 子模块）。
 
 use super::super::{EditorData, MAX_CPU_ONION_CHANGES, move_op_cpu_onion_changes};
-use super::make_data_with_notes;
+use super::{make_data_with_notes, wait_async_commit};
 use crate::DragState;
 use bit_vec::BitVec;
 use lumino_note_core::history::MoveOp;
@@ -63,13 +63,7 @@ fn async_batch_move_records_incremental_density_changes() {
     ds.set_delta(5, -2);
     let ops = data.move_ops_from_drag_state(&ds);
     assert!(data.apply_move_ops_async(ops, 127).expect("异步提交应成功"));
-    loop {
-        if let Some(result) = data.poll_async_commit() {
-            result.expect("异步提交应成功");
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+    let _modified = wait_async_commit(&mut data);
     let dirty = data.cpu_onion_dirty().expect("批量移动必须记录 CPU 脏区");
     assert!(!dirty.full, "≤上限的批量移动应走密度增量");
     assert_eq!(dirty.changes.len(), 4, "2 个音符 ×（删旧 + 加新）");
@@ -87,13 +81,7 @@ fn large_async_batch_move_uses_dirty_range() {
     ds.set_delta(5, 0);
     let ops = data.move_ops_from_drag_state(&ds);
     assert!(data.apply_move_ops_async(ops, 127).expect("异步提交应成功"));
-    loop {
-        if let Some(result) = data.poll_async_commit() {
-            result.expect("异步提交应成功");
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+    let _modified = wait_async_commit(&mut data);
     let dirty = data.cpu_onion_dirty().expect("大批量必须有记录");
     assert!(!dirty.full, "超过上限的批量不得整帧兜底");
     assert!(!dirty.ranges.is_empty(), "必须转成脏 tick 区间");

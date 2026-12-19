@@ -14,14 +14,14 @@ impl RunnerInner {
     /// Root 不能创建 OS 窗口；Runner 以主窗口镜像为唯一意图源，每帧对账，
     /// 同时覆盖 `LUMINO_MIXER_OPEN` 调试开关与「用户点 X 关闭窗口」两条路径。
     pub(crate) fn sync_mixer_dialog(&mut self) {
-        let desired = self.window_state.window.ui().mixer_open();
+        let desired = self.window_state.window.ui().root().mixer_open();
         let pending = self
             .window_state
             .dialog_manager
             .is_open_or_pending(DialogType::Mixer);
 
         if !desired {
-            self.mixer_open_requested = false;
+            self.ui_tasks.clear_mixer_open_requested();
             if self
                 .window_state
                 .window
@@ -49,11 +49,11 @@ impl RunnerInner {
         if !pending {
             // 已发过请求但窗口不存在（初始化失败 / 被外部销毁）：不要逐帧重建，
             // 等用户关掉再打开（`desired` 回落时复位）才重试。
-            if self.mixer_open_requested {
+            if self.ui_tasks.is_mixer_open_requested() {
                 return;
             }
             tracing::info!("打开混音台独立窗口");
-            self.mixer_open_requested = true;
+            self.ui_tasks.mark_mixer_open_requested();
             self.window_state
                 .dialog_manager
                 .open_dialog(DialogType::Mixer);
@@ -61,11 +61,13 @@ impl RunnerInner {
             return;
         }
 
-        let Some(snapshot) = self.window_state.window.ui().mixer_dialog_snapshot() else {
+        let Some(snapshot) = self.window_state.window.ui().root().mixer_snapshot() else {
             return;
         };
         if let Some(ui) = self.dialog_ui_mut(DialogType::Mixer) {
-            ui.set_mixer_dialog_model(snapshot);
+            lumino_ui::host::update_root_if_changed(ui, |root| {
+                root.set_mixer_dialog_model(snapshot)
+            });
         }
     }
 
@@ -76,7 +78,7 @@ impl RunnerInner {
         let Some(ui) = self.dialog_ui_mut(DialogType::Mixer) else {
             return;
         };
-        let actions = ui.take_mixer_dialog_actions();
+        let actions = ui.root_mut().take_mixer_dialog_actions();
         if actions.is_empty() {
             return;
         }

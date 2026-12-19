@@ -9,6 +9,10 @@ pub fn lookup(zh: &str) -> Option<&'static str> {
 }
 
 fn lookup_legacy_1(zh: &str) -> Option<&'static str> {
+    lookup_legacy_1a(zh).or_else(|| lookup_legacy_1b(zh))
+}
+
+fn lookup_legacy_1a(zh: &str) -> Option<&'static str> {
     match zh {
         "BPM 速度" => Some("BPM Tempo"),
         "GPU 一次调度的音频帧数，须为 2 的幂（64–8192）；越小延迟越低但密集段落 GPU 开销越大" => {
@@ -85,6 +89,12 @@ fn lookup_legacy_1(zh: &str) -> Option<&'static str> {
                 "When disabled, startup checks are skipped; enable to diagnose startup issues (deadlock prevention)",
             )
         }
+        _ => None,
+    }
+}
+
+fn lookup_legacy_1b(zh: &str) -> Option<&'static str> {
+    match zh {
         "关闭后检测仍会执行，失败时仅在状态栏与日志中提示，不弹出警告窗" => {
             Some(
                 "When disabled, checks still run; failures only appear in the status bar and logs without the warning window",
@@ -163,6 +173,10 @@ fn lookup_legacy_1(zh: &str) -> Option<&'static str> {
 }
 
 fn lookup_legacy_2(zh: &str) -> Option<&'static str> {
+    lookup_legacy_2a(zh).or_else(|| lookup_legacy_2b(zh))
+}
+
+fn lookup_legacy_2a(zh: &str) -> Option<&'static str> {
     match zh {
         "导出为文件夹" => Some("Export as Folder"),
         "导出为素材" => Some("Export as Material"),
@@ -228,6 +242,12 @@ fn lookup_legacy_2(zh: &str) -> Option<&'static str> {
         "撤销" => Some("Undo"),
         "播放" => Some("Play"),
         "操作历史" => Some("Operation History"),
+        _ => None,
+    }
+}
+
+fn lookup_legacy_2b(zh: &str) -> Option<&'static str> {
+    match zh {
         "操作日志总条数上限:" => Some("Total history log limit:"),
         "放大" => Some("Zoom In"),
         "文件" => Some("File"),
@@ -297,6 +317,10 @@ fn lookup_legacy_2(zh: &str) -> Option<&'static str> {
 }
 
 fn lookup_legacy_3(zh: &str) -> Option<&'static str> {
+    lookup_legacy_3a(zh).or_else(|| lookup_legacy_3b(zh))
+}
+
+fn lookup_legacy_3a(zh: &str) -> Option<&'static str> {
     match zh {
         "添加音轨时:" => Some("Add Track Behavior:"),
         "清除最近记录" => Some("Clear Recent"),
@@ -336,6 +360,25 @@ fn lookup_legacy_3(zh: &str) -> Option<&'static str> {
         "累计创作时间" => Some("Total Editing Time"),
         "缓冲区 (延迟)" => Some("Buffer (Latency)"),
         "缓冲区大小 (samples):" => Some("Buffer Size (samples):"),
+        "内部渲染采样率:" => Some("Internal Render Sample Rate:"),
+        "采样率:" => Some("Sample Rate:"),
+        "XSynth 按输出设备原生采样率渲染，不提供内部采样率选项；需要可调内部渲染率请使用 LGS (GPU)" => {
+            Some(
+                "XSynth renders at the output device's native sample rate and offers no internal rate option; use LGS (GPU) if you need an adjustable internal render rate.",
+            )
+        }
+        "GPU 合成管线的内部采样率；与输出设备不同时由高质量重采样器转换。跟随设备 = 使用设备默认率。保存后重建 LGS 并重新加载音源，大音源可能耗时数十秒" => {
+            Some(
+                "Internal sample rate of the GPU synthesis pipeline; converted by a high-quality resampler when it differs from the output device. Follow device = use the device default rate. Saving rebuilds LGS and reloads the soundfont, which can take tens of seconds for large soundfonts.",
+            )
+        }
+        "跟随设备" => Some("Follow Device"),
+        "输出设备采样率:" => Some("Output Device Sample Rate:"),
+        "系统协商使用的设备默认采样率（只读）；LGS 内部率与它不同时自动重采样输出" => {
+            Some(
+                "Device default sample rate used for negotiation (read-only); output is resampled when the LGS internal rate differs.",
+            )
+        }
         "编辑中触发 Undo/Redo/Save/Play/Export 时显示提示（关闭则静默处理）" => {
             Some(
                 "Show notification when Undo/Redo/Save/Play/Export is intercepted during editing (disable for silent handling)",
@@ -364,6 +407,12 @@ fn lookup_legacy_3(zh: &str) -> Option<&'static str> {
         "设置卷帘自动滚动时演奏指示线的位置行为" => {
             Some("Configure auto-scroll behavior for the playhead in the piano roll")
         }
+        _ => None,
+    }
+}
+
+fn lookup_legacy_3b(zh: &str) -> Option<&'static str> {
+    match zh {
         "设置项开发中：后续在此聚合描边、画笔、形状与颜料桶等绘制参数。" => {
             Some(
                 "Settings in development: stroke, brush, shape and paint bucket options will be gathered here.",

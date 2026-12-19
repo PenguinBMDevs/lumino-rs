@@ -43,7 +43,7 @@ mod overview;
 mod region;
 mod strip;
 
-pub use region::CpuOnionRect;
+pub use crate::CpuOnionRect;
 
 /// 纯 CPU 洋葱皮渲染器。
 pub struct CpuOnionRenderer {

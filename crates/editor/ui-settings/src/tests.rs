@@ -116,6 +116,25 @@ fn test_echo_cave_click_event_does_not_panic() {
     assert_eq!(panel.selected_menu_index, 0);
 }
 
+// ── 力度颜色显示（按力度调整钢琴卷帘音符亮度）──
+
+/// 面板初始化镜像 `UiConfig::velocity_color_enabled`（默认开启），事件可即时切换。
+#[test]
+fn test_velocity_color_enabled_default_and_event() {
+    let panel = SettingsPanel::new(&UiConfig::default());
+    assert!(panel.display.velocity_color_enabled, "力度颜色显示默认开启");
+
+    let config = UiConfig {
+        velocity_color_enabled: false,
+        ..UiConfig::default()
+    };
+    let mut panel = SettingsPanel::new(&config);
+    assert!(!panel.display.velocity_color_enabled, "必须镜像 UiConfig");
+
+    panel.update(Event::VelocityColorEnabledChanged(true));
+    assert!(panel.display.velocity_color_enabled);
+}
+
 // `MENU_INDEX_ABOUT` 的菜单表绑定校验已迁到真实消费侧
 // （`lumino-ui/src/root/view/egui_chrome/dialogs.rs` 的
 // `settings_labels` 单测：索引 9 必须等于「关于」）；本 crate 不再持有
@@ -235,6 +254,28 @@ fn test_onion_backend_event_ignored_when_locked() {
     panel.onion_skin.backend_locked = true;
     panel.update(Event::OnionSkinBackendChanged(OnionSkinBackend::Gpu));
     assert_eq!(panel.onion_skin.backend, OnionSkinBackend::Cpu);
+}
+
+// ── LGS 采样率（AUD-003）──
+
+#[test]
+fn test_lgs_sample_rate_event_accepts_standard_values() {
+    let mut panel = SettingsPanel::new(&UiConfig::default());
+    panel.update(Event::LgsSampleRateChanged(96_000));
+    assert_eq!(panel.synth.lgs_sample_rate, 96_000);
+    panel.update(Event::LgsSampleRateChanged(0));
+    assert_eq!(panel.synth.lgs_sample_rate, 0, "0 = 跟随输出设备");
+}
+
+#[test]
+fn test_lgs_sample_rate_event_ignores_invalid_value() {
+    let mut panel = SettingsPanel::new(&UiConfig::default());
+    let before = panel.synth.lgs_sample_rate;
+    panel.update(Event::LgsSampleRateChanged(12_345));
+    assert_eq!(
+        panel.synth.lgs_sample_rate, before,
+        "非标准档必须被忽略，避免脏事件进入引擎"
+    );
 }
 
 // 洋葱皮页面的锁定/未锁定渲染由 egui 侧覆盖

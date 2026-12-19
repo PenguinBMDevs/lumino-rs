@@ -1,17 +1,17 @@
 //! 多人协作对话框的无头测试：四视图内容与动作。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use lumino_ui_egui::chrome::{
-    self, ChromeModel, CollaborationConnectView, CollaborationConnectingView,
-    CollaborationInRoomView, CollaborationModel, CollaborationRoomActionsView,
-    CollaborationViewModel, DialogModel,
+    CollaborationConnectView, CollaborationConnectingView, CollaborationInRoomView,
+    CollaborationModel, CollaborationRoomActionsView, CollaborationViewModel, DialogModel,
 };
 use lumino_ui_egui::collaboration::CollaborationAction;
-use lumino_ui_egui::icons::IconCache;
 
 fn connect_view() -> CollaborationConnectView {
     CollaborationConnectView {
@@ -44,21 +44,16 @@ fn make_harness(
 ) -> (Harness<'static>, Rc<RefCell<Vec<CollaborationAction>>>) {
     let actions = Rc::new(RefCell::new(Vec::new()));
     let actions_w = actions.clone();
-    let mut icons = IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(640.0, 480.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::Collaboration(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
+    let harness = common::dialog_harness(
+        [640.0, 480.0],
+        model,
+        |model| DialogModel::Collaboration(Box::new(model)),
+        move |ui| {
             if let Some(action) = lumino_ui_egui::collaboration::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
-        });
-    harness.run();
+        },
+    );
     (harness, actions)
 }
 

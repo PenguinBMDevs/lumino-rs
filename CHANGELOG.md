@@ -9,6 +9,116 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.1] - Unreleased
 
+### 加载 · 压缩包多文件选择对话框（MIDI-LOADER-001，#356）（2026-12-17）
+
+- **问题**：打开含多个可加载文件的压缩包时，Runner 直接解压并自动加载第一个条目，
+  再弹出信息框告知用户；用户无法选择其他条目，也容易误以为加载的就是自己选中的文件。
+- **修复**：
+  - 新增 `DialogType::ArchiveMidiSelect` 独立对话框（复用 `RecoverTrack` 的独立窗口 +
+    egui 列表 + `egui_kittest` 无头测试模式）：条目列表直接消费
+    `ArchiveLoadResult::MultipleMidiFiles(Vec<String>)` 的解码结果（DECODE-002 同源），
+    按压缩包扫描顺序展示序号与完整条目名；**打开时默认不选中**、「加载」置灰，必须显式选择；
+  - 交互：单击行选中、双击行直接确认该行；列表聚焦时 ↑/↓ 切换（无选中时落第 0 项）、
+    Enter 确认选中条目；Esc 与「取消」按钮取消；长列表可滚动并跟随键盘选中项；窗口关闭视为取消；
+  - Runner 侧以 `PendingArchiveMidiSelect` 挂起请求（不解压不读文件）：确认后校验所选条目名
+    属于列表，再经 `extract_entry_with_tempdir` 只解压所选条目并沿用
+    `load_midi_file_guarded(..., Some(guard))`；取消/窗口关闭/确认失败只丢弃请求并清理对应
+    「最近打开」候选，零临时目录残留；解压失败沿用现有错误对话框；
+  - 0 个 MIDI 的压缩包保留现有错误对话框（不打开选择框）；单 MIDI 压缩包自动加载与普通
+    MIDI / LMPJ 路径保持不变；删除旧「已自动加载第一个」信息框、对应 i18n 条目与无用的
+    `show_info_dialog`；
+  - i18n：新增标题/提示/空态中英文登记（`gfx_dialog.rs` / `ui_shell/tail.rs`），复用既有
+    加载/取消文案；`docs/technical-debt.md` 待办条目移入已闭环。
+- **验证**：
+  - `cargo nextest run -p lumino-rs --lib`：363 passed / 1 skipped（含 runner helper 7 项）；
+  - `cargo nextest run -p lumino-ui --lib`：945 passed / 2 skipped（含 root handler 5 项 +
+    模型/动作映射 3 项）；
+  - `cargo nextest run -p lumino-ui-egui`：451 passed（含 `archive_midi_select_bands` 13 项：
+    行渲染 / 点击 / 双击 / ↑↓ / Enter / Esc / 按钮 / 空态 / 焦点保持）；
+  - `cargo nextest run -p lumino-dialog` 40、`lumino-ui-core --lib` 92、`lumino-message` 68、
+    `lumino-core` i18n 7 项全部通过；
+  - `cargo fmt --all -- --check` 与受影响 crate 的
+    `cargo clippy ... --lib --tests -- -D warnings -A clippy::too_many_lines` 零警告。
+
+### 导出 · 视频导出 CPU 帧生成加速与缓冲复用（EXP-008，#160）（2026-12-15）
+
+- **问题**：NoteCounter / DataCurve / MidiConsole 三模式的导出帧在 CPU 逐像素生成，
+  此前每帧 `vec![0u8; w*h*4]` 新分配整帧缓冲并零初始化（1080p ≈ 8.3MB/帧）；
+  NoteCounter 每帧整帧清黑；DataCurve 每帧分配 `Vec<f64>` 折线点缓冲；
+  MidiConsole GPU 每帧重建 148×40 字符网格并分配 cells 数组，cells 随命令移交
+  渲染线程后直接丢弃。
+- **修复**：
+  - CPU 直出路径新增 `CpuFramePool`：写线程编码完成后经 `FrameRecycler::Pool` 归还
+    整帧缓冲，导出线程下一帧直接复用；GPU 出图路径继续使用渲染线程四槽读回环回收通道
+    （行为不变）。`CounterFrameInput` 新增 `full_clear`：新缓冲首次使用整帧清黑，复用
+    缓冲仅清文本行带（按对齐方向取模板/渲染文本最大行数 × 行高，防旧字残留），与旧
+    整帧清屏输出逐字节一致；
+  - DataCurve：`smooth_forward` 改为写入渲染器持有的 `points_buf`（按窗口容量预留，
+    平滑开/关两分支均跨帧复用），修正文件头「每帧零堆分配」与实际不符的注释；
+  - MidiConsole GPU：导出线程持有 `MidiConsoleGpuScratch`，复用 148×40 网格成员缓冲；
+    `ControlCommand::RenderMidiConsoleFrame` 的 `cells` 改为 `Vec<CellGpu>` 并携带
+    `cells_recycle_tx` 归还通道，渲染线程在 `render_submit` 上传后（及所有早退/错误
+    分支）归还，导出线程取回同一分配复用；CPU 回退后端保持现状，仅随整帧缓冲池受益。
+- **验证**：
+  - `cargo nextest run -p lumino-rs --lib` 356 passed / 1 skipped；
+    `cargo nextest run -p lumino-gfx` 313 passed / 5 skipped；
+    `cargo fmt --check`、`cargo clippy -p lumino-rs -p lumino-gfx --all-targets -- -D warnings -A clippy::too_many_lines` 通过；
+  - 优化前后 62 帧逐字节 diff 一致（SHA-256 全等）：NoteCounter 六对齐 × 4 帧多行
+    模板、DataCurve 平滑关/开、MidiConsole CPU 帧与 GPU cells（临时比对脚本不提交）；
+  - 新增常驻单测：帧池复用/首次使用/清零/尺寸变化/池上限、写线程池归还、
+    六对齐行带清除与整帧清黑逐字节一致、DataCurve 点缓冲指针稳定（平滑 0/3）、
+    MidiConsole GPU 网格与 cells 分配地址复用；
+  - 本机 release 实测（AMD Ryzen 9 7940H，8C16T，1080p，仅帧生成不含编码）：
+    NoteCounter 78,513 FPS（0.013ms/帧）、DataCurve 2,416 FPS（0.414ms/帧）、
+    MidiConsole GPU 导出线程网格构建段 24,460 FPS（0.041ms/帧，不含 GPU 渲染/读回）；
+    MidiConsole CPU 回退路径 220 FPS（4.543ms/帧，低于 300 目标，属范围外保持现状，
+    如实记录不作达标声明）。
+
+### 导出 · 音频 / 视频写入 UTF-8 标题 metadata（2026-12-15）
+
+- **问题**：音频（MP3 / OGG / FLAC / WavPack）与视频（MP4 / MKV 等）导出经 ffmpeg 封装时
+  均不向输出文件写入任何 metadata，产物没有标题标签；同类软件已在标题编码上出现过乱码事故。
+- **修复**：
+  - `crates/tools/export/src/audio/stream.rs`：`FfmpegSink` 取输出文件名 stem 作为标题，
+    `build_ffmpeg_args` 在 `-c:a <codec>` 之后、输出路径之前追加
+    `-metadata title=<stem>`（新增 `title: &str` 形参）；
+  - `crates/tools/export/src/video/ffmpeg/args.rs`：`build_ffmpeg_args` 同样在输出路径之前
+    追加 `-metadata title=<stem>`；
+  - 标题作为 UTF-8 经 `Command::args` 以独立 argv 传入，不经 shell 拼接，中文 / 空格 /
+    引号 / `=` 均无需转义（ffmpeg 按首个 `=` 分割 key/value）。
+- **范围边界**：WAV 走 `WavFileSink`（hound 直写，不支持 LIST INFO）本期不写 metadata，
+  行为与现状一致；不写 artist / album / comment 等其余 tag，不新增 UI 配置项（标题固定为
+  输出文件 stem）。
+- **验证**：`cargo nextest run -p lumino-export` 120 passed / 5 skipped（新增两套参数构建单测）；
+  真实 ffmpeg 8.1 导出 MP3 / OGG / FLAC / WavPack 与 MP4 / MKV，ffprobe 读取 `title` 均等于
+  含中文 / 空格 / `=` 的输出文件 stem（OGG 标题位于 stream tag，其余位于 format tag），
+  WAV 无 title metadata；`cargo fmt` / `cargo clippy --all-targets -- -D warnings` 通过。
+
+### 音频 · GS/XG SysEx 鼓通道重指派与外部设备透传（2026-12-11）
+
+- **问题**：GS/XG 素材的鼓通道重指派 SysEx 完全不参与发声——导出链只处理
+  `TrackEventKind::Midi`、实时链只处理 CC/PC/PB，`MidiDocument::sys_ex` 虽被完整保留
+  （加载 / 工程保存 / SMF 导出都不丢）却没有任何消费方。结果是 GS Reset、GS Use for
+  Rhythm Part、XG System On 全部失效，鼓点落在错误通道上；外部合成器（KDMAPI /
+  系统 MIDI / Maestro）更是一个 SysEx 字节都收不到，设备明明原生支持却无从生效。
+- **修复**：
+  - `lumino-midi-model` 新增 SysEx 解释器：识别 GS Reset、GS Use for Rhythm Part
+    （part 1–9 → 通道 0–8，part 10 → 通道 9；数据 00 旋律 / 01 鼓 / 02 SFX）、
+    XG System On、GM / GM2 System On；未知厂商、未知地址、坏校验和、截断消息一律
+    忽略并计数（不静默）。导出与实时共用同一份语义，与 Bank Select 方案 B 同源；
+  - 复位语义为**全设备复位**：端口块逐通道复位 + 显式重发默认模态（每端口 ch9 为鼓），
+    不赌合成器内部行为；seek / 循环回绕的追齐同样重放复位，复位前的旧状态不会复活；
+  - 外部设备原样透传 SysEx 字节（Maestro `send_long`、系统 MIDI midir WinMM、
+    KDMAPI 可选长消息符号族）；内置软件合成器对透传 no-op——两条路径互斥，零双重应用；
+  - 补齐 XG SFX 通道证据（Bank Select MSB 126）。
+- **能力边界**：XG Drum Setup（逐鼓音高 / 电平 / 声像 / 滤波参数）**内置合成器不支持**——
+  可听化需要给 xsynth fork 新增 DSP 特性，属只读区禁令范围；该类消息整体忽略并计数，
+  外部设备经透传后原生支持。与 CC91/93/94 发送效果同一模式：内置合成器是预览级，
+  专业能力交给外部工具。
+- **验证**：`cargo nextest run -p lumino-midi-model -p lumino-midi-io -p lumino-export`
+  403 passed / 11 skipped；导出链与实时链对同一素材的模态 / 复位事件序列锚定同一基准
+  （跨 crate 对拍）；`cargo clippy --all-targets -- -D warnings` 零警告。
+
 ### 界面 · 输入与平台输出交给 `egui-winit`，外壳不再手写第二套（2026-12-03）
 
 - **问题**：egui 已经画了整窗，输入却仍活在「叠加在上一代画面上」的模型里——

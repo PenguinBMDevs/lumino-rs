@@ -26,7 +26,7 @@ use backends::{SYSTEM_FONT_FAMILIES, available_backends};
 impl crate::root::Root {
     /// 构建视频导出面板模型（`rect` = 整块右侧内容区）。
     pub(crate) fn video_export_panel_model(&self, rect: egui::Rect) -> VideoExportPanelModel {
-        let state = &self.state.video_export_dialog;
+        let state = &self.state.dialogs.video_export_dialog;
         VideoExportPanelModel {
             rect,
             content: video_export_model(state),
@@ -36,7 +36,7 @@ impl crate::root::Root {
     /// egui 通用控件动作 → 生产 `VideoExportAction`。
     pub(crate) fn video_export_action_message(&self, action: &EguiAction) -> Option<Message> {
         use rows::ids;
-        let state = &self.state.video_export_dialog;
+        let state = &self.state.dialogs.video_export_dialog;
         let prod = match action {
             EguiAction::Pick { id, index } => pick_message(id, index)?,
             EguiAction::Slider { id, value } => slider_message(state, id, value)?,
@@ -341,7 +341,10 @@ fn render_base_rows(state: &VideoExportDialogState, speed: f32) -> Vec<VideoRow>
         pick(
             tr!("质量:"),
             100.0,
-            ["低", "中", "高"].iter().map(|s| s.to_string()).collect(),
+            ["低", "中", "高"]
+                .iter()
+                .map(|s| lumino_core::i18n::tr_dyn(s))
+                .collect(),
             ["低", "中", "高"]
                 .iter()
                 .position(|v| *v == state.basic.quality)

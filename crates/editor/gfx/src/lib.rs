@@ -32,10 +32,11 @@ mod profiling;
 pub mod render_thread;
 mod ruler_renderer;
 mod uniform_binding;
+/// 视频渲染导出：读回管线、命令入口与按风格拆分的渲染路径
+mod video_export;
 // mod velocity_line_renderer; // 已弃用 — 改用 CcBarRenderer
 
 pub mod automation;
-pub mod midiconsole_renderer;
 pub mod miditrail_renderer;
 pub mod waterfall_renderer;
 
@@ -93,8 +94,10 @@ pub use lumino_waterfall::texture_waterfall::{
     read_waterfall_track_tile_cache,
 };
 pub use note_renderer::{
-    CameraParams, CameraUniform, CullUniform, NoteInstance, NoteRenderer, PREVIEW_BORDER_SENTINEL,
-    RenderUniform, ViewState, calculate_border_width, pack_key_color, unpack_key_color,
+    CameraParams, CameraUniform, CullRange, CullUniform, NOTE_BORDER_PX_MASK, NOTE_TRACK_ENC_SHIFT,
+    NOTE_VELOCITY_MASK, NOTE_VELOCITY_SHIFT, NoteInstance, NoteRenderer, PREVIEW_BORDER_SENTINEL,
+    RenderUniform, ViewState, border_px, calculate_border_width, encode_border_width,
+    note_velocity, pack_key_color, track_enc, unpack_key_color, with_velocity,
 };
 pub use ruler_renderer::{
     RulerPrepareParams, RulerRenderer, RulerTickInstance, RulerViewportUniform,
@@ -103,7 +106,17 @@ pub use ruler_renderer::{
 pub use miditrail_renderer::{
     MiditrailNoteGpu, MiditrailRenderer, MiditrailUniformGpu, MiditrailViewMode, pack_color,
 };
-pub use render_thread::{RenderParams, WgpuRenderThread};
+pub use render_thread::{
+    ArrangementLodPlan, ArrangementNotePlan, ArrangementParams, OnionCullPlan, OnionParams,
+    OnionTrackCullRange, RenderColors, RenderInstances, RenderParams, RenderToggles, RollLayout,
+    TimeBaseParams, VideoExportParams, VideoExportStyle, ViewportParams, WgpuRenderThread,
+};
+/// MidiConsole 独立 GPU 渲染器。
+///
+/// 实现已迁至 `video_export/styles/midi_console`；保留原模块路径作为稳定别名，
+/// 主 crate 的导出线程（`MidiConsoleBackend::Gpu`）继续通过
+/// `lumino_gfx::midiconsole_renderer::*` 使用。
+pub use video_export::styles::midi_console as midiconsole_renderer;
 pub use waterfall_renderer::{WaterfallRenderer, WaterfallUniformGpu};
 /// 重导出 wgpu 纹理格式，供 UI 层匹配视频导出像素格式
 pub use wgpu::TextureFormat;

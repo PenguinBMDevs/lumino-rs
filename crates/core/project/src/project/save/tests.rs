@@ -325,3 +325,66 @@ fn test_encode_archive_roundtrip() {
         "拍号应原样往返"
     );
 }
+
+#[test]
+fn test_fast_folder_shards_roundtrip_lossless() {
+    use lumino_midi_model::{ChunkedList, NoteEvent};
+
+    let mut chunks = Vec::new();
+    let mut expected = Vec::new();
+    for chunk_idx in 0..3u32 {
+        let mut chunk = Vec::new();
+        for i in 0..37u32 {
+            let start = chunk_idx * 1000 + i * 7 + (i % 3);
+            let note = NoteEvent::new_with_release(
+                start,
+                start + 1 + (i % 127),
+                ((chunk_idx * 37 + i) % 128) as u8,
+                ((i * 3) % 128) as u8,
+                ((i * 5) % 128) as u8,
+                ((chunk_idx + i) % 16) as u8,
+            );
+            chunk.push(note);
+            expected.push(note);
+        }
+        chunks.push(chunk);
+    }
+    let list = ChunkedList::from_sorted_chunks(chunks);
+    let data = LmtrackData::from_deferred(
+        TrackMeta {
+            track_id: 0,
+            name: "FastFolder".into(),
+            channel: 2,
+            port: 0,
+            visibility: TrackVisibilitySer::Visible,
+            solo: false,
+            is_drum: false,
+            max_tick: 3_000,
+        },
+        list,
+        expected.len() as u64 * 2,
+        expected.len() as u64,
+    );
+    let mut project = LuminoProject::new("FastFolder");
+    project.add_track(data);
+    let dir = atomic_test_dir("fast_folder_shards");
+    save_to_folder(&project, &dir).expect("保存快速分片工程失败");
+    let track_path = dir.join(FolderPaths::TRACKS_DIR).join("000.lmtrack");
+    let manifest = std::fs::read(&track_path).expect("读取快速清单失败");
+    assert_eq!(&manifest[0..4], b"LMFP");
+    assert!(
+        dir.join(FolderPaths::TRACKS_DIR)
+            .join("000.lmtrack.p00")
+            .exists()
+    );
+    let loaded = crate::load_project(&dir).expect("加载快速分片工程失败");
+    let loaded_track = loaded.get_track(0).expect("音轨 0 应已加载");
+    let restored: Vec<NoteEvent> = loaded_track
+        .note_events()
+        .expect("快速加载应保持延迟音符")
+        .iter()
+        .copied()
+        .collect();
+    assert_eq!(restored, expected, "分片快速格式必须无损往返");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use lumino_core::BrushConfig;
 use lumino_core::storage::config::UiConfig;
+use lumino_ui::host::update_root;
 use lumino_ui::state::root_state::DialogType;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
@@ -59,6 +60,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -75,6 +77,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -91,6 +94,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -107,6 +111,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -126,6 +131,30 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
+        });
+    }
+
+    /// 请求打开压缩包多文件选择对话框（MIDI-LOADER-001）。
+    ///
+    /// `archive_path` / `entries` 是扫描结果的快照：窗口只展示条目，确认后由
+    /// Runner 按同源条目名解压。对话框层不触碰压缩包与文件系统。
+    pub fn open_archive_midi_select(&mut self, archive_path: PathBuf, entries: Vec<String>) {
+        self.pending_dialogs.push(PendingDialog {
+            dialog_type: DialogType::ArchiveMidiSelect,
+            pending_path: None,
+            pending_size_mb: None,
+            pending_title: None,
+            pending_brush_config: None,
+            shapes_dir: None,
+            pending_modified_at: None,
+            pending_material_delete: None,
+            pending_tempo_max_bpm: None,
+            pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: Some(super::ArchiveMidiSelectRequest {
+                archive_path,
+                entries,
+            }),
         });
     }
 
@@ -144,6 +173,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -163,6 +193,7 @@ impl DialogManager {
             pending_material_delete: Some((index, name)),
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -181,6 +212,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: Some(current_bpm),
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
@@ -200,6 +232,7 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: Some((backend, ports)),
+            pending_archive_midi: None,
         });
     }
 
@@ -224,7 +257,9 @@ impl DialogManager {
                 continue;
             }
             if let Some(ui) = dialog.ui_mut() {
-                ui.set_material_delete_dialog(index, name.clone());
+                update_root(ui, |root| {
+                    root.set_material_delete_dialog(index, name.clone())
+                });
             }
             dialog.request_redraw();
         }
@@ -246,22 +281,21 @@ impl DialogManager {
             pending_material_delete: None,
             pending_tempo_max_bpm: None,
             pending_port_soundfonts_unsupported: None,
+            pending_archive_midi: None,
         });
     }
 
     /// 分帧处理等待中的对话框初始化。
     ///
     /// 将原本在 `about_to_wait` 中单次同步完成的「创建窗口 + GFX + UI」拆开，
-    /// 避免阻塞事件循环 900ms+。**真实时序**如下（与早期注释「每帧最多推进一个
-    /// 阶段」不同——那是个错误描述，REF-001 阶段 G-3 已纠正）：
+    /// 避免阻塞事件循环 900ms+。**真实时序**如下：
     ///
     /// | 帧 | 推进的步骤 | 依据 |
     /// |----|-----------|------|
-    /// | N   | 阶段 1 建窗（hidden）→ **同一次调用内**连做阶段 2 建 wgpu 上下文 | 建窗后 `initializing` 非空，函数尾部立刻命中 `gfx_ref().is_none()` 分支 |
-    /// | N+1 | 阶段 3 建 上一代 UI、注入状态、测量尺寸并显示窗口 | 需要上一帧的 gfx；UI 创建含字体扫描，是当初 900ms 卡顿的主因 |
+    /// | N   | 阶段 1 建窗（hidden）并由 `NativeWindow` 同步创建 wgpu 上下文 | 本帧不进入阶段 3（`created_now` 早退） |
+    /// | N+1 | 阶段 3 建 egui Host、注入状态；入册后首帧测量尺寸并显示窗口 | UI 创建含字体扫描，是当初 900ms 卡顿的主因 |
     ///
-    /// 即：**每帧最多推进到「下一个阶段」，而阶段 1 与阶段 2 会在同一帧连做**，
-    /// 阶段 3 至少晚一帧。若真要"一帧一阶段"，需把阶段 2 挪到下一次调用的开头。
+    /// 即：**建窗与 GFX 在同一帧完成，阶段 3 至少晚一帧**。
     pub fn process_initialization_step(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -289,7 +323,8 @@ impl DialogManager {
             return;
         }
 
-        // 阶段 1：从 pending 队列取出一个请求，仅创建窗口。
+        let mut created_now = false;
+        // 阶段 1：从 pending 队列取出一个请求，创建隐藏窗口与 GFX。
         // 限制同时初始化的窗口数量，避免一帧内堆积多个窗口创建。
         if self.initializing.is_empty()
             && let Some(pending) = self.pending_dialogs.pop()
@@ -302,57 +337,48 @@ impl DialogManager {
                 ui_config,
             ) {
                 Ok(dialog) => {
-                    // REF-001 P0-1：建窗成功即认领窗口归属——此后（含阶段 2/3
+                    // REF-001 P0-1：建窗成功即认领窗口归属——此后（含阶段 3
                     // 的整个初始化窗口期）该窗口的事件都不会再落到主窗口分支。
                     let window_id = dialog.window_id();
                     self.claim_window(window_id);
                     tracing::info!("对话框窗口已创建: {:?}", pending.dialog_type);
                     self.initializing.push((dialog, pending));
+                    created_now = true;
                 }
                 Err(e) => {
-                    tracing::error!("创建对话框窗口失败: {}", e);
-                }
-            }
-        }
-
-        // 推进当前正在初始化的对话框一个阶段。
-        if let Some((dialog, pending)) = self.initializing.first_mut() {
-            let window_id = dialog.window_id();
-            if dialog.gfx_ref().is_none() {
-                // 阶段 2：创建 GFX。
-                puffin::profile_scope!("dialog_manager_init_gfx");
-                if let Err(e) = dialog.initialize_gfx() {
                     if lumino_gfx::device_lost() {
-                        // REND-020（#166）：守卫拒绝（停帧窗口）——窗口丢弃、请求回队，
-                        // 重连完成后重试；入口早退保证不会逐帧重建窗口。
-                        let (_, pending) = self.initializing.remove(0);
-                        self.release_window(window_id);
+                        // REND-020（#166）：停帧窗口内建 Context 被拒绝——请求回队，
+                        // 重连完成后重试；已创建的窗口随 Err 一起销毁，无需释放归属。
                         tracing::info!(
                             "REND-020：停帧窗口内对话框初始化延后（{:?}），待重连完成后重试",
                             pending.dialog_type
                         );
                         self.pending_dialogs.push(pending);
                     } else {
-                        tracing::error!("初始化对话框 GFX 失败: {}", e);
-                        self.initializing.remove(0);
-                        // 窗口随 DialogWindow 一起销毁，必须释放归属：
-                        // claimed_windows 只增不减会泄漏，且窗口 id 不会复用。
-                        self.release_window(window_id);
+                        tracing::error!("初始化对话框窗口失败: {}", e);
                     }
                 }
+            }
+        }
+
+        // 建窗与 GFX 已在本帧完成；UI 创建（字体扫描等）留到下一帧。
+        if created_now {
+            return;
+        }
+
+        // 阶段 3：创建 UI 并迁入 `dialogs`。
+        if let Some((dialog, pending)) = self.initializing.first_mut() {
+            let window_id = dialog.window_id();
+            puffin::profile_scope!("dialog_manager_init_ui");
+            if let Err(e) = dialog.initialize_ui(ui_config, main_ui, pending) {
+                tracing::error!("初始化对话框 UI 失败: {}", e);
+                self.initializing.remove(0);
+                self.release_window(window_id);
             } else {
-                // 阶段 3：创建 UI 并显示窗口。
-                puffin::profile_scope!("dialog_manager_init_ui");
-                if let Err(e) = dialog.initialize_ui(ui_config, main_ui, pending) {
-                    tracing::error!("初始化对话框 UI 失败: {}", e);
-                    self.initializing.remove(0);
-                    self.release_window(window_id);
-                } else {
-                    let (dialog, _) = self.initializing.remove(0);
-                    tracing::info!("对话框已就绪: {:?}", dialog.dialog_type);
-                    // 归属保留：窗口从 initializing 迁到 dialogs，仍属对话框窗口。
-                    self.dialogs.insert(window_id, dialog);
-                }
+                let (dialog, _) = self.initializing.remove(0);
+                tracing::info!("对话框已就绪: {:?}", dialog.dialog_type);
+                // 归属保留：窗口从 initializing 迁到 dialogs，仍属对话框窗口。
+                self.dialogs.insert(window_id, dialog);
             }
         }
     }
@@ -388,7 +414,7 @@ impl DialogManager {
     /// 更新所有对话框（渲染等）
     ///
     /// 内存监控对话框使用 `redraw_force` 确保每次刷新重建 UI 界面（`view()` 重新捕获 Snapshot），
-    /// 其他对话框走正常 `redraw`（若 `ui_dirty == false` 则进入 上一代 缓存早退路径，无额外开销）。
+    /// 其他对话框走正常 `redraw`（若 `ui_dirty == false` 则跳过重建，无额外开销）。
     pub fn update(&mut self) {
         for dialog in self.dialogs.values_mut() {
             if dialog.should_close() {
@@ -411,5 +437,97 @@ impl DialogManager {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_archive_midi_select_carries_path_and_entries() {
+        let mut manager = DialogManager::new();
+        manager.open_archive_midi_select(
+            PathBuf::from("songs.zip"),
+            vec!["a.mid".to_owned(), "folder/b.mid".to_owned()],
+        );
+        let pending = manager.pending_dialogs.last().expect("应排队一个选择窗口");
+        assert_eq!(pending.dialog_type, DialogType::ArchiveMidiSelect);
+        let request = pending
+            .pending_archive_midi
+            .as_ref()
+            .expect("应携带压缩包选择请求");
+        assert_eq!(request.archive_path, PathBuf::from("songs.zip"));
+        assert_eq!(
+            request.entries,
+            vec!["a.mid".to_owned(), "folder/b.mid".to_owned()]
+        );
+    }
+
+    #[test]
+    fn open_project_settings_carries_title_and_type() {
+        let mut manager = DialogManager::new();
+        manager.open_project_settings("工程设置".to_owned());
+        let pending = manager.pending_dialogs.last().expect("应排队一个设置窗口");
+        assert_eq!(pending.dialog_type, DialogType::ProjectSettings);
+        assert_eq!(pending.pending_title.as_deref(), Some("工程设置"));
+    }
+
+    #[test]
+    fn open_load_confirm_carries_path_and_size() {
+        let mut manager = DialogManager::new();
+        manager.open_load_confirm("big.mid".to_owned(), 12.5);
+        let pending = manager.pending_dialogs.last().expect("应排队一个确认窗口");
+        assert_eq!(pending.dialog_type, DialogType::LoadConfirm);
+        assert_eq!(pending.pending_path.as_deref(), Some("big.mid"));
+        assert_eq!(pending.pending_size_mb, Some(12.5));
+    }
+
+    #[test]
+    fn open_material_delete_rebinds_queued_request() {
+        let mut manager = DialogManager::new();
+        manager.open_material_delete(1, "旧素材".to_owned());
+        manager.rebind_material_delete(3, "新素材".to_owned());
+        let pending = manager
+            .pending_dialogs
+            .last()
+            .expect("重绑不应移除排队请求");
+        assert_eq!(pending.dialog_type, DialogType::MaterialDelete);
+        assert_eq!(
+            pending.pending_material_delete,
+            Some((3, "新素材".to_owned())),
+            "确认窗口打开期间再次删除必须指向新目标"
+        );
+    }
+
+    #[test]
+    fn open_autosave_recover_carries_snapshot() {
+        let mut manager = DialogManager::new();
+        manager.open_autosave_recover("autosave.lmpj".to_owned(), "今天 12:00".to_owned());
+        let pending = manager.pending_dialogs.last().expect("应排队一个恢复窗口");
+        assert_eq!(pending.dialog_type, DialogType::AutosaveRecover);
+        assert_eq!(pending.pending_path.as_deref(), Some("autosave.lmpj"));
+        assert_eq!(pending.pending_modified_at.as_deref(), Some("今天 12:00"));
+    }
+
+    #[test]
+    fn open_tempo_and_port_unsupported_carry_payloads() {
+        let mut manager = DialogManager::new();
+        manager.open_tempo_max_bpm(512.0);
+        manager.open_port_soundfonts_unsupported("KDMAPI".to_owned(), 4);
+
+        let port = manager
+            .pending_dialogs
+            .last()
+            .expect("应排队一个端口提示窗口");
+        assert_eq!(port.dialog_type, DialogType::PortSoundfontsUnsupported);
+        assert_eq!(
+            port.pending_port_soundfonts_unsupported,
+            Some(("KDMAPI".to_owned(), 4))
+        );
+
+        let tempo = &manager.pending_dialogs[manager.pending_dialogs.len() - 2];
+        assert_eq!(tempo.dialog_type, DialogType::TempoMaxBpm);
+        assert_eq!(tempo.pending_tempo_max_bpm, Some(512.0));
     }
 }

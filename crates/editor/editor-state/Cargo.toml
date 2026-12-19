@@ -10,7 +10,13 @@ edition.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Tracy 剖析：数据层插入/删除/历史/选择 zone（默认零开销）。
+tracy = ["dep:tracy-client", "lumino-midi-model/tracy"]
+
 [dependencies]
+# 性能剖析（optional，由 `tracy` feature 开启）
+tracy-client = { workspace = true, optional = true }
 tracing = { workspace = true }
 lumino-core = { workspace = true }
 lumino-note-core = { workspace = true }

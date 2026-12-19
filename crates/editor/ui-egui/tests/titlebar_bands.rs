@@ -58,7 +58,7 @@ fn harness_with_step_dt(
         .with_accessibility_check(false)
         .build_ui(move |ui| {
             chrome::show_bands(ui, &model, &mut icons);
-            if let Some(action) = chrome::take_titlebar_action(ui.ctx()) {
+            if let Some(action) = chrome::titlebar::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
         });
@@ -190,7 +190,7 @@ fn popup_titlebar_show_in_pins_traffic_to_panel_top() {
         .build_ui(move |ui| {
             let model = lumino_ui_egui::chrome::PopupTitlebarModel { focused: true };
             lumino_ui_egui::chrome::popup_titlebar::show_in(ui, &model, &mut icons, panel);
-            if let Some(action) = lumino_ui_egui::chrome::take_titlebar_action(ui.ctx()) {
+            if let Some(action) = lumino_ui_egui::chrome::titlebar::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
         });
@@ -231,7 +231,7 @@ fn popup_titlebar_show_in_double_click_toggles_maximize() {
         .build_ui(move |ui| {
             let model = lumino_ui_egui::chrome::PopupTitlebarModel { focused: true };
             lumino_ui_egui::chrome::popup_titlebar::show_in(ui, &model, &mut icons, panel);
-            if let Some(action) = lumino_ui_egui::chrome::take_titlebar_action(ui.ctx()) {
+            if let Some(action) = lumino_ui_egui::chrome::titlebar::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
         });

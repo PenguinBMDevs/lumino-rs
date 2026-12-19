@@ -13,9 +13,10 @@
 use crate::NoteInstance;
 use crate::note_renderer::NoteRenderer;
 
+use super::super::support::read_cull_instance_count;
 use super::{
-    FORMAT, NOTE_COLOR, color_attachment, covered_rows, depth_attachment, encode, expected_row,
-    key_row_covered, make_textures, normal_camera, read_pixels, render_points,
+    FORMAT, H, NOTE_COLOR, W, color_attachment, covered_rows, depth_attachment, encode,
+    expected_row, key_row_covered, make_textures, normal_camera, read_pixels, render_points,
 };
 
 /// **契约 5**：开关关闭时只画主音轨，实例数据不卸载、重新打开即时恢复。
@@ -54,53 +55,6 @@ fn cull_row(key: u8) -> u32 {
     ((127.0 - f32::from(key)) * 10.0 + 5.0) as u32
 }
 
-/// 回读 `indirect_buffer` 槽位 0 的 `instance_count`（cull 真正放行的实例数）。
-///
-/// 槽位布局 `{ vertex_count, instance_count, first_vertex, first_instance }`
-/// ⇒ `instance_count` 位于字节偏移 4。
-fn read_cull_instance_count(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    renderer: &NoteRenderer,
-) -> u32 {
-    let staging = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("onion_cull_count_staging"),
-        size: 16,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("onion_cull_count_copy"),
-    });
-    encoder.copy_buffer_to_buffer(renderer.indirect_buffer.inner(), 0, &staging, 0, 16);
-    queue.submit(Some(encoder.finish()));
-
-    let slice = staging.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |result| {
-        let _ = tx.send(result);
-    });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    loop {
-        let _ = device.poll(wgpu::PollType::Poll);
-        match rx.try_recv() {
-            Ok(Ok(())) => break,
-            Ok(Err(e)) => panic!("cull 计数回读失败: {e:?}"),
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "cull 计数回读 30s 未就绪"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => panic!("cull 计数回调丢失"),
-        }
-    }
-    let data = slice.get_mapped_range().expect("映射范围应有效").to_vec();
-    staging.unmap();
-    u32::from_le_bytes([data[4], data[5], data[6], data[7]])
-}
-
 /// 走**生产默认路径**渲染一帧并回读：`prepare_pass` 的 compute 裁剪 +
 /// `draw` 的间接绘制（与 `render_points` 的区别是这里不绕开 cull）。
 ///
@@ -119,7 +73,14 @@ fn render_cull(
     renderer.set_view_state(&queue, current_track, muted, onion_visible, onion_range);
     renderer.upload_instances(notes, &device, &queue);
 
-    let (color, _depth, color_view, depth_view) = make_textures(&device, "onion_cull_color");
+    let (color, _depth, color_view, depth_view) = make_textures(
+        &device,
+        "onion_cull_color",
+        "point_test_depth",
+        W,
+        H,
+        FORMAT,
+    );
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("onion_cull_encoder"),
     });
@@ -138,7 +99,10 @@ fn render_cull(
     queue.submit(Some(encoder.finish()));
 
     let cull_count = read_cull_instance_count(&device, &queue, &renderer);
-    (read_pixels(&device, &queue, &color), cull_count)
+    (
+        read_pixels(&device, &queue, &color, W, H, "point_test"),
+        cull_count,
+    )
 }
 
 /// **契约 5b**：关闸在 **compute cull** 阶段生效，不只是 VS 退化。
@@ -197,12 +161,10 @@ fn test_cull_path_drops_onion_when_disabled() {
 /// 用源码断言钉死，防止后续重构把 binding 5 或判据悄悄删掉。
 #[test]
 fn test_cull_shaders_carry_track_gate() {
+    // 闸门声明已抽到共享前导，必须校验拼装后的完整源码（与实际编译内容一致）。
     const CULLS: [(&str, &str); 2] = [
-        ("cull", include_str!("../../../shaders/cull.wgsl")),
-        (
-            "cull_vertical",
-            include_str!("../../../shaders/cull_vertical.wgsl"),
-        ),
+        ("cull", crate::shader::CULL_SHADER_WGSL),
+        ("cull_vertical", crate::shader::CULL_SHADER_VERTICAL_WGSL),
     ];
     for (label, source) in CULLS {
         for needle in [
@@ -231,8 +193,9 @@ fn test_cull_shaders_carry_track_gate() {
         );
     }
 
-    // 判据必须与 VS 同口径，否则「可见索引里留下的」与「真正画出的」会错位
-    let vs = include_str!("../../../shaders/onion_note.wgsl");
+    // 判据必须与 VS 同口径，否则「可见索引里留下的」与「真正画出的」会错位。
+    // 共享裁决已抽到 common 前导，必须校验拼装后的完整源码。
+    let vs = crate::shader::ONION_NOTE_SHADER_WGSL;
     assert!(
         vs.contains("view_state.onion_visible != 0u"),
         "onion_note.wgsl 缺少洋葱皮开关判据"

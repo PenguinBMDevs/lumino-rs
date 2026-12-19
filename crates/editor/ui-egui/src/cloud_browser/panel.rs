@@ -16,8 +16,7 @@ use super::widgets::{button, input, label_center, label_left, small_button};
 
 /// 渲染浏览面板（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &CloudBrowserModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
 
     let rect = ui.max_rect();
     let body = crate::layout::body_rect(rect, model.titlebar);
@@ -265,8 +264,7 @@ fn save_panel(ui: &mut egui::Ui, inner: egui::Rect, y: f32, panel: &CloudSavePan
 
 /// 渲染断连提醒。
 pub fn show_notice(ui: &mut egui::Ui, model: &CloudNoticeModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
 
     let rect = ui.max_rect();
     let body = crate::layout::body_rect(rect, model.titlebar);

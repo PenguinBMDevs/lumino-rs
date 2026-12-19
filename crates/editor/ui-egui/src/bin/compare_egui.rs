@@ -1,4 +1,4 @@
-//! 对比 legacy 基线与 egui 草稿图，输出统计 JSON 与差异热图。
+//! 对比上一代基线与 egui 草稿图，输出统计 JSON 与差异热图。
 
 use std::path::PathBuf;
 
@@ -8,9 +8,9 @@ use image::{Rgba, RgbaImage};
 use lumino_ui_egui::scene::{DPI_SCALES, SceneId, baseline_file_name};
 
 #[derive(Debug, Parser)]
-#[command(name = "compare_egui", about = "对比 legacy 与 egui 草稿基线")]
+#[command(name = "compare_egui", about = "对比上一代与 egui 草稿基线")]
 struct Args {
-    /// legacy 基线目录。
+    /// 上一代基线目录。
     #[arg(long, default_value = "tests/ui-baseline/legacy")]
     legacy: PathBuf,
     /// egui 草稿目录。
@@ -61,7 +61,7 @@ fn main() -> Result<()> {
             }
 
             let legacy = image::open(&legacy)
-                .with_context(|| format!("读取 legacy 基线失败: {}", legacy.display()))?
+                .with_context(|| format!("读取上一代基线失败: {}", legacy.display()))?
                 .to_rgba8();
             let egui = image::open(&egui_path)
                 .with_context(|| format!("读取 egui 草稿失败: {}", egui_path.display()))?
@@ -69,7 +69,7 @@ fn main() -> Result<()> {
 
             if legacy.dimensions() != egui.dimensions() {
                 bail!(
-                    "{} 尺寸不一致: legacy {:?}, egui {:?}",
+                    "{} 尺寸不一致: 上一代 {:?}, egui {:?}",
                     name,
                     legacy.dimensions(),
                     egui.dimensions()

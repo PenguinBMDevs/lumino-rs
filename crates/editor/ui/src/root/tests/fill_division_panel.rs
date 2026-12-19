@@ -1,6 +1,6 @@
 //! 颜料桶「分音符填充」面板 触发 / 关闭链路回归测试
 //!
-//! 面板状态 `state.fill_division_dialog` 有两条打开路径：
+//! 面板状态 `state.dialogs.fill_division_dialog` 有两条打开路径：
 //! A) 画布上 Ctrl+单击（设计触发点）→ 面板打开 + 油漆桶状态不回退；
 //! B) 音符画悬浮工具条上**再次点击已启用的「颜料桶」条目**
 //!    （`ToolPanelItemSettingsRequested`）→ 打开面板。旧实现要求「Ctrl+单击」，
@@ -21,7 +21,7 @@ fn setup_paint_bucket() -> Root {
     let mut root = Root::new_dialog("dark", DialogType::None);
     root.editor.set_tool(Tool::Curve);
     root.toolbar.current_tool = Tool::Curve;
-    root.editor.set_fill_enabled(false);
+    root.editor.editor_state.set_fill_enabled(false);
     // 避开 Conductor 音轨（track 0）的曲线工具拦截，模拟用户在普通音轨上操作
     root.editor.editor_state.data.current_track = 1;
     let mut handler = handlers::ToolbarHandler::new();
@@ -54,7 +54,7 @@ fn test_canvas_ctrl_click_opens_dialog_and_keeps_fill() {
     }));
 
     assert!(
-        root.state.fill_division_dialog.is_open,
+        root.state.dialogs.fill_division_dialog.is_open,
         "画布 Ctrl+单击应打开分音符填充面板"
     );
     assert!(
@@ -93,7 +93,7 @@ fn test_panel_second_click_fill_bucket_opens_panel_without_ctrl() {
         "编辑器油漆桶不应回退"
     );
     assert!(
-        root.state.fill_division_dialog.is_open,
+        root.state.dialogs.fill_division_dialog.is_open,
         "再次点击颜料桶应打开分音符填充面板"
     );
 }
@@ -106,7 +106,7 @@ fn test_panel_settings_requested_curve_degrades_without_dialog() {
     let mut root = Root::new_dialog("dark", DialogType::None);
     root.editor.set_tool(Tool::Curve);
     root.toolbar.current_tool = Tool::Curve;
-    root.editor.set_fill_enabled(false);
+    root.editor.editor_state.set_fill_enabled(false);
     root.toolbar.tool_panel_open = true;
 
     root.update(Event::tool_panel_item_settings_requested(
@@ -114,7 +114,7 @@ fn test_panel_settings_requested_curve_degrades_without_dialog() {
     ));
 
     assert!(
-        !root.state.fill_division_dialog.is_open,
+        !root.state.dialogs.fill_division_dialog.is_open,
         "曲线无独立设置，设置请求不应开面板"
     );
     assert_eq!(
@@ -136,14 +136,14 @@ fn test_unrelated_toolbar_event_closes_fill_panel() {
         ToolPanelItem::FillBucket,
     ));
     assert!(
-        root.state.fill_division_dialog.is_open,
+        root.state.dialogs.fill_division_dialog.is_open,
         "前置：再次点击颜料桶应打开分音符填充面板"
     );
 
     // 触发一个与颜料桶无关的工具栏事件 → 面板应被关闭
     root.update(Message::Toolbar(Event::ToggleOverflowMenu));
     assert!(
-        !root.state.fill_division_dialog.is_open,
+        !root.state.dialogs.fill_division_dialog.is_open,
         "无关工具栏事件应先关闭分音符填充面板"
     );
 }
@@ -163,7 +163,7 @@ fn test_second_click_fill_bucket_keeps_panel_open() {
     ));
 
     assert!(
-        root.state.fill_division_dialog.is_open,
+        root.state.dialogs.fill_division_dialog.is_open,
         "再次点击颜料桶应保持面板打开（守卫放行该事件）"
     );
     assert!(root.toolbar.fill_enabled, "颜料桶应保持开启");
@@ -181,7 +181,10 @@ fn test_fill_panel_disable_button_turns_fill_off() {
     root.update(Event::tool_panel_item_settings_requested(
         ToolPanelItem::FillBucket,
     ));
-    assert!(root.state.fill_division_dialog.is_open, "前置：面板已打开");
+    assert!(
+        root.state.dialogs.fill_division_dialog.is_open,
+        "前置：面板已打开"
+    );
 
     root.update(Message::Toolbar(Event::FillToggled(false)));
 
@@ -191,7 +194,7 @@ fn test_fill_panel_disable_button_turns_fill_off() {
         "「关闭填充」应停用编辑器填充态"
     );
     assert!(
-        !root.state.fill_division_dialog.is_open,
+        !root.state.dialogs.fill_division_dialog.is_open,
         "「关闭填充」后分音符填充面板应收起"
     );
 }

@@ -180,10 +180,10 @@ impl Host {
                 continue;
             }
 
-            if let Some(result) = dialog.ui.take_dialog_result() {
+            if let Some(result) = dialog.ui.root_mut().take_dialog_result() {
                 let keep_open = keeps_dialog_open(&result);
                 outcomes.push(EmbeddedDialogOutcome {
-                    dialog_type: dialog.ui.root().state.dialog_type,
+                    dialog_type: dialog.ui.root().state.dialogs.dialog_type,
                     result: Some(result),
                     should_close: !keep_open,
                 });
@@ -196,7 +196,7 @@ impl Host {
             match dialog.ui.take_window_action() {
                 Some(crate::window::TrafficAction::Close) => {
                     outcomes.push(EmbeddedDialogOutcome {
-                        dialog_type: dialog.ui.root().state.dialog_type,
+                        dialog_type: dialog.ui.root().state.dialogs.dialog_type,
                         result: None,
                         should_close: true,
                     });
@@ -343,7 +343,7 @@ impl Host {
             ..
         } = self;
         for dialog in embedded_dialogs.iter_mut().rev() {
-            let dialog_type = dialog.ui.root.state.dialog_type;
+            let dialog_type = dialog.ui.root.state.dialogs.dialog_type;
             if matches!(
                 dialog_type,
                 DialogType::Settings
@@ -390,7 +390,7 @@ impl Host {
     pub fn attach_embedded_dialog(&mut self, mut dialog: Host, viewport: Rect) {
         use crate::state::root_state::DialogType;
 
-        let dialog_type = dialog.root().state.dialog_type;
+        let dialog_type = dialog.root().state.dialogs.dialog_type;
         let measured = dialog.measure_dialog_window_size(lumino_ui_core::geom::Size::new(
             viewport.width(),
             viewport.height(),
@@ -452,7 +452,7 @@ impl Host {
     pub fn has_embedded_dialog(&self, dialog_type: DialogType) -> bool {
         self.embedded_dialogs
             .iter()
-            .any(|dialog| dialog.ui.root().state.dialog_type == dialog_type)
+            .any(|dialog| dialog.ui.root().state.dialogs.dialog_type == dialog_type)
     }
 
     /// 指定类型的内嵌对话框 UI（取栈顶）。
@@ -460,7 +460,7 @@ impl Host {
         self.embedded_dialogs
             .iter()
             .rev()
-            .find(|dialog| dialog.ui.root().state.dialog_type == dialog_type)
+            .find(|dialog| dialog.ui.root().state.dialogs.dialog_type == dialog_type)
             .map(|dialog| dialog.ui.as_ref())
     }
 
@@ -469,7 +469,7 @@ impl Host {
         self.embedded_dialogs
             .iter_mut()
             .rev()
-            .find(|dialog| dialog.ui.root().state.dialog_type == dialog_type)
+            .find(|dialog| dialog.ui.root().state.dialogs.dialog_type == dialog_type)
             .map(|dialog| dialog.ui.as_mut())
     }
 
@@ -477,7 +477,7 @@ impl Host {
     pub fn embedded_dialog_types(&self) -> Vec<DialogType> {
         self.embedded_dialogs
             .iter()
-            .map(|dialog| dialog.ui.root().state.dialog_type)
+            .map(|dialog| dialog.ui.root().state.dialogs.dialog_type)
             .collect()
     }
 
@@ -507,7 +507,7 @@ impl Host {
         let Some(index) = self
             .embedded_dialogs
             .iter()
-            .rposition(|dialog| dialog.ui.root().state.dialog_type == dialog_type)
+            .rposition(|dialog| dialog.ui.root().state.dialogs.dialog_type == dialog_type)
         else {
             return false;
         };

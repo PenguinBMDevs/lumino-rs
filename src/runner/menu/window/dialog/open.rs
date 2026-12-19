@@ -43,7 +43,8 @@ impl RunnerInner {
         ) {
             // 历史窗口打开前先落盘 pending 批量移动/复制，避免用户
             // 刚松开拖动时面板看不到这一步。
-            self.window_state.window.ui_mut().flush_history_pending();
+            let ui = self.window_state.window.ui_mut();
+            lumino_ui::host::update_root(ui, |root| root.flush_history_pending());
             self.open_dialog_traced(DialogType::History, "撤销历史");
         }
     }
@@ -67,7 +68,12 @@ impl RunnerInner {
     pub(super) fn on_open_project_settings(&mut self) {
         tracing::info!("请求打开工程设置对话框");
         // 优先使用已保存的项目标题，回退到文件名
-        let saved_title = self.window_state.window.ui().get_project_settings_title();
+        let saved_title = self
+            .window_state
+            .window
+            .ui()
+            .root()
+            .get_project_settings_title();
         let display_title = if saved_title.is_empty() {
             self.midi_state
                 .current_midi_source
@@ -158,7 +164,7 @@ impl RunnerInner {
         // 对话框 UI 就绪后在 about_to_wait 中通过 try_fill_recover_track_entries 注入
         let entries = self.scan_recover_track_entries();
         tracing::info!("找回删除音轨：扫描到 {} 个已删除音轨缓存", entries.len());
-        self.pending_recover_track_entries = Some(entries);
+        self.ui_tasks.set_recover_track_entries(entries);
         self.window_state.dialog_manager.open_recover_track();
     }
 }

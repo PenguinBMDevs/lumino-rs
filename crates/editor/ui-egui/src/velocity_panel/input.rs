@@ -147,7 +147,12 @@ pub(super) fn handle_resize(
 
 #[derive(Default, Clone)]
 struct EditState {
-    drag_index: Option<usize>,
+    /// 正在拖拽音符的全集 `note_index`。
+    ///
+    /// **不能**存 `velocity_points` 的下标：该列表只包含当前可见音符，
+    /// 会随滚动 / 缩放变化，而本状态跨帧存活在 `ctx.data` 里，下标会漂移
+    /// 到别的音符上（拖 A 改 B）。
+    drag_note: Option<usize>,
     curve: Option<(f32, u8)>,
     tempo_drag: Option<usize>,
     auto: Option<AutoDrag>,
@@ -190,9 +195,9 @@ pub(super) fn handle(ui: &egui::Ui, model: &VelocityPanelModel) -> Option<Veloci
 
     if pressed && in_canvas {
         if let Some(idx) = hit_test(model, local) {
-            state.drag_index = Some(idx);
-            state.curve = None;
             let point = &model.velocity_points[idx];
+            state.drag_note = Some(point.note_index);
+            state.curve = None;
             action = Some(VelocityPanelAction::VelocityDragStart(
                 point.note_index,
                 point.velocity,
@@ -207,8 +212,12 @@ pub(super) fn handle(ui: &egui::Ui, model: &VelocityPanelModel) -> Option<Veloci
     }
 
     if down {
-        if let Some(idx) = state.drag_index {
-            let point = model.velocity_points.get(idx)?;
+        if let Some(note_index) = state.drag_note {
+            // 按稳定的 `note_index` 重新定位，避免可见集合变化后下标错位。
+            let point = model
+                .velocity_points
+                .iter()
+                .find(|point| point.note_index == note_index)?;
             let new_velocity = y_to_velocity(local.y, height);
             if new_velocity != point.velocity {
                 action = Some(VelocityPanelAction::VelocityDragMove(
@@ -248,7 +257,7 @@ pub(super) fn handle(ui: &egui::Ui, model: &VelocityPanelModel) -> Option<Veloci
     }
 
     if released {
-        if state.drag_index.take().is_some() {
+        if state.drag_note.take().is_some() {
             action = Some(VelocityPanelAction::VelocityDragEnd);
         } else if state.curve.take().is_some() {
             action = Some(VelocityPanelAction::VelocityCurveEnd);

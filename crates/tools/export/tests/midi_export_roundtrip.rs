@@ -18,114 +18,16 @@
 
 use std::path::PathBuf;
 
-use lumino_export::midi::{
-    MidiExportData, MidiExportOptions, MidiNoteEvent, MidiTempoEvent, MidiTimeSignatureEvent,
-    MidiTrackData, export_midi_to_bytes, extract_passthrough_events, extract_pc_cc_events,
-};
-use lumino_midi_loader::{MidiDocument, bpm_to_tempo};
+use lumino_export::midi::export_midi_to_bytes;
+use lumino_midi_loader::MidiDocument;
+use midly::num::{u4, u7, u24, u28};
 use midly::{MetaMessage, MidiMessage, Smf, TrackEventKind};
+
+mod support;
 
 /// 定位仓库根目录下的测试资源 MIDI
 fn test_midi_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../test-file/test_unzip_midi/Erosoul.mid")
-}
-
-/// 从加载后的 `MidiDocument` 构造导出数据（走生产级提取函数，
-/// 与 `editor_midi` 保存路径同一数据源，保证测试测的是真链路）。
-fn build_export_data_from_doc(doc: &MidiDocument) -> MidiExportData {
-    let (pc_by_track, cc_by_track) = extract_pc_cc_events(doc);
-    let pass = extract_passthrough_events(doc);
-
-    let tracks: Vec<MidiTrackData> = (0..doc.track_count())
-        .map(|i| {
-            let track_id = i as u16;
-            let notes: Vec<MidiNoteEvent> = doc.notes[i]
-                .iter()
-                .map(|n| MidiNoteEvent {
-                    tick: n.start_tick,
-                    channel: n.channel,
-                    key: n.key,
-                    velocity: n.velocity,
-                    release_velocity: n.release_velocity,
-                    // tick=0 与零长度音符按原样写出（与编辑器保存路径一致，不钳制）
-                    duration: n.length(),
-                })
-                .collect();
-            MidiTrackData {
-                notes,
-                tempos: if i == 0 {
-                    doc.tempo_changes
-                        .iter()
-                        .map(|&(tick, bpm)| MidiTempoEvent {
-                            tick,
-                            tempo: bpm_to_tempo(bpm as f64),
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                },
-                time_signatures: if i == 0 {
-                    doc.time_signatures
-                        .iter()
-                        .map(|&(tick, num, den)| MidiTimeSignatureEvent {
-                            tick,
-                            numerator: num,
-                            denominator: human_denom_to_pow2(den),
-                            clocks_per_tick: 24,
-                            notated_32nd_notes_per_beat: 8,
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                },
-                key_signatures: if i == 0 {
-                    pass.key_signatures.clone()
-                } else {
-                    Vec::new()
-                },
-                program_changes: pc_by_track.get(&track_id).cloned().unwrap_or_default(),
-                control_changes: cc_by_track.get(&track_id).cloned().unwrap_or_default(),
-                pitch_bends: pass.pitch_bends.get(&track_id).cloned().unwrap_or_default(),
-                channel_aftertouch: pass
-                    .channel_aftertouch
-                    .get(&track_id)
-                    .cloned()
-                    .unwrap_or_default(),
-                poly_aftertouch: pass
-                    .poly_aftertouch
-                    .get(&track_id)
-                    .cloned()
-                    .unwrap_or_default(),
-                lyrics: pass.lyrics.get(&track_id).cloned().unwrap_or_default(),
-                markers: pass.markers.get(&track_id).cloned().unwrap_or_default(),
-                text_events: pass.text_events.get(&track_id).cloned().unwrap_or_default(),
-                sys_ex: pass.sys_ex.get(&track_id).cloned().unwrap_or_default(),
-                midi_port: pass.midi_ports.get(&track_id).copied(),
-                name: doc.track_name(i).map(|s| s.to_string()),
-            }
-        })
-        .collect();
-
-    MidiExportData {
-        options: MidiExportOptions {
-            format: 1,
-            ppqn: doc.division,
-        },
-        tracks,
-    }
-}
-
-fn human_denom_to_pow2(d: u8) -> u8 {
-    match d {
-        1 => 0,
-        2 => 1,
-        4 => 2,
-        8 => 3,
-        16 => 4,
-        32 => 5,
-        64 => 6,
-        _ => 2,
-    }
 }
 
 /// 严格校验：每个音轨必须恰好以一条 EndOfTrack 结尾，且其后不得有任何事件。
@@ -157,7 +59,7 @@ fn strict_validate(bytes: &[u8]) -> Result<(), String> {
 }
 
 #[test]
-#[ignore = "需要本地测试资源 test-file/test_unzip_midi/Erosoul.mid（该文件不在仓库内，仅本地可用；本地用 `cargo test -- --ignored` 运行）"]
+#[ignore = "需要本地测试资源 test-file/test_unzip_midi/Erosoul.mid（该文件不在仓库内，仅本地可用；本地用 `cargo nextest run -p lumino-export --test midi_export_roundtrip --run-ignored only` 运行）"]
 fn test_midi_export_roundtrip_strict() {
     let path = test_midi_path();
     assert!(path.exists(), "测试资源 MIDI 缺失: {:?}", path);
@@ -168,7 +70,7 @@ fn test_midi_export_roundtrip_strict() {
     let loaded_notes: usize = doc.notes.iter().map(|t| t.len()).sum();
     assert!(loaded_notes > 0, "加载后应有音符");
 
-    let export_data = build_export_data_from_doc(&doc);
+    let export_data = support::build_export_data_from_doc(&doc);
     let exported = export_midi_to_bytes(&export_data).expect("导出 MIDI 失败");
 
     // 1) 严格校验：导出文件必须满足其他软件的读取约束（EndOfTrack 在最后）
@@ -204,29 +106,37 @@ fn test_midi_export_roundtrip_strict() {
 ///
 /// 覆盖：tick=0 音符、零长度音符、非零释放力度、tempo/拍号/调号、PC/CC、
 /// 弯音、通道触后、复音触后、歌词、标记、文本(0x01)、SysEx、轨名、MidiPort。
-fn build_full_coverage_midi() -> Vec<u8> {
-    use midly::num::{u4, u7, u24, u28};
-    fn ev<'a>(delta: u32, kind: TrackEventKind<'a>) -> midly::TrackEvent<'a> {
-        midly::TrackEvent {
-            delta: u28::new(delta),
-            kind,
-        }
+fn ev<'a>(delta: u32, kind: TrackEventKind<'a>) -> midly::TrackEvent<'a> {
+    midly::TrackEvent {
+        delta: u28::new(delta),
+        kind,
     }
-    let midi = |ch: u8, msg: MidiMessage| TrackEventKind::Midi {
+}
+
+fn midi<'a>(ch: u8, msg: MidiMessage) -> TrackEventKind<'a> {
+    TrackEventKind::Midi {
         channel: u4::new(ch),
         message: msg,
-    };
-    let meta = TrackEventKind::Meta;
+    }
+}
 
-    let track0 = vec![
+fn meta<'a>(msg: MetaMessage<'a>) -> TrackEventKind<'a> {
+    TrackEventKind::Meta(msg)
+}
+
+fn coverage_track0() -> Vec<midly::TrackEvent<'static>> {
+    vec![
         ev(0, meta(MetaMessage::TrackName(b"Conductor"))),
         ev(0, meta(MetaMessage::Tempo(u24::new(500_000)))),
         ev(0, meta(MetaMessage::TimeSignature(4, 2, 24, 8))),
         ev(0, meta(MetaMessage::KeySignature(2, false))),
         ev(0, meta(MetaMessage::Marker(b"Intro"))),
         ev(0, meta(MetaMessage::EndOfTrack)),
-    ];
-    let track1 = vec![
+    ]
+}
+
+fn coverage_track1() -> Vec<midly::TrackEvent<'static>> {
+    vec![
         ev(0, meta(MetaMessage::TrackName(b"Piano"))),
         ev(0, meta(MetaMessage::MidiPort(u7::new(1)))),
         // 零长度音符：tick=0 处开即关
@@ -317,14 +227,16 @@ fn build_full_coverage_midi() -> Vec<u8> {
         ev(0, meta(MetaMessage::Text(b"hello"))),
         ev(0, TrackEventKind::SysEx(b"\x01\x02\x03\xF7")),
         ev(0, meta(MetaMessage::EndOfTrack)),
-    ];
+    ]
+}
 
+fn build_full_coverage_midi() -> Vec<u8> {
     let smf = Smf {
         header: midly::Header::new(
             midly::Format::Parallel,
             midly::Timing::Metrical(midly::num::u15::new(480)),
         ),
-        tracks: vec![track0, track1],
+        tracks: vec![coverage_track0(), coverage_track1()],
     };
     let mut bytes = Vec::new();
     smf.write(&mut bytes).expect("合成测试MIDI失败");
@@ -409,7 +321,7 @@ fn test_midi_save_load_full_roundtrip_equivalence() {
     let (doc, _, _) = MidiDocument::from_notes_bytes(&original, None).expect("加载测试MIDI失败");
     assert_eq!(doc.track_count(), 2);
 
-    let export_data = build_export_data_from_doc(&doc);
+    let export_data = support::build_export_data_from_doc(&doc);
     let exported = export_midi_to_bytes(&export_data).expect("导出失败");
     strict_validate(&exported).expect("导出MIDI严格校验失败");
 

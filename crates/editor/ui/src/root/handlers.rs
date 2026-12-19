@@ -115,6 +115,41 @@ pub fn create_message_router() -> MessageRouter {
     router
 }
 
+/// 分派单条消息：先尝试 `Root` 直接处理，未处理再交给路由器。
+///
+/// 这是运行时 `Host::route_message` 与测试入口 `Root::update` 共用的分派语义，
+/// 严格等价于「`try_handle_direct` 未命中则 `router.route`」的旧逻辑。
+///
+/// # 参数
+/// * `root` — 待处理消息的 `Root` 可变引用
+/// * `router` — 复用的消息路由器可变引用
+/// * `message` — 待分派的单条消息
+pub(crate) fn dispatch_single(root: &mut Root, router: &mut MessageRouter, message: Message) {
+    if !root.try_handle_direct(&message) {
+        router.route(root, message);
+    }
+}
+
+/// 分派一条消息：批量消息先递归展开，再逐条走完整分派逻辑。
+///
+/// 与旧的两条入口（运行时 `Host::route_message`、测试 `Root::update`）保持
+/// 一致的展开顺序，确保每个子消息都经过 `dispatch_single` 的直接处理 + 路由。
+///
+/// # 参数
+/// * `root` — 待处理消息的 `Root` 可变引用
+/// * `router` — 复用的消息路由器可变引用
+/// * `message` — 待分派的消息（`Batch` 会先展开）
+pub(crate) fn dispatch(root: &mut Root, router: &mut MessageRouter, message: Message) {
+    // 批量消息先展开，使每个子消息都能走完整的分发逻辑
+    if let Message::Batch(messages) = message {
+        for message in messages {
+            dispatch(root, router, message);
+        }
+        return;
+    }
+    dispatch_single(root, router, message);
+}
+
 impl Root {
     /// 直接处理不需要路由的消息
     /// 返回 true 表示消息已被处理
@@ -176,18 +211,15 @@ impl Root {
     /// 兜底只会让测试断言一个生产不存在的行为；而且旧兜底用 `parse::<u16>()`，
     /// 与输入框允许的整数表达式不同口径。
     pub fn update(&mut self, message: Message) {
-        // 批量消息先展开，使每个子消息都能走完整的分发逻辑
-        if let Message::Batch(messages) = message {
-            for message in messages {
-                self.update(message);
-            }
-            return;
-        }
-
-        if !self.try_handle_direct(&message) {
-            let mut router = create_message_router();
-            router.route(self, message);
-        }
+        // 把常驻分派链 take 出来，绕开 `&mut self` 与 `&mut self.message_router` 的
+        // 双重可变借用；分派期间若发生重入（嵌套 update），此处取到 None 会经
+        // unwrap_or_else 自动新建临时链，分派结束后原链归位，语义不变。
+        let mut router = self
+            .message_router
+            .take()
+            .unwrap_or_else(create_message_router);
+        dispatch(self, &mut router, message);
+        self.message_router = Some(router);
     }
 }
 

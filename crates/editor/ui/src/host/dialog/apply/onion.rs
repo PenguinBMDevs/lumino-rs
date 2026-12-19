@@ -23,7 +23,7 @@
 use lumino_core::storage::config::OnionSkinBackend;
 use lumino_core::tr;
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 use crate::settings::SettingsPanel;
 use crate::titlebar::mode_toggle::AppMode;
 use crate::toast::ToastLevel;
@@ -110,8 +110,7 @@ impl Host {
     /// [`Host::apply_onion_backend_switch`]，第三道在 runner 的持久化守卫）。
     pub fn set_settings_onion_backend_locked(&mut self, locked: bool) {
         self.root.settings.onion_skin.backend_locked = locked;
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
+        invalidate(self);
     }
 
     /// 应用设置面板请求的洋葱皮后端（必须在 `root.apply_settings` **之前**调用）。
@@ -130,7 +129,7 @@ impl Host {
             arrangement: self.root.is_arrangement_mode(),
             waterfall: self.root.state.current_mode == AppMode::Waterfall
                 || self.root.state.toggle_animation.is_heading_to_waterfall(),
-            exporting: self.is_video_exporting(),
+            exporting: self.root.is_video_exporting(),
             video_panel_visible: self.root.sidebar.video_export_visible,
         };
 
@@ -139,7 +138,7 @@ impl Host {
             SwitchPlan::Switch => {
                 self.set_onion_skin_backend(settings.onion_skin.backend);
                 if settings.onion_skin.backend == OnionSkinBackend::Cpu {
-                    self.evict_cpu_incompatible_panels();
+                    evict_cpu_incompatible_panels(self);
                 }
             }
             SwitchPlan::ForceHorizontalThenSwitch => {
@@ -151,7 +150,7 @@ impl Host {
                     tr!("已切回横向卷帘：CPU 洋葱皮不支持纵向卷帘"),
                 );
                 tracing::info!("洋葱皮后端切换: GPU -> CPU，已自动退回横向卷帘");
-                self.evict_cpu_incompatible_panels();
+                evict_cpu_incompatible_panels(self);
             }
             SwitchPlan::RejectLocked => {
                 // 拒绝：把被拒值回写成运行时值，避免面板/主 Root 记住一个没生效的值。
@@ -178,24 +177,24 @@ impl Host {
         // 不信任来自对话框的面板值（对话框是独立 Root，无法自行判定文档状态）。
         settings.onion_skin.backend_locked = locked;
     }
-
-    /// 切到 CPU 后的界面清退：右侧栏钢琴瀑布流预览面板不兼容，直接关闭并提示。
-    ///
-    /// 只清退**预览面板**（它是 GPU 离屏渲染产物，CPU 下没有帧可画，留着只是空面板，
-    /// 且用户随时可以切回 GPU 再点一次原位重开）。
-    /// **视频导出面板不在此清退**：它承载用户正在配置的导出参数，由
-    /// [`plan_switch`] 拒绝切换（`video_panel_visible`）来保住，而不是悄悄关掉。
-    fn evict_cpu_incompatible_panels(&mut self) {
-        if self.root.close_piano_waterfall_panel() {
-            self.root.toast.push(
-                ToastLevel::Warning,
-                tr!("已关闭钢琴瀑布流预览面板：CPU 洋葱皮不支持该预览"),
-            );
-            tracing::info!("洋葱皮后端切换: 已关闭不兼容的钢琴瀑布流预览面板");
-        }
-    }
 }
 
 #[cfg(test)]
 #[path = "onion/tests.rs"]
 mod tests;
+
+/// 切到 CPU 后的界面清退：右侧栏钢琴瀑布流预览面板不兼容，直接关闭并提示。
+///
+/// 只清退**预览面板**（它是 GPU 离屏渲染产物，CPU 下没有帧可画，留着只是空面板，
+/// 且用户随时可以切回 GPU 再点一次原位重开）。
+/// **视频导出面板不在此清退**：它承载用户正在配置的导出参数，由
+/// [`plan_switch`] 拒绝切换（`video_panel_visible`）来保住，而不是悄悄关掉。
+fn evict_cpu_incompatible_panels(root: &mut Host) {
+    if root.root.close_piano_waterfall_panel() {
+        root.root.toast.push(
+            ToastLevel::Warning,
+            tr!("已关闭钢琴瀑布流预览面板：CPU 洋葱皮不支持该预览"),
+        );
+        tracing::info!("洋葱皮后端切换: 已关闭不兼容的钢琴瀑布流预览面板");
+    }
+}

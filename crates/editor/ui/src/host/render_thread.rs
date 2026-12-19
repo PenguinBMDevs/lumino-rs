@@ -94,14 +94,6 @@ impl Host {
         }
     }
 
-    /// 获取分离渲染线程统计
-    pub fn separate_render_stats(&self) -> Option<crate::WgpuRenderStats> {
-        self.render_ctx
-            .wgpu_render_thread
-            .as_ref()
-            .map(|t| t.stats())
-    }
-
     /// 克隆渲染线程命令发送端（用于视频导出后台线程与渲染线程通信）
     pub fn render_command_sender(
         &self,

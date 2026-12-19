@@ -9,6 +9,8 @@ edition.workspace = true
 
 [features]
 default = []
+# Tracy 剖析：交互链路（选择/复制粘贴/删除/撤销重做）zone（默认零开销）。
+tracy = ["dep:tracy-client", "lumino-editor-state/tracy", "lumino-midi-model/tracy"]
 
 [lints]
 workspace = true
@@ -47,12 +49,13 @@ harness = false
 [dev-dependencies]
 
 [dependencies]
+# 性能剖析（optional，由 `tracy` feature 开启）
+tracy-client = { workspace = true, optional = true }
 ab_glyph = { workspace = true }
 lumino-core = { workspace = true }
 lumino-note-core = { workspace = true }
 lumino-extras = { workspace = true }
 lumino-editor-state = { workspace = true }
-lumino-gfx = { workspace = true }
 lumino-midi-loader = { workspace = true }
 lumino-ui-core = { workspace = true }
 # lumino-ui-constants: merged into lumino-ui-core::constants

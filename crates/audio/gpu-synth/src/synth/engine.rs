@@ -37,6 +37,7 @@ mod env_pool;
 mod events;
 mod init;
 mod limiter;
+mod load_guard;
 mod offline;
 mod pool;
 mod progress;
@@ -122,6 +123,26 @@ struct ChannelState {
 /// REF-LGS-007：预打包的采样（id、原始 f32、packed words、归一化增益）。
 pub(crate) type PreparedSample = (usize, Arc<[f32]>, Vec<u32>, f32);
 
+/// 渲染主通道的 GPU 缓冲组（DEBT-10 T-31 第一阶段最小切片）。
+///
+/// 字段顺序与拆分前 `GpuSynth` 中的相对顺序一致；初始化、绑定顺序与
+/// 既有缓冲生命周期契约均不变。
+struct RenderBuffers {
+    /// REF-LGS-010: 每块上传的动态声部参数（紧凑声部顺序，52 B/声部）。
+    params_dyn_buf: GrowableBuffer,
+    /// REF-LGS-010: 静态声部参数表（槽位索引，只在分配槽位时写）。
+    params_static_buf: GrowableBuffer,
+    /// Sinc 插值系数表。
+    sinc_buf: wgpu::Buffer,
+    /// 去重后的包络模板表。
+    env_buf: GrowableBuffer,
+    /// 声部状态回读源表。
+    states_buf: GrowableBuffer,
+    /// Per-voice output, grown on demand so dense MIDI never runs out of
+    /// voice slots (the pool is a *physical* limit, not a polyphony one).
+    voice_out_buf: GrowableBuffer,
+}
+
 /// The GPU-accelerated MIDI synthesizer.
 ///
 /// # Example
@@ -144,22 +165,14 @@ pub struct GpuSynth {
     sf: Option<SoundFont>,
 
     // GPU buffers
-    /// REF-LGS-010: 每块上传的动态声部参数（紧凑声部顺序，44 B/声部）。
-    params_dyn_buf: GrowableBuffer,
-    /// REF-LGS-010: 静态声部参数表（槽位索引，只在分配槽位时写）。
-    params_static_buf: GrowableBuffer,
+    /// 渲染主通道的 GPU 缓冲组（参数 / sinc / 包络 / 状态 / 声部输出）。
+    buffers: RenderBuffers,
     /// Resampled sample data, split across `SAMPLES_CHUNKS` chunks of
     /// `SAMPLES_CHUNK_BYTES` each, so one storage binding never exceeds the
     /// 1 GiB chunk. 1 GiB fits under the 2 GiB-1 binding limit requested in
     /// `gpu/context.rs` (clamped down to whatever the adapter reports, e.g.
     /// 128 MiB on lavapipe — see `required_limits`).
     samples_chunks: Vec<GrowableBuffer>,
-    sinc_buf: wgpu::Buffer,
-    env_buf: GrowableBuffer,
-    states_buf: GrowableBuffer,
-    /// Per-voice output, grown on demand so dense MIDI never runs out of
-    /// voice slots (the pool is a *physical* limit, not a polyphony one).
-    voice_out_buf: GrowableBuffer,
     out_storage_buf: wgpu::Buffer,
     /// Double-buffered readback so the CPU can wait for the *previous*
     /// submission while the current one is still running on the GPU

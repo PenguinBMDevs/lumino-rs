@@ -116,6 +116,92 @@ impl SelectionSet {
         }
     }
 
+    /// 按位图字扫描连续置位区间，返回升序 `(起始索引, 长度)`。
+    ///
+    /// 不逐位调用 `iter()`：整字全 0 直接跳过、整字全 1 推一个 64 位段，
+    /// 混合字用 `trailing_zeros` 成段提取。复杂度 O(位图字数 + 连续段数)，
+    /// 全选 2000W 音符从逐位 2000W 次循环降为约 31W 字扫描。
+    pub fn contiguous_runs(&self) -> Vec<(usize, usize)> {
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        let mut push_run = |start: usize, len: usize| {
+            if let Some(last) = runs.last_mut()
+                && last.0 + last.1 == start
+            {
+                last.1 += len;
+                return;
+            }
+            runs.push((start, len));
+        };
+        for (word_idx, &word) in self.words.iter().enumerate() {
+            if word == 0 {
+                continue;
+            }
+            let base = word_idx * 64;
+            if word == u64::MAX {
+                push_run(base, 64);
+                continue;
+            }
+            let mut bits = word;
+            let mut offset = 0usize;
+            while bits != 0 {
+                let zeros = bits.trailing_zeros() as usize;
+                offset += zeros;
+                bits >>= zeros;
+                // 低位连续 1 的个数（bits != u64::MAX，故 < 64，移位安全）
+                let ones = (!bits).trailing_zeros() as usize;
+                push_run(base + offset, ones);
+                offset += ones;
+                if offset >= 64 {
+                    break;
+                }
+                bits >>= ones;
+            }
+        }
+        runs
+    }
+
+    /// 批量置位连续索引区间 `[start, start + len)`。
+    ///
+    /// 按 64 位字批量写入，返回本次新增置位数；用于大规模粘贴后一次性设置
+    /// 20M 级连续选区（逐位 `insert` 会有数千万次边界/计数开销）。
+    pub fn insert_range(&mut self, start: usize, len: usize) -> usize {
+        if len == 0 {
+            return 0;
+        }
+        let Some(end) = start.checked_add(len) else {
+            return 0;
+        };
+        self.ensure_bits(end);
+        let start_word = start >> 6;
+        let end_word = (end - 1) >> 6;
+        let mut added = 0usize;
+        for (word_index, word) in self
+            .words
+            .iter_mut()
+            .enumerate()
+            .take(end_word + 1)
+            .skip(start_word)
+        {
+            let word_base = word_index * 64;
+            let lo = start.saturating_sub(word_base);
+            let hi = (end - word_base).min(64);
+            if hi <= lo {
+                continue;
+            }
+            let mask = if lo == 0 && hi == 64 {
+                u64::MAX
+            } else {
+                ((1u64 << (hi - lo)) - 1) << lo
+            };
+            let old = *word;
+            let newly_set = mask & !old;
+            added += newly_set.count_ones() as usize;
+            *word = old | mask;
+        }
+        self.len += added;
+        added
+    }
+
     /// 批量插入
     pub fn extend<I: IntoIterator<Item = usize>>(&mut self, iter: I) {
         for i in iter {
@@ -268,5 +354,78 @@ mod tests {
         let mut set = set;
         set.retain(|&i| i >= 5);
         assert_eq!(set.iter().collect::<Vec<_>>(), vec![5, 9, 100]);
+    }
+
+    #[test]
+    fn test_contiguous_runs_empty_and_full_across_words() {
+        let empty = SelectionSet::new();
+        assert!(empty.contiguous_runs().is_empty());
+
+        let mut set = SelectionSet::new();
+        set.extend(0..260);
+        assert_eq!(set.contiguous_runs(), vec![(0, 260)]);
+
+        // 整字全 1 与跨字连续段必须合并为一段
+        let mut set = SelectionSet::new();
+        set.extend(60..200);
+        assert_eq!(set.contiguous_runs(), vec![(60, 140)]);
+    }
+
+    #[test]
+    fn test_contiguous_runs_boundary_bit_patterns() {
+        let mut set = SelectionSet::new();
+        // 63/64 跨字相邻 + 127/128 跨字相邻，应各自合并
+        for i in [0usize, 1, 2, 63, 64, 65, 66, 127, 128, 200] {
+            set.insert(i);
+        }
+        assert_eq!(
+            set.contiguous_runs(),
+            vec![(0, 3), (63, 4), (127, 2), (200, 1)]
+        );
+    }
+
+    #[test]
+    fn test_contiguous_runs_matches_iter_on_sparse_pattern() {
+        let mut set = SelectionSet::new();
+        let mut seed: u64 = 0x1234_5678;
+        for i in 0..2_000usize {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            if seed >> 60 < 3 {
+                set.insert(i);
+            }
+        }
+        // 参照：逐位迭代合并
+        let mut expected: Vec<(usize, usize)> = Vec::new();
+        for i in set.iter() {
+            match expected.last_mut() {
+                Some(last) if last.0 + last.1 == i => last.1 += 1,
+                _ => expected.push((i, 1)),
+            }
+        }
+        assert_eq!(set.contiguous_runs(), expected);
+    }
+
+    #[test]
+    fn test_insert_range_boundaries_and_idempotence() {
+        let mut set = SelectionSet::new();
+        // 跨字区间 [61, 190)
+        assert_eq!(set.insert_range(61, 129), 129);
+        assert_eq!(set.len(), 129);
+        assert_eq!(set.contiguous_runs(), vec![(61, 129)]);
+        for i in 61..190 {
+            assert!(set.contains(&i), "区间内索引 {i} 应被选中");
+        }
+        assert!(!set.contains(&190));
+        // 重复置位不重复计数
+        assert_eq!(set.insert_range(61, 129), 0);
+        assert_eq!(set.len(), 129);
+        // 与既有区间部分重叠
+        assert_eq!(set.insert_range(100, 100), 10);
+        assert_eq!(set.len(), 139);
+        assert_eq!(set.contiguous_runs(), vec![(61, 139)]);
+        // 空区间无副作用
+        assert_eq!(set.insert_range(1000, 0), 0);
     }
 }

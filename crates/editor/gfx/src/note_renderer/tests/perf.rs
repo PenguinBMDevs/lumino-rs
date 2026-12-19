@@ -130,6 +130,7 @@ impl BenchGpu {
 }
 
 /// 合成黑乐谱风格音符：tick 均匀铺满全曲、key 落在 21..108（88 键区间），
+mod arrangement;
 mod benches;
 mod frame_paths;
 mod helpers;

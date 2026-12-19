@@ -146,6 +146,22 @@ impl OutputConnection for MaestroOutputConn {
         )
     }
 
+    /// REND-007：SysEx 原样透传给 Maestro（外部合成器原生解读 GS/XG）。
+    fn send_sysex(&mut self, port: u8, bytes: &[u8]) -> Result<(), Error> {
+        let Some(realtime) = self.current() else {
+            // 引擎重建窗口：丢弃事件，不阻塞播放线程。
+            return Ok(());
+        };
+        match realtime.send_long(port, bytes, TIME_NOW) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotRunning => {
+                tracing::debug!("Maestro: 引擎重建中，丢弃 SysEx");
+                Ok(())
+            }
+            Err(error) => Err(Error::SendFailed(format!("Maestro send_long: {error}"))),
+        }
+    }
+
     fn all_notes_off(&mut self) -> Result<(), Error> {
         self.notes_off()
     }

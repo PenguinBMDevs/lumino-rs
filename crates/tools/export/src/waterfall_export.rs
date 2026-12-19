@@ -25,10 +25,13 @@ pub fn export_waterfall_tiles(
     cache_hash: &str,
     key_count: u16,
 ) -> ExportResult<ImageMetadata> {
+    crate::profiling::tracy_span!("export.project.waterfall_inner");
     let image_dir = image_dir.as_ref();
     std::fs::create_dir_all(image_dir)?;
 
-    let mut notes = collect_waterfall_notes(project);
+    let mut notes = crate::profiling::tracy_zone!("export.project.collect_waterfall_notes", {
+        collect_waterfall_notes(project)
+    });
     let config = TextureWaterfallConfig::default();
 
     if notes.is_empty() {
@@ -48,15 +51,17 @@ pub fn export_waterfall_tiles(
 
     // generate_waterfall_tiles 内部已启用后台缓存写入线程，会在生成的同时
     // 将每个 TrackTile 写入 `cache_dir/{hash}_t{idx}_g{group}.lmocache`。
-    let tiles = generate_waterfall_tiles(
-        &mut notes,
-        &export_config,
-        ppq,
-        key_count,
-        total_ticks,
-        cache_hash,
-        None,
-    );
+    let tiles = crate::profiling::tracy_zone!("export.project.generate_tiles", {
+        generate_waterfall_tiles(
+            &mut notes,
+            &export_config,
+            ppq,
+            key_count,
+            total_ticks,
+            cache_hash,
+            None,
+        )
+    });
 
     // 丢弃内存中的 GroupTile，导出只依赖磁盘缓存文件。
     drop(tiles);
@@ -92,6 +97,20 @@ fn track_notes_from_lmtrack(
     data: &lumino_project::project::LmtrackData,
     track_idx: u16,
 ) -> Vec<WaterfallNote> {
+    let color = onion_track_color(track_idx as usize);
+    if let Some(deferred) = data.note_events() {
+        return deferred
+            .iter()
+            .map(|note| {
+                WaterfallNote::from_ms(
+                    note.start_tick as f32,
+                    note.end_tick as f32,
+                    note.key,
+                    color,
+                )
+            })
+            .collect();
+    }
     let events: Vec<CompactEvent> = match data.compact_events() {
         Ok(iter) => iter.collect(),
         Err(e) => {
@@ -103,7 +122,6 @@ fn track_notes_from_lmtrack(
     let mut active: HashMap<(u16, u8), u32> = HashMap::new();
     let mut notes = Vec::new();
     let mut current_tick = 0_u32;
-    let color = onion_track_color(track_idx as usize);
 
     for ev in events {
         current_tick = current_tick.saturating_add(ev.delta_tick());

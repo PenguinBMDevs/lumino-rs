@@ -67,8 +67,8 @@ pub fn execute_render_pass(
         return;
     };
 
-    let width = params.viewport_size.0.max(1);
-    let height = params.viewport_size.1.max(1);
+    let width = params.viewport.size.0.max(1);
+    let height = params.viewport.size.1.max(1);
 
     // 优先使用 ensure_textures 缓存的 texture view；未命中时退化为每帧创建
     let mut fresh_view: Option<wgpu::TextureView> = None;
@@ -93,10 +93,10 @@ pub fn execute_render_pass(
     let has_depth = depth_view.is_some();
 
     let clear_color = wgpu::Color {
-        r: params.background_color[0],
-        g: params.background_color[1],
-        b: params.background_color[2],
-        a: params.background_color[3],
+        r: params.colors.background[0],
+        g: params.colors.background[1],
+        b: params.colors.background[2],
+        a: params.colors.background[3],
     };
 
     let config = PassConfig {
@@ -108,7 +108,7 @@ pub fn execute_render_pass(
     };
 
     // 工程走带模式：渲染走带背景和音符
-    if params.is_arrangement_mode {
+    if params.arrangement.active {
         draw_arrangement(encoder, &mut *frame.renderers, &config);
         return;
     }
@@ -144,18 +144,17 @@ fn draw_arrangement(
     puffin::profile_scope!("arrangement::render_pass");
     // 排列模式同样需要 scissor rect 剔除，避免渲染视口外音符
     let (width, height) = config.size;
-    let arr_scissor_x =
-        ((config.params.canvas_offset.0 * config.params.scale_factor) as u32).min(width);
-    let arr_scissor_y =
-        ((config.params.canvas_offset.1 * config.params.scale_factor) as u32).min(height);
-    let arr_scissor_w = ((config.params.canvas_size.0 * config.params.scale_factor) as u32)
+    let viewport = &config.params.viewport;
+    let arr_scissor_x = ((viewport.canvas_offset.0 * viewport.scale_factor) as u32).min(width);
+    let arr_scissor_y = ((viewport.canvas_offset.1 * viewport.scale_factor) as u32).min(height);
+    let arr_scissor_w = ((viewport.canvas_size.0 * viewport.scale_factor) as u32)
         .min(width.saturating_sub(arr_scissor_x));
-    let arr_scissor_h = ((config.params.canvas_size.1 * config.params.scale_factor) as u32)
+    let arr_scissor_h = ((viewport.canvas_size.1 * viewport.scale_factor) as u32)
         .min(height.saturating_sub(arr_scissor_y));
 
-    // GPU 裁剪计算 pass：全量单次分发覆盖整份共享缓冲，输出可见实例索引 +
-    // indirect 计数（绘制阶段 draw_indirect 一次性提交，CPU 零参与）
-    renderers.arrangement.run_cull(encoder);
+    // 音符层准备 pass：精确路径走 GPU 裁剪（输出可见索引 + indirect 计数）；
+    // LOD 激活时改为清空 cell + 聚合 compute（同一套区间 dispatch）。
+    renderers.arrangement.run_note_pass(encoder);
 
     let view = &config.view;
     let depth_stencil_attachment = config.depth_attachment();
@@ -191,17 +190,24 @@ fn prepare_note_passes(
 ) {
     // 钢琴卷帘模式：正常渲染（纵向头部对齐键盘顶部，向远离键盘方向递增，复用同 GPU 数据）
     let camera = CameraUniform::new(CameraParams {
-        scroll: [params.scroll.0, params.scroll.1],
-        zoom: [params.zoom.0, params.zoom.1],
-        viewport: [params.logical_size.0, params.logical_size.1],
-        offset: [params.canvas_offset.0, params.canvas_offset.1],
-        canvas_size: [params.canvas_size.0, params.canvas_size.1],
-        keyboard_width: params.keyboard_width,
-        ruler_height: params.ruler_height,
-        max_key_index: params.max_key_index,
+        scroll: [params.viewport.scroll.0, params.viewport.scroll.1],
+        zoom: [params.viewport.zoom.0, params.viewport.zoom.1],
+        viewport: [
+            params.viewport.logical_size.0,
+            params.viewport.logical_size.1,
+        ],
+        offset: [
+            params.viewport.canvas_offset.0,
+            params.viewport.canvas_offset.1,
+        ],
+        canvas_size: [params.viewport.canvas_size.0, params.viewport.canvas_size.1],
+        keyboard_width: params.viewport.keyboard_width,
+        ruler_height: params.viewport.ruler_height,
+        max_key_index: params.viewport.max_key_index,
+        velocity_color_enabled: params.toggles.velocity_color_enabled,
     });
 
-    if params.is_vertical_roll {
+    if params.layout.vertical {
         // 预览层纵向同样恒直绘（可见占比 ≈ 100%）：draw 侧已是
         // `draw_direct_vertical`（不读 cull 产出的可见索引/indirect），若此处仍走
         // `prepare_vertical_pass`，那趟 compute cull 就是**纯粹的每帧浪费**。
@@ -210,14 +216,14 @@ fn prepare_note_passes(
         renderers
             .onion_skin
             .prepare_vertical_pass(encoder, camera, queue);
-    } else if params.subpixel_note_mode {
+    } else if params.toggles.subpixel_notes {
         // 亚像素档位（PREF-004 P1）：主音符层走点图元直绘，可见性判定移入
         // `vs_point`，**跳过 cull pass**（真机 16M 全景：cull 1.60ms / draw 13.44ms）。
         // 预览层（`note`）实例数由 §18 视口窗口界定、可见占比 ≈ 100%，故同样直绘
         // 并跳过 cull pass（`prepare_direct` 只写相机 uniform）。
         renderers.note.prepare_direct(camera, queue);
         renderers.onion_skin.prepare_direct(camera, queue);
-    } else if has_depth && params.vs_cull_mode {
+    } else if has_depth && params.toggles.vs_cull {
         // UI 路径 + 近全量可见闸门（PREF-005）：主音符层取消 compute cull，改由
         // `vs_direct` 自判可见，并按 `instance_index` 升序（= `region_depth` 近→远序）
         // 绘制。**闸门是必需的**：直绘要为全部实例各跑一遍 VS（≈0.65 ns/实例），
@@ -271,14 +277,14 @@ fn draw_roll_pass(
 
     // 计算裁剪区域
     let params = env.config.params;
-    let scale = params.scale_factor;
+    let scale = params.viewport.scale_factor;
     let (width, height) = env.config.size;
-    let scissor_x = ((params.canvas_offset.0 * scale) as u32).min(width);
-    let scissor_y = ((params.canvas_offset.1 * scale) as u32).min(height);
+    let scissor_x = ((params.viewport.canvas_offset.0 * scale) as u32).min(width);
+    let scissor_y = ((params.viewport.canvas_offset.1 * scale) as u32).min(height);
     let scissor_width =
-        ((params.canvas_size.0 * scale) as u32).min(width.saturating_sub(scissor_x));
+        ((params.viewport.canvas_size.0 * scale) as u32).min(width.saturating_sub(scissor_x));
     let scissor_height =
-        ((params.canvas_size.1 * scale) as u32).min(height.saturating_sub(scissor_y));
+        ((params.viewport.canvas_size.1 * scale) as u32).min(height.saturating_sub(scissor_y));
     let scissor = (scissor_x, scissor_y, scissor_width, scissor_height);
 
     let targets = DrawTargets {
@@ -296,11 +302,11 @@ fn draw_roll_pass(
     // CPU 洋葱皮透明叠加层（B 方案）：网格之上、GPU 洋葱皮与当前轨之前。
     // - 走带模式已在函数开头提前 `return`，本层结构上不会绘制；
     // - 管线携带只读 `DEPTH_FORMAT` 状态，只有带 depth attachment 的 UI 通道
-    //   可以绘制；导出通道无 depth，本步不接（`cpu_onion_frame` 恒 None），
+    //   可以绘制；导出通道无 depth，本步不接（`onion.frame` 恒 None），
     //   以 `has_depth` 兜底避免 wgpu 管线/通道不兼容校验；
-    // - `cpu_onion_frame` 为 `None`（默认）时整段跳过，零行为变化。
+    // - `onion.frame` 为 `None`（默认）时整段跳过，零行为变化。
     if env.config.depth_view.is_some()
-        && let Some(cpu_frame) = params.cpu_onion_frame.as_ref()
+        && let Some(cpu_frame) = params.onion.frame.as_ref()
     {
         // 受既有 canvas scissor 约束（与网格/音符同一剔除区域）
         render_pass.set_scissor_rect(scissor.0, scissor.1, scissor.2, scissor.3);
@@ -331,15 +337,15 @@ fn draw_grid<'r>(
     params: &RenderParams,
     scissor: (u32, u32, u32, u32),
 ) {
-    // 叠加层接管卷帘骨架时（`skip_roll_chrome`）：网格绘制的裁剪区去掉
+    // 叠加层接管卷帘骨架时（`layout.skip_chrome`）：网格绘制的裁剪区去掉
     // 键盘列与标尺行，这两块由 egui 用同一套主题色绘制（键盘 / 标尺），
     // 中央网格线仍由本通道绘制，音符不受影响。
     let grid_scissor = skip_roll_chrome_scissor(
         scissor,
-        params.keyboard_width,
-        params.ruler_height,
-        params.scale_factor,
-        params.skip_roll_chrome && !params.is_vertical_roll,
+        params.viewport.keyboard_width,
+        params.viewport.ruler_height,
+        params.viewport.scale_factor,
+        params.layout.skip_chrome && !params.layout.vertical,
     );
     pass.set_scissor_rect(
         grid_scissor.0,
@@ -347,7 +353,7 @@ fn draw_grid<'r>(
         grid_scissor.2,
         grid_scissor.3,
     );
-    if params.is_vertical_roll {
+    if params.layout.vertical {
         targets.vertical_grid.draw(pass, 1);
     } else {
         targets.grid.draw(pass, 1);
@@ -364,16 +370,16 @@ fn draw_gpu_onion<'r>(
 ) {
     pass.set_scissor_rect(scissor.0, scissor.1, scissor.2, scissor.3);
     let onion_has_instances = targets.onion_skin.last_upload_count() > 0;
-    if params.is_vertical_roll {
+    if params.layout.vertical {
         targets
             .onion_skin
             .draw_vertical(pass, onion_has_instances, None);
-    } else if params.subpixel_note_mode {
+    } else if params.toggles.subpixel_notes {
         // 点图元直绘：每实例 1 顶点 1 点，不读可见索引缓冲（无 cull 输出）
         targets
             .onion_skin
             .draw_points(pass, onion_has_instances, None);
-    } else if has_depth && params.vs_cull_mode {
+    } else if has_depth && params.toggles.vs_cull {
         // VS cull 直绘：每 chunk 4 顶点 × chunk_len 实例，实例序 = 深度序
         targets
             .onion_skin
@@ -392,15 +398,15 @@ fn draw_waterfall<'r>(
     scissor: (u32, u32, u32, u32),
     coords: &[WaterfallTileCoord],
 ) {
-    // 洋葱皮全局开关关闭（`!params.onion_visible`）时整块跳过：高精度贴图
+    // 洋葱皮全局开关关闭（`!params.onion.visible`）时整块跳过：高精度贴图
     // 同样是「其它音轨的幽灵音符」，只藏 GPU 实例层会留下一份幽灵贴图
     // （用户要求「关闭就彻底关闭」）。贴图资源不卸载——关闭只是不画。
     //
-    // CPU 洋葱皮后端（`cpu_onion_active`）跳过本块：非当前轨的洋葱皮由 CPU
+    // CPU 洋葱皮后端（`params.onion.cpu_active`）跳过本块：非当前轨的洋葱皮由 CPU
     // 透明叠加层负责，hires 贴图再叠一层会**双重绘制**（互相遮挡、白付采样），
     // 且该叠加层是半废稿（Step 4/后续卡片整体改造）。默认 `false` → 行为不变。
-    if params.onion_visible
-        && !params.cpu_onion_active
+    if params.onion.visible
+        && !params.onion.cpu_active
         && let Some(waterfall) = targets.waterfall
     {
         pass.set_scissor_rect(scissor.0, scissor.1, scissor.2, scissor.3);
@@ -420,7 +426,7 @@ fn draw_notes<'r>(
 ) {
     if render_notes {
         pass.set_scissor_rect(scissor.0, scissor.1, scissor.2, scissor.3);
-        if params.is_vertical_roll {
+        if params.layout.vertical {
             // 预览层纵向同样走 VS 直绘（`note_vertical.wgsl::vs_direct`）：
             // 实例序 = 提交序 ⇒ 重叠预览矩形恒为「后来者居上」（§19.4 补齐）。
             targets.note.draw_direct_vertical(pass, true, Some(scissor));
@@ -441,10 +447,10 @@ fn draw_ruler(
     width: u32,
     height: u32,
 ) {
-    // 叠加层接管骨架时标尺由 egui 绘制（`skip_roll_chrome`），本通道不再提交
+    // 叠加层接管骨架时标尺由 egui 绘制（`layout.skip_chrome`），本通道不再提交
     // 标尺实例，避免同一行像素被两套渲染叠加。egui 标尺已支持拍号分段
     // （`ruler::measure_labels`），因此横向标尺不再有「让位给 gfx」的分支。
-    if !params.is_vertical_roll && !params.skip_roll_chrome {
+    if !params.layout.vertical && !params.layout.skip_chrome {
         let ruler_count = targets.ruler.instance_count();
         if ruler_count > 0 {
             pass.set_scissor_rect(0, 0, width, height);
@@ -462,7 +468,7 @@ fn draw_cc_bar(
     height: u32,
 ) {
     if let Some((vx, vy, vw, vh)) = params.velocity_panel_rect {
-        let scale = params.scale_factor;
+        let scale = params.viewport.scale_factor;
         let vscissor_x = ((vx * scale) as u32).min(width);
         let vscissor_y = ((vy * scale) as u32).min(height);
         let vscissor_w = ((vw * scale) as u32).min(width.saturating_sub(vscissor_x));
@@ -471,7 +477,7 @@ fn draw_cc_bar(
         pass.set_scissor_rect(vscissor_x, vscissor_y, vscissor_w, vscissor_h);
         targets
             .cc_bar
-            .draw(pass, params.cc_bar_instances.len() as u32);
+            .draw(pass, params.instances.cc_bars.len() as u32);
     }
 }
 

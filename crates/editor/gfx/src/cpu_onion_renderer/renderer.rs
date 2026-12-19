@@ -15,7 +15,7 @@ const QUAD_VERTICES: u32 = 6;
 /// CPU 洋葱皮透明叠加层渲染器。
 ///
 /// 生命周期与 [`crate::Renderers`] 一致；默认不参与任何绘制——只有
-/// `RenderParams::cpu_onion_frame` 为 `Some` 时渲染线程才会调用
+/// `RenderParams::onion.frame` 为 `Some` 时渲染线程才会调用
 /// [`CpuOnionRenderer::prepare`] / [`CpuOnionRenderer::draw`]。
 pub struct CpuOnionRenderer {
     /// 设备句柄：`prepare` 只拿得到 `queue`，尺寸变化重建纹理时仍需 device
@@ -97,7 +97,7 @@ impl CpuOnionRenderer {
     /// 局部写入失败（矩形与像素自相矛盾）时复位上传状态且**不写 uniform**：
     /// 下一帧自动退化为全量重建，本帧 `draw` 因版本不匹配而跳过（不会画旧内容）。
     ///
-    /// 注：渲染线程只在 `RenderParams::cpu_onion_frame` 为 `Some` 时调用本函数，
+    /// 注：渲染线程只在 `RenderParams::onion.frame` 为 `Some` 时调用本函数，
     /// 「帧变 `None`」不会经过这里；此时纹理与上传状态原样保留，恢复绘制时靠
     /// `version` 变化（CPU 侧版本严格单调）走全量上传，不会误判复用。
     pub fn prepare(&mut self, queue: &wgpu::Queue, frame: &CpuOnionFrame) {

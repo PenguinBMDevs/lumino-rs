@@ -1,14 +1,13 @@
 //! 变速对话框（`DialogType::SpeedChange`）。
 //!
-//! 几何对齐生产 `view/speed_change_dialog.rs`：整窗 base 底、内边距 24、
+//! 几何固定为下述数值（不再引用已删除视图）：整窗 base 底、内边距 24、
 //! 标题 18px；倍率行 = 标签 14px + 12px + 120×33 输入（base 底 + 1px
 //! `background.strong` 边框、圆角 4、内边距 [6,10]）；提示 12px
 //! （`background.strong.text`）；按钮 34 高（主色「确定」+ 次要「取消」、间距 12）。
 //!
 //! 各区块按**固定纵向偏移**摆放（标题 0 / 倍率行 50 / 提示 96 / 按钮 145），
-//! 因为 上一代 的 `column.spacing(4)` 会叠加到每个 `space()` 上，等价于
-//! 「title → 24 → row → 12 → hint → 24 → buttons」；egui 的行高不同，用显式
-//! 偏移才能得到同一套盒子位置。
+//! 固定纵向偏移复现既有盒子位置：「title → 24 → row → 12 → hint → 24 → buttons」；
+//! egui 行高与旧实现不同，必须用显式偏移。
 //!
 //! 只回传原样文本，小数 / 分数解析与范围校验由生产侧负责。
 
@@ -45,37 +44,17 @@ pub enum SpeedChangeAction {
     Cancel,
 }
 
-/// 记录本帧动作（一帧只保留第一个）。
-pub fn push_action(ctx: &egui::Context, action: SpeedChangeAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<SpeedChangeAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(SpeedChangeAction, ACTION_ID);
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &SpeedChangeModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
-
-    let rect = ui.max_rect();
     // 顶部 30px 自制标题栏由 egui 绘制（`chrome::popup_titlebar`），本模块让出该区域。
-    let body = crate::layout::body_rect(rect, model.titlebar);
-    ui.painter().rect_filled(body, 0, theme::base_bg());
-    let inner = body.shrink(PAD);
-    if inner.width() <= 0.0 || inner.height() <= 0.0 {
+    let Some(inner) = crate::widgets::dialog_frame(ui, model.titlebar, PAD, TITLE_H, &model.title)
+    else {
         return;
-    }
+    };
 
-    label_block(
-        ui,
-        Rect::from_min_size(inner.min, Vec2::new(inner.width(), TITLE_H)),
-        &model.title,
-        18.0,
-        theme::text(),
-    );
     factor_row(ui, inner, model);
     label_block(
         ui,
@@ -96,7 +75,7 @@ pub fn show(ui: &mut egui::Ui, model: &SpeedChangeModel) {
 fn factor_row(ui: &mut egui::Ui, inner: Rect, model: &SpeedChangeModel) {
     let mut buffer = model.factor.clone();
     let row_y = inner.top() + FACTOR_TOP;
-    // 标签宽度先量出来，输入框才能精确落在「标签 + 12」处（与 上一代 同几何）。
+    // 标签宽度先量出来，输入框才能精确落在「标签 + 12」处。
     let label_width = ui
         .painter()
         .layout_no_wrap(

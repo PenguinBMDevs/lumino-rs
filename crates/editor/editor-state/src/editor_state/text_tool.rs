@@ -77,6 +77,46 @@ impl TextToolState {
         self.font_family = font_family;
     }
 
+    /// 设置输入框文字（仅在文本框激活时生效）
+    pub fn set_text(&mut self, text: String) {
+        if self.active {
+            self.text = text;
+        }
+    }
+
+    /// 写入排版参数并**自动切到 Parametric**
+    ///
+    /// 自动切换是既有行为：面板 Mode 行即时显示当前路径，用户看得见，不算静默。
+    pub fn set_params(&mut self, params: lumino_core::TextParams) {
+        self.params = params;
+        self.layout_mode = lumino_core::TextLayoutMode::Parametric;
+    }
+
+    /// 显式切换排版路径 LegacyBox / Parametric
+    pub fn set_layout_mode(&mut self, mode: lumino_core::TextLayoutMode) {
+        self.layout_mode = mode;
+    }
+
+    /// 参数面板 Reset：恢复默认排版参数，保留当前字体与排版模式
+    ///
+    /// 字体是面板 Font 行的显式选择，重置参数不该顺带换字体；排版模式是独立控件。
+    pub fn reset_params(&mut self) {
+        let font = self.params.font.clone();
+        self.params = lumino_core::TextParams {
+            font,
+            ..lumino_core::TextParams::default()
+        };
+    }
+
+    /// 切换采样模式（正常 / key 范围合并）
+    pub fn toggle_mode(&mut self) {
+        self.mode = if self.mode.is_merged() {
+            TextToolMode::Normal
+        } else {
+            TextToolMode::KeyRangeMerged
+        };
+    }
+
     /// 仅收敛**未完成的输入/拖动会话**（收起输入焦点、结束文本框拖动），
     /// 保留文本框几何与已输入文字
     ///
@@ -257,6 +297,50 @@ mod tests {
         assert_eq!(s.end_tick, 3840.0);
         assert!(s.active && s.editing);
         assert_eq!(s.rows(), 4);
+    }
+
+    #[test]
+    fn test_set_text_only_when_active() {
+        let mut s = TextToolState::new();
+        s.set_text("草稿".into());
+        assert!(s.text.is_empty(), "未激活时不接收输入");
+        s.active = true;
+        s.set_text("歌词".into());
+        assert_eq!(s.text, "歌词");
+    }
+
+    #[test]
+    fn test_set_params_switches_to_parametric() {
+        let mut s = TextToolState::new();
+        s.set_layout_mode(lumino_core::TextLayoutMode::LegacyBox);
+        s.set_params(lumino_core::TextParams {
+            size: 12.0,
+            ..lumino_core::TextParams::default()
+        });
+        assert_eq!(s.params.size, 12.0);
+        assert_eq!(s.layout_mode, lumino_core::TextLayoutMode::Parametric);
+    }
+
+    #[test]
+    fn test_reset_params_keeps_font_and_mode() {
+        let mut s = TextToolState::new();
+        s.params.font = "测试字体".into();
+        s.params.size = 40.0;
+        s.set_layout_mode(lumino_core::TextLayoutMode::LegacyBox);
+        s.reset_params();
+        assert_eq!(s.params.font, "测试字体", "Reset 保留字体");
+        assert_eq!(s.params.size, lumino_core::TextParams::default().size);
+        assert_eq!(s.layout_mode, lumino_core::TextLayoutMode::LegacyBox);
+    }
+
+    #[test]
+    fn test_toggle_mode_roundtrip() {
+        let mut s = TextToolState::new();
+        assert_eq!(s.mode, TextToolMode::Normal);
+        s.toggle_mode();
+        assert_eq!(s.mode, TextToolMode::KeyRangeMerged);
+        s.toggle_mode();
+        assert_eq!(s.mode, TextToolMode::Normal);
     }
 
     #[test]

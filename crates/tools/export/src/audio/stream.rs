@@ -191,6 +191,7 @@ fn build_ffmpeg_args(
     channels: u16,
     bitrate: u32,
     has_bitrate: bool,
+    title: &str,
     output_str: &str,
 ) -> Vec<String> {
     let mut args: Vec<String> = vec![
@@ -215,6 +216,11 @@ fn build_ffmpeg_args(
 
     args.push("-c:a".into());
     args.push(codec_name.into());
+    // EXP-010 #350：标题取输出文件 stem（UTF-8），写入容器 `title` metadata。
+    // Rust `Command::args` 以独立 argv 传给 ffmpeg，不经 shell 拼接：
+    // 中文 / 空格 / 引号 / `=` 均无需转义（ffmpeg 按首个 `=` 分割 key/value）。
+    args.push("-metadata".into());
+    args.push(format!("title={title}"));
     args.push(output_str.into());
     args
 }
@@ -248,12 +254,20 @@ impl FfmpegSink {
                 path = output_path.display()
             ))
         })?;
+        // EXP-010 #350：标题 = 输出文件名 stem（UTF-8）；经 argv 传递无需转义，
+        // 含空格 / 引号 / `=` 都按字面量传给 `-metadata title=<stem>`。
+        // WAV 走 WavFileSink（hound 直写，不支持 LIST INFO），不写 metadata。
+        let title = output_path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("");
         let args = build_ffmpeg_args(
             codec_name,
             sample_rate,
             channels,
             bitrate,
             codec.has_bitrate(),
+            title,
             output_str,
         );
         let mut cmd = Command::new(ffmpeg_path);
@@ -422,7 +436,7 @@ mod tests {
     /// DEBT-07 #124：编码参数必须含 `-nostats`（配合 stderr 排空防死锁）。
     #[test]
     fn ffmpeg_args_include_nostats_and_codec() {
-        let args = build_ffmpeg_args("libmp3lame", 48000, 2, 320, true, "out.mp3");
+        let args = build_ffmpeg_args("libmp3lame", 48000, 2, 320, true, "out", "out.mp3");
         assert!(
             args.iter().any(|a| a == "-nostats"),
             "必须禁用 ffmpeg 进度统计: {args:?}"
@@ -439,7 +453,36 @@ mod tests {
     /// 无比特率能力的编码器不得携带 `-b:a`（零回归口径）。
     #[test]
     fn ffmpeg_args_omit_bitrate_when_unsupported() {
-        let args = build_ffmpeg_args("flac", 44100, 1, 320, false, "out.flac");
+        let args = build_ffmpeg_args("flac", 44100, 1, 320, false, "out", "out.flac");
         assert!(!args.iter().any(|a| a == "-b:a"), "FLAC 不应带 -b:a");
+    }
+
+    /// EXP-010 #350：标题 metadata 必须写在 `-c:a <codec>` 之后、输出路径之前；
+    /// 中文 / 空格 / `=` 作为单个 argv 原样传入（不经 shell 转义，ffmpeg 按首个 `=` 分割）。
+    #[test]
+    fn ffmpeg_args_include_utf8_title_metadata_before_output() {
+        let title = "演出 标题=v2 (终版)";
+        let output = "导出 目录/演出 标题=v2 (终版).ogg";
+        let args = build_ffmpeg_args("libvorbis", 48000, 2, 0, false, title, output);
+        let codec_pos = args
+            .iter()
+            .position(|a| a == "-c:a")
+            .expect("-c:a 必须存在");
+        let meta_pos = args
+            .iter()
+            .position(|a| a == "-metadata")
+            .expect("-metadata 必须存在");
+        assert_eq!(meta_pos, codec_pos + 2, "metadata 应在 -c:a <codec> 之后");
+        assert_eq!(
+            args[meta_pos + 1],
+            format!("title={title}"),
+            "title 应为单个 argv，按首个 = 分割后值完整保留"
+        );
+        assert_eq!(meta_pos + 2, args.len() - 1, "metadata 应紧邻输出路径之前");
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some(output),
+            "输出路径必须是最后一个参数"
+        );
     }
 }

@@ -375,7 +375,10 @@ fn test_track_color_selected_sets_color() {
     let track_id = sidebar.tracks[1].id;
     let color = Color::from_rgb(0.5, 0.5, 0.5);
 
-    sidebar.update(Event::TrackColorPickerOpened(track_id));
+    sidebar.update(Event::TrackContextMenuItemClicked(
+        track_id,
+        TrackContextMenuItem::SetColor,
+    ));
     assert_eq!(sidebar.color_picking_track, Some(track_id));
 
     sidebar.update(Event::TrackColorSelected(track_id, color));
@@ -399,7 +402,10 @@ fn test_track_color_reset_clears_color() {
     let mut sidebar = Sidebar::new();
     let track_id = sidebar.tracks[1].id;
 
-    sidebar.update(Event::TrackColorPickerOpened(track_id));
+    sidebar.update(Event::TrackContextMenuItemClicked(
+        track_id,
+        TrackContextMenuItem::SetColor,
+    ));
     sidebar.update(Event::TrackColorSelected(
         track_id,
         Color::from_rgb(0.5, 0.5, 0.5),
@@ -414,7 +420,10 @@ fn test_track_color_reset_clears_color() {
             .is_some()
     );
 
-    sidebar.update(Event::TrackColorPickerOpened(track_id));
+    sidebar.update(Event::TrackContextMenuItemClicked(
+        track_id,
+        TrackContextMenuItem::SetColor,
+    ));
     sidebar.update(Event::TrackColorReset(track_id));
     assert!(
         sidebar

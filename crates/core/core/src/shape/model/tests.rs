@@ -179,6 +179,10 @@ fn test_op_chain_order_is_preserved() {
 
 #[test]
 fn test_op_stage_classification() {
+    assert_op_stages_first_half();
+    assert_op_stages_second_half();
+}
+fn assert_op_stages_first_half() {
     assert_eq!(ShapeOp::Noop.stage(), OpStage::Geometry);
     assert_eq!(
         ShapeOp::Tumours(TumourParams::default()).stage(),
@@ -241,6 +245,9 @@ fn test_op_stage_classification() {
         OpStage::Notes,
         "Cycle 是生成音符之后的 Notes 阶段算子"
     );
+}
+
+fn assert_op_stages_second_half() {
     assert_eq!(
         ShapeOp::GateRange(GateRangeParams::default()).stage(),
         OpStage::Notes,

@@ -16,10 +16,10 @@ fn dialog_root() -> Root {
 #[test]
 fn batch_edit_model_mirrors_state() {
     let mut root = dialog_root();
-    root.state.batch_edit_dialog.velocity_input = "+20".to_owned();
-    root.state.batch_edit_dialog.gate_input = "*1.5".to_owned();
-    root.state.batch_edit_dialog.key_input = "-3".to_owned();
-    root.state.batch_edit_dialog.tick_input = "480".to_owned();
+    root.state.dialogs.batch_edit_dialog.velocity_input = "+20".to_owned();
+    root.state.dialogs.batch_edit_dialog.gate_input = "*1.5".to_owned();
+    root.state.dialogs.batch_edit_dialog.key_input = "-3".to_owned();
+    root.state.dialogs.batch_edit_dialog.tick_input = "480".to_owned();
 
     let model = root.egui_chrome_model();
     let Some(DialogModel::BatchEdit(panel)) = model.dialog else {

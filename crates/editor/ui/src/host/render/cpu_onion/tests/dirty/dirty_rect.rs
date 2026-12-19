@@ -3,18 +3,11 @@
 //! gfx 的局部上传只认帧上的 `dirty_rect`，因此这里锁死三件事：
 //! 区域重绘必须上报**实际矩形**、整帧重绘必须是 `None`、复用帧必须把旧脏区清掉。
 
-use lumino_cpu_onion::CpuOnionRect;
 use lumino_editor_state::CpuOnionDirty;
-use lumino_gfx::CpuOnionUploadRect;
 use lumino_midi_model::NoteEvent;
 
 use super::{HEIGHT, MUTED, WIDTH, change, dirty, document, key, note_row, tracks};
 use crate::host::render::cpu_onion::CpuOnionState;
-
-/// 把 CPU 光栅矩形转成 gfx 帧内矩形（测试侧独立表达，避免直接调用被测映射）。
-fn upload_rect(rect: CpuOnionRect) -> CpuOnionUploadRect {
-    CpuOnionUploadRect::new(rect.x, rect.y, rect.width, rect.height)
-}
 
 /// 洋葱轨单笔编辑 → 区域重绘 → `dirty = Some(实际矩形)` 且帧上脏区一致。
 #[test]
@@ -49,7 +42,7 @@ fn region_redraw_reports_dirty_rect() {
     let frame = output.frame.expect("应生成帧");
     assert_eq!(
         frame.dirty_rect,
-        Some(upload_rect(region)),
+        Some(region),
         "帧上的脏区必须与输出一致（gfx 只读帧字段）"
     );
 

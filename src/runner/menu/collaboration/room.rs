@@ -45,11 +45,10 @@ impl RunnerInner {
         invite_code: Option<String>,
         room_name: Option<String>,
     ) -> bool {
-        let changed = self
-            .window_state
-            .window
-            .ui_mut()
-            .set_collaboration_view_state(state, invite_code.clone(), room_name.clone());
+        let ui = self.window_state.window.ui_mut();
+        let changed = lumino_ui::host::update_root(ui, |root| {
+            root.set_collaboration_view_state(state, invite_code.clone(), room_name.clone())
+        });
 
         self.window_state
             .dialog_manager

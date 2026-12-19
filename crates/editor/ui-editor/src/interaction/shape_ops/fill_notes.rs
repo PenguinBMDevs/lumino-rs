@@ -117,7 +117,7 @@ impl Editor {
         }
         let velocity = model.style.velocity.max(1);
         let mut out = Vec::new();
-        for (key, pieces) in self.fill_rows(&poly32, key_count, model, spam) {
+        for (key, pieces) in fill_rows(self, &poly32, key_count, model, spam) {
             // 区域色只影响内部填充：未着色段保持 channel 0，之后仍可被 Cycle 接管；
             // 显式区域色写成 AREA_LOCK_BASE + colour，Cycle 会跳过，生成结束后统一解锁。
             for (span, colour) in row_coloured(&pieces, key, area, model) {
@@ -145,87 +145,6 @@ impl Editor {
             }
             // 自交/退化轮廓可能一行区间都没有；保持可见性
             return self.shape_outline_notes(poly, track, key_count, min_ticks, false, model);
-        }
-        out
-    }
-
-    /// 每行的成品区间：门长参数推导、整块方块与逐行切门都在这里一次完成
-    ///
-    /// `normalize` 的曲线只在本次调用内使用，调用方只拿到切好的区间，行循环
-    /// 不再重复推导 `gate0`/`gate1`/键范围。
-    fn fill_rows(
-        &self,
-        poly32: &[(f32, f32)],
-        key_count: i32,
-        model: &ShapeModel,
-        spam: bool,
-    ) -> Vec<(u16, Vec<Span>)> {
-        let gate = spam_gate_ticks(self, model);
-        let range = model.ops.iter().find_map(|op| match op {
-            ShapeOp::GateRange(params) => Some(params),
-            _ => None,
-        });
-        let range_data = range.map(|params| {
-            let (dir, graph) = normalize(params);
-            (params, dir, graph)
-        });
-        let gate0 = gate.round().max(1.0) as i64;
-        let gate1 = range
-            .map(|params| {
-                (params.to * f32::from(self.editor_state.view.ppq))
-                    .round()
-                    .max(1.0) as i64
-            })
-            .unwrap_or(gate0);
-        let (k0, k1) = keys_span(poly32);
-        let row_spans_all = polygon_rows(poly32, key_count, model.style.union);
-        let (time_lo, time_hi) = row_spans_all
-            .iter()
-            .flat_map(|(_, spans)| spans.iter())
-            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), span| {
-                (lo.min(span.start), hi.max(span.end))
-            });
-        let global_squares = range_data.as_ref().and_then(|(params, dir, graph)| {
-            if spam
-                && *dir == RangeDir::Time
-                && !params.rows
-                && time_lo.is_finite()
-                && time_hi > time_lo
-            {
-                Some(range_squares(
-                    time_lo.round() as i64,
-                    time_hi.round() as i64,
-                    gate0,
-                    gate1,
-                    graph,
-                    params.halves,
-                ))
-            } else {
-                None
-            }
-        });
-        let mut out = Vec::new();
-        for (key, spans) in row_spans_all {
-            if spans.is_empty() {
-                continue;
-            }
-            let pieces = if spam {
-                match (&range_data, &global_squares) {
-                    (Some((params, dir, graph)), Some(squares)) if *dir == RangeDir::Time => {
-                        time_range_spans(&spans, squares, params)
-                    }
-                    (Some((params, dir, graph)), _) if *dir == RangeDir::Time => {
-                        time_row_spans(&spans, params, gate0, gate1, graph)
-                    }
-                    (Some((params, _, graph)), _) => {
-                        keys_range_spans(&spans, params, (gate0, gate1), graph, key, k0, k1)
-                    }
-                    _ => place_gates(&spans, gate, model.style.align, model.style.ends, true),
-                }
-            } else {
-                spans
-            };
-            out.push((key, pieces));
         }
         out
     }
@@ -398,6 +317,87 @@ fn fit_spans(pieces: &mut [Span], span: Span) {
     pieces[0].start = span.start;
     let last = pieces.len() - 1;
     pieces[last].end = span.end;
+}
+
+/// 每行的成品区间：门长参数推导、整块方块与逐行切门都在这里一次完成
+///
+/// `normalize` 的曲线只在本次调用内使用，调用方只拿到切好的区间，行循环
+/// 不再重复推导 `gate0`/`gate1`/键范围。
+fn fill_rows(
+    root: &Editor,
+    poly32: &[(f32, f32)],
+    key_count: i32,
+    model: &ShapeModel,
+    spam: bool,
+) -> Vec<(u16, Vec<Span>)> {
+    let gate = spam_gate_ticks(root, model);
+    let range = model.ops.iter().find_map(|op| match op {
+        ShapeOp::GateRange(params) => Some(params),
+        _ => None,
+    });
+    let range_data = range.map(|params| {
+        let (dir, graph) = normalize(params);
+        (params, dir, graph)
+    });
+    let gate0 = gate.round().max(1.0) as i64;
+    let gate1 = range
+        .map(|params| {
+            (params.to * f32::from(root.editor_state.view.ppq))
+                .round()
+                .max(1.0) as i64
+        })
+        .unwrap_or(gate0);
+    let (k0, k1) = keys_span(poly32);
+    let row_spans_all = polygon_rows(poly32, key_count, model.style.union);
+    let (time_lo, time_hi) = row_spans_all
+        .iter()
+        .flat_map(|(_, spans)| spans.iter())
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), span| {
+            (lo.min(span.start), hi.max(span.end))
+        });
+    let global_squares = range_data.as_ref().and_then(|(params, dir, graph)| {
+        if spam
+            && *dir == RangeDir::Time
+            && !params.rows
+            && time_lo.is_finite()
+            && time_hi > time_lo
+        {
+            Some(range_squares(
+                time_lo.round() as i64,
+                time_hi.round() as i64,
+                gate0,
+                gate1,
+                graph,
+                params.halves,
+            ))
+        } else {
+            None
+        }
+    });
+    let mut out = Vec::new();
+    for (key, spans) in row_spans_all {
+        if spans.is_empty() {
+            continue;
+        }
+        let pieces = if spam {
+            match (&range_data, &global_squares) {
+                (Some((params, dir, graph)), Some(squares)) if *dir == RangeDir::Time => {
+                    time_range_spans(&spans, squares, params)
+                }
+                (Some((params, dir, graph)), _) if *dir == RangeDir::Time => {
+                    time_row_spans(&spans, params, gate0, gate1, graph)
+                }
+                (Some((params, _, graph)), _) => {
+                    keys_range_spans(&spans, params, (gate0, gate1), graph, key, k0, k1)
+                }
+                _ => place_gates(&spans, gate, model.style.align, model.style.ends, true),
+            }
+        } else {
+            spans
+        };
+        out.push((key, pieces));
+    }
+    out
 }
 
 #[cfg(test)]

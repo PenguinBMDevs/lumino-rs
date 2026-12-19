@@ -12,25 +12,6 @@ impl Editor {
         &self.editor_state.auto_scroll
     }
 
-    /// 循环切换自动滚动模式
-    pub fn cycle_auto_scroll_mode(&mut self) {
-        let mode = self.editor_state.auto_scroll.mode;
-        self.editor_state.auto_scroll.mode = match mode {
-            AutoScrollMode::FixedIndicatorLeft => AutoScrollMode::ScrollingIndicator,
-            AutoScrollMode::ScrollingIndicator => AutoScrollMode::Off,
-            AutoScrollMode::Off => AutoScrollMode::FixedIndicatorLeft,
-        };
-        tracing::debug!(
-            "Editor: 自动滚动模式切换 {:?}",
-            self.editor_state.auto_scroll.mode
-        );
-    }
-
-    /// 获取当前自动滚动模式
-    pub fn auto_scroll_mode(&self) -> AutoScrollMode {
-        self.editor_state.auto_scroll.mode
-    }
-
     /// 更新自动滚动（在每帧渲染前调用，根据播放位置调整滚动）
     ///
     /// `is_playing` 指示当前是否处于播放状态。**自动翻页（模式2 `ScrollingIndicator`）

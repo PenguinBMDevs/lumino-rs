@@ -1,6 +1,7 @@
 //! 右侧栏核心数据结构与常量
 
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use crate::right_sidebar::i2m_cache::I2mCacheEntry;
 use crate::right_sidebar::i2m_config::I2mConfig;
@@ -53,6 +54,8 @@ pub struct RightSidebar {
     pub selected_image_path: Option<std::path::PathBuf>,
     /// 是否正在后台执行图片转 MIDI 转换
     pub converting: bool,
+    /// 当前/最近一次图片转 MIDI 任务的取消位；新任务开始时替换为新位。
+    pub(crate) i2m_cancel: Arc<AtomicBool>,
     /// i2m 转换配置（用户自定义项）
     pub config: I2mConfig,
     /// 最近一次转换结果缓存：同一图片 + 同一参数时跳过解码/聚类/抖动
@@ -93,11 +96,18 @@ impl RightSidebar {
             resize_start_width: DEFAULT_PANEL_WIDTH,
             selected_image_path: None,
             converting: false,
+            i2m_cancel: Arc::new(AtomicBool::new(false)),
             config: I2mConfig::default(),
             i2m_cache: None,
             materials: MaterialLibrary::default(),
             piano_waterfall: PianoWaterfallState::default(),
         }
+    }
+
+    /// 开始一次新的图片转 MIDI 转换：换一块新的取消位并返回句柄。
+    pub(crate) fn begin_i2m_conversion(&mut self) -> Arc<AtomicBool> {
+        self.i2m_cancel = Arc::new(AtomicBool::new(false));
+        Arc::clone(&self.i2m_cancel)
     }
 
     /// 计算右侧栏总宽度（图标栏 + 面板）

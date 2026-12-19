@@ -41,17 +41,27 @@ pub(crate) fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLay
     }
 }
 
+/// 排序绑定组所需的六个缓冲引用（命名参数打包，binding 顺序固定为 0~5）。
+pub(crate) struct BindGroupBuffers<'a> {
+    /// binding 0：音符实例缓冲。
+    pub(crate) notes: &'a wgpu::Buffer,
+    /// binding 1：输入索引缓冲。
+    pub(crate) indices_in: &'a wgpu::Buffer,
+    /// binding 2：输出索引缓冲。
+    pub(crate) indices_out: &'a wgpu::Buffer,
+    /// binding 3：tile 直方图缓冲。
+    pub(crate) tile_buf: &'a wgpu::Buffer,
+    /// binding 4：排序参数缓冲。
+    pub(crate) params: &'a wgpu::Buffer,
+    /// binding 5：key 直方图缓冲。
+    pub(crate) key_hist: &'a wgpu::Buffer,
+}
+
 /// 组装排序绑定组（binding 0~5：音符/输入索引/输出索引/tile/参数/key 直方图）。
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn make_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    notes: &wgpu::Buffer,
-    indices_in: &wgpu::Buffer,
-    indices_out: &wgpu::Buffer,
-    tile_buf: &wgpu::Buffer,
-    params: &wgpu::Buffer,
-    key_hist: &wgpu::Buffer,
+    buffers: &BindGroupBuffers<'_>,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("global_bucket_sort_bg"),
@@ -59,27 +69,27 @@ pub(crate) fn make_bind_group(
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: notes.as_entire_binding(),
+                resource: buffers.notes.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: indices_in.as_entire_binding(),
+                resource: buffers.indices_in.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: indices_out.as_entire_binding(),
+                resource: buffers.indices_out.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: tile_buf.as_entire_binding(),
+                resource: buffers.tile_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 4,
-                resource: params.as_entire_binding(),
+                resource: buffers.params.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 5,
-                resource: key_hist.as_entire_binding(),
+                resource: buffers.key_hist.as_entire_binding(),
             },
         ],
     })

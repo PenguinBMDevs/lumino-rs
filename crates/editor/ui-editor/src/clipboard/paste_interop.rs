@@ -64,8 +64,9 @@ impl Editor {
     /// 这与走带侧 [`Self::arrange_paste_from_binary_bytes`] 的处理**逐字一致**：
     /// 函数保持跨平台（测试可调），仅在非 Windows 下允许死代码。二选一里「cfg 裁掉」
     /// 会让测试在非 Windows 平台无法编译，「保持跨平台 + allow(dead_code)」两者兼得。
-    #[cfg_attr(not(windows), allow(dead_code))]
-    pub(crate) fn paste_binary_payload(&mut self, bytes: &[u8]) -> bool {
+    /// 基准（benches）与跨视图粘贴复用生产解码/插入路径，避免基准重写实现漂移。
+    pub fn paste_binary_payload(&mut self, bytes: &[u8]) -> bool {
+        crate::profiling::tracy_span!("edit.clipboard.paste_binary");
         let meta = match parse_clipboard_header(bytes) {
             Ok(m) => m,
             Err(e) => {
@@ -102,6 +103,15 @@ impl Editor {
             .as_ref()
             .map(|d| d.track_count())
             .unwrap_or(0);
+
+        // 单轨（钢琴卷帘）快速路径：v2 分块并行解码为 NoteEvent 分块；
+        // 目标轨为空或粘贴片段整体落在轨尾之后时零拷贝追加 + 连续区间选区。
+        if !multi_track
+            && let Some(result) =
+                self.try_paste_binary_single_track_fast(bytes, anchor_tick, max_key, ratio)
+        {
+            return result;
+        }
 
         // 走带子格式：多轨路由（按目标轨分组）
         // 卷帘子格式：单轨快路径
@@ -161,11 +171,106 @@ impl Editor {
         true
     }
 
+    /// 尝试走单轨尾部追加快速路径：不满足条件返回 `None` 回退旧路径。
+    fn try_paste_binary_single_track_fast(
+        &mut self,
+        bytes: &[u8],
+        anchor_tick: f32,
+        max_key: u16,
+        ratio: f64,
+    ) -> Option<bool> {
+        let decoded = decode_clipboard_note_chunks(bytes, anchor_tick, max_key, ratio).ok()?;
+        if decoded.count == 0 || !decoded.sorted {
+            return None;
+        }
+        let current_track = self.editor_state.data.current_track;
+        let can_append = self.editor_state.data.document.is_some() && {
+            let track_notes = self.editor_state.data.track_notes(current_track);
+            track_notes.is_empty()
+                || track_notes
+                    .last()
+                    .is_some_and(|last| decoded.min_start_tick > last.start_tick)
+        };
+        if !can_append {
+            return None;
+        }
+        Some(self.commit_decoded_note_chunks_fast(current_track, decoded))
+    }
+
+    /// 粘贴快速提交：已解码的 `NoteEvent` 分块零拷贝追加到目标轨并批量设置选区。
+    fn commit_decoded_note_chunks_fast(
+        &mut self,
+        track: usize,
+        decoded: DecodedClipboardNotes,
+    ) -> bool {
+        crate::profiling::tracy_span!("edit.clipboard.commit_decoded_chunks");
+        let DecodedClipboardNotes {
+            chunks,
+            count,
+            min_start_tick,
+            max_end_tick,
+            range_end_tick,
+            min_key,
+            max_key,
+            ..
+        } = decoded;
+        let collab_sync = self.editor_state.data.collab_sync_enabled();
+        let batch = if collab_sync {
+            let mut batch = Vec::with_capacity(count);
+            for chunk in &chunks {
+                for note in chunk {
+                    batch.push((
+                        note.start_tick as f32,
+                        note.key as u16,
+                        (note.end_tick - note.start_tick) as f32,
+                        note.velocity,
+                        note.channel,
+                        track,
+                    ));
+                }
+            }
+            Some(batch)
+        } else {
+            None
+        };
+        let before = self.editor_state.data.track_notes(track).len();
+        self.push_history();
+        self.selection_clear();
+        let inserted = self.editor_state.data.batch_insert_note_chunks_to_track(
+            track,
+            chunks,
+            max_end_tick,
+            (min_start_tick, range_end_tick),
+        );
+        if inserted == 0 {
+            self.editor_state.data.discard_last_history();
+            return false;
+        }
+        if let Some(batch) = batch
+            && !batch.is_empty()
+        {
+            lumino_message::events::emit(lumino_message::events::Event::Window(
+                lumino_message::events::window::Event::local_notes_added_batch(batch),
+            ));
+        }
+        let bounds = Some((
+            min_start_tick as f32,
+            max_end_tick as f32,
+            max_key as u16,
+            min_key as u16,
+        ));
+        self.selection_set_range(before, inserted, bounds);
+        self.mark_notes_changed();
+        tracing::info!("Editor: 已从二进制剪贴板粘贴 {} 个音符", inserted);
+        true
+    }
+
     /// JSON 载荷粘贴（纯函数，不触碰系统剪贴板，便于单元测试）。
     ///
     /// 走带格式（`type="arrangement"`）按 per-note `"track"` 视觉偏移多轨路由；
     /// 卷帘格式（无 `type`）偏移恒 0，走原单轨快路径，行为完全不变。
     pub(crate) fn paste_json_payload(&mut self, text: &str) -> bool {
+        crate::profiling::tracy_span!("edit.clipboard.paste_json");
         let Some((origin_key, source_division, notes_value)) = self.parse_json_payload(text) else {
             return false;
         };
@@ -273,6 +378,7 @@ impl Editor {
 /// 选区不在此处设置：卷帘选区是单轨索引位图，无法表达跨轨选择；走带侧由
 /// [`Self::apply_clipboard_paste_entries`] 统一冻结新粘贴音符。
 fn insert_grouped_notes(editor: &mut Editor, by_track: HashMap<usize, Vec<Note>>) -> usize {
+    crate::profiling::tracy_span!("edit.clipboard.insert_grouped");
     let current_track = editor.editor_state.data.current_track;
     let collab_sync = editor.editor_state.data.collab_sync_enabled();
     let mut inserted = 0usize;

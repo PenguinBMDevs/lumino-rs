@@ -38,15 +38,8 @@ const ERROR_BOX_H: f32 = 200.0;
 pub use crate::chrome::VideoOverlayAction;
 use VideoOverlayAction as Action;
 
-/// 记录本帧动作（一帧一条）。
-pub fn push_action(ctx: &egui::Context, action: Action) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<Action> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(Action, ACTION_ID);
 
 /// 按钮语义。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,8 +90,7 @@ impl Row {
 
 /// 渲染整个覆盖层窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &VideoExportOverlayModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
 
     let rect = ui.max_rect();
     let body = crate::layout::body_rect(rect, model.titlebar);

@@ -124,6 +124,9 @@ fn toggle_message(field: &UiField, checked: &bool) -> Option<Message> {
         UiField::VelocityCurveStyle => {
             Message::Settings(Event::VelocityCurveStyleChanged(*checked))
         }
+        UiField::VelocityColorEnabled => {
+            Message::Settings(Event::VelocityColorEnabledChanged(*checked))
+        }
         UiField::PlaybackKeyColors => {
             Message::Settings(Event::PlaybackKeyColorsEnabledChanged(*checked))
         }

@@ -6,37 +6,13 @@
 //
 // 输出：visible_instances 存「全局源索引」（u32），indirect_args.instance_count
 // 原子累加可见数；render pass 用 draw_indirect 一次性提交，CPU 零参与绘制。
-
-struct NoteInstance {
-    start_length: vec2<f32>,  // [start_tick, length_tick]
-    key_color: u32,           // 低8位=key, 高24位=RGB
-    border_width: u32,        // 低16位=边框像素宽, 高16位=track_idx+1
-};
-
-struct Uniforms {
-    scroll: vec2<f32>,
-    zoom: vec2<f32>,
-    viewport_size: vec2<f32>,
-    canvas_offset: vec2<f32>,
-    lane_height: f32,
-    note_height: f32,
-    _pad: vec2<f32>,
-};
-
-struct CullUniform {
-    instance_count: u32,
-    chunk_start: u32,
-    chunk_count: u32,
-    _padding: u32,
-};
-
-struct DrawIndirectArgs {
-    vertex_count: u32,
-    instance_count: atomic<u32>,
-    first_vertex: u32,
-    first_instance: u32,
-    _padding: vec4<u32>,
-};
+//
+// 范围裁剪（binding 6 `CullRangeInfo`）：与 cull.wgsl 同协议——每个候选实例区间
+// 一次 dispatch，`start/len` 为该区间全局实例下标范围；全量兜底 = 一个
+// `(start=0, len=instance_count)` 区间。只缩小扫描范围，可见性判定逐字不变。
+//
+// 共享声明（NoteInstance / Uniforms / CullUniform / DrawIndirectArgs / CullRangeInfo）
+// 在 `common/arrangement_common.wgsl`，由 `crate::shader` 编译期拼装。
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<uniform> cull_info: CullUniform;
@@ -45,6 +21,8 @@ struct DrawIndirectArgs {
 @group(0) @binding(3) var<storage, read> lane_index: array<f32>;
 @group(0) @binding(4) var<storage, read_write> visible_instances: array<u32>;
 @group(0) @binding(5) var<storage, read_write> indirect_args: DrawIndirectArgs;
+// 区间裁剪 uniform（动态 offset：每候选区间一槽位）
+@group(0) @binding(6) var<uniform> cull_range: CullRangeInfo;
 
 var<workgroup> wg_count: atomic<u32>;
 var<workgroup> wg_indices: array<u32, 256>;
@@ -53,13 +31,16 @@ var<workgroup> wg_total: u32;
 
 @compute @workgroup_size(256)
 fn main(
-    @builtin(global_invocation_id) global_id: vec3<u32>,
+    @builtin(workgroup_id) workgroup_id: vec3<u32>,
     @builtin(local_invocation_id) local_id: vec3<u32>,
 ) {
-    let MAX_X_THREADS: u32 = 65535u * 256u;
-    let local_index = global_id.x + global_id.y * MAX_X_THREADS;
+    // workgroup 线性编号 → 区间内实例下标（与 cull.wgsl 同一线性化口径）
+    let wg_linear = workgroup_id.x + workgroup_id.y * cull_range.dispatch_cols;
+    let within = local_id.x + wg_linear * 256u;
+    let local_index = cull_range.start + within;
     let index = cull_info.chunk_start + local_index;
-    let in_range = local_index < cull_info.chunk_count
+    let in_range = within < cull_range.len
+                && local_index < cull_info.chunk_count
                 && index < cull_info.instance_count;
 
     var is_visible = false;

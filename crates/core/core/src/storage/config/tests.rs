@@ -199,6 +199,31 @@ fn test_first_screen_opacity_default_and_legacy() {
     );
 }
 
+/// 力度颜色显示：默认开启（1-127 → 亮度 50-100%，保留色相与饱和度），旧配置缺字段时同样回填为开启。
+#[test]
+fn test_velocity_color_enabled_default_and_legacy() {
+    assert!(
+        UiConfig::default().velocity_color_enabled,
+        "力度颜色显示默认应为开启"
+    );
+
+    let mut value = serde_json::to_value(UiConfig::default()).expect("UiConfig 应能序列化为 JSON");
+    let removed = value
+        .as_object_mut()
+        .expect("序列化结果应为对象")
+        .remove("velocity_color_enabled");
+    assert!(
+        removed.is_some(),
+        "默认配置应写出 velocity_color_enabled 字段"
+    );
+
+    let restored: UiConfig = serde_json::from_value(value).expect("缺少新字段的旧配置应能反序列化");
+    assert!(
+        restored.velocity_color_enabled,
+        "旧配置缺字段应按默认开启回填"
+    );
+}
+
 /// 文件菜单「最近打开」：新字段可往返；旧配置缺 `recent_files` 时落为空列表。
 #[test]
 fn test_recent_files_roundtrip_and_legacy_default() {
@@ -221,6 +246,15 @@ fn test_recent_files_roundtrip_and_legacy_default() {
     assert!(removed.is_some(), "默认配置应写出 recent_files 字段");
     let restored: UiConfig = serde_json::from_value(value).expect("缺字段的旧配置应能反序列化");
     assert!(restored.recent_files.is_empty(), "旧配置应落为空列表");
+}
+
+/// AUD-003：LGS 默认采样率为 48 kHz 标准档；默认配置写入当前 schema 版本。
+#[test]
+fn test_lgs_sample_rate_default_is_standard_48k() {
+    assert_eq!(UiConfig::default().lgs_sample_rate, 48_000);
+    let config = Config::default();
+    assert_eq!(config.schema_version, CONFIG_SCHEMA_VERSION);
+    assert_eq!(config.ui.lgs_sample_rate, 48_000);
 }
 
 mod autosave;

@@ -19,6 +19,8 @@ fn collect_cc_bar_points(
     let velocity_points = if is_velocity {
         crate::editor::velocity::VelocityPanel::build_velocity_points(
             editor.editor_state.data.current_track_notes(),
+            // gfx 离屏力度曲线需要全集：按可见窗口裁剪会让窗口外曲线断裂。
+            None,
         )
     } else {
         Vec::new()

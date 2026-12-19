@@ -14,14 +14,14 @@ impl DialogHandler {
         use SpeedChangeAction as S;
         match action {
             S::OpenDialog => {
-                root.state.speed_change_dialog.is_open = true;
+                root.state.dialogs.speed_change_dialog.is_open = true;
             }
             S::CloseDialog => {
-                root.state.speed_change_dialog.is_open = false;
+                root.state.dialogs.speed_change_dialog.is_open = false;
                 root.state.dialog_result = Some(crate::host::DialogResult::Cancel);
             }
             S::Confirm => {
-                if let Some(factor) = root.state.speed_change_dialog.parse_factor() {
+                if let Some(factor) = root.state.dialogs.speed_change_dialog.parse_factor() {
                     root.toolbar.speed_factor = factor;
                     tracing::info!("Root: 速度因子已更新为 {}", factor);
                     root.state.dialog_result =
@@ -45,13 +45,13 @@ impl DialogHandler {
                 } else {
                     tracing::warn!(
                         "Root: 无效的速度因子输入: {}",
-                        root.state.speed_change_dialog.factor_input
+                        root.state.dialogs.speed_change_dialog.factor_input
                     );
                 }
-                root.state.speed_change_dialog.is_open = false;
+                root.state.dialogs.speed_change_dialog.is_open = false;
             }
             S::FactorChanged(value) => {
-                root.state.speed_change_dialog.factor_input = value;
+                root.state.dialogs.speed_change_dialog.factor_input = value;
             }
         }
         None

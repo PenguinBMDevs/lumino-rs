@@ -38,12 +38,12 @@ impl DialogHandler {
     }
 
     fn handle_batch_edit_dialog_close(&self, root: &mut Root) {
-        root.state.batch_edit_dialog.is_open = false;
+        root.state.dialogs.batch_edit_dialog.is_open = false;
         root.state.dialog_result = Some(DialogResult::Cancel);
     }
 
     fn handle_confirm_batch_edit(&self, root: &mut Root) {
-        let dialog = &root.state.batch_edit_dialog;
+        let dialog = &root.state.dialogs.batch_edit_dialog;
 
         // 允许全部为空（表示无操作），但至少需要有合法输入才设置结果
         let velocity = dialog.velocity_input.trim().to_string();
@@ -77,7 +77,7 @@ impl DialogHandler {
             key,
             tick,
         });
-        root.state.batch_edit_dialog.is_open = false;
+        root.state.dialogs.batch_edit_dialog.is_open = false;
         tracing::info!("批量编辑已提交，等待应用");
     }
 
@@ -87,7 +87,7 @@ impl DialogHandler {
         field: BatchEditField,
         value: String,
     ) {
-        let dialog = &mut root.state.batch_edit_dialog;
+        let dialog = &mut root.state.dialogs.batch_edit_dialog;
         match field {
             BatchEditField::Velocity => dialog.velocity_input = value,
             BatchEditField::Gate => dialog.gate_input = value,

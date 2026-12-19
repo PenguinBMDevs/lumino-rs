@@ -15,12 +15,12 @@ fn dialog_root() -> Root {
 #[test]
 fn connect_view_mirrors_state() {
     let mut root = dialog_root();
-    root.state.collaboration_dialog.server_host = "10.0.0.2".to_owned();
-    root.state.collaboration_dialog.server_port = "4000".to_owned();
-    root.state.collaboration_dialog.username = "alice".to_owned();
-    root.state.collaboration_dialog.password = "pw".to_owned();
-    root.state.collaboration_dialog.invite_code = "INV".to_owned();
-    root.state.collaboration_dialog.connection_status = "已断开".to_owned();
+    root.state.dialogs.collaboration_dialog.server_host = "10.0.0.2".to_owned();
+    root.state.dialogs.collaboration_dialog.server_port = "4000".to_owned();
+    root.state.dialogs.collaboration_dialog.username = "alice".to_owned();
+    root.state.dialogs.collaboration_dialog.password = "pw".to_owned();
+    root.state.dialogs.collaboration_dialog.invite_code = "INV".to_owned();
+    root.state.dialogs.collaboration_dialog.connection_status = "已断开".to_owned();
 
     let model = root.egui_chrome_model();
     let Some(DialogModel::Collaboration(panel)) = model.dialog else {
@@ -44,7 +44,7 @@ fn connect_view_mirrors_state() {
 #[test]
 fn connecting_and_in_room_views_mirror_state() {
     let mut root = dialog_root();
-    root.state.collaboration_dialog.view_state =
+    root.state.dialogs.collaboration_dialog.view_state =
         crate::state::root_state::CollaborationViewState::Connecting;
     let model = root.egui_chrome_model();
     let Some(DialogModel::Collaboration(panel)) = model.dialog else {
@@ -56,10 +56,10 @@ fn connecting_and_in_room_views_mirror_state() {
     assert!(!view.status.is_empty());
     assert_eq!(view.hint, "请稍候");
 
-    root.state.collaboration_dialog.view_state =
+    root.state.dialogs.collaboration_dialog.view_state =
         crate::state::root_state::CollaborationViewState::InRoom;
-    root.state.collaboration_dialog.room_name = "合奏".to_owned();
-    root.state.collaboration_dialog.invite_code = "ABC".to_owned();
+    root.state.dialogs.collaboration_dialog.room_name = "合奏".to_owned();
+    root.state.dialogs.collaboration_dialog.invite_code = "ABC".to_owned();
     let model = root.egui_chrome_model();
     let Some(DialogModel::Collaboration(panel)) = model.dialog else {
         panic!("协作应由 egui 整窗接管");
@@ -76,9 +76,9 @@ fn connecting_and_in_room_views_mirror_state() {
 #[test]
 fn room_actions_view_mirrors_state() {
     let mut root = dialog_root();
-    root.state.collaboration_dialog.view_state =
+    root.state.dialogs.collaboration_dialog.view_state =
         crate::state::root_state::CollaborationViewState::RoomActions;
-    root.state.collaboration_dialog.room_name = "排练".to_owned();
+    root.state.dialogs.collaboration_dialog.room_name = "排练".to_owned();
     let model = root.egui_chrome_model();
     let Some(DialogModel::Collaboration(panel)) = model.dialog else {
         panic!("协作应由 egui 整窗接管");
@@ -96,8 +96,8 @@ fn room_actions_view_mirrors_state() {
 fn collaboration_actions_map_to_messages() {
     use lumino_message::CollaborationAction as Prod;
     let mut root = dialog_root();
-    root.state.collaboration_dialog.server_host = "10.0.0.2".to_owned();
-    root.state.collaboration_dialog.username = "alice".to_owned();
+    root.state.dialogs.collaboration_dialog.server_host = "10.0.0.2".to_owned();
+    root.state.dialogs.collaboration_dialog.username = "alice".to_owned();
 
     match root
         .collaboration_action_message(&EguiAction::Connect("4000".to_owned()))

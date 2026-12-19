@@ -29,19 +29,41 @@ jobs:
       - name: Check UTF-8 BOM in *.rs
         run: bash scripts/check-bom.sh
 
-  # ── 静态检查：cargo check + cargo clippy（×3 OS 并行）──────────────
+  # ── 重复代码预算：Rust 0.25% / WGSL 9.0%，只允许下调 ───────────────
+  # 口径与基线说明见 scripts/dup_budget.py；纯 Python 标准库，秒级返回。
+  # 拆分/抽取后若数值下降，应在同一 PR 里把 BUDGETS 收紧（ratchet）。
+  dup-budget:
+    name: Duplication Budget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Check duplication budget
+        run: python3 scripts/dup_budget.py
+
+  # ── 静态检查：cargo check + cargo clippy（×6 平台并行）─────────────
   # check 与 clippy 同机串行，避免重复拉取依赖；test 单独成 job 并行跑。
+  # 平台矩阵：三套 x64/arm64 主平台 + macOS x64 / Linux arm64 / Windows arm64。
+  # 后三者使用原生托管 runner（均为 public 仓库标准 runner），缓存包按
+  # matrix.os 自动分名，见 hf-cache-refresh.yml 的同名矩阵。
   lint:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os:
+          - ubuntu-latest        # Linux x64（当前 26.04）
+          - windows-latest       # Windows x64
+          - macos-latest         # macOS arm64
+          - macos-26-intel       # macOS x64 latest
+          - ubuntu-26.04-arm     # Linux arm64 latest
+          - windows-11-arm       # Windows arm64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
 
       - name: Install system dependencies (Ubuntu)
-        if: matrix.os == 'ubuntu-latest'
+        # ubuntu-latest 与 ubuntu-26.04-arm 共用同一套依赖（apt 按架构自动选包）。
+        if: startsWith(matrix.os, 'ubuntu')
         run: |
           sudo apt-get update
           # mesa-vulkan-drivers = lavapipe（Vulkan 软件实现，含 ICD 清单）。
@@ -101,18 +123,25 @@ jobs:
       - name: Cargo clippy (size warnings)
         run: cargo clippy --workspace --all-targets -- -W clippy::too_many_lines
 
-  # ── 测试：cargo nextest（×3 OS 并行）─────────────────────────────
+  # ── 测试：cargo nextest（×6 平台并行）────────────────────────────
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os:
+          - ubuntu-latest        # Linux x64（当前 26.04）
+          - windows-latest       # Windows x64
+          - macos-latest         # macOS arm64
+          - macos-26-intel       # macOS x64 latest
+          - ubuntu-26.04-arm     # Linux arm64 latest
+          - windows-11-arm       # Windows arm64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
 
       - name: Install system dependencies (Ubuntu)
-        if: matrix.os == 'ubuntu-latest'
+        # ubuntu-latest 与 ubuntu-26.04-arm 共用同一套依赖（apt 按架构自动选包）。
+        if: startsWith(matrix.os, 'ubuntu')
         run: |
           sudo apt-get update
           # mesa-vulkan-drivers = lavapipe（Vulkan 软件实现，含 ICD 清单）。
@@ -120,6 +149,8 @@ jobs:
           # 只装 libvulkan-dev（头文件 + loader）而没有 ICD 时 runner 上枚举不到 Vulkan
           # 适配器，wgpu 会静默退到 GLES；而 wgpu-hal 的 GLES adapter context 是
           # try_lock + panic（"Could not lock adapter context"），并行测试必然假死失败。
+          # ffmpeg：CPU 导出冒烟测试（video_export_handler::memory_task::export_smoke）
+          # 走真实 ffmpeg 编码落盘；其余平台不装，测试自行跳过（见该文件头注释）。
           sudo apt-get install -y \
             mesa-vulkan-drivers \
             libssl-dev \
@@ -130,12 +161,13 @@ jobs:
             libfontconfig-dev \
             libfreetype6-dev \
             libxkbcommon-dev \
-            libegl1-mesa-dev
+            libegl1-mesa-dev \
+            ffmpeg
 
       # 只打印枚举结果，不参与判定：下次若再出现「无适配器 / 回退 GLES」，
       # 日志里直接能看到后端与驱动，不必再靠 wgpu-hal 的 panic 栈反推。
       - name: Vulkan ICD diagnostic (Ubuntu)
-        if: matrix.os == 'ubuntu-latest'
+        if: startsWith(matrix.os, 'ubuntu')
         run: |
           sudo apt-get install -y vulkan-tools
           vulkaninfo --summary 2>&1 | head -40 || true
@@ -161,6 +193,13 @@ jobs:
           restore-keys: |
             cargo-git-${{ runner.os }}-
 
+      # Python 既供 HF 缓存 action 下载/解压，也用于把 nextest 的 JSON 流转成
+      # JUnit XML；放在缓存恢复之前，避免新镜像上缓存因缺 python 静默跳过。
+      - name: Setup Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+
       - name: HF cache (restore)
         uses: ./.github/actions/hf-cache
         with:
@@ -169,13 +208,7 @@ jobs:
             target
           hf-token: ${{ secrets.HF_TOKEN }}
 
-      # Python 仅用于把 nextest 的 JSON 流转成 JUnit XML（三平台统一用 `python`）。
-      - name: Setup Python
-        uses: actions/setup-python@v7.1.0
-        with:
-          python-version: "3.12"
-
-      # ── Windows 测试（并行，与另外两个 OS 一致）──────────────────────
+      # ── Windows 测试（并行，与其余平台一致）──────────────────────────
       # 2026-10-31 曾在此临时改成 `--test-threads=1` 规避 gfx 单测连锁失败，
       # 但串行化并未解决问题（真因是「驻留共享 Device + `device_check` 反复
       # 建/销探测 Device」的 DX12 组合），反而让 `lumino-midi-io` 的音频设备
@@ -223,13 +256,6 @@ jobs:
       # nextest 不执行 doctest：单独补一层门禁（这是唯一保留 cargo test 的场景）。
       - name: Cargo doctests
         run: cargo test --doc --workspace
-        env:
-          MIMALLOC_SYS_USE_STATIC_CRT: 1
-          LUMINO_MEMORY_SOFT_LIMIT_MB: 65536
-
-      # 无外部服务器的协议、状态机与序列化回归；真实服务器 E2E 仍保留 ignored 人工门禁。
-      - name: Collaboration offline regression
-        run: cargo nextest run -p lumino-collaboration
         env:
           MIMALLOC_SYS_USE_STATIC_CRT: 1
           LUMINO_MEMORY_SOFT_LIMIT_MB: 65536

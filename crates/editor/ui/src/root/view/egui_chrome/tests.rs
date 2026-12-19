@@ -6,8 +6,8 @@ use lumino_core::SnapSpec;
 use lumino_core::i18n::Language;
 use lumino_ui_core::onion_skin_mode::OnionSkinMode;
 use lumino_ui_egui::chrome::{
-    DialogModel, DialogPalette, MenuEntry, RightSidebarPanelKind, SettingsPalette, SidebarModel,
-    SidebarPanel, SidebarRouteIcon, ToolbarAction,
+    DialogModel, DialogPalette, MenuBarModel, MenuEntry, RightSidebarPanelKind, SettingsPalette,
+    SidebarModel, SidebarPanel, SidebarRouteIcon, ToolbarAction,
 };
 use lumino_ui_egui::theme::Palette;
 
@@ -623,6 +623,7 @@ fn legacy_popups_no_longer_disable_the_overlay() {
 }
 
 mod about;
+mod archive_midi_select;
 mod audio_export;
 mod batch_edit;
 mod brush_settings;

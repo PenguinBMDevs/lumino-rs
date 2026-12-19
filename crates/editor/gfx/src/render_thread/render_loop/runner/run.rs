@@ -2,7 +2,6 @@ use std::sync::{Arc, atomic::Ordering};
 use std::time::Instant;
 
 use super::super::super::commands::ControlCommand;
-use super::super::super::export_pipeline::ExportPipeline;
 use super::super::super::params::RenderParams;
 use super::super::commands::process_commands;
 use super::super::render_pass::update_stats;
@@ -12,18 +11,20 @@ use super::context::{
 };
 use super::onion_segments::{OnionSegment, process_main_track_events};
 use super::preview::{ensure_offscreen_textures_and_upload_notes, render_offscreen_pass};
-use super::video_export::advance_export_inflight;
 use crate::gpu_resource_tracker::TrackedTexture;
+use crate::video_export::{ExportState, advance_export_inflight};
 use lumino_waterfall::texture_waterfall::{
     WaterfallGpuCtx, WaterfallStreamMsg, drain_waterfall_stream,
 };
 
 mod arrangement;
 mod deferred_commands;
+mod onion_cull;
 mod onion_stream;
 
 use arrangement::prepare_arrangement_note_data;
 use deferred_commands::process_deferred_commands;
+use onion_cull::{resolve_arrangement_note_plan, resolve_track_cull_ranges};
 use onion_stream::drain_onion_skin_stream;
 
 /// 运行渲染线程主循环（panic 兜底外层）。
@@ -56,19 +57,11 @@ struct LoopTextures {
     view: Option<wgpu::TextureView>,
 }
 
-/// 贴图瀑布流 / 视频导出专用渲染器状态（跨帧复用，避免每帧重建 pipeline）。
+/// 贴图瀑布流专用渲染器状态（跨帧复用，避免每帧重建 pipeline）。
 struct LoopWaterfall {
     renderer: Option<crate::TextureWaterfallRenderer>,
     meta: Option<crate::WaterfallMeta>,
     config: Option<crate::TextureWaterfallConfig>,
-    video_renderer: Option<crate::WaterfallRenderer>,
-    miditrail_renderer: Option<crate::MiditrailRenderer>,
-}
-
-/// 视频导出读回管线状态。
-struct LoopExport {
-    pipeline: Option<ExportPipeline>,
-    frame_tx: Option<crate::render_thread::commands::FrameSender>,
 }
 
 /// 贴图瀑布流流式上传 / 主音轨事件状态。
@@ -76,12 +69,18 @@ struct LoopOnion {
     streaming_in_progress: bool,
     segments: Vec<OnionSegment>,
     current_track_encoded: u32,
+    /// 渲染线程已消费的洋葱皮数据消息/主轨事件累计数
+    ///
+    /// 与 `WgpuRenderThread::onion_mutation_seq`（UI 成功发送计数）严格比对：
+    /// 只有相等才启用 UI 下发的 cull 裁剪计划，防跨帧/跨通道数据版本错位。
+    applied_mutation_seq: u64,
 }
 
 /// 渲染循环持有的全部可变状态（按职责分组，满足 DEBT-10 字段数上限）。
 struct LoopState {
     renderers: super::super::Renderers,
-    export_renderers: Option<super::super::Renderers>,
+    /// 视频导出运行期状态（读回管线 / 2D 导出渲染器 / 风格渲染器）
+    export: ExportState,
     frame_count: u64,
     fps_update_time: Instant,
     latest_frame_id: u64,
@@ -90,7 +89,6 @@ struct LoopState {
     last_note_version: u64,
     waterfall: LoopWaterfall,
     deferred: Vec<ControlCommand>,
-    export: LoopExport,
     onion: LoopOnion,
 }
 
@@ -99,8 +97,8 @@ impl LoopState {
         // 初始化渲染器
         let renderers =
             super::super::Renderers::new(&ctx.device, &ctx.queue, ctx.texture_format, ctx.epoch);
-        // 视频导出使用独立的纯 2D 渲染器，避免 depth-stencil 状态与普通预览不一致。
-        let export_renderers = None;
+        // 视频导出状态：管线与导出渲染器在 StartVideoExport 时装配
+        let export = ExportState::default();
 
         // 渲染循环状态
         let frame_count = 0u64;
@@ -121,17 +119,8 @@ impl LoopState {
             renderer: None,
             meta: None,
             config: None,
-            // 视频导出专用 GPU 渲染器（跨帧复用，避免每帧重建 pipeline）
-            video_renderer: None,
-            miditrail_renderer: None,
         };
         let deferred = Vec::new();
-
-        // 视频导出读回管线状态
-        let export = LoopExport {
-            pipeline: None,
-            frame_tx: None,
-        };
 
         // 贴图瀑布流流式上传状态：true 表示正在接收 chunk（已 begin_streaming_upload）
         let streaming_in_progress = false;
@@ -142,7 +131,7 @@ impl LoopState {
 
         Self {
             renderers,
-            export_renderers,
+            export,
             frame_count,
             fps_update_time,
             latest_frame_id,
@@ -151,11 +140,11 @@ impl LoopState {
             last_note_version,
             waterfall,
             deferred,
-            export,
             onion: LoopOnion {
                 streaming_in_progress,
                 segments,
                 current_track_encoded,
+                applied_mutation_seq: 0,
             },
         }
     }
@@ -192,7 +181,7 @@ impl LoopState {
                 ctx,
                 channels,
                 renderers: &mut self.renderers,
-                export_renderers: &mut self.export_renderers,
+                export: &mut self.export,
                 current_texture: &mut self.textures.current,
                 depth_texture: &mut self.textures.depth,
                 depth_texture_view: &mut self.textures.depth_view,
@@ -202,10 +191,6 @@ impl LoopState {
                 texture_waterfall_renderer: &mut self.waterfall.renderer,
                 texture_waterfall_meta: &mut self.waterfall.meta,
                 texture_waterfall_config: &mut self.waterfall.config,
-                export_pipeline: &mut self.export.pipeline,
-                export_frame_tx: &mut self.export.frame_tx,
-                waterfall_renderer: &mut self.waterfall.video_renderer,
-                miditrail_renderer: &mut self.waterfall.miditrail_renderer,
                 texture_waterfall_result_tx,
                 onion_streaming_in_progress: self.onion.streaming_in_progress,
             },
@@ -215,7 +200,7 @@ impl LoopState {
         // 推进视频导出 inflight：即使没有新的 RenderVideoFrame 命令，
         // 也需要 try_read 已就绪的帧数据并发回 Runner，否则 inflight 满后
         // Runner 阻塞在 frame_rx.recv()，渲染线程也不再调用 try_read，形成死锁。
-        advance_export_inflight(&mut self.export.pipeline, &self.export.frame_tx);
+        advance_export_inflight(&mut self.export);
 
         // ★ 流式接收：每帧循环 try_recv，收到已合并像素立即 upload（GPU DMA，非阻塞）★
         let gpu = WaterfallGpuCtx {
@@ -237,6 +222,7 @@ impl LoopState {
             &mut self.onion.segments,
             &mut self.onion.streaming_in_progress,
             &mut self.onion.current_track_encoded,
+            &mut self.onion.applied_mutation_seq,
             &channels.onion_skin_streaming_rx,
         );
     }
@@ -247,7 +233,7 @@ impl LoopState {
         // GPU 布局 = 全量轨段，事件 index = notes 索引（保序，无需可见列表映射）。
         // 段表定位依赖 SetViewState（切轨消息）先于编辑事件到达（mpsc 顺序保证）。
         if self.onion.current_track_encoded != 0 {
-            let updated = process_main_track_events(
+            let (updated, applied_events) = process_main_track_events(
                 &mut self.renderers,
                 &mut self.onion.segments,
                 self.onion.current_track_encoded,
@@ -255,6 +241,10 @@ impl LoopState {
                 &ctx.device,
                 &ctx.queue,
             );
+            self.onion.applied_mutation_seq = self
+                .onion
+                .applied_mutation_seq
+                .wrapping_add(applied_events as u64);
             if updated {
                 self.renderers
                     .onion_skin
@@ -285,14 +275,59 @@ impl LoopState {
         // 走带音符层：复用钢琴卷帘常驻 GPU 音符缓冲（零第二份显存）。
         // 依据侧栏音轨顺序预计算 lane 映射 / uniform，写入 params，
         // 供 prepare_renderers 直接驱动走带音符 GPU 裁剪 + draw_indirect 管线。
-        if params.is_arrangement_mode {
+        if params.arrangement.active {
             prepare_arrangement_note_data(params);
+            // 走带 cull 区间裁剪 + LOD：与卷帘洋葱皮共用段表解析与版本栅栏
+            // （`data_seq == applied_mutation_seq`、非流式才启用；LOD 仅在 cull
+            // 计划解析成功时启用；否则回退精确全量路径）。
+            let (arrangement_cull_ranges, arrangement_lod_plan) = resolve_arrangement_note_plan(
+                params.arrangement.note_plan.as_deref(),
+                self.onion.applied_mutation_seq,
+                self.onion.streaming_in_progress,
+                &self.onion.segments,
+                self.renderers.onion_skin.gpu_instance_count(),
+            );
+            crate::profiling::tracy_plot!(
+                "gfx.arrangement.cull_gate_ok",
+                if arrangement_cull_ranges.is_some() {
+                    1.0
+                } else {
+                    0.0
+                }
+            );
+            crate::profiling::tracy_plot!(
+                "gfx.arrangement.lod_plan_ok",
+                if arrangement_lod_plan.is_some() {
+                    1.0
+                } else {
+                    0.0
+                }
+            );
+            if let Some(plan) = params.arrangement.note_plan.as_deref() {
+                tracing::debug!(
+                    target: "lumino_gfx::perf_arrangement",
+                    data_seq = plan.cull.data_seq,
+                    applied_seq = self.onion.applied_mutation_seq,
+                    streaming = self.onion.streaming_in_progress,
+                    plan_enabled = plan.cull.enabled,
+                    has_lod_plan = plan.lod.is_some(),
+                    ranges_ok = arrangement_cull_ranges.is_some(),
+                    lod_ok = arrangement_lod_plan.is_some(),
+                    "arrangement_note_plan_resolve"
+                );
+            }
+            self.renderers
+                .arrangement
+                .set_cull_ranges(arrangement_cull_ranges);
+            self.renderers
+                .arrangement
+                .set_lod_plan(arrangement_lod_plan);
         }
 
         // 全屏瀑布流播放器模式：与钢琴卷帘完全隔离，跳过卷帘 3D 场景绘制
         // （网格/音符/洋葱皮的离屏绘制，最贵的 GPU 工作），解放 GPU。
         // 下方仍照常发布活体音符缓冲（note_data_pub）供播放器复用，禁止第二份拷贝。
-        if !params.skip_scene_render {
+        if !params.toggles.skip_scene {
             ensure_offscreen_textures_and_upload_notes(&mut PreviewUploadContext {
                 ctx,
                 channels,
@@ -303,6 +338,20 @@ impl LoopState {
                 current_size: &mut self.current_size,
                 params,
             });
+
+            // cull 扫描范围裁剪：仅当 UI 计划的数据序号与渲染线程已消费计数
+            // 严格相等（且非流式中/无发送失败）才启用；否则 `None` = 旧全量 cull。
+            let cull_ranges = match params.onion.cull_plan.as_deref() {
+                Some(plan) => resolve_track_cull_ranges(
+                    plan,
+                    self.onion.applied_mutation_seq,
+                    self.onion.streaming_in_progress,
+                    &self.onion.segments,
+                    self.renderers.onion_skin.gpu_instance_count(),
+                ),
+                None => None,
+            };
+            self.renderers.onion_skin.set_cull_ranges(cull_ranges);
 
             render_offscreen_pass(&mut PreviewPassContext {
                 ctx,
@@ -318,8 +367,6 @@ impl LoopState {
                 texture_waterfall_renderer: &mut self.waterfall.renderer,
                 texture_waterfall_meta: &mut self.waterfall.meta,
                 texture_waterfall_config: &mut self.waterfall.config,
-                export_pipeline: &mut self.export.pipeline,
-                export_frame_tx: &mut self.export.frame_tx,
             });
         }
 

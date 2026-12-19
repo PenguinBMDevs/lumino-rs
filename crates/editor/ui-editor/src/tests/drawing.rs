@@ -90,26 +90,70 @@ fn test_snap_tick() {
     assert_eq!(snapped4, 240.0);
 }
 
-/// 测试缩放限制
+/// 测试缩放限制：钢琴卷帘保留缩小下限（横向声明下限、纵向按视口铺满动态下限）
+/// 与声明最大缩放上限。
 #[test]
 fn test_zoom_limits() {
     let mut editor = Editor::new();
     editor.editor_state.canvas.size_x = 800.0;
     editor.editor_state.canvas.size_y = 600.0;
 
-    // 测试 X 轴最小缩放
-    editor.set_zoom_x(0.0001, 0.5);
-    assert!(editor.editor_state.view.zoom_x >= zoom::MIN_ZOOM_X);
+    // 横向缩小钳到 MIN_ZOOM_X。
+    editor.set_zoom_x(0.00001, 0.5);
+    assert!(
+        (editor.editor_state.view.zoom_x - zoom::MIN_ZOOM_X).abs() < 1e-12,
+        "横向应钳到最小缩放 {}，实际 {}",
+        zoom::MIN_ZOOM_X,
+        editor.editor_state.view.zoom_x
+    );
 
-    // 测试 X 轴最大缩放
-    editor.set_zoom_x(100.0, 0.5);
-    assert!(editor.editor_state.view.zoom_x <= zoom::MAX_ZOOM_X);
+    // 纵向缩小按“可见键填满视口高度”动态钳正。
+    let visible = editor.editor_state.view.visible_key_count as f32;
+    let vh = editor.editor_state.canvas.size_y - editor.editor_state.view.ruler_height;
+    let expected_min_y = (vh / visible).clamp(zoom::MIN_ZOOM_Y, zoom::MAX_ZOOM_Y);
+    editor.set_zoom_y(0.0001, 0.5);
+    assert!(
+        (editor.editor_state.view.zoom_y - expected_min_y).abs() < 1e-4,
+        "纵向应钳到铺满视口下限 {expected_min_y}，实际 {}",
+        editor.editor_state.view.zoom_y
+    );
 
-    // 测试 Y 轴最小缩放
-    editor.set_zoom_y(1.0, 0.5);
-    assert!(editor.editor_state.view.zoom_y >= zoom::MIN_ZOOM_Y);
+    // 视口很矮时动态下限回落到 MIN_ZOOM_Y。
+    editor.editor_state.canvas.size_y = 100.0;
+    editor.editor_state.view.visible_key_count = 256;
+    editor.set_zoom_y(0.0001, 0.5);
+    assert!(
+        (editor.editor_state.view.zoom_y - zoom::MIN_ZOOM_Y).abs() < 1e-6,
+        "极小视口应钳到全局最小缩放 {}，实际 {}",
+        zoom::MIN_ZOOM_Y,
+        editor.editor_state.view.zoom_y
+    );
 
-    // 测试 Y 轴最大缩放
-    editor.set_zoom_y(200.0, 0.5);
-    assert!(editor.editor_state.view.zoom_y <= zoom::MAX_ZOOM_Y);
+    // 恢复常规视口后验证声明最大上限仍生效。
+    editor.editor_state.canvas.size_y = 600.0;
+    editor.editor_state.view.visible_key_count = 128;
+    editor.set_zoom_x(1000.0, 0.5);
+    assert!(
+        (editor.editor_state.view.zoom_x - zoom::MAX_ZOOM_X).abs() < 1e-6,
+        "横向应钳到最大缩放 {}，实际 {}",
+        zoom::MAX_ZOOM_X,
+        editor.editor_state.view.zoom_x
+    );
+    editor.set_zoom_y(432.5, 0.5);
+    assert!(
+        (editor.editor_state.view.zoom_y - zoom::MAX_ZOOM_Y).abs() < 1e-4,
+        "纵向应钳到最大缩放 {}，实际 {}",
+        zoom::MAX_ZOOM_Y,
+        editor.editor_state.view.zoom_y
+    );
+
+    // 非正 / 非有限的目标值忽略，保持旧值。
+    let kept_x = editor.editor_state.view.zoom_x;
+    let kept_y = editor.editor_state.view.zoom_y;
+    editor.set_zoom_x(0.0, 0.5);
+    editor.set_zoom_x(f32::NAN, 0.5);
+    editor.set_zoom_y(-1.0, 0.5);
+    editor.set_zoom_y(f32::INFINITY, 0.5);
+    assert_eq!(editor.editor_state.view.zoom_x, kept_x);
+    assert_eq!(editor.editor_state.view.zoom_y, kept_y);
 }

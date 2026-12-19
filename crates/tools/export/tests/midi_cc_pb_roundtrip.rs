@@ -14,12 +14,10 @@
 //!    与编辑器保存路径（`src/runner/menu/file/editor_midi.rs`）同一数据源。
 //!    因此 `EditorData` 的自动化 lane 编辑只要同步进文档，保存/导出即正确。
 
-use lumino_export::midi::{
-    MidiExportData, MidiExportOptions, MidiTempoEvent, MidiTrackData, export_midi_to_bytes,
-    extract_passthrough_events, extract_pc_cc_events,
-};
-use lumino_midi_loader::bpm_to_tempo;
+use lumino_export::midi::export_midi_to_bytes;
 use lumino_midi_model::{ChunkedList, MidiDocument, PackedControlEvent, TrackManager};
+
+mod support;
 
 const TRACK: u16 = 0;
 const CHANNEL: u8 = 3;
@@ -53,57 +51,6 @@ fn doc_with_control_events() -> MidiDocument {
     }
 }
 
-/// 从文档构造导出数据（走生产级提取函数；仅控制类事件，音符留空）
-fn export_data(doc: &MidiDocument) -> MidiExportData {
-    let (pc_by_track, cc_by_track) = extract_pc_cc_events(doc);
-    let pass = extract_passthrough_events(doc);
-
-    let tracks: Vec<MidiTrackData> = (0..doc.track_count())
-        .map(|i| {
-            let track_id = i as u16;
-            MidiTrackData {
-                notes: Vec::new(),
-                tempos: if i == 0 {
-                    doc.tempo_changes
-                        .iter()
-                        .map(|&(tick, bpm)| MidiTempoEvent {
-                            tick,
-                            tempo: bpm_to_tempo(bpm as f64),
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                },
-                time_signatures: Vec::new(),
-                key_signatures: Vec::new(),
-                program_changes: pc_by_track.get(&track_id).cloned().unwrap_or_default(),
-                control_changes: cc_by_track.get(&track_id).cloned().unwrap_or_default(),
-                pitch_bends: pass.pitch_bends.get(&track_id).cloned().unwrap_or_default(),
-                channel_aftertouch: pass
-                    .channel_aftertouch
-                    .get(&track_id)
-                    .cloned()
-                    .unwrap_or_default(),
-                poly_aftertouch: Vec::new(),
-                lyrics: Vec::new(),
-                markers: Vec::new(),
-                text_events: Vec::new(),
-                sys_ex: Vec::new(),
-                midi_port: None,
-                name: doc.track_name(i).map(|s| s.to_string()),
-            }
-        })
-        .collect();
-
-    MidiExportData {
-        options: MidiExportOptions {
-            format: 1,
-            ppqn: doc.division,
-        },
-        tracks,
-    }
-}
-
 /// `PackedControlEvent` 是 packed 结构：字段按值读取，避免未对齐字段引用（E0793）
 fn raw_pitch_bend(ev: &PackedControlEvent) -> u16 {
     let bend = (ev.as_pitch_bend() * 8192.0).round() as i32 + 8192;
@@ -113,7 +60,8 @@ fn raw_pitch_bend(ev: &PackedControlEvent) -> u16 {
 #[test]
 fn cc_and_pitchbend_survive_midi_export_roundtrip() {
     let doc = doc_with_control_events();
-    let bytes = export_midi_to_bytes(&export_data(&doc)).expect("导出 MIDI 字节应成功");
+    let bytes = export_midi_to_bytes(&support::build_export_data_from_doc(&doc))
+        .expect("导出 MIDI 字节应成功");
     let (reloaded, _, _) =
         MidiDocument::from_notes_bytes(&bytes, None).expect("导出的 MIDI 应可重新解析");
 

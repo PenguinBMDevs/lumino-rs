@@ -213,6 +213,8 @@ impl RenderState {
                 PlaybackControl::ResetState => self.synth.reset_channel_state(),
                 PlaybackControl::ReleaseAllDampers => self.synth.release_all_dampers(),
                 PlaybackControl::ResetStats => self.stats.reset_counters(),
+                // AUD-013：播放态经控制通道置位——空回调只在播放中计欠载（AUD-012）。
+                PlaybackControl::SetPlaying(playing) => self.stats.set_playing(playing),
             }
         }
     }

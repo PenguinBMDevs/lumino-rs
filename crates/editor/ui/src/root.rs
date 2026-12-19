@@ -31,10 +31,15 @@ mod document;
 mod editor_ops;
 mod file_dialog;
 pub mod handlers;
+mod i2m_task;
+mod jobs;
 mod mask_panel;
+mod material_tasks;
 mod memory;
+mod midi_scan;
 mod mixer_dialog;
 mod mixer_panel;
+mod mixer_ui;
 mod state;
 pub(crate) mod video_clip_math;
 
@@ -42,8 +47,13 @@ pub(crate) mod video_clip_math;
 /// 供根 crate 的视频导出计数器直接调用，避免同算法双份维护。
 pub use video_clip_math::ticks_to_seconds;
 mod view;
+mod window_state;
 
-pub use editor_ops::dialog::ProjectSettingsDialogData;
+pub use editor_ops::dialog::{ProjectSettingsDialogData, ProjectSettingsSnapshot};
+pub use file_dialog::{PathDialogJob, PathDialogTask};
+pub use i2m_task::I2mConversionJob;
+pub use material_tasks::MaterialRequests;
+pub use midi_scan::MidiScanRequests;
 
 /// 应用程序根组件
 pub struct Root {
@@ -61,10 +71,17 @@ pub struct Root {
     pub arrangement_view: editor::arrangement::ArrangementView,
     pub(crate) window: window::Window,
     pub(crate) settings: settings::SettingsPanel,
-    pub(crate) progress: Option<(String, f64)>,
-    pub(crate) is_progress_window: bool,
-    /// 是否为设备检查警告窗（首启 GPU 兼容性失败提示）
-    pub(crate) is_device_warning_window: bool,
+    /// 懒创建、跨消息复用的消息分派链（7 个处理器）。
+    ///
+    /// 首次分派时由 `None` 创建，之后跨消息复用，避免每条消息都重建
+    /// `Box<dyn MessageHandler>` 链带来的重复堆分配。分派前用 `take` 取出，
+    /// 若期间发生重入分派会自动新建临时链，不改变分派顺序与处理结果。
+    pub(crate) message_router: Option<handlers::MessageRouter>,
+    /// 窗口种类与瞬时状态（进度 / 设备告警 / 最大化还原保护）。
+    ///
+    /// 这组字段回答的是「当前这个 OS 窗口是什么、正在显示什么」，与 MIDI 文档、
+    /// 编辑状态、视图缩放无关，因此单独成组。字段定义见 `window_state::WindowState`。
+    pub(crate) window_state: window_state::WindowState,
     /// UI 状态
     pub(crate) state: RootState,
     /// 播放状态（播放管理器、Tempo 变化、MIDI 输出等）
@@ -77,32 +94,19 @@ pub struct Root {
     pub recording: editor::recording::RecordingState,
     /// Toast 通知管理器（用于编辑拦截/操作反馈等临时通知）
     pub toast: crate::toast::ToastManager,
-    /// 混音台主窗口镜像状态（是否请求打开独立窗口 + 主音量）
-    pub(crate) mixer_panel: crate::root::mixer_panel::MixerPanelState,
-    /// 混音台**对话框**本地状态（快照 / 滚动 / 待回放动作）
-    pub(crate) mixer_dialog: crate::root::mixer_dialog::MixerDialogState,
+    /// 混音台的 UI 状态（面板开关 + 主音量 + 对话框模型 / 滚动 / 待回放动作）。
+    ///
+    /// 面板与对话框只在混音台打开时一起生效，分开存放会让「面板打开了但对话框
+    /// 模型还是上一帧的」这类半状态成为可能。字段定义见 `mixer_ui::MixerUi`。
+    pub(crate) mixer: mixer_ui::MixerUi,
     /// 遮罩参数面板（DRAW-010）：右键「遮罩设置…」打开
     pub(crate) mask_panel: crate::root::mask_panel::MaskPanelState,
-    /// 窗口最大化/还原保护标志，阻止路由意外切换
-    pub window_resize_guard: bool,
-    /// 图片转 MIDI 后台转换结果接收端（`right_sidebar::ConvertResult`）
-    pub(crate) pending_i2m: Option<std::sync::mpsc::Receiver<crate::right_sidebar::ConvertResult>>,
-    /// 本次后台转换对应的缓存键（完成后写入 `right_sidebar.i2m_cache`）
-    pub(crate) pending_i2m_key: Option<crate::right_sidebar::I2mCacheKey>,
-    /// 素材扫描结果接收端（后台扫描完成后的素材列表）
-    pub(crate) pending_material_scan:
-        Option<std::sync::mpsc::Receiver<Vec<crate::right_sidebar::MaterialEntry>>>,
-    /// WinMM 播表（输出设备）后台扫描结果接收端（#149：midir 调用移出 UI 线程）
-    pub(crate) pending_winmm_scan: Option<std::sync::mpsc::Receiver<Vec<(u32, String)>>>,
-    /// MIDI 输入设备后台扫描结果接收端（#149：midir 调用移出 UI 线程）
-    pub(crate) pending_midi_devices_scan: Option<std::sync::mpsc::Receiver<Vec<(u32, String)>>>,
-    /// 后台文件对话框任务（路径选择类；独立线程打开，结果由 `poll_path_dialogs` 消费）
-    pub(crate) pending_path_dialogs: Vec<(file_dialog::PathDialogTask, file_dialog::DialogRx)>,
-    /// 素材导入后台任务结果接收端（对话框/校验/复制均在后台线程）
-    pub(crate) pending_material_import:
-        Option<std::sync::mpsc::Receiver<file_dialog::MaterialImportOutcome>>,
-    /// 图片转 MIDI 转换前的工具，√ 写入成功后还原
-    pub(crate) i2m_restore_tool: Option<lumino_message::Tool>,
+    /// 后台任务的排队状态（图片转 MIDI、素材任务、设备枚举、路径对话框）。
+    ///
+    /// 这组字段的共同点是：`Root` 只负责入队 / 取走，真正的执行在后台 Runner
+    /// 线程；它们与文档、视图状态无关，因此单独成组，避免 `Root` 继续膨胀成
+    /// 「什么都装」的容器。字段定义与各字段文档见 `jobs::BackgroundJobs`。
+    pub(crate) jobs: jobs::BackgroundJobs,
     /// 云存储 UI 状态（连接表单 / 文件浏览）
     pub cloud: crate::state::cloud_state::CloudUiState,
     /// 本地编辑临界区期间延迟的远端音符操作（防索引漂移；每帧补放）。
@@ -150,6 +154,20 @@ impl Root {
     /// Runner 侧的命令入口：把工程标记为已修改（自动保存恢复等场景）。
     pub fn mark_project_modified(&mut self) {
         self.editor.editor_state.data.modified = true;
+    }
+
+    /// 当前工程是否存在未保存的更改。
+    ///
+    /// 关闭工程 / 打开另一个工程 / 退出软件前据此决定是否弹保存确认。
+    pub fn is_project_modified(&self) -> bool {
+        self.editor.editor_state.data.modified
+    }
+
+    /// 把工程标记为「已保存」（清零未保存更改标记）。
+    ///
+    /// 保存完成 / 加载新文件 / 新建 / 关闭工程后调用，避免误弹保存确认。
+    pub fn mark_project_clean(&mut self) {
+        self.editor.editor_state.data.modified = false;
     }
 
     /// Runner 侧的命令入口：放大视图（锚定中心）。
@@ -205,7 +223,7 @@ impl Root {
             );
             if let Some(dt) = params.dialog_type {
                 state.is_dialog_window = true;
-                state.dialog_type = dt;
+                state.dialogs.dialog_type = dt;
             }
             state.device_warning_detail = params.device_warning_detail.clone().unwrap_or_default();
 
@@ -227,9 +245,13 @@ impl Root {
                 arrangement_view: editor::arrangement::ArrangementView::new(),
                 window: window::Window::new(&params.theme),
                 settings: settings::SettingsPanel::new(&params.ui_config),
-                progress: None,
-                is_progress_window: params.is_progress_window,
-                is_device_warning_window: params.device_warning_detail.is_some(),
+                message_router: None,
+                window_state: window_state::WindowState {
+                    progress: None,
+                    is_progress_window: params.is_progress_window,
+                    is_device_warning_window: params.device_warning_detail.is_some(),
+                    window_resize_guard: false,
+                },
                 state,
                 playback: crate::state::playback_state::PlaybackState::new(),
                 visual: lumino_ui_core::visual_state::VisualState::new(
@@ -239,18 +261,9 @@ impl Root {
                 midi: crate::state::midi_state::MidiConnectionState::new(),
                 recording: editor::recording::RecordingState::new(),
                 toast: crate::toast::ToastManager::new(),
-                mixer_panel: crate::root::mixer_panel::MixerPanelState::default(),
-                mixer_dialog: crate::root::mixer_dialog::MixerDialogState::default(),
+                mixer: mixer_ui::MixerUi::default(),
                 mask_panel: crate::root::mask_panel::MaskPanelState::default(),
-                window_resize_guard: false,
-                pending_i2m: None,
-                pending_i2m_key: None,
-                pending_material_scan: None,
-                pending_winmm_scan: None,
-                pending_midi_devices_scan: None,
-                pending_path_dialogs: Vec::new(),
-                pending_material_import: None,
-                i2m_restore_tool: None,
+                jobs: jobs::BackgroundJobs::default(),
                 cloud: crate::state::cloud_state::CloudUiState::default(),
                 deferred_remote_ops: Vec::new(),
                 recent_files: params.ui_config.recent_files.clone(),
@@ -285,6 +298,7 @@ impl Root {
             .set_playback_key_colors_enabled(ui_config.playback_key_colors_enabled);
         // 同步 Domino 剪贴板互粘开关（默认关闭；防止重启后配置被默认值覆盖）
         root.editor
+            .editor_state
             .set_domino_clipboard_enabled(ui_config.domino_clipboard_enabled);
         // 同步自动化曲线连线粗细
         root.editor.velocity_panel.automation_line_thickness = ui_config.automation_line_thickness;
@@ -355,13 +369,20 @@ impl Root {
 
     /// 创建设置对话框 Root（使用主窗口的配置）
     pub fn new_settings_dialog(theme: &str, ui_config: &UiConfig) -> Self {
-        Self::from_params(RootInitParams {
+        let mut root = Self::from_params(RootInitParams {
             theme: theme.to_string(),
             ui_config: ui_config.clone(),
             is_progress_window: false,
             dialog_type: Some(crate::state::root_state::DialogType::Settings),
             device_warning_detail: None,
-        })
+        });
+        // AUD-003：设置窗打开时探测一次输出设备默认率。用户未点「刷新」时，
+        // 「跟随设备」标签与只读行也有值；探测失败保持 None（显示「未知」）。
+        root.settings.synth.device_sample_rate =
+            lumino_midi_io::audio_devices::default_output_sample_rate(
+                root.settings.synth.selected_audio_output_device.as_deref(),
+            );
+        root
     }
 
     /// 标记该 Root 是否为主窗口内的内嵌对话框。
@@ -409,11 +430,6 @@ impl Root {
         self.editor.resolve_selection(self.edit_view())
     }
 
-    /// 获取状态可变引用
-    pub fn state_mut(&mut self) -> &mut RootState {
-        &mut self.state
-    }
-
     /// 获取设置面板引用
     pub fn settings(&self) -> &settings::SettingsPanel {
         &self.settings
@@ -432,6 +448,18 @@ impl Root {
     /// 当前工程的「端口 → 音色库」映射（REND-005）。
     pub fn port_soundfonts(&self) -> &PortSoundfontMap {
         &self.port_soundfonts
+    }
+
+    /// 当前文档使用到的最大 MIDI 端口（0 = 单端口；无文档时 0）。
+    ///
+    /// 端口音色库窗口据此决定展示到第几个端口。
+    pub fn document_max_port(&self) -> u8 {
+        self.editor
+            .editor_state
+            .data
+            .document
+            .as_ref()
+            .map_or(0, lumino_midi_model::MidiDocument::max_port)
     }
 
     /// 替换工程的端口音色库映射（加载工程 / 端口音色库窗口确认）。

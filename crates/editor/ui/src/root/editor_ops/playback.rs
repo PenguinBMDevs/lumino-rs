@@ -141,7 +141,7 @@ impl Root {
         };
 
         // 主音量（全局音量控制器）作为所有通道增益的全局缩放因子。
-        let master = crate::sidebar::volume_to_gain(self.mixer_panel.master_volume);
+        let master = crate::sidebar::volume_to_gain(self.mixer.panel.master_volume);
 
         for track in &self.sidebar.tracks {
             // 指挥轨不发音符、无音频域混音参数，跳过（避免向 MIDI 通道 0 误下发增益）。

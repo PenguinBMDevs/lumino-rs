@@ -5,23 +5,10 @@
 // 回查原实例，按 border_width 高 16 位还原文档音轨 → lane_index 得到泳道，
 // 计算屏幕位置。GPU 裁剪（cull.wgsl）已剔除视口外音符，本着色器只负责绘制。
 
+// 共享声明（NoteInstance / Uniforms）在 `common/arrangement_common.wgsl`，
+// 由 `crate::shader` 编译期拼装。
+
 const BORDER_DARKEN_FACTOR: f32 = 0.4;
-
-struct Uniforms {
-    scroll: vec2<f32>,
-    zoom: vec2<f32>,
-    viewport_size: vec2<f32>,
-    canvas_offset: vec2<f32>,
-    lane_height: f32,
-    note_height: f32,
-    _pad: vec2<f32>,
-};
-
-struct NoteInstance {
-    start_length: vec2<f32>,  // [start_tick, length_tick]
-    key_color: u32,           // 低8位=key, 高24位=RGB
-    border_width: u32,        // 低16位=边框像素宽, 高16位=track_idx+1
-};
 
 @group(0) @binding(0)
 var<uniform> u: Uniforms;
@@ -100,7 +87,7 @@ fn vs_main(
     output.color = unpack_color(instance.key_color);
     output.uv = local_offset;
     output.screen_size = vec2<f32>(sw, sh);
-    output.border_width = f32(instance.border_width & 0xFFFFu);
+    output.border_width = f32(instance.border_width & 0xFFu);
     return output;
 }
 

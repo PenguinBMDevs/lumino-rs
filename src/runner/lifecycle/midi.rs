@@ -105,238 +105,246 @@ impl RunnerInner {
 
     /// 处理 MIDI 重新初始化和异步初始化检查
     pub(crate) fn handle_midi_reinit(&mut self) {
-        self.poll_midi_background_tasks();
-        self.reinit_backend_if_needed();
-        self.apply_async_init_outcome();
-        self.sync_port_soundfonts_notices();
+        poll_midi_background_tasks(self);
+        reinit_backend_if_needed(self);
+        apply_async_init_outcome(self);
+        sync_port_soundfonts_notices(self);
         // #127：播放输出创建失败的自愈重试（换设备窗口期端口可能瞬时不可用）。
-        self.tick_midi_output_retry();
-        self.flush_midi_notices();
+        tick_midi_output_retry(self);
+        flush_midi_notices(self);
         // 低频推送 GPU (LGS) 缓冲状态到状态栏（非 LGS 推 None 隐藏）。
-        self.tick_gpu_buffer_status();
-    }
-
-    /// 推进在途的后台任务：端口布局重建、LGS device 重建与端口音色库应用。
-    fn poll_midi_background_tasks(&mut self) {
-        // DEBT-05 #122：先收尾后台端口布局重建（归还 API、必要追赶），
-        // 再做流恢复/重初始化等需要 API 的动作。
-        self.midi_state.midi.poll_layout_apply();
-
-        // REND-019 PR-D（§1.5 L2）：LGS 独立 device 的 TDR 重建收尾（在途 worker /
-        // 暂存 / 退避重试；与布局重建共用 api 暂持工作机制）
-        self.midi_state.midi.poll_lgs_rebuild();
-
-        // REND-005：同步走带状态；播放/暂停中暂不切换端口音色库矩阵，
-        // 停播后由同一后台 worker 应用（不重建管线、不杀音）。
-        let playback_active = self.window_state.window.ui().playback_is_active();
-        self.midi_state.midi.tick_port_soundfonts(playback_active);
-    }
-
-    /// 检查音频流恢复，并按需重建 MIDI 输出与播放连接。
-    fn reinit_backend_if_needed(&mut self) {
-        // 检查音频流恢复（音频设备被拔出/更换后自动重定向/重建）
-        self.midi_state.midi.handle_stream_recovery();
-
-        // 检查是否需要重新初始化 MIDI
-        if self.midi_state.midi.needs_reinit() {
-            // #127 问题2：重初始化会重开 WinMM 主输出。先同步释放播放引擎持有的
-            // 旧连接——同一进程内 WinMM 不允许对同一端口建立第二个连接，旧连接
-            // 未释放时 `init_system_output` 必然失败，随后 `create_additional_output`
-            // 三策略连锁失败，表现为换设备后永久无声。
-            if !self
-                .window_state
-                .window
-                .ui_mut()
-                .clear_playback_midi_output_sync()
-            {
-                tracing::warn!(
-                    "MIDI: 同步释放播放输出未获回执（播放线程超时），继续重建并依赖自愈重试"
-                );
-            }
-
-            let ui_config = self.window_state.storage.config.get().ui.clone();
-            self.midi_state.midi.reinit_if_needed(&ui_config);
-
-            // 同步后端（Core / System / Kdmapi）在 reinit 后立即就绪，
-            // 必须立即把播放引擎的 MIDI 输出重连到新连接，否则 PlaybackManager
-            // 仍指向已被丢弃的旧连接 → 切换后无声 / 无响应。
-            // XSynth-Realtime / LGS (GPU) / Maestro 走异步初始化路径，待
-            // check_async_init_complete 落定时再重连。
-            if !self.midi_state.midi.software_backend_pending() {
-                Self::reconnect_playback_output(self);
-            }
-        }
-    }
-
-    /// 应用异步后端初始化的落定结果（成功 / 失败 / 在途）。
-    fn apply_async_init_outcome(&mut self) {
-        // 检查异步后端初始化是否落定（#127：成功与失败都必须重连——失败时
-        // System 回退已在 finish_*_init 中初始化（返工 #149：不再有启动占位），
-        // 若不重连，播放引擎停留在已被释放的旧连接上 → 无声）。
-        match self.midi_state.midi.check_async_init_complete() {
-            AsyncInitOutcome::Switched => {
-                tracing::info!("MIDI: 异步后端初始化完成，正在创建新的播放连接...");
-                Self::reconnect_playback_output(self);
-                // REND-005：切到 XSynth 后，旧后端的“不支持端口音色库”提示
-                // 必须立即关闭并清掉状态栏残留；映射随后由对齐逻辑自动应用。
-                if self.midi_state.midi.active_backend() == SynthBackend::XSynth {
-                    if self.window_state.dialog_manager.is_open_or_pending(
-                        lumino_ui::state::root_state::DialogType::PortSoundfontsUnsupported,
-                    ) {
-                        self.window_state.dialog_manager.cancel_dialog(
-                            lumino_ui::state::root_state::DialogType::PortSoundfontsUnsupported,
-                        );
-                    }
-                    self.window_state.window.ui_mut().set_status_message(None);
-                }
-            }
-            AsyncInitOutcome::Failed => {
-                tracing::warn!("MIDI: 异步后端初始化失败，保持当前后端并重连播放输出");
-                Self::reconnect_playback_output(self);
-            }
-            AsyncInitOutcome::Pending => {}
-        }
-    }
-
-    /// 同步“不支持按端口音色库”提示：按需打开，映射清空后自动关闭。
-    fn sync_port_soundfonts_notices(&mut self) {
-        // REND-005：当前后端不支持按端口音色库 → 独立提示窗。
-        // 软件后端初始化在途时先不弹：等落定后再判断，避免“即将切到 XSynth”时闪一下。
-        if !self.midi_state.midi.software_backend_pending()
-            && let Some(notice) = self
-                .midi_state
-                .midi
-                .take_port_soundfonts_unsupported_notice()
-        {
-            self.open_port_soundfonts_unsupported(notice);
-        }
-
-        // REND-005：用户清空映射后，已打开的“不支持”提示必须自动关闭，
-        // 避免继续显示“已保存 N 个端口”的过期文案。
-        if self.midi_state.midi.desired_port_soundfonts_is_empty()
-            && self.window_state.dialog_manager.is_open_or_pending(
-                lumino_ui::state::root_state::DialogType::PortSoundfontsUnsupported,
-            )
-        {
-            self.window_state
-                .dialog_manager
-                .cancel_dialog(lumino_ui::state::root_state::DialogType::PortSoundfontsUnsupported);
-        }
-    }
-
-    /// 把后端降级 / 失败与 Maestro 提示推送到状态栏（取走即清，避免重复提示）。
-    fn flush_midi_notices(&mut self) {
-        // #127 问题1：把后端降级/失败提示推送到状态栏（取走即清，避免重复提示）。
-        if let Some(notice) = self.midi_state.midi.take_pending_backend_notice() {
-            tracing::warn!("MIDI 后端提示: {notice}");
-            self.window_state
-                .window
-                .ui_mut()
-                .set_status_message(Some(notice));
-        }
-        if let Some(notice) = self.midi_state.midi.take_maestro_notice() {
-            tracing::warn!("Maestro 提示: {notice}");
-            self.window_state
-                .window
-                .ui_mut()
-                .set_status_message(Some(notice));
-        }
-    }
-
-    /// 按 250ms 节流把 GPU (LGS) 缓冲状态推送到状态栏。
-    ///
-    /// 快照为无锁 relaxed 原子读取（不触碰音频线程）；非 LGS 后端 / 后端未就绪
-    /// （含端口布局重建窗口期）推 `None`，由 UI 隐藏指示器。
-    fn tick_gpu_buffer_status(&mut self) {
-        if self.gpu_stats_last_poll.elapsed() < GPU_STATS_POLL_INTERVAL {
-            return;
-        }
-        self.gpu_stats_last_poll = Instant::now();
-        let stats = self.midi_state.midi.gpu_buffer_stats();
-        self.window_state
-            .window
-            .ui_mut()
-            .set_gpu_buffer_status(stats);
-
-        // AUD-009：Maestro 统计低频打点（UI 指示器接线前的可观测出口）。
-        if let Some(stats) = self.midi_state.midi.maestro_stats() {
-            tracing::debug!(
-                "Maestro stats: voices={} nps={} eps={} nps_limit={} render={:.2}% latency={}us",
-                stats.voice_count,
-                stats.nps,
-                stats.eps,
-                stats.nps_limit,
-                stats.render_time,
-                stats.latency_us
-            );
-        }
-    }
-
-    /// 把当前已就绪的 MIDI 输出连接注入播放引擎，使播放输出现实音频。
-    ///
-    /// 切换后端 / 修改音频设置后必须调用：旧连接已被丢弃，若不重连，
-    /// PlaybackManager 会继续向死连接发送事件，表现为「切换后无声 / 无响应」。
-    fn reconnect_playback_output(&mut self) {
-        match self.midi_state.midi.create_additional_output() {
-            Some(output) => {
-                self.window_state
-                    .window
-                    .ui_mut()
-                    .set_playback_midi_output(output);
-                if self.midi_output_retry.clear() {
-                    self.window_state.window.ui_mut().set_status_message(None);
-                }
-                tracing::info!("MIDI: 播放输出已重连到当前后端");
-            }
-            None => {
-                tracing::error!("MIDI: 无法创建播放输出，播放将无声");
-                self.arm_midi_output_retry();
-            }
-        }
+        tick_gpu_buffer_status(self);
     }
 
     /// 武装播放输出自愈重试（幂等：已向用户提示后不再自动武装）。
     pub(crate) fn arm_midi_output_retry(&mut self) {
         self.midi_output_retry.arm();
     }
+}
 
-    /// 到期执行一次播放输出重试；重试耗尽后给出用户可见提示并停止自动重试。
-    fn tick_midi_output_retry(&mut self) {
-        if !self.midi_output_retry.waiting() || !self.midi_output_retry.due() {
-            return;
+/// 推进在途的后台任务：端口布局重建、LGS device 重建与端口音色库应用。
+fn poll_midi_background_tasks(inner: &mut RunnerInner) {
+    // DEBT-05 #122：先收尾后台端口布局重建（归还 API、必要追赶），
+    // 再做流恢复/重初始化等需要 API 的动作。
+    inner.midi_state.midi.poll_layout_apply();
+
+    // REND-019 PR-D（§1.5 L2）：LGS 独立 device 的 TDR 重建收尾（在途 worker /
+    // 暂存 / 退避重试；与布局重建共用 api 暂持工作机制）
+    inner.midi_state.midi.poll_lgs_rebuild();
+
+    // REND-005：同步走带状态；播放/暂停中暂不切换端口音色库矩阵，
+    // 停播后由同一后台 worker 应用（不重建管线、不杀音）。
+    let playback_active = inner.window_state.window.ui().playback_is_active();
+    inner.midi_state.midi.tick_port_soundfonts(playback_active);
+}
+
+/// 检查音频流恢复，并按需重建 MIDI 输出与播放连接。
+fn reinit_backend_if_needed(inner: &mut RunnerInner) {
+    // 检查音频流恢复（音频设备被拔出/更换后自动重定向/重建）
+    inner.midi_state.midi.handle_stream_recovery();
+
+    // 检查是否需要重新初始化 MIDI
+    if inner.midi_state.midi.needs_reinit() {
+        // #127 问题2：重初始化会重开 WinMM 主输出。先同步释放播放引擎持有的
+        // 旧连接——同一进程内 WinMM 不允许对同一端口建立第二个连接，旧连接
+        // 未释放时 `init_system_output` 必然失败，随后 `create_additional_output`
+        // 三策略连锁失败，表现为换设备后永久无声。
+        if !inner
+            .window_state
+            .window
+            .ui_mut()
+            .clear_playback_midi_output_sync()
+        {
+            tracing::warn!(
+                "MIDI: 同步释放播放输出未获回执（播放线程超时），继续重建并依赖自愈重试"
+            );
         }
 
-        // 返工 #149：软件后端初始化中不算失败（创建被有意延迟），不消耗重试次数
-        if self.midi_state.midi.software_backend_pending() {
-            return;
-        }
+        let ui_config = inner.window_state.storage.config.get().ui.clone();
+        inner.midi_state.midi.reinit_if_needed(&ui_config);
 
-        match self.midi_state.midi.create_additional_output() {
-            Some(output) => {
-                self.window_state
-                    .window
-                    .ui_mut()
-                    .set_playback_midi_output(output);
-                if self.midi_output_retry.clear() {
-                    self.window_state.window.ui_mut().set_status_message(None);
-                }
-                tracing::info!("MIDI: 播放输出自动重试成功");
-            }
-            None => {
-                if self.midi_output_retry.schedule_next() {
-                    tracing::warn!(
-                        "MIDI: 播放输出重试失败，剩余 {} 次",
-                        self.midi_output_retry.left
+        // 同步后端（Core / System / Kdmapi）在 reinit 后立即就绪，
+        // 必须立即把播放引擎的 MIDI 输出重连到新连接，否则 PlaybackManager
+        // 仍指向已被丢弃的旧连接 → 切换后无声 / 无响应。
+        // XSynth-Realtime / LGS (GPU) / Maestro 走异步初始化路径，待
+        // check_async_init_complete 落定时再重连。
+        if !inner.midi_state.midi.software_backend_pending() {
+            reconnect_playback_output(inner);
+        }
+    }
+}
+
+/// 应用异步后端初始化的落定结果（成功 / 失败 / 在途）。
+fn apply_async_init_outcome(inner: &mut RunnerInner) {
+    // 检查异步后端初始化是否落定（#127：成功与失败都必须重连——失败时
+    // System 回退已在 finish_*_init 中初始化（返工 #149：不再有启动占位），
+    // 若不重连，播放引擎停留在已被释放的旧连接上 → 无声）。
+    match inner.midi_state.midi.check_async_init_complete() {
+        AsyncInitOutcome::Switched => {
+            tracing::info!("MIDI: 异步后端初始化完成，正在创建新的播放连接...");
+            reconnect_playback_output(inner);
+            // REND-005：切到 XSynth 后，旧后端的“不支持端口音色库”提示
+            // 必须立即关闭并清掉状态栏残留；映射随后由对齐逻辑自动应用。
+            if inner.midi_state.midi.active_backend() == SynthBackend::XSynth {
+                if inner.window_state.dialog_manager.is_open_or_pending(
+                    lumino_ui::state::root_state::DialogType::PortSoundfontsUnsupported,
+                ) {
+                    inner.window_state.dialog_manager.cancel_dialog(
+                        lumino_ui::state::root_state::DialogType::PortSoundfontsUnsupported,
                     );
-                } else {
-                    self.window_state.window.ui_mut().set_status_message(Some(
-                        tr!(
-                            "MIDI 播放输出创建失败，播放将无声：请检查输出设备（设置 → MIDI）后重试"
-                        )
-                        .to_string(),
-                    ));
-                    tracing::error!("MIDI: 播放输出自动重试耗尽，播放将无声（已提示用户）");
                 }
+                inner.window_state.window.ui_mut().set_status_message(None);
+            }
+        }
+        AsyncInitOutcome::Failed => {
+            tracing::warn!("MIDI: 异步后端初始化失败，保持当前后端并重连播放输出");
+            reconnect_playback_output(inner);
+        }
+        AsyncInitOutcome::Pending => {}
+    }
+}
+
+/// 同步“不支持按端口音色库”提示：按需打开，映射清空后自动关闭。
+fn sync_port_soundfonts_notices(inner: &mut RunnerInner) {
+    // REND-005：当前后端不支持按端口音色库 → 独立提示窗。
+    // 软件后端初始化在途时先不弹：等落定后再判断，避免“即将切到 XSynth”时闪一下。
+    if !inner.midi_state.midi.software_backend_pending()
+        && let Some(notice) = inner
+            .midi_state
+            .midi
+            .take_port_soundfonts_unsupported_notice()
+    {
+        inner.open_port_soundfonts_unsupported(notice);
+    }
+
+    // REND-005：用户清空映射后，已打开的“不支持”提示必须自动关闭，
+    // 避免继续显示“已保存 N 个端口”的过期文案。
+    if inner.midi_state.midi.desired_port_soundfonts_is_empty()
+        && inner
+            .window_state
+            .dialog_manager
+            .is_open_or_pending(lumino_ui::state::root_state::DialogType::PortSoundfontsUnsupported)
+    {
+        inner
+            .window_state
+            .dialog_manager
+            .cancel_dialog(lumino_ui::state::root_state::DialogType::PortSoundfontsUnsupported);
+    }
+}
+
+/// 把后端降级 / 失败与 Maestro 提示推送到状态栏（取走即清，避免重复提示）。
+fn flush_midi_notices(inner: &mut RunnerInner) {
+    // #127 问题1：把后端降级/失败提示推送到状态栏（取走即清，避免重复提示）。
+    if let Some(notice) = inner.midi_state.midi.take_pending_backend_notice() {
+        tracing::warn!("MIDI 后端提示: {notice}");
+        inner
+            .window_state
+            .window
+            .ui_mut()
+            .set_status_message(Some(notice));
+    }
+    if let Some(notice) = inner.midi_state.midi.take_maestro_notice() {
+        tracing::warn!("Maestro 提示: {notice}");
+        inner
+            .window_state
+            .window
+            .ui_mut()
+            .set_status_message(Some(notice));
+    }
+}
+
+/// 按 250ms 节流把 GPU (LGS) 缓冲状态推送到状态栏。
+///
+/// 快照为无锁 relaxed 原子读取（不触碰音频线程）；非 LGS 后端 / 后端未就绪
+/// （含端口布局重建窗口期）推 `None`，由 UI 隐藏指示器。
+fn tick_gpu_buffer_status(inner: &mut RunnerInner) {
+    if !inner
+        .gpu_check_runtime
+        .stats_poll_due(GPU_STATS_POLL_INTERVAL)
+    {
+        return;
+    }
+    inner.gpu_check_runtime.mark_stats_polled();
+    let stats = inner.midi_state.midi.gpu_buffer_stats();
+    inner
+        .window_state
+        .window
+        .ui_mut()
+        .set_gpu_buffer_status(stats);
+
+    // AUD-009：Maestro 统计低频打点（UI 指示器接线前的可观测出口）。
+    if let Some(stats) = inner.midi_state.midi.maestro_stats() {
+        tracing::debug!(
+            "Maestro stats: voices={} nps={} eps={} nps_limit={} render={:.2}% latency={}us",
+            stats.voice_count,
+            stats.nps,
+            stats.eps,
+            stats.nps_limit,
+            stats.render_time,
+            stats.latency_us
+        );
+    }
+}
+
+/// 把当前已就绪的 MIDI 输出连接注入播放引擎，使播放输出现实音频。
+///
+/// 切换后端 / 修改音频设置后必须调用：旧连接已被丢弃，若不重连，
+/// PlaybackManager 会继续向死连接发送事件，表现为「切换后无声 / 无响应」。
+fn reconnect_playback_output(inner: &mut RunnerInner) {
+    match inner.midi_state.midi.create_additional_output() {
+        Some(output) => {
+            inner
+                .window_state
+                .window
+                .ui_mut()
+                .set_playback_midi_output(output);
+            if inner.midi_output_retry.clear() {
+                inner.window_state.window.ui_mut().set_status_message(None);
+            }
+            tracing::info!("MIDI: 播放输出已重连到当前后端");
+        }
+        None => {
+            tracing::error!("MIDI: 无法创建播放输出，播放将无声");
+            inner.arm_midi_output_retry();
+        }
+    }
+}
+
+/// 到期执行一次播放输出重试；重试耗尽后给出用户可见提示并停止自动重试。
+fn tick_midi_output_retry(inner: &mut RunnerInner) {
+    if !inner.midi_output_retry.waiting() || !inner.midi_output_retry.due() {
+        return;
+    }
+
+    // 返工 #149：软件后端初始化中不算失败（创建被有意延迟），不消耗重试次数
+    if inner.midi_state.midi.software_backend_pending() {
+        return;
+    }
+
+    match inner.midi_state.midi.create_additional_output() {
+        Some(output) => {
+            inner
+                .window_state
+                .window
+                .ui_mut()
+                .set_playback_midi_output(output);
+            if inner.midi_output_retry.clear() {
+                inner.window_state.window.ui_mut().set_status_message(None);
+            }
+            tracing::info!("MIDI: 播放输出自动重试成功");
+        }
+        None => {
+            if inner.midi_output_retry.schedule_next() {
+                tracing::warn!(
+                    "MIDI: 播放输出重试失败，剩余 {} 次",
+                    inner.midi_output_retry.left
+                );
+            } else {
+                inner.window_state.window.ui_mut().set_status_message(Some(
+                    tr!("MIDI 播放输出创建失败，播放将无声：请检查输出设备（设置 → MIDI）后重试")
+                        .to_string(),
+                ));
+                tracing::error!("MIDI: 播放输出自动重试耗尽，播放将无声（已提示用户）");
             }
         }
     }

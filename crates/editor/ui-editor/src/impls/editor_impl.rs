@@ -31,7 +31,6 @@ impl Editor {
                 spatial: SpatialIndexState::default(),
                 playback_position: 0.0,
                 playback_key_state: Default::default(),
-                domino_clipboard_enabled: false,
                 loop_range: Some(grid::LoopRange::new()),
                 notes_changed: false,
                 transient: crate::EditorTransient::default(),
@@ -42,11 +41,8 @@ impl Editor {
                 shape_tools: Default::default(),
                 arrange_selection_cache:
                     crate::arrangement_ops::selection_cache::ArrangeSelectionCache::default(),
-                collab_batch_depth: 0,
-                #[cfg(test)]
-                collab_broadcast_batches: 0,
-                ctrl_pressed: false,
-                shift_pressed: false,
+                collab_batch: Default::default(),
+                modifiers: Default::default(),
                 brush: BrushConfig::new(),
             }
         })

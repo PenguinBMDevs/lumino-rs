@@ -26,30 +26,30 @@ impl DialogHandler {
             }
             CustomPrecisionAction::TupletCountChanged(value) => {
                 Self::update_precision_input(
-                    &mut root.state.custom_precision_dialog.tuplet_count,
+                    &mut root.state.dialogs.custom_precision_dialog.tuplet_count,
                     &value,
-                    &mut root.state.custom_precision_dialog.error,
+                    &mut root.state.dialogs.custom_precision_dialog.error,
                 );
             }
             CustomPrecisionAction::TupletTypeChanged(value) => {
-                root.state.custom_precision_dialog.tuplet_type = value;
-                root.state.custom_precision_dialog.tuplet_count = value.value().to_string();
+                root.state.dialogs.custom_precision_dialog.tuplet_type = value;
+                root.state.dialogs.custom_precision_dialog.tuplet_count = value.value().to_string();
             }
             CustomPrecisionAction::DotTypeChanged(value) => {
-                root.state.custom_precision_dialog.dot_type = value;
+                root.state.dialogs.custom_precision_dialog.dot_type = value;
             }
             CustomPrecisionAction::NoteValueChanged(value) => {
                 Self::update_precision_input(
-                    &mut root.state.custom_precision_dialog.note_value,
+                    &mut root.state.dialogs.custom_precision_dialog.note_value,
                     &value,
-                    &mut root.state.custom_precision_dialog.error,
+                    &mut root.state.dialogs.custom_precision_dialog.error,
                 );
             }
             CustomPrecisionAction::DivisorChanged(value) => {
                 Self::update_precision_input(
-                    &mut root.state.custom_precision_dialog.divisor,
+                    &mut root.state.dialogs.custom_precision_dialog.divisor,
                     &value,
-                    &mut root.state.custom_precision_dialog.error,
+                    &mut root.state.dialogs.custom_precision_dialog.error,
                 );
             }
         }
@@ -64,17 +64,17 @@ impl DialogHandler {
     }
 
     fn handle_custom_precision_dialog_close(&self, root: &mut Root) {
-        root.state.custom_precision_dialog.is_open = false;
+        root.state.dialogs.custom_precision_dialog.is_open = false;
         root.state.dialog_result = Some(DialogResult::Cancel);
     }
 
     fn handle_confirm_custom_precision(&self, root: &mut Root) {
-        let dialog = &mut root.state.custom_precision_dialog;
+        let dialog = &mut root.state.dialogs.custom_precision_dialog;
         match dialog.snap_spec() {
             Ok(spec) => {
                 dialog.error = None;
                 root.state.dialog_result = Some(DialogResult::CustomPrecision(spec));
-                root.state.custom_precision_dialog.is_open = false;
+                root.state.dialogs.custom_precision_dialog.is_open = false;
                 tracing::info!("自定义吸附已提交：{:?}，等待应用", spec);
             }
             Err(error) => {

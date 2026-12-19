@@ -15,6 +15,11 @@ use super::sanitize::safe_join;
 
 #[cfg(not(target_os = "android"))]
 /// 使用 unarc-rs 列出压缩包条目
+///
+/// **DECODE-002 已知限制**：unarc-rs 0.6.1 只暴露 `entry.name() -> &str`，
+/// **没有原始字节名 API**（无 `name_raw` / `raw_name`），因此 RAR / 7Z / LZH 的
+/// GBK 条目名本期无法修复——只能沿用上游已解码的字符串。ZIP / TAR 走各自后端的
+/// 原始字节路径，不受此限制。
 pub(super) fn list_entries_unarc(path: &Path) -> Result<Vec<ArchiveEntry>, ArchiveError> {
     let mut archive = unarc_rs::unified::ArchiveFormat::open_path(path)
         .map_err(|e| ArchiveError::LibraryError(trf!("unarc-rs 打开失败: {e}", e = e)))?;
@@ -136,6 +141,32 @@ fn unarc_unsupported() -> ArchiveError {
 }
 // ── ZIPX 后端（zip crate，只处理 ZIPX 格式）─────────────
 
+/// ZIP 条目名解码（DECODE-002）。
+///
+/// 国产压缩工具打包的 GBK 条目名（无 UTF-8 flag）此前被 zip crate 按 CP437 解成乱码，
+/// 「该压缩包中包含多个 MIDI 文件」弹窗列表与临时文件名全是乱码。
+///
+/// 口径：先按多编码探测（与轨名解码同一事实源
+/// [`lumino_midi_model::try_decode_midi_text`]），探测失败回退 zip crate 既有解码。
+/// zip 9 起 `entry.name()` 返回 `Result`；当前锁定的 zip 9.9.0 对任意原始字节都
+/// 返回 `Ok`（非法 UTF-8 按 CP437 逐字节映射），所以下面的错误分支只是面向依赖
+/// 行为变化的防御，正常 ZIP 路径不会命中。若上游真的返回 `Err`，仍按原语义经
+/// `ArchiveError::LibraryError` 传播，不静默吞掉。
+///
+/// **一致性约束**：列表显示名、匹配名、解压写出名三处必须都走本函数，
+/// 不得各自解码（防止「显示对、匹配错」的分裂）。
+fn decode_zip_entry_name<R: Read>(
+    entry: &zip::read::ZipFile<'_, R>,
+) -> Result<String, ArchiveError> {
+    if let Some(decoded) = lumino_midi_model::try_decode_midi_text(entry.name_raw()) {
+        return Ok(decoded);
+    }
+    entry
+        .name()
+        .map(|name| name.into_owned())
+        .map_err(|e| ArchiveError::LibraryError(trf!("zip 条目名解码失败: {e}", e = e)))
+}
+
 /// 使用 zip crate 列出 ZIPX 文件条目
 pub(super) fn list_entries_zip(path: &Path) -> Result<Vec<ArchiveEntry>, ArchiveError> {
     let file = std::fs::File::open(path)?;
@@ -147,7 +178,7 @@ pub(super) fn list_entries_zip(path: &Path) -> Result<Vec<ArchiveEntry>, Archive
         let entry = archive
             .by_index(i)
             .map_err(|e| ArchiveError::LibraryError(trf!("zip 读取条目失败: {e}", e = e)))?;
-        let name = entry.name().to_string();
+        let name = decode_zip_entry_name(&entry)?;
         let is_dir = name.ends_with('/');
         entries.push(ArchiveEntry { name, is_dir });
     }
@@ -169,7 +200,8 @@ pub(super) fn extract_entry_data_zip(
         let mut entry = archive
             .by_index(i)
             .map_err(|e| ArchiveError::LibraryError(trf!("zip 读取条目失败: {e}", e = e)))?;
-        let normalized_name = entry.name().replace('\\', "/");
+        // DECODE-002：匹配名与列表显示名共享同一解码结果。
+        let normalized_name = decode_zip_entry_name(&entry)?.replace('\\', "/");
 
         if normalized_name == normalized_target
             || normalized_name.ends_with(&format!("/{normalized_target}"))
@@ -200,18 +232,17 @@ pub(super) fn extract_all_zip(
             .by_index(i)
             .map_err(|e| ArchiveError::LibraryError(trf!("zip 读取条目失败: {e}", e = e)))?;
 
-        let name = entry.name().to_string();
-        // DEBT-02 #119：zip crate 的 enclosed_name 已拒绝 `../` 与绝对路径；
-        // 返回 None 说明条目名不安全，直接拒绝而不是静默跳过。
-        let Some(rel) = entry.enclosed_name() else {
-            return Err(ArchiveError::UnsafeEntryName(name));
-        };
+        // DECODE-002：写出名与列表显示名共享同一解码结果。
+        let name = decode_zip_entry_name(&entry)?;
+        // DEBT-02 #119：条目名不可信，路径拼接必须走 `safe_join`——基于**解码后**的
+        // 名字做安全检查与拼接，避免「安全检查用 CP437、写出用 GBK」的分裂。
         if name.ends_with('/') {
-            std::fs::create_dir_all(output_dir.join(rel))?;
+            let dir_path = safe_join(output_dir, &name)?;
+            std::fs::create_dir_all(&dir_path)?;
             continue;
         }
 
-        let entry_path = output_dir.join(rel);
+        let entry_path = safe_join(output_dir, &name)?;
         if let Some(parent) = entry_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -417,5 +448,125 @@ mod tests {
 
         assert_eq!(files.len(), 1);
         assert!(out.join("sub/a.mid").exists(), "应解压到子目录内");
+    }
+
+    // ── DECODE-002：GBK 条目名 ──────────────────────────────────
+
+    /// CRC-32（IEEE），手工构造 ZIP 时计算条目校验和。
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc = 0xFFFF_FFFF_u32;
+        for &byte in data {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+            }
+        }
+        !crc
+    }
+
+    /// 构造条目名为**原始字节**的最小 ZIP（store 模式）。
+    ///
+    /// zip crate 的 `start_file` 只接受 UTF-8 `&str`，无法直接写 GBK 字节名，
+    /// 故手工拼 local header + central directory + EOCD（flags 不置 UTF-8 位，
+    /// 模拟国产压缩工具的无 flag 条目）。
+    fn build_zip_with_raw_name(raw_name: &[u8], data: &[u8]) -> Vec<u8> {
+        let crc = crc32(data);
+        let name_len = u16::try_from(raw_name.len()).expect("测试条目名长度应远小于 u16 上限");
+        let data_len = u32::try_from(data.len()).expect("测试数据长度应远小于 u32 上限");
+        let mut out = Vec::new();
+
+        // local file header
+        out.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&20_u16.to_le_bytes()); // version needed
+        out.extend_from_slice(&0_u16.to_le_bytes()); // flags（无 UTF-8 位）
+        out.extend_from_slice(&0_u16.to_le_bytes()); // method：store
+        out.extend_from_slice(&0_u16.to_le_bytes()); // mod time
+        out.extend_from_slice(&0_u16.to_le_bytes()); // mod date
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&data_len.to_le_bytes()); // compressed
+        out.extend_from_slice(&data_len.to_le_bytes()); // uncompressed
+        out.extend_from_slice(&name_len.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes()); // extra len
+        out.extend_from_slice(raw_name);
+        out.extend_from_slice(data);
+
+        // central directory
+        let cd_offset = u32::try_from(out.len()).expect("偏移应在 u32 内");
+        out.extend_from_slice(&0x0201_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&20_u16.to_le_bytes()); // version made
+        out.extend_from_slice(&20_u16.to_le_bytes()); // version needed
+        out.extend_from_slice(&0_u16.to_le_bytes()); // flags
+        out.extend_from_slice(&0_u16.to_le_bytes()); // method
+        out.extend_from_slice(&0_u16.to_le_bytes()); // time
+        out.extend_from_slice(&0_u16.to_le_bytes()); // date
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&data_len.to_le_bytes());
+        out.extend_from_slice(&data_len.to_le_bytes());
+        out.extend_from_slice(&name_len.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes()); // extra
+        out.extend_from_slice(&0_u16.to_le_bytes()); // comment
+        out.extend_from_slice(&0_u16.to_le_bytes()); // disk start
+        out.extend_from_slice(&0_u16.to_le_bytes()); // internal attrs
+        out.extend_from_slice(&0_u32.to_le_bytes()); // external attrs
+        out.extend_from_slice(&0_u32.to_le_bytes()); // local header offset
+        out.extend_from_slice(raw_name);
+        let cd_size = u32::try_from(out.len()).expect("偏移应在 u32 内") - cd_offset;
+
+        // EOCD
+        out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes()); // disk number
+        out.extend_from_slice(&0_u16.to_le_bytes()); // disk with cd
+        out.extend_from_slice(&1_u16.to_le_bytes()); // entries on disk
+        out.extend_from_slice(&1_u16.to_le_bytes()); // total entries
+        out.extend_from_slice(&cd_size.to_le_bytes());
+        out.extend_from_slice(&cd_offset.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes()); // comment len
+        out
+    }
+
+    /// GBK「钢琴.mid」的原始字节——由 `encoding_rs` 生成，**不手抄字节**
+    /// （手抄过一次，把「钢」记成了「感」的码位，被本测试当场抓出）。
+    fn gbk_piano_mid() -> Vec<u8> {
+        encoding_rs::GBK.encode("钢琴.mid").0.into_owned()
+    }
+
+    /// GBK 条目名（无 UTF-8 flag）：列表、匹配、解压三处必须解出同一中文名。
+    #[test]
+    fn gbk_entry_name_decodes_to_chinese_in_all_three_paths() {
+        let dir = tempfile::tempdir().expect("创建临时目录失败");
+        let zip_path = dir.path().join("gbk.zipx");
+        std::fs::write(
+            &zip_path,
+            build_zip_with_raw_name(&gbk_piano_mid(), b"MThdAAAA"),
+        )
+        .expect("写入 zip 失败");
+
+        // 1. 列表显示名
+        let entries = list_entries_zip(&zip_path).expect("列出条目");
+        assert_eq!(entries[0].name, "钢琴.mid", "GBK 条目名应解为中文");
+
+        // 2. 匹配名（与列表共享同一解码结果）
+        let data = extract_entry_data_zip(&zip_path, "钢琴.mid").expect("按中文名应能匹配");
+        assert_eq!(data, b"MThdAAAA", "匹配到的条目数据应一致");
+
+        // 3. 解压写出名
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).expect("创建输出目录失败");
+        let files = extract_all_zip(&zip_path, &out).expect("解压");
+        assert_eq!(files.len(), 1, "应解压出一个文件");
+        assert!(out.join("钢琴.mid").exists(), "应写出中文文件名");
+    }
+
+    /// UTF-8 条目名零回归（zip crate 写 UTF-8 名时置 flag）。
+    #[test]
+    fn utf8_entry_name_still_decodes_unchanged() {
+        let dir = tempfile::tempdir().expect("创建临时目录失败");
+        let zip_path = dir.path().join("utf8.zipx");
+        write_zip(&zip_path, &[("钢琴.mid", b"MThd")]);
+
+        let entries = list_entries_zip(&zip_path).expect("列出条目");
+
+        assert_eq!(entries[0].name, "钢琴.mid", "UTF-8 条目名零回归");
     }
 }

@@ -75,6 +75,16 @@ fn combo_message(root: &Root, field: &AudioField, index: &usize) -> Option<Messa
             let value = [512usize, 1024, 2048, 4096, 8192].get(*index)?;
             Message::Settings(Event::LgsOfflineBlockSizeChanged(*value))
         }
+        AudioField::LgsSampleRate => {
+            // AUD-003：下标 0 = 跟随输出设备，其余对应标准档；自定义项返回 None（不改）。
+            const RATES: [u32; 6] = [44_100, 48_000, 64_000, 88_200, 96_000, 192_000];
+            let rate = if *index == 0 {
+                0
+            } else {
+                *RATES.get(index - 1)?
+            };
+            Message::Settings(Event::LgsSampleRateChanged(rate))
+        }
         AudioField::LgsGpuLoadDisplay => {
             let mode = match index {
                 0 => GpuLoadDisplay::ShortAverage,

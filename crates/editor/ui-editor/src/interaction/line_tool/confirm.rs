@@ -109,7 +109,7 @@ impl Editor {
         };
         let fill_marks = self.editor_state.line_tool.fill.clone();
 
-        let (notes, path_raw, min_ticks) = self.line_tool_raw_notes(&line_paths, &fill_marks);
+        let (notes, path_raw, min_ticks) = line_tool_raw_notes(self, &line_paths, &fill_marks);
         if notes.is_empty() {
             return false;
         }
@@ -118,7 +118,7 @@ impl Editor {
         // 把最终音符按“路径候选”精确归属；每条最终音符最多进一个模型，
         // 避免区域编辑时两个模型都去删同一条音符。
         let per_path_notes =
-            self.line_tool_per_path_notes(&line_paths, &path_raw, &notes, min_ticks, &fill_marks);
+            line_tool_per_path_notes(self, &line_paths, &path_raw, &notes, min_ticks, &fill_marks);
         let payload: Vec<Note> = notes
             .into_iter()
             .map(|(start, key, length)| Note::new(start, key, length))
@@ -140,7 +140,7 @@ impl Editor {
         // DRAW-041B / 242C：每条路径保留只读模型；有 Fill 标记时暂不保留，
         // 因为填充音符没有可靠的 per-path 归属，避免区域编辑误删。
         if fill_marks.is_empty() && per_path_notes.len() == line_paths.len() {
-            let models = self.line_tool_shape_models(&line_paths, per_path_notes);
+            let models = line_tool_shape_models(self, &line_paths, per_path_notes);
             self.record_baked_shape_models(models);
         }
         // 清空全部路径与历史并驱动渲染刷新
@@ -150,168 +150,168 @@ impl Editor {
         true
     }
 
-    /// ① 轮廓 + ② 填充 → ③ 去重 / 钳位 / 补长后的最终音符
-    ///
-    /// 返回 `(最终音符, 逐路径原始轮廓, 最小长度 tick)`；结果为空由调用方判定。
-    fn line_tool_raw_notes(
-        &self,
-        line_paths: &[Vec<BezierAnchor>],
-        fill_marks: &[(f32, u16)],
-    ) -> RawLineNotes {
-        // 全局绘制粗细（纵向 key 层数）+ 视图像素尺度：加粗沿线段法线做，需要 zoom
-        let thickness = self.draw_thickness();
-        let zoom_x = self.editor_state.view.zoom_x;
-        let zoom_y = self.editor_state.view.zoom_y;
-        let key_count = self.editor_state.view.key_count as i32;
-
-        // ① 路径轮廓 → 音符：几何容差展平后逐音高行解析求交（无网格量化），
-        //    再按全局粗细**沿法线**加粗（水平段纵向、竖直段横向——见 `stroke_band`）
-        let mut raw: Vec<paths::RawNote> = Vec::new();
-        // DRAW-041B / 242C：保留每条路径的原始轮廓音符，后面按最终去重结果做归属。
-        let mut path_raw: Vec<Vec<paths::RawNote>> = Vec::with_capacity(line_paths.len());
-        for path in line_paths {
-            if path.len() < 2 {
-                path_raw.push(Vec::new());
-                continue;
-            }
-            let poly = geom::flatten_path(path);
-            let notes = stroke_band::outline_notes(&poly, thickness, zoom_x, zoom_y, key_count);
-            raw.extend(notes.iter().copied());
-            path_raw.push(notes);
-        }
-
-        // ② 颜料桶填充 → 逐音高行内部区间（与预览同源：fill::fill_notes）
-        if !fill_marks.is_empty() {
-            let fill_raw = fill::fill_notes(self);
-            // 切分模式下填充音符优先：剔除与其 (start, key) 完全重合的轮廓音符。
-            // keep_longest 按 (start, key) 分组保最长，若轮廓长音符与切分音符
-            // 同起点同行，切分结果会被整条吞掉（用户看不到切分效果）。
-            if self.editor_state.line_tool.fill_division.is_some() {
-                raw.retain(|n| {
-                    !fill_raw
-                        .iter()
-                        .any(|f| f.start == n.start && f.key == n.key)
-                });
-            }
-            raw.extend(fill_raw);
-        }
-
-        // ③ 同 tick 同 key 只留最长（轮廓与填充大量重叠）+ 钳到合法 tick / key
-        //    + 长度补齐到最小长度下限（默认 128 分音符，见 `paths::min_note_length_ticks`）
-        let min_ticks = paths::min_note_length_ticks(
-            self.editor_state.line_tool.min_note_division,
-            self.editor_state.view.ppq,
-        );
-        let notes: Vec<(f32, u16, f32)> = paths::keep_longest(&raw)
-            .into_iter()
-            .filter(|n| n.key >= 0 && n.key < key_count)
-            .map(|n| paths::to_note_triple(&n, min_ticks))
-            .collect();
-        (notes, path_raw, min_ticks)
-    }
-
-    /// 最终音符按“路径候选”精确归属：每条最终音符最多进一个模型
-    fn line_tool_per_path_notes(
-        &self,
-        line_paths: &[Vec<BezierAnchor>],
-        path_raw: &[Vec<paths::RawNote>],
-        notes: &[(f32, u16, f32)],
-        min_ticks: f32,
-        fill_marks: &[(f32, u16)],
-    ) -> Vec<Vec<ShapeNote>> {
-        let track = self.editor_state.data.current_track;
-        let key_count = self.editor_state.view.key_count as i32;
-        let mut path_candidates: Vec<Vec<(f32, u16, f32)>> = if fill_marks.is_empty() {
-            path_raw
-                .iter()
-                .map(|raw_path| {
-                    paths::keep_longest(raw_path)
-                        .into_iter()
-                        .filter(|n| n.key >= 0 && n.key < key_count)
-                        .map(|n| paths::to_note_triple(&n, min_ticks))
-                        .collect()
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let mut per_path_notes = vec![Vec::new(); line_paths.len()];
-        if path_candidates.len() == line_paths.len() {
-            for &(tick, key, length) in notes {
-                let mut found = None;
-                'paths: for (index, candidates) in path_candidates.iter().enumerate() {
-                    for (pos, candidate) in candidates.iter().enumerate() {
-                        if candidate.0.to_bits() == tick.to_bits()
-                            && candidate.1 == key
-                            && candidate.2.to_bits() == length.to_bits()
-                        {
-                            found = Some((index, pos));
-                            break 'paths;
-                        }
-                    }
-                }
-                if let Some((index, pos)) = found {
-                    path_candidates[index].remove(pos);
-                    per_path_notes[index].push(ShapeNote {
-                        track,
-                        tick,
-                        key,
-                        length,
-                        velocity: DEFAULT_NOTE_VELOCITY,
-                        channel: 0,
-                    });
-                }
-            }
-        }
-        per_path_notes
-    }
-
-    /// 逐路径构建只读图形模型（圆弧保留原始锚点与绘制 k，普通曲线沿用采样折线）
-    fn line_tool_shape_models(
-        &self,
-        line_paths: &[Vec<BezierAnchor>],
-        per_path_notes: Vec<Vec<ShapeNote>>,
-    ) -> Vec<(ShapeModel, Vec<ShapeNote>)> {
-        let arc_k = self.line_arc_k() as f32;
-        let arc_mode = self.editor_state.line_tool.arc_mode;
-        let track = self.editor_state.data.current_track;
-        let original_paths = &self.editor_state.line_tool.paths;
-        line_paths
-            .iter()
-            .enumerate()
-            .zip(per_path_notes)
-            .filter(|((_, path), _)| path.len() >= 2)
-            .map(|((index, path), notes)| {
-                // 圆弧：落盘保留原始 3 个锚点 + 绘制时 k（跨 zoom 不重算）；
-                // 普通曲线：沿用采样折线锚点（原行为）。
-                let (kind, anchors, k) = match (arc_mode, original_paths.get(index)) {
-                    (true, Some(source)) if source.len() >= 3 => {
-                        (ShapeKind::Arc, source[..3].to_vec(), arc_k)
-                    }
-                    _ => (ShapeKind::Curve, path.clone(), 1.0),
-                };
-                let mut model = ShapeModel::new(0, track as u16, kind, k);
-                model.geometry = ShapeGeometry {
-                    anchors,
-                    rect: None,
-                    closed: false,
-                };
-                // 曲线闭合判定沿用原逻辑；弧是开放路径，不做闭合。
-                if kind != ShapeKind::Arc {
-                    model.geometry.closed = path.first().is_some_and(|first| {
-                        path.last().is_some_and(|last| {
-                            (first.pos.0 - last.pos.0).abs() < 1e-3
-                                && (first.pos.1 - last.pos.1).abs() < 1e-3
-                        })
-                    });
-                }
-                (model, notes)
-            })
-            .collect()
-    }
-
     /// 取消全部路径（× 按钮）
     pub(crate) fn cancel_line_tool(&mut self) {
         self.editor_state.line_tool.reset();
     }
+}
+
+/// ① 轮廓 + ② 填充 → ③ 去重 / 钳位 / 补长后的最终音符
+///
+/// 返回 `(最终音符, 逐路径原始轮廓, 最小长度 tick)`；结果为空由调用方判定。
+fn line_tool_raw_notes(
+    root: &Editor,
+    line_paths: &[Vec<BezierAnchor>],
+    fill_marks: &[(f32, u16)],
+) -> RawLineNotes {
+    // 全局绘制粗细（纵向 key 层数）+ 视图像素尺度：加粗沿线段法线做，需要 zoom
+    let thickness = root.draw_thickness();
+    let zoom_x = root.editor_state.view.zoom_x;
+    let zoom_y = root.editor_state.view.zoom_y;
+    let key_count = root.editor_state.view.key_count as i32;
+
+    // ① 路径轮廓 → 音符：几何容差展平后逐音高行解析求交（无网格量化），
+    //    再按全局粗细**沿法线**加粗（水平段纵向、竖直段横向——见 `stroke_band`）
+    let mut raw: Vec<paths::RawNote> = Vec::new();
+    // DRAW-041B / 242C：保留每条路径的原始轮廓音符，后面按最终去重结果做归属。
+    let mut path_raw: Vec<Vec<paths::RawNote>> = Vec::with_capacity(line_paths.len());
+    for path in line_paths {
+        if path.len() < 2 {
+            path_raw.push(Vec::new());
+            continue;
+        }
+        let poly = geom::flatten_path(path);
+        let notes = stroke_band::outline_notes(&poly, thickness, zoom_x, zoom_y, key_count);
+        raw.extend(notes.iter().copied());
+        path_raw.push(notes);
+    }
+
+    // ② 颜料桶填充 → 逐音高行内部区间（与预览同源：fill::fill_notes）
+    if !fill_marks.is_empty() {
+        let fill_raw = fill::fill_notes(root);
+        // 切分模式下填充音符优先：剔除与其 (start, key) 完全重合的轮廓音符。
+        // keep_longest 按 (start, key) 分组保最长，若轮廓长音符与切分音符
+        // 同起点同行，切分结果会被整条吞掉（用户看不到切分效果）。
+        if root.editor_state.line_tool.fill_division.is_some() {
+            raw.retain(|n| {
+                !fill_raw
+                    .iter()
+                    .any(|f| f.start == n.start && f.key == n.key)
+            });
+        }
+        raw.extend(fill_raw);
+    }
+
+    // ③ 同 tick 同 key 只留最长（轮廓与填充大量重叠）+ 钳到合法 tick / key
+    //    + 长度补齐到最小长度下限（默认 128 分音符，见 `paths::min_note_length_ticks`）
+    let min_ticks = paths::min_note_length_ticks(
+        root.editor_state.line_tool.min_note_division,
+        root.editor_state.view.ppq,
+    );
+    let notes: Vec<(f32, u16, f32)> = paths::keep_longest(&raw)
+        .into_iter()
+        .filter(|n| n.key >= 0 && n.key < key_count)
+        .map(|n| paths::to_note_triple(&n, min_ticks))
+        .collect();
+    (notes, path_raw, min_ticks)
+}
+
+/// 最终音符按“路径候选”精确归属：每条最终音符最多进一个模型
+fn line_tool_per_path_notes(
+    root: &Editor,
+    line_paths: &[Vec<BezierAnchor>],
+    path_raw: &[Vec<paths::RawNote>],
+    notes: &[(f32, u16, f32)],
+    min_ticks: f32,
+    fill_marks: &[(f32, u16)],
+) -> Vec<Vec<ShapeNote>> {
+    let track = root.editor_state.data.current_track;
+    let key_count = root.editor_state.view.key_count as i32;
+    let mut path_candidates: Vec<Vec<(f32, u16, f32)>> = if fill_marks.is_empty() {
+        path_raw
+            .iter()
+            .map(|raw_path| {
+                paths::keep_longest(raw_path)
+                    .into_iter()
+                    .filter(|n| n.key >= 0 && n.key < key_count)
+                    .map(|n| paths::to_note_triple(&n, min_ticks))
+                    .collect()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut per_path_notes = vec![Vec::new(); line_paths.len()];
+    if path_candidates.len() == line_paths.len() {
+        for &(tick, key, length) in notes {
+            let mut found = None;
+            'paths: for (index, candidates) in path_candidates.iter().enumerate() {
+                for (pos, candidate) in candidates.iter().enumerate() {
+                    if candidate.0.to_bits() == tick.to_bits()
+                        && candidate.1 == key
+                        && candidate.2.to_bits() == length.to_bits()
+                    {
+                        found = Some((index, pos));
+                        break 'paths;
+                    }
+                }
+            }
+            if let Some((index, pos)) = found {
+                path_candidates[index].remove(pos);
+                per_path_notes[index].push(ShapeNote {
+                    track,
+                    tick,
+                    key,
+                    length,
+                    velocity: DEFAULT_NOTE_VELOCITY,
+                    channel: 0,
+                });
+            }
+        }
+    }
+    per_path_notes
+}
+
+/// 逐路径构建只读图形模型（圆弧保留原始锚点与绘制 k，普通曲线沿用采样折线）
+fn line_tool_shape_models(
+    root: &Editor,
+    line_paths: &[Vec<BezierAnchor>],
+    per_path_notes: Vec<Vec<ShapeNote>>,
+) -> Vec<(ShapeModel, Vec<ShapeNote>)> {
+    let arc_k = root.line_arc_k() as f32;
+    let arc_mode = root.editor_state.line_tool.arc_mode;
+    let track = root.editor_state.data.current_track;
+    let original_paths = &root.editor_state.line_tool.paths;
+    line_paths
+        .iter()
+        .enumerate()
+        .zip(per_path_notes)
+        .filter(|((_, path), _)| path.len() >= 2)
+        .map(|((index, path), notes)| {
+            // 圆弧：落盘保留原始 3 个锚点 + 绘制时 k（跨 zoom 不重算）；
+            // 普通曲线：沿用采样折线锚点（原行为）。
+            let (kind, anchors, k) = match (arc_mode, original_paths.get(index)) {
+                (true, Some(source)) if source.len() >= 3 => {
+                    (ShapeKind::Arc, source[..3].to_vec(), arc_k)
+                }
+                _ => (ShapeKind::Curve, path.clone(), 1.0),
+            };
+            let mut model = ShapeModel::new(0, track as u16, kind, k);
+            model.geometry = ShapeGeometry {
+                anchors,
+                rect: None,
+                closed: false,
+            };
+            // 曲线闭合判定沿用原逻辑；弧是开放路径，不做闭合。
+            if kind != ShapeKind::Arc {
+                model.geometry.closed = path.first().is_some_and(|first| {
+                    path.last().is_some_and(|last| {
+                        (first.pos.0 - last.pos.0).abs() < 1e-3
+                            && (first.pos.1 - last.pos.1).abs() < 1e-3
+                    })
+                });
+            }
+            (model, notes)
+        })
+        .collect()
 }

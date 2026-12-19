@@ -62,6 +62,8 @@ pub fn get_total_physical_memory() -> u64 {
     let mut size: u64 = 0;
     let mut len = std::mem::size_of::<u64>() as libc::size_t;
 
+    // SAFETY: `mib` 是长度 2 的合法 MIB（CTL_HW/HW_MEMSIZE）；`size` 为 u64，
+    // `len` 初始化为其字节大小；`sysctl` 只在该缓冲区内写入，返回值已检查。
     let sysctl_result = unsafe {
         libc::sysctl(
             mib.as_mut_ptr(),
@@ -89,6 +91,8 @@ pub fn get_total_physical_memory() -> u64 {
 /// # 返回值
 /// 系统总物理内存（字节）；异常时返回兜底值（8 GB）
 pub fn get_total_physical_memory() -> u64 {
+    // SAFETY: `MEMORYSTATUSEX` 全零是合法 POD 初始态，`dwLength` 按实际大小写入；
+    // `GlobalMemoryStatusEx` 只写该结构体，返回值已检查。
     unsafe {
         let mut statex: winapi::um::sysinfoapi::MEMORYSTATUSEX = std::mem::zeroed();
         statex.dwLength = std::mem::size_of::<winapi::um::sysinfoapi::MEMORYSTATUSEX>() as u32;
@@ -174,6 +178,9 @@ pub fn get_current_rss() -> u64 {
     // `libc::mach_task_self` 已被 libc crate 标记为 deprecated（建议改用 mach2 crate），
     // 但为单个调用引入 mach2 依赖不值，且 `mach_task_self` 是 XNU 的标准惯例用法，
     // 长期稳定。此处按需压制该 lint。
+    // SAFETY: `info` 是 `MaybeUninit`，`count` 等于 XNU 要求的 12 个字；
+    // `task_info` 成功时完整写入该缓冲区（见 `TaskBasicInfo64` 的 ABI 说明），
+    // 失败时不读取内容。
     #[allow(deprecated)]
     let task_result = unsafe {
         libc::task_info(
@@ -185,6 +192,8 @@ pub fn get_current_rss() -> u64 {
     };
 
     if task_result == KERN_SUCCESS {
+        // SAFETY: 成功返回意味着 `task_info` 已按 `count` 写入完整的
+        // `TaskBasicInfo64`；只读取其中已初始化的 `resident_size`。
         unsafe { (*info.as_ptr()).resident_size }
     } else {
         tracing::warn!("MemoryMonitor: task_info 失败 (result={task_result}), 跳过检查");
@@ -223,6 +232,9 @@ fn test_macos_task_basic_info_layout() {
 /// # 返回值
 /// 当前进程 RSS（字节）；查询失败时返回 0
 pub fn get_current_rss() -> u64 {
+    // SAFETY: `PROCESS_MEMORY_COUNTERS_EX` 全零是合法 POD 初始态，`cb` 按实际
+    // 大小写入；`GetProcessMemoryInfo` 写入该缓冲区（以 `cb` 为界）；
+    // `GetCurrentProcess` 是伪句柄，无需关闭。
     unsafe {
         // 使用 PROCESS_MEMORY_COUNTERS_EX 获取 PrivateUsage（私有工作集 = 任务管理器显示的"内存"值）。
         // PrivateUsage 不包含跨进程共享的页面，与任务管理器读数更一致。
@@ -251,8 +263,11 @@ pub fn get_current_rss() -> u64 {
 #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
 pub fn get_process_cpu_time_us() -> u64 {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+    // SAFETY: `usage` 是 `MaybeUninit<rusage>`；`getrusage` 成功时完整写入，
+    // 失败时不读取。`RUSAGE_SELF` 是合法 who 值。
     let rusage_result = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
     if rusage_result == 0 {
+        // SAFETY: 返回 0 表示 `rusage` 已完整初始化。
         let usage = unsafe { usage.assume_init() };
         let user_us = usage.ru_utime.tv_sec as u64 * 1_000_000 + usage.ru_utime.tv_usec as u64;
         let sys_us = usage.ru_stime.tv_sec as u64 * 1_000_000 + usage.ru_stime.tv_usec as u64;
@@ -271,6 +286,8 @@ pub fn get_process_cpu_time_us() -> u64 {
         dw_high_date_time: u32,
     }
 
+    // SAFETY: 两个符号由 kernel32 在链接期提供，签名与 Win32 头文件一致；
+    // 参数均为本函数栈上变量的指针，生命周期覆盖调用。
     unsafe extern "system" {
         fn GetCurrentProcess() -> *mut std::ffi::c_void;
         fn GetProcessTimes(
@@ -282,6 +299,8 @@ pub fn get_process_cpu_time_us() -> u64 {
         ) -> i32;
     }
 
+    // SAFETY: 四个 `FileTime` 都是全零初始化的 POD；`GetProcessTimes` 按指针
+    // 写入这四个结构体；`GetCurrentProcess` 返回伪句柄，无需关闭。
     unsafe {
         let mut creation = FileTime {
             dw_low_date_time: 0,

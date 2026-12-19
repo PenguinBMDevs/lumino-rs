@@ -7,65 +7,62 @@
 pub mod arrangement;
 mod bands;
 mod channels;
-mod dialog_layer;
-pub mod egg;
 pub mod embedded_dialog;
-pub mod first_screen;
-mod floating;
-pub mod menu;
+mod frame;
 mod model;
 pub mod overflow;
-mod overlays;
 pub mod piano_roll;
-pub mod popup_titlebar;
 pub mod right_panel;
+mod shell;
 pub mod sidebar;
-pub mod statusbar;
-pub mod titlebar;
-pub mod toast;
 pub mod tool_panel;
 pub mod toolbar;
 pub mod toolbar_popup;
 
+pub(crate) use shell::{dialog_layer, floating, overlays};
+pub use shell::{egg, first_screen, menu, popup_titlebar, statusbar, titlebar, toast};
+
 pub use arrangement::ArrangementAction;
 pub use bands::show_bands;
 pub use channels::{
-    CanvasHitModel, base_texture_active, set_area_palette, set_arrangement, set_base_texture,
-    set_bend_buttons, set_canvas_hit, set_curve_preview, set_editor_buttons, set_editor_overlay,
-    set_egg, set_first_screen, set_help_tip, set_i2m_region, set_marquee, set_mask_panel,
-    set_piano_roll_menu, set_remote_cursors, set_renderer_panel, set_shape_edit, set_shape_list,
-    set_shape_preview, set_text_tool, set_toast, set_velocity_panel, set_video_preview,
-    set_video_timeline, set_window_size, take_help_tip_action, take_mask_panel_action,
-    take_video_timeline_actions,
+    CanvasHitModel, base_texture_active, set_base_texture, set_window_size, take_help_tip_action,
+    take_mask_panel_action, take_video_timeline_actions,
 };
 pub(crate) use channels::{push_video_timeline_action, window_size};
-pub use egg::EggModel;
-pub(crate) use floating::floating_panel;
+pub use frame::{
+    ChromeFrame, set_area_palette, set_arrangement, set_bend_buttons, set_canvas_hit,
+    set_chrome_frame, set_curve_preview, set_editor_buttons, set_editor_overlay, set_egg,
+    set_first_screen, set_help_tip, set_i2m_region, set_marquee, set_mask_panel,
+    set_piano_roll_menu, set_remote_cursors, set_renderer_panel, set_shape_edit, set_shape_list,
+    set_shape_preview, set_text_tool, set_toast, set_velocity_panel, set_video_preview,
+    set_video_timeline,
+};
 pub use model::{
-    AboutModel, BatchEditFieldModel, BatchEditModel, BatchEditRowModel, BrushLevelModel,
-    BrushSettingsModel, BrushTrackChoice, ChromeModel, CloudBrowserModel, CloudConnectModel,
-    CloudDeviceModel, CloudEntryActionKind, CloudEntryLabels, CloudEntryModel, CloudField,
-    CloudFieldModel, CloudNoticeModel, CloudProtocol, CloudProtocolOptionModel,
-    CloudSavePanelModel, CollaborationConnectView, CollaborationConnectingView,
-    CollaborationInRoomView, CollaborationModel, CollaborationRoomActionsView,
-    CollaborationViewModel, CompatLine, CompatibilityPageModel, CustomPrecisionModel,
-    DeviceWarningModel, DialogModel, DialogPalette, DotOptionModel, DrawSettingsModel,
-    ExportMessageKind, ExportProgressModel, HelpModel, HelpSectionModel, HelpTopicBodyModel,
-    HelpTopicRowModel, HistoryModel, HistoryRowModel, LoadConfirmModel, MaterialDeleteModel,
-    MemoryMetricModel, MemoryMonitorModel, MemoryRowModel, MenuBarModel, MenuEntry, MenuModel,
-    OnionMenuItem, OnionMenuModel, OnionSkinPageModel, OverflowItemModel, OverflowMenuModel,
-    PortSoundfontsModel, PortSoundfontsRowModel, PortSoundfontsUnsupportedModel, ProgressModel,
-    ProjectNoteCountModel, ProjectSettingsModel, RENDER_PREVIEW_TEXTURE_ID, RecoverTrackModel,
-    RecoverTrackRowModel, RecoverTrackSelection, RightSidebarModel, RightSidebarPanelKind,
-    RightSidebarRailItem, RollBar, SaveConfirmModel, SettingsLabels, SettingsPageModel,
-    SettingsPalette, SettingsSnapshot, ShapeActionButton, ShapeDrawerModel, ShapePanelAction,
-    ShapeRowModel, ShapeSwatchModel, ShortcutsPageModel, SidebarGroup, SidebarModel, SidebarPanel,
-    SidebarRouteIcon, SidebarRouteItem, SidebarTrack, SnapMenuItem, SnapMenuModel,
-    SpeedChangeModel, StatusbarModel, TempoMaxBpmModel, TextPairCell, TexturePreviewModel,
-    TitlebarModel, ToolbarGroupsModel, ToolbarModel, ToolbarTips, VideoButton, VideoButtonFill,
-    VideoExportAction, VideoExportModel, VideoExportOverlayModel, VideoExportPanelModel,
-    VideoOverlayAction, VideoOverlayCompleted, VideoOverlayError, VideoOverlayFinalizing,
-    VideoOverlayProgress, VideoOverlayView, VideoPreviewFrame, VideoRow, VideoRowId, VideoSection,
+    AboutModel, ArchiveMidiSelectModel, ArchiveMidiSelectRowModel, ArchiveMidiSelectSelection,
+    BatchEditFieldModel, BatchEditModel, BatchEditRowModel, BrushLevelModel, BrushSettingsModel,
+    BrushTrackChoice, ChromeModel, CloudBrowserModel, CloudConnectModel, CloudDeviceModel,
+    CloudEntryActionKind, CloudEntryLabels, CloudEntryModel, CloudField, CloudFieldModel,
+    CloudNoticeModel, CloudProtocol, CloudProtocolOptionModel, CloudSavePanelModel,
+    CollaborationConnectView, CollaborationConnectingView, CollaborationInRoomView,
+    CollaborationModel, CollaborationRoomActionsView, CollaborationViewModel, CompatLine,
+    CompatibilityPageModel, CustomPrecisionModel, DeviceWarningModel, DialogModel, DialogPalette,
+    DotOptionModel, DrawSettingsModel, ExportMessageKind, ExportProgressModel, HelpModel,
+    HelpSectionModel, HelpTopicBodyModel, HelpTopicRowModel, HistoryModel, HistoryRowModel,
+    LoadConfirmModel, MaterialDeleteModel, MemoryMetricModel, MemoryMonitorModel, MemoryRowModel,
+    MenuBarModel, MenuEntry, MenuModel, OnionMenuItem, OnionMenuModel, OnionSkinPageModel,
+    OverflowItemModel, OverflowMenuModel, PortSoundfontsModel, PortSoundfontsRowModel,
+    PortSoundfontsUnsupportedModel, ProgressModel, ProjectNoteCountModel, ProjectSettingsModel,
+    RENDER_PREVIEW_TEXTURE_ID, RecoverTrackModel, RecoverTrackRowModel, RecoverTrackSelection,
+    RightSidebarModel, RightSidebarPanelKind, RightSidebarRailItem, RollBar, SaveConfirmModel,
+    SettingsLabels, SettingsPageModel, SettingsPalette, SettingsSnapshot, ShapeActionButton,
+    ShapeDrawerModel, ShapePanelAction, ShapeRowModel, ShapeSwatchModel, ShortcutsPageModel,
+    SidebarGroup, SidebarModel, SidebarPanel, SidebarRouteIcon, SidebarRouteItem, SidebarTrack,
+    SnapMenuItem, SnapMenuModel, SpeedChangeModel, StatusbarModel, TempoMaxBpmModel, TextPairCell,
+    TexturePreviewModel, TitlebarModel, ToolbarGroupsModel, ToolbarModel, ToolbarTips, VideoButton,
+    VideoButtonFill, VideoExportAction, VideoExportModel, VideoExportOverlayModel,
+    VideoExportPanelModel, VideoOverlayAction, VideoOverlayCompleted, VideoOverlayError,
+    VideoOverlayFinalizing, VideoOverlayProgress, VideoOverlayView, VideoPreviewFrame, VideoRow,
+    VideoRowId, VideoSection,
 };
 pub use model::{
     ArrangementLaneModel, ArrangementModel, ArrangementRulerModel, ArrangementScrollbarsModel,
@@ -85,12 +82,14 @@ pub use model::{
     UiPageModel, UiRow, WATERFALL_TEXTURE_ID, WaterfallPanelModel, governor_tone, load_tone,
     underrun_tone,
 };
-pub use popup_titlebar::PopupTitlebarModel;
+pub use shell::egg::EggModel;
+pub(crate) use shell::floating::floating_panel;
+pub use shell::popup_titlebar::PopupTitlebarModel;
+pub use shell::titlebar::TitlebarAction;
 pub use sidebar::{
     RenameBlur, SidebarMenuAction, SidebarPanelAction, SidebarRenameBlur, take_menu_action,
-    take_panel_action, take_rename_blur,
+    take_rename_blur,
 };
-pub use titlebar::{TitlebarAction, take_titlebar_action};
 pub use toolbar::{DashboardBlur, DashboardField, MetricBlur};
 pub use toolbar_popup::{ToolbarAction, ToolbarCommand};
 
@@ -128,8 +127,7 @@ impl ChromeState {
 
 /// 渲染主窗口外壳。
 pub fn show(ui: &mut egui::Ui, state: &mut ChromeState) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
     ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
 
     Panel::top("lumino-titlebar")

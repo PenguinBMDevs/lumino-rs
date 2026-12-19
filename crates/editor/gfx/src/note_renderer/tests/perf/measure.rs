@@ -43,72 +43,11 @@ pub(super) fn measure(gpu: &BenchGpu, count: usize, zoomed: bool, iters: usize) 
     } else {
         panorama_camera()
     };
-
-    let color = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("note_perf_color"),
-        size: wgpu::Extent3d {
-            width: BENCH_W,
-            height: BENCH_H,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: gpu.format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let depth = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("note_perf_depth"),
-        size: wgpu::Extent3d {
-            width: BENCH_W,
-            height: BENCH_H,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Depth32Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
-    let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
-
-    let clear_color = wgpu::Color {
-        r: 0.05,
-        g: 0.05,
-        b: 0.05,
-        a: 1.0,
-    };
-    let color_attachment = || wgpu::RenderPassColorAttachment {
-        view: &color_view,
-        resolve_target: None,
-        ops: wgpu::Operations {
-            load: wgpu::LoadOp::Clear(clear_color),
-            store: wgpu::StoreOp::Store,
-        },
-        depth_slice: None,
-    };
-    let depth_attachment = || wgpu::RenderPassDepthStencilAttachment {
-        view: &depth_view,
-        depth_ops: Some(wgpu::Operations {
-            load: wgpu::LoadOp::Clear(1.0),
-            store: wgpu::StoreOp::Discard,
-        }),
-        stencil_ops: None,
-    };
+    let targets = BenchTargets::new(gpu, "note_perf_color", "note_perf_depth");
 
     // ① 纯 clear（空白 attach 基线，用于判断小规模下的测量底噪）
     let clear_ms = ms(median_time(&gpu.device, &gpu.queue, iters, |enc| {
-        let _pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("note_perf_clear"),
-            color_attachments: &[Some(color_attachment())],
-            depth_stencil_attachment: Some(depth_attachment()),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let _pass = targets.begin_pass(enc, "note_perf_clear");
     }));
 
     // ② cull pass（prepare_pass：重置 indirect + 写 viewport uniform + 全量 dispatch）
@@ -126,42 +65,21 @@ pub(super) fn measure(gpu: &BenchGpu, count: usize, zoomed: bool, iters: usize) 
 
     // ③ render pass（用上一步 cull 产出的可见列表 + indirect 参数，单测绘制段）
     let draw_ms = ms(median_time(&gpu.device, &gpu.queue, iters, |enc| {
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("note_perf_draw"),
-            color_attachments: &[Some(color_attachment())],
-            depth_stencil_attachment: Some(depth_attachment()),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = targets.begin_pass(enc, "note_perf_draw");
         renderer.draw(&mut pass, true, None);
     }));
 
     // ④ cull + render 同一 encoder（真实帧形状）
     let total_ms = ms(median_time(&gpu.device, &gpu.queue, iters, |enc| {
         renderer.prepare_pass(enc, camera, &gpu.queue);
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("note_perf_total"),
-            color_attachments: &[Some(color_attachment())],
-            depth_stencil_attachment: Some(depth_attachment()),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = targets.begin_pass(enc, "note_perf_total");
         renderer.draw(&mut pass, true, None);
     }));
 
     // ⑤ 亚像素档位：点图元直绘（不跑 cull，可见性判定在 vs_point 内）
     let point_ms = ms(median_time(&gpu.device, &gpu.queue, iters, |enc| {
         renderer.prepare_direct(camera, &gpu.queue);
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("note_perf_point"),
-            color_attachments: &[Some(color_attachment())],
-            depth_stencil_attachment: Some(depth_attachment()),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = targets.begin_pass(enc, "note_perf_point");
         renderer.draw_points(&mut pass, true, None);
     }));
 

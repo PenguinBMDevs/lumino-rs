@@ -34,12 +34,12 @@ impl Editor {
     /// ruler/键盘区 Ctrl+滚轮缩放依赖此字段，走 host 层可靠通道，
     /// 避免 canvas 内 `ModifiersChanged` 事件因焦点问题不送达。
     pub fn set_ctrl_pressed(&mut self, pressed: bool) {
-        self.ctrl_pressed = pressed;
+        self.modifiers.ctrl = pressed;
     }
 
     /// 当前 Ctrl 键是否按下（可靠通道）
     pub fn ctrl_pressed(&self) -> bool {
-        self.ctrl_pressed
+        self.modifiers.ctrl
     }
 
     /// 记录 Shift 键按下状态（窗口级 `ShiftKeyChanged` 消息驱动）
@@ -47,11 +47,11 @@ impl Editor {
     /// 形状工具拖拽绘制时据此实时约束为正图形（Shift），走 host 层可靠通道，
     /// 避免 canvas 内 `ModifiersChanged` 事件因焦点问题不送达。
     pub fn set_shift_pressed(&mut self, pressed: bool) {
-        self.shift_pressed = pressed;
+        self.modifiers.shift = pressed;
     }
 
     /// 当前 Shift 键是否按下（可靠通道）
     pub fn shift_pressed(&self) -> bool {
-        self.shift_pressed
+        self.modifiers.shift
     }
 }

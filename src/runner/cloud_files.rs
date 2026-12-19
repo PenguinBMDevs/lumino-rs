@@ -24,7 +24,7 @@ impl RunnerInner {
     where
         F: FnOnce(&mut lumino_cloud::CloudManager) -> lumino_cloud::Result<()> + Send + 'static,
     {
-        let mgr = Arc::clone(&self.cloud);
+        let mgr = Arc::clone(self.cloud.manager());
         std::thread::spawn(move || {
             let mut mgr = lock_cloud(&mgr);
             let result = operation(&mut mgr);

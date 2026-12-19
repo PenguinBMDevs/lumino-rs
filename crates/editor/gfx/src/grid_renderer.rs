@@ -103,10 +103,13 @@ impl GridOrientation {
     }
 
     /// shader 源码（横向/纵向只差片元转置与 C 音八度加粗）。
+    ///
+    /// 声明与 LOD 查询由 `common/infinite_grid_common.wgsl` 提供，见
+    /// `crate::shader::GRID_SHADER_WGSL` / `GRID_SHADER_VERTICAL_WGSL`。
     fn shader_src(self) -> &'static str {
         match self {
-            Self::Horizontal => include_str!("shaders/infinite_grid.wgsl"),
-            Self::Vertical => include_str!("shaders/infinite_grid_vertical.wgsl"),
+            Self::Horizontal => crate::shader::GRID_SHADER_WGSL,
+            Self::Vertical => crate::shader::GRID_SHADER_VERTICAL_WGSL,
         }
     }
 }

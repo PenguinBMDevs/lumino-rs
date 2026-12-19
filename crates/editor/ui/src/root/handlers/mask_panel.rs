@@ -45,7 +45,7 @@ impl Root {
         match action {
             MaskPanelAction::SetEnabled(false) => {
                 self.mask_panel.params = None;
-                self.push_mask_params();
+                push_mask_params(self);
             }
             MaskPanelAction::SetEnabled(true) => {
                 if self.mask_panel.params.is_none() {
@@ -53,50 +53,50 @@ impl Root {
                     // 避免用户以为关掉=取消却还残留着上一次的挖洞/取反。
                     self.mask_panel.params = Some(lumino_core::shape::MaskParams::default());
                 }
-                self.push_mask_params();
+                push_mask_params(self);
             }
             MaskPanelAction::SetSize(size) => {
                 let mut params = self.mask_panel.current();
                 params.size_keys = size.clamp(0.5, 32.0);
                 self.mask_panel.params = Some(params);
-                self.push_mask_params();
+                push_mask_params(self);
             }
             MaskPanelAction::SetInvert(invert) => {
                 let mut params = self.mask_panel.current();
                 params.invert = invert;
                 self.mask_panel.params = Some(params);
-                self.push_mask_params();
+                push_mask_params(self);
             }
             MaskPanelAction::SetOwn(own) => {
                 let mut params = self.mask_panel.current();
                 params.own = own;
                 self.mask_panel.params = Some(params);
-                self.push_mask_params();
+                push_mask_params(self);
             }
             MaskPanelAction::SetShow(show) => {
                 let mut params = self.mask_panel.current();
                 params.show = show;
                 self.mask_panel.params = Some(params);
-                self.push_mask_params();
+                push_mask_params(self);
             }
             MaskPanelAction::Close | MaskPanelAction::Apply | MaskPanelAction::ApplyAsShape => {}
         }
     }
+}
 
-    /// 参数 → 目标：只有待确认对象，参数即时生效
-    fn push_mask_params(&mut self) {
-        let Some(target) = self.mask_panel.target else {
-            return;
-        };
-        match target {
-            MaskEditTarget::Pending { index } => {
-                self.editor
-                    .set_pending_mask(index, self.mask_panel.params.clone());
-            }
-            MaskEditTarget::PendingComposed { index } => {
-                self.editor
-                    .set_pending_composed_mask(index, self.mask_panel.params.clone());
-            }
+/// 参数 → 目标：只有待确认对象，参数即时生效
+fn push_mask_params(root: &mut Root) {
+    let Some(target) = root.mask_panel.target else {
+        return;
+    };
+    match target {
+        MaskEditTarget::Pending { index } => {
+            root.editor
+                .set_pending_mask(index, root.mask_panel.params.clone());
+        }
+        MaskEditTarget::PendingComposed { index } => {
+            root.editor
+                .set_pending_composed_mask(index, root.mask_panel.params.clone());
         }
     }
 }

@@ -3,8 +3,10 @@ pub mod types;
 use crate::gpu_resource_tracker::TrackedBuffer;
 
 pub use types::{
-    CameraParams, CameraUniform, CullUniform, NoteInstance, PREVIEW_BORDER_SENTINEL, RenderUniform,
-    ViewState, calculate_border_width, pack_key_color, unpack_key_color,
+    CameraParams, CameraUniform, CullRange, CullUniform, NOTE_BORDER_PX_MASK, NOTE_TRACK_ENC_SHIFT,
+    NOTE_VELOCITY_MASK, NOTE_VELOCITY_SHIFT, NoteInstance, PREVIEW_BORDER_SENTINEL, RenderUniform,
+    ViewState, border_px, calculate_border_width, encode_border_width, note_velocity,
+    pack_key_color, track_enc, unpack_key_color, with_velocity,
 };
 
 // 子模块
@@ -61,6 +63,15 @@ pub struct NoteRenderer {
     cull_uniform_buffer: TrackedBuffer,
     /// cull uniform 缓冲区总字节数（绑定 offset 越界断言用）
     cull_uniform_buffer_size: u64,
+    /// cull 范围裁剪 uniform 缓冲区（MAX_RANGE_SLOTS × slot_align；动态 offset 绑定）
+    range_uniform_buffer: TrackedBuffer,
+    /// 本帧已解析的 cull 扫描区间（`None` = 旧全量 chunk cull；`Some(vec![])` = 跳过整帧）
+    ///
+    /// 仅由渲染循环每帧通过 [`Self::set_cull_ranges`] 写入；测试/导出直接调用
+    /// `prepare_pass` 时保持 `None`。
+    cull_ranges: Option<Vec<types::CullRange>>,
+    /// 每帧复用 cull dispatch 规划暂存（避免热路径 Vec 反复分配）
+    cull_dispatch_scratch: Vec<prepare::cull_dispatch::CullDispatch>,
     /// 渲染 Bind groups（每 chunk 一个，storage binding 2GB 上限分块规避）
     render_bind_groups: Vec<wgpu::BindGroup>,
     /// 计算 Bind groups（每 chunk 一个，storage binding 2GB 上限分块规避）
@@ -92,18 +103,18 @@ pub struct NoteRenderer {
 impl NoteRenderer {
     /// 初始缓冲区容量
     const INITIAL_CAPACITY: usize = crate::constants::rendering::INITIAL_INSTANCE_CAPACITY;
-    /// 顶点着色器代码 (WGSL)
-    const VERTEX_SHADER: &'static str = include_str!("shaders/note.wgsl");
-    /// 纵向卷帘顶点着色器代码（转置版，复用 MIDI GPU 数据改变绘制方式）
-    const VERTEX_SHADER_VERTICAL: &'static str = include_str!("shaders/note_vertical.wgsl");
-    /// 洋葱皮顶点着色器代码 (WGSL)
-    const ONION_SHADER: &'static str = include_str!("shaders/onion_note.wgsl");
-    /// 洋葱皮纵向顶点着色器代码（转置版，主轨蓝/静音裁剪完移植）
-    const ONION_SHADER_VERTICAL: &'static str = include_str!("shaders/onion_note_vertical.wgsl");
-    /// 计算着色器代码 (WGSL)
-    const CULL_SHADER: &'static str = include_str!("shaders/cull.wgsl");
-    /// 纵向卷帘裁剪着色器代码（转置版）
-    const CULL_SHADER_VERTICAL: &'static str = include_str!("shaders/cull_vertical.wgsl");
+    /// 顶点着色器代码 (WGSL)：契约 + 共享入口 + 横向几何（见 `crate::shader::NOTE_SHADER_WGSL`）。
+    const VERTEX_SHADER: &'static str = crate::shader::NOTE_SHADER_WGSL;
+    /// 纵向卷帘顶点着色器代码（转置几何，复用 MIDI GPU 数据改变绘制方式）。
+    const VERTEX_SHADER_VERTICAL: &'static str = crate::shader::NOTE_SHADER_VERTICAL_WGSL;
+    /// 洋葱皮顶点着色器代码 (WGSL)：契约 + 共享裁决 + 横向入口。
+    const ONION_SHADER: &'static str = crate::shader::ONION_NOTE_SHADER_WGSL;
+    /// 洋葱皮纵向顶点着色器代码（转置几何，主轨蓝/静音裁剪完移植）。
+    const ONION_SHADER_VERTICAL: &'static str = crate::shader::ONION_NOTE_SHADER_VERTICAL_WGSL;
+    /// 计算着色器代码 (WGSL)：共享前导 + 横向变体入口，见 `crate::shader::CULL_SHADER_WGSL`。
+    const CULL_SHADER: &'static str = crate::shader::CULL_SHADER_WGSL;
+    /// 纵向卷帘裁剪着色器代码（转置版）：共享前导 + 纵向变体入口。
+    const CULL_SHADER_VERTICAL: &'static str = crate::shader::CULL_SHADER_VERTICAL_WGSL;
 
     /// 获取上次上传的实例数量（用于诊断）
     pub fn last_upload_count(&self) -> u32 {
@@ -141,6 +152,16 @@ impl NoteRenderer {
             self.gpu_note_buffer.buffer().clone(),
             self.gpu_instance_count() as u32,
         )
+    }
+
+    /// 设置本帧 cull 扫描区间（渲染循环每帧调用）：
+    /// - `None`：旧全量 chunk cull（默认/兜底）；
+    /// - `Some(ranges)`：只扫描这些全局实例区间（空列表 = 本帧不扫描任何实例）。
+    ///
+    /// 区间须为已排序、互不重叠的半开区间 `[start, end)`；越界区间会被裁剪；
+    /// 区间仅缩小扫描范围，可见性/深度/轨道闸门仍由 cull shader 判定。
+    pub fn set_cull_ranges(&mut self, ranges: Option<Vec<CullRange>>) {
+        self.cull_ranges = ranges;
     }
 
     /// 更新视图状态（当前音轨 + 洋葱皮开关 + 静音位图）
@@ -226,7 +247,8 @@ mod inline_tests {
             keyboard_width: 60.0,
             ruler_height: 30.0,
             max_key_index: 127.0,
-            _padding: [0.0; 3],
+            velocity_color_enabled: 0,
+            _padding: [0.0; 2],
         };
 
         assert_eq!(camera.scroll, [0.0, 0.0]);

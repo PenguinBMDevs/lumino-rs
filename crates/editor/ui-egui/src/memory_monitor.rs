@@ -80,21 +80,12 @@ pub enum MemoryMonitorAction {
     Close,
 }
 
-/// 记录本帧动作。
-pub fn push_action(ctx: &egui::Context, action: MemoryMonitorAction) {
-    crate::action_slot::Slot::new(egui::Id::unique("lumino.memory-monitor.action"))
-        .push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<MemoryMonitorAction> {
-    crate::action_slot::Slot::new(egui::Id::unique("lumino.memory-monitor.action")).take(ctx)
-}
+// 记录并取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(MemoryMonitorAction, "lumino.memory-monitor.action");
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &MemoryMonitorModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
 
     let client = ui.max_rect();
     let body = body_rect(client, model.titlebar);

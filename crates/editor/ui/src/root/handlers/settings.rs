@@ -5,8 +5,10 @@
 
 use crate::message::Message;
 use crate::root::Root;
+use crate::root::file_dialog::PathDialogTask;
 use crate::root::handlers::MessageHandler;
 use lumino_core::storage::config::SynthBackend;
+use lumino_core::tr;
 use lumino_ui_core::settings_event::OutputType;
 use lumino_ui_core::state::GpuCheckUiState;
 use std::time::Instant;
@@ -27,6 +29,36 @@ impl MessageHandler for SettingsHandler {
         let Message::Settings(event) = msg else {
             return Some(msg);
         };
+
+        // 设置页的文件选择器也必须走后台线程：同步 pick_file 会打断
+        // winit/egui 的 repaint 节律，表现为对话框显示卡顿（右键强制重绘即恢复）。
+        match &event {
+            crate::settings::Event::BrowseSoundfont => {
+                root.request_path_dialog(PathDialogTask::SettingsSoundfont, || {
+                    lumino_platform::dialog::FileDialog::new()
+                        .set_title(tr!("选择音色库文件"))
+                        .add_filter(tr!("音色库文件"), &["sf2", "sfz"])
+                        .add_filter(tr!("SF2 文件"), &["sf2"])
+                        .add_filter(tr!("SFZ 文件"), &["sfz"])
+                        .add_filter(tr!("所有文件"), &["*"])
+                        .pick_file()
+                });
+                return None;
+            }
+            crate::settings::Event::BrowseProgramFont => {
+                root.request_path_dialog(PathDialogTask::SettingsProgramFont, || {
+                    lumino_platform::dialog::FileDialog::new()
+                        .set_title(tr!("选择程序字体文件"))
+                        .add_filter(tr!("字体文件"), &["ttf", "otf", "ttc", "woff", "woff2"])
+                        .add_filter(tr!("TrueType 字体"), &["ttf"])
+                        .add_filter(tr!("OpenType 字体"), &["otf"])
+                        .add_filter(tr!("所有文件"), &["*"])
+                        .pick_file()
+                });
+                return None;
+            }
+            _ => {}
+        }
 
         root.settings.update(event.clone());
 
@@ -137,12 +169,12 @@ fn apply_device_settings(root: &mut Root, event: crate::settings::Event) {
             tracing::debug!("Root: 监控数据刷新间隔设置为 {}ms", v);
         }
         crate::settings::Event::ScanWinmmOutputs => {
-            // 系统播表自动扫描（WinMM 输出设备列表）
-            root.scan_winmm_outputs();
+            // 系统播表枚举（WinMM 输出设备列表；Runner 后台执行）
+            root.request_winmm_outputs_scan();
         }
         crate::settings::Event::ScanMidiDevices => {
-            // MIDI 输入设备扫描（录制输入列表；后台线程枚举 + 轮询回写）
-            root.scan_midi_input_devices();
+            // MIDI 输入设备枚举（录制输入列表；Runner 后台执行后注入）
+            root.request_midi_devices_scan();
         }
         crate::settings::Event::WinmmOutputSelected(_id) => {
             tracing::debug!("Root: 已选择 WinMM 输出设备(播表)");
@@ -153,11 +185,13 @@ fn apply_device_settings(root: &mut Root, event: crate::settings::Event) {
         }
         crate::settings::Event::AudioOutputSelected(_name) => {
             tracing::debug!("Root: 已选择音频播放输出设备");
+            // AUD-003：选择变化后重新探测设备默认率，让「跟随设备」与只读行立即同步。
+            root.scan_audio_outputs();
         }
         crate::settings::Event::OutputTypeChanged(OutputType::System)
         | crate::settings::Event::SynthBackendChanged(SynthBackend::System) => {
-            // 进入 WinMM 模式时自动扫描播表
-            root.scan_winmm_outputs();
+            // 进入 WinMM 模式时请求播表枚举
+            root.request_winmm_outputs_scan();
         }
         crate::settings::Event::OutputTypeChanged(OutputType::Builtin)
         | crate::settings::Event::SynthBackendChanged(SynthBackend::XSynth)

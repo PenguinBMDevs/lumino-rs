@@ -245,6 +245,40 @@ fn wheel_over_track_list_scrolls() {
     );
 }
 
+/// 指针停在轨道列时 Ctrl+滚轮仍应竖向缩放（旧 iced 行为，迁 egui 后丢失）。
+#[test]
+fn ctrl_wheel_over_track_list_zooms_y() {
+    let mut h = harness();
+    // 轨道列 x∈[0,160]、y∈[28,560]；指针取纵向中部。
+    move_pointer(&mut h.ui, egui::pos2(80.0, 300.0));
+
+    wheel(
+        &mut h.ui,
+        &[(egui::MouseWheelUnit::Line, egui::vec2(0.0, 1.0))],
+        egui::Modifiers::CTRL,
+    );
+
+    let (zoom, fixed_ratio) = h
+        .chrome
+        .borrow()
+        .iter()
+        .rev()
+        .find_map(|action| match action {
+            ArrangementAction::ZoomY { zoom, fixed_ratio } => Some((*zoom, *fixed_ratio)),
+            _ => None,
+        })
+        .expect("轨道列 Ctrl+滚轮应产生 ZoomY");
+    assert!(
+        (zoom - 1.1).abs() < 1e-6,
+        "1 行 = 10% 缩放，zoom_y=1.0 → 1.1，实际 {zoom}"
+    );
+    // 锚点按轨道列内容区（去掉 28px 标尺与底部状态栏/水平条）计算：272/532。
+    assert!(
+        (fixed_ratio - 272.0 / 532.0).abs() < 0.01,
+        "锚点比例应在轨道列内容区内取 272/532≈0.511，实际 {fixed_ratio}"
+    );
+}
+
 /// 标尺纵向滚轮仍按原语义缩放 X（重构为共享手势解析后不能丢）。
 #[test]
 fn ruler_vertical_wheel_still_zooms() {

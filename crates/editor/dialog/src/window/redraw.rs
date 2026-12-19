@@ -5,32 +5,29 @@ use super::DialogWindow;
 impl DialogWindow {
     /// 请求重绘
     pub fn redraw(&mut self) {
-        let size = self.window.inner_size();
+        let size = self.native.window.inner_size();
         if size.width == 0 || size.height == 0 {
             return;
         }
 
         // 输入桥与 Host 同时创建；任一缺失说明初始化尚未完成。
-        let (Some(egui_input), Some(gfx), Some(ui)) = (
-            self.egui_input.as_mut(),
-            self.gfx.as_mut(),
-            self.ui.as_mut(),
-        ) else {
+        let (Some(egui_input), Some(ui)) = (self.egui_input.as_mut(), self.ui.as_mut()) else {
             return;
         };
-        let input = egui_input.take_input(&self.window);
+        let input = egui_input.take_input(&self.native.window);
+        let gfx = &self.native.gfx;
         let result = gfx.with_frame(|frame, view| ui.redraw_requested(frame, view, gfx, input));
         match result {
             Ok(Some(output)) => {
                 // 光标 / IME / 剪贴板 / OpenUrl 统一由官方桥落地。
-                egui_input.handle_platform_output(&self.window, output);
+                egui_input.handle_platform_output(&self.native.window, output);
             }
             Ok(None) => {}
             Err(e) => {
                 // REND-019（PR-A §1.6）：统一帧错误处置——Outdated 已重配 /
                 // Timeout 下帧重试可重绘；Lost/OOM 置停帧标志（禁止盲重绘）
                 if gfx.handle_frame_error(&e).should_redraw() {
-                    self.window.request_redraw();
+                    self.native.window.request_redraw();
                 }
             }
         }

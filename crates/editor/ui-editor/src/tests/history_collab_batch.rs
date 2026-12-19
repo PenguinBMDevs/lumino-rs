@@ -70,20 +70,20 @@ fn test_history_jump_broadcast_is_merged_and_equivalent() {
     // 对照：逐步撤销 → 每步一批
     let mut single = seeded_editor(base_tick, base_key);
     let _ = local_note_events(base_tick, base_key);
-    single.collab_broadcast_batches = 0;
+    single.collab_batch.broadcasts = 0;
     for _ in 0..3 {
         assert!(single.undo(), "逐步撤销应成功");
     }
     let single_events = local_note_events(base_tick, base_key);
-    let single_batches = single.collab_broadcast_batches;
+    let single_batches = single.collab_batch.broadcasts;
 
     // 目标：一次跳 3 步 → 只一批
     let mut batched = seeded_editor(base_tick, base_key);
     let _ = local_note_events(base_tick, base_key);
-    batched.collab_broadcast_batches = 0;
+    batched.collab_batch.broadcasts = 0;
     assert!(batched.history_jump_to(0), "跳转到初始状态应成功");
     let batched_events = local_note_events(base_tick, base_key);
-    let batched_batches = batched.collab_broadcast_batches;
+    let batched_batches = batched.collab_batch.broadcasts;
 
     assert_eq!(single_batches, 3, "对照：逐步撤销应为 3 批");
     assert_eq!(batched_batches, 1, "N 步跳转应合并为 1 批");
@@ -93,7 +93,7 @@ fn test_history_jump_broadcast_is_merged_and_equivalent() {
     );
     assert_eq!(single_events.len(), 3, "三步撤销应广播 3 条删除");
     assert_eq!(batched.editor_state.data.current_track_note_count(), 0);
-    assert_eq!(batched.collab_batch_depth, 0, "批处理深度必须复位");
+    assert_eq!(batched.collab_batch.depth, 0, "批处理深度必须复位");
 }
 
 #[test]
@@ -104,13 +104,13 @@ fn test_rejected_jump_leaves_batch_state_reset() {
     let base_key = 30;
     let mut editor = seeded_editor(base_tick, base_key);
     let _ = local_note_events(base_tick, base_key);
-    editor.collab_broadcast_batches = 0;
+    editor.collab_batch.broadcasts = 0;
 
     assert!(!editor.history_jump_to(99), "越界目标必须拒绝");
-    assert_eq!(editor.collab_batch_depth, 0, "拒绝路径不得残留批处理态");
-    assert_eq!(editor.collab_broadcast_batches, 0, "拒绝路径不应产生广播");
+    assert_eq!(editor.collab_batch.depth, 0, "拒绝路径不得残留批处理态");
+    assert_eq!(editor.collab_batch.broadcasts, 0, "拒绝路径不应产生广播");
 
     // 后续单步撤销仍应正常广播（没有卡在批处理态）
     assert!(editor.undo(), "单步撤销应成功");
-    assert_eq!(editor.collab_broadcast_batches, 1);
+    assert_eq!(editor.collab_batch.broadcasts, 1);
 }

@@ -160,8 +160,7 @@ pub fn show_with(
     palette: &SettingsPalette,
     show_titlebar: bool,
 ) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     set_hits(ui.ctx(), SettingsHits::default());
 

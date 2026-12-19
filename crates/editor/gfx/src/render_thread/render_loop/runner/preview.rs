@@ -15,8 +15,8 @@ use super::context::{PreviewPassContext, PreviewUploadContext, RenderFrameState}
 /// GPU buffer 常驻所有轨全部音符（洋葱皮全量会话），主音轨由
 /// ViewState uniform 着色、滚动/切轨零重传。故本函数仅保留纹理确保。
 pub(super) fn ensure_offscreen_textures_and_upload_notes(context: &mut PreviewUploadContext<'_>) {
-    let width = context.params.viewport_size.0.max(1);
-    let height = context.params.viewport_size.1.max(1);
+    let width = context.params.viewport.size.0.max(1);
+    let height = context.params.viewport.size.1.max(1);
 
     let mut tex_resources = OffscreenTextureResources {
         device: &context.ctx.device,
@@ -38,15 +38,15 @@ pub(super) fn ensure_offscreen_textures_and_upload_notes(context: &mut PreviewUp
 /// 将宿主 `RenderParams` 转换为贴图瀑布流视口参数（仅提取所需字段子集）
 fn waterfall_viewport_params(params: &RenderParams) -> WaterfallViewportParams {
     WaterfallViewportParams {
-        viewport_size: params.viewport_size,
-        scale_factor: params.scale_factor,
-        scroll: params.scroll,
-        zoom: params.zoom,
-        keyboard_width: params.keyboard_width,
-        ruler_height: params.ruler_height,
-        canvas_offset: params.canvas_offset,
-        canvas_size: params.canvas_size,
-        is_arrangement_mode: params.is_arrangement_mode,
+        viewport_size: params.viewport.size,
+        scale_factor: params.viewport.scale_factor,
+        scroll: params.viewport.scroll,
+        zoom: params.viewport.zoom,
+        keyboard_width: params.viewport.keyboard_width,
+        ruler_height: params.viewport.ruler_height,
+        canvas_offset: params.viewport.canvas_offset,
+        canvas_size: params.viewport.canvas_size,
+        is_arrangement_mode: params.arrangement.active,
     }
 }
 
@@ -97,10 +97,6 @@ pub(super) fn render_offscreen_pass(context: &mut PreviewPassContext<'_>) {
             texture_waterfall_renderer: context.texture_waterfall_renderer,
             texture_waterfall_meta: context.texture_waterfall_meta,
             texture_waterfall_config: context.texture_waterfall_config,
-            export_pipeline: context.export_pipeline,
-            export_frame_tx: context.export_frame_tx,
-            waterfall_renderer: &mut None,
-            miditrail_renderer: &mut None,
             onion_source: None,
             onion_epoch: 0,
         };

@@ -10,7 +10,7 @@ use super::super::chrome::{
 };
 use super::super::{theme, widgets};
 use super::action::{self, SettingsAction};
-use super::{SettingsState, set_hits};
+use super::set_hits;
 use crate::widgets::text_width;
 
 /// 正文 / 标题 / 提示字号（与生产常量一致）。
@@ -378,17 +378,4 @@ fn compat_switch(
         action::push_action(ui.ctx(), action(!spec.checked));
     }
     row.top() + 32.0
-}
-
-/// 少数页面共用：当前页没有任何表单（保留给后续页面）。
-#[allow(dead_code)]
-pub(super) fn placeholder(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    state: &SettingsState,
-    palette: &SettingsPalette,
-) {
-    let x = rect.left() + PAD;
-    let base = rect.top();
-    title(ui, x, base, &state.labels.title, palette);
 }

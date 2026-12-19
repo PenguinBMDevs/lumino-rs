@@ -6,6 +6,26 @@ use crate::note_renderer::NoteRenderer;
 /// 可见索引缓冲每个元素的字节数（u32）
 const VISIBLE_INDEX_SIZE: usize = std::mem::size_of::<u32>();
 
+/// 渲染绑定组创建所需的全部输入（命名参数打包，替代原有 8 个位置参数）。
+pub(super) struct RenderBindGroupInputs<'a> {
+    /// wgpu 设备，用于创建绑定组。
+    pub(super) device: &'a wgpu::Device,
+    /// 渲染绑定组布局。
+    pub(super) layout: &'a wgpu::BindGroupLayout,
+    /// 视口 uniform 缓冲，绑定为 binding 0。
+    pub(super) viewport_buffer: &'a wgpu::Buffer,
+    /// 视图状态 uniform 缓冲，绑定为 binding 1。
+    pub(super) view_state_buffer: &'a wgpu::Buffer,
+    /// 音符实例缓冲，按 chunk 切片绑定为 binding 2。
+    pub(super) instance_buffer: &'a wgpu::Buffer,
+    /// 可见索引缓冲，仅用于推导分区容量，不作为渲染 binding。
+    pub(super) visible_instance_buffer: &'a wgpu::Buffer,
+    /// cull uniform 缓冲，按 chunk 槽位绑定为 binding 3。
+    pub(super) cull_uniform_buffer: &'a wgpu::Buffer,
+    /// chunk 分层布局，决定 chunk 数量与切片偏移。
+    pub(super) chunk_layout: &'a ChunkLayout,
+}
+
 impl NoteRenderer {
     /// 创建可见索引缓冲区（cull 输出 / 渲染顶点输入）
     ///
@@ -80,18 +100,21 @@ impl NoteRenderer {
     /// 使深度跨 chunk 连续（chunk 局部索引重置不再造成深度别名/平局）。
     /// 直接复用 cull uniform buffer，零额外分配；uniform 数据由
     /// `write_cull_uniforms` 在每次 `update_cull_info` 时写入。
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn create_render_bind_groups(
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        viewport_buffer: &wgpu::Buffer,
-        view_state_buffer: &wgpu::Buffer,
-        instance_buffer: &wgpu::Buffer,
-        visible_instance_buffer: &wgpu::Buffer,
-        cull_uniform_buffer: &wgpu::Buffer,
-        chunk_layout: &ChunkLayout,
+        inputs: RenderBindGroupInputs<'_>,
     ) -> Vec<wgpu::BindGroup> {
         puffin::profile_function!();
+        // 解构命名参数，后续函数体逻辑保持原样。
+        let RenderBindGroupInputs {
+            device,
+            layout,
+            viewport_buffer,
+            view_state_buffer,
+            instance_buffer,
+            visible_instance_buffer,
+            cull_uniform_buffer,
+            chunk_layout,
+        } = inputs;
         let instance_size = std::mem::size_of::<NoteInstance>() as u64;
         let visible_capacity_instances =
             (visible_instance_buffer.size() / VISIBLE_INDEX_SIZE as u64) as usize;
@@ -101,7 +124,7 @@ impl NoteRenderer {
             .chunk_count(capacity_instances)
             .min(super::chunk::MAX_CHUNKS);
 
-        // 16 为编译期常量（4 × u32），必非零 → new_unchecked 避免运行时断言/崩溃
+        // SAFETY: 16 为编译期常量（4 × u32），必非零。
         let chunk_uniform_size = unsafe { std::num::NonZeroU64::new_unchecked(16) };
 
         let mut bind_groups = Vec::with_capacity(chunk_count);
@@ -177,6 +200,7 @@ impl NoteRenderer {
     /// - binding 4:   indirect buffer 槽位（idx × slot_align，32B DrawIndirectArgs）
     /// - binding 5:   视图状态 uniform（当前音轨 / 洋葱皮开关 / 静音位图；整 buffer，
     ///   与 render bind group 的 binding 1 同源，零额外显存）
+    /// - binding 6:   cull 范围 uniform（整 buffer + 动态 offset；大小 16B）
     ///
     /// 分区基准 = 实例 buffer 与可见索引 buffer 容量的**较小值**（按实例数对齐，
     /// 可见 buffer 字节数 = 容量 × 4）。两者独立扩容，分区必须同步，
@@ -192,6 +216,7 @@ impl NoteRenderer {
         cull_uniform_buffer: &wgpu::Buffer,
         view_state_buffer: &wgpu::Buffer,
         viewport_buffer: &wgpu::Buffer,
+        range_uniform_buffer: &wgpu::Buffer,
         cull_uniform_buffer_size: u64,
         bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Vec<wgpu::BindGroup> {
@@ -214,6 +239,7 @@ impl NoteRenderer {
             cull_uniform: cull_uniform_buffer,
             view_state: view_state_buffer,
             viewport: viewport_buffer,
+            range_uniform: range_uniform_buffer,
         };
 
         let mut bind_groups = Vec::with_capacity(chunk_count);
@@ -245,6 +271,7 @@ struct CullBuffers<'a> {
     cull_uniform: &'a wgpu::Buffer,
     view_state: &'a wgpu::Buffer,
     viewport: &'a wgpu::Buffer,
+    range_uniform: &'a wgpu::Buffer,
 }
 
 /// 单个 chunk 在实例 / 可见索引 / uniform / indirect buffer 中的切片偏移。
@@ -320,7 +347,7 @@ fn resolve_cull_chunk(
     })
 }
 
-/// 为单个 chunk 构建 cull bind group（6 个 binding 的布局见 `create_cull_bind_groups`）。
+/// 为单个 chunk 构建 cull bind group（7 个 binding 的布局见 `create_cull_bind_groups`）。
 fn build_cull_bind_group(
     device: &wgpu::Device,
     bind_group_layout: &wgpu::BindGroupLayout,
@@ -328,8 +355,7 @@ fn build_cull_bind_group(
     slice: CullChunkSlice,
 ) -> wgpu::BindGroup {
     // 每 chunk 的 uniform 条目（chunk_start/chunk_count 在 dispatch 前写入）
-    // 16 为编译期常量，必非零 → NonZeroU64 必然构造成功
-    // 16 为编译期常量，必非零 → 使用 new_unchecked 避免运行时断言/崩溃
+    // SAFETY: 16 为编译期常量，必非零。
     let uniform_size = unsafe { std::num::NonZeroU64::new_unchecked(16) };
     let instance_binding = wgpu::BindingResource::Buffer(wgpu::BufferBinding {
         buffer: buffers.instance,
@@ -379,6 +405,15 @@ fn build_cull_bind_group(
             wgpu::BindGroupEntry {
                 binding: 5,
                 resource: buffers.view_state.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                // 动态 offset 在每次区间 dispatch 的 set_bind_group 中给出槽位偏移
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: buffers.range_uniform,
+                    offset: 0,
+                    size: Some(uniform_size),
+                }),
             },
         ],
     })

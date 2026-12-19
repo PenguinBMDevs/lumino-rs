@@ -204,6 +204,14 @@ pub trait OutputConnection: Send {
     /// 发送原始 MIDI 消息（3 字节）
     fn send_raw(&mut self, data: [u8; 3]) -> Result<(), Error>;
 
+    /// 发送 SysEx 原始字节（REND-007 透传）。
+    ///
+    /// `port` 为来源轨道的 FF 21 端口。默认 no-op：内部软件合成器不消费 SysEx
+    /// （它们消费派生的模态 / 复位指令）；外部设备覆写后原样转发。
+    fn send_sysex(&mut self, _port: u8, _bytes: &[u8]) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// 批量发送原始 MIDI 消息（保持顺序；默认逐条转 [`Self::send_raw`]）。
     ///
     /// REF-LGS-012：软件合成后端（LGS）覆写为「只解析一次发送端 + 批量入队」，
@@ -292,6 +300,14 @@ pub trait PlaybackOutput: OutputConnection {
         Ok(())
     }
 
+    /// 通道全复位（REND-007：SysEx Reset 指令派生）。
+    ///
+    /// 仅软件合成后端（XSynth）覆写；外部 MIDI 设备收到**原始 SysEx 字节**后
+    /// 原生复位，派生复位对它们是 no-op——两条路径互斥，零双重应用。
+    fn reset_channel(&mut self, _ch: u16) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// 释放所有通道的延音踏板（CC64=0），用于暂停清理。
     ///
     /// 默认实现只覆盖 16 个 MIDI 线通道；多端口场景下软件合成后端（XSynth）
@@ -309,6 +325,15 @@ pub trait PlaybackOutput: OutputConnection {
     /// 而不是进程生命周期的累计值；暂停恢复属同一播放会话，不调用。
     /// 纯 MIDI 设备无对应语义，默认 no-op。
     fn reset_playback_stats(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
+
+    /// 设置「播放中」状态（AUD-013）。
+    ///
+    /// 仅软件合成后端（LGS）覆写：把状态经控制通道送进渲染线程的 `playing`
+    /// 标志，使 UR 欠载只在播放中统计（AUD-012 语义）。其他后端默认 no-op
+    /// （行为不变）。
+    fn set_playing(&mut self, _playing: bool) -> Result<(), Error> {
         Ok(())
     }
 }

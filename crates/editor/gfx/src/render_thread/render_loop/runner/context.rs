@@ -3,15 +3,11 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use crate::epoch::GpuEpoch;
 use crate::gpu_resource_tracker::TrackedTexture;
-use crate::render_thread::commands::{FrameSender, RenderCommand};
-use crate::render_thread::export_pipeline::ExportPipeline;
+use crate::render_thread::commands::RenderCommand;
 use crate::render_thread::params::RenderParams;
 use crate::render_thread::render_loop::Renderers;
 use crate::render_thread::stats::RenderStats;
-use crate::{
-    MiditrailRenderer, TextureWaterfallConfig, TextureWaterfallRenderer, WaterfallMeta,
-    WaterfallRenderer, WaterfallStreamMsg,
-};
+use crate::{TextureWaterfallConfig, TextureWaterfallRenderer, WaterfallMeta, WaterfallStreamMsg};
 
 /// 不可变 GPU 基础设施。
 ///
@@ -113,14 +109,6 @@ pub struct RenderFrameState<'a> {
     pub texture_waterfall_meta: &'a mut Option<WaterfallMeta>,
     /// 贴图瀑布流配置
     pub texture_waterfall_config: &'a mut Option<TextureWaterfallConfig>,
-    /// 视频导出读回管线
-    pub export_pipeline: &'a mut Option<ExportPipeline>,
-    /// 视频帧数据发送器
-    pub export_frame_tx: &'a mut Option<FrameSender>,
-    /// 瀑布流 GPU 渲染器（视频导出使用）
-    pub waterfall_renderer: &'a mut Option<crate::WaterfallRenderer>,
-    /// Miditrail 3D GPU 渲染器（视频导出使用）
-    pub miditrail_renderer: &'a mut Option<crate::MiditrailRenderer>,
     /// 主渲染器 onion 常驻缓冲直绑源（视频导出钢琴模式零上传用）。
     ///
     /// 由命令派发处按 onion 流式就绪状态填充；`None` 表示未就绪，
@@ -185,78 +173,6 @@ pub(crate) struct PreviewPassContext<'a> {
     pub(crate) texture_waterfall_meta: &'a mut Option<WaterfallMeta>,
     /// 贴图瀑布流配置
     pub(crate) texture_waterfall_config: &'a mut Option<TextureWaterfallConfig>,
-    /// 视频导出读回管线
-    pub(crate) export_pipeline: &'a mut Option<ExportPipeline>,
-    /// 视频帧发送器
-    pub(crate) export_frame_tx: &'a mut Option<FrameSender>,
-}
-
-/// 视频导出启动阶段上下文。
-///
-/// 聚合 `start_video_export` 中初始化导出管线所需参数。
-pub(crate) struct VideoExportSetupContext<'a> {
-    /// 不可变 GPU 基础设施
-    pub(crate) ctx: &'a RenderContext,
-    /// 导出帧宽度
-    pub(crate) width: u32,
-    /// 导出帧高度
-    pub(crate) height: u32,
-    /// 视频帧发送通道
-    pub(crate) frame_tx: FrameSender,
-    /// 像素缓冲回收通道
-    pub(crate) recycle_rx: std::sync::mpsc::Receiver<Vec<u8>>,
-    /// 导出管线
-    pub(crate) export_pipeline: &'a mut Option<ExportPipeline>,
-    /// 视频帧发送器
-    pub(crate) export_frame_tx: &'a mut Option<FrameSender>,
-    /// 视频导出专用渲染器
-    pub(crate) export_renderers: &'a mut Option<Renderers>,
-}
-
-/// 视频导出帧渲染上下文。
-///
-/// 聚合 `render_video_frame_command` 中每帧渲染所需参数。
-pub(crate) struct VideoExportFrameContext<'a> {
-    /// 不可变 GPU 基础设施
-    pub(crate) ctx: &'a RenderContext,
-    /// 跨线程通信通道
-    pub(crate) channels: &'a RenderThreadChannels,
-    /// 当前帧渲染参数
-    pub(crate) params: RenderParams,
-    /// 视频导出专用渲染器
-    pub(crate) export_renderers: &'a mut Option<Renderers>,
-    /// 主渲染器集合
-    pub(crate) renderers: &'a mut Renderers,
-    /// 当前离屏纹理
-    pub(crate) current_texture: &'a mut Option<Arc<TrackedTexture>>,
-    /// 当前深度纹理
-    pub(crate) depth_texture: &'a mut Option<TrackedTexture>,
-    /// 当前深度纹理视图
-    pub(crate) depth_texture_view: &'a mut Option<wgpu::TextureView>,
-    /// 当前纹理视图
-    pub(crate) texture_view: &'a mut Option<wgpu::TextureView>,
-    /// 当前纹理尺寸
-    pub(crate) current_size: &'a mut (u32, u32),
-    /// 上次上传的音符版本
-    pub(crate) last_note_version: &'a mut u64,
-    /// 贴图瀑布流渲染器
-    pub(crate) texture_waterfall_renderer: &'a mut Option<TextureWaterfallRenderer>,
-    /// 贴图瀑布流元数据
-    pub(crate) texture_waterfall_meta: &'a mut Option<WaterfallMeta>,
-    /// 贴图瀑布流配置
-    pub(crate) texture_waterfall_config: &'a mut Option<TextureWaterfallConfig>,
-    /// 视频导出读回管线
-    pub(crate) export_pipeline: &'a mut Option<ExportPipeline>,
-    /// 视频帧发送器
-    pub(crate) export_frame_tx: &'a mut Option<FrameSender>,
-    /// 瀑布流渲染器
-    pub(crate) waterfall_renderer: &'a mut Option<WaterfallRenderer>,
-    /// Miditrail 渲染器
-    pub(crate) miditrail_renderer: &'a mut Option<MiditrailRenderer>,
-    /// onion 全量流式上传进行中（run 循环状态）。
-    ///
-    /// 为真时主缓冲内容不完整，视频导出不得直绑，必须走上传回退路径。
-    pub(crate) onion_streaming_in_progress: bool,
 }
 
 /// 延迟控制命令处理上下文。
@@ -270,8 +186,8 @@ pub(crate) struct DeferredCommandContext<'a> {
     pub(crate) channels: &'a RenderThreadChannels,
     /// 主渲染器集合
     pub(crate) renderers: &'a mut Renderers,
-    /// 视频导出专用渲染器
-    pub(crate) export_renderers: &'a mut Option<Renderers>,
+    /// 视频导出运行期状态（读回管线 / 导出渲染器 / 风格渲染器）
+    pub(crate) export: &'a mut crate::video_export::ExportState,
     /// 当前离屏纹理
     pub(crate) current_texture: &'a mut Option<Arc<TrackedTexture>>,
     /// 当前深度纹理
@@ -290,14 +206,6 @@ pub(crate) struct DeferredCommandContext<'a> {
     pub(crate) texture_waterfall_meta: &'a mut Option<WaterfallMeta>,
     /// 贴图瀑布流配置
     pub(crate) texture_waterfall_config: &'a mut Option<TextureWaterfallConfig>,
-    /// 视频导出读回管线
-    pub(crate) export_pipeline: &'a mut Option<ExportPipeline>,
-    /// 视频帧发送器
-    pub(crate) export_frame_tx: &'a mut Option<FrameSender>,
-    /// 瀑布流渲染器
-    pub(crate) waterfall_renderer: &'a mut Option<WaterfallRenderer>,
-    /// Miditrail 渲染器
-    pub(crate) miditrail_renderer: &'a mut Option<MiditrailRenderer>,
     /// onion 全量流式上传进行中（run 循环状态，透传至导出帧上下文做直绑门控）。
     pub(crate) onion_streaming_in_progress: bool,
     /// 高精度结果发送通道

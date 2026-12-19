@@ -47,7 +47,10 @@ mod view;
 pub mod wgpu_render_thread;
 pub use lumino_ui_core::window;
 
-pub use host::{Host, NoteData, TrackNotes};
+pub use host::{
+    Host, NoteData, TrackNotes, build_track_note_instances, build_tracks_note_instances,
+    selection_tracks_to_note_data,
+};
 pub(crate) use lumino_core::storage::config;
 pub use root::MemoryBreakdown;
 pub use root::Root;
@@ -58,5 +61,7 @@ pub mod theme {
 pub(crate) use lumino_ui_core::{Message, Theme};
 pub use state::root_state::CollaborationViewState;
 pub use wgpu_render_thread::{
-    ControlCommand, RenderParams, RenderStats as WgpuRenderStats, WgpuRenderThread,
+    ArrangementParams, ControlCommand, OnionParams, RenderColors, RenderInstances, RenderParams,
+    RenderStats as WgpuRenderStats, RenderToggles, RollLayout, TimeBaseParams, ViewportParams,
+    WgpuRenderThread,
 };

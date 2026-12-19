@@ -14,38 +14,42 @@ impl DialogHandler {
     ) -> Option<Message> {
         match action {
             ProjectSettingsAction::OpenDialog => {
-                root.state.project_settings_dialog.is_open = true;
+                root.state.dialogs.project_settings_dialog.is_open = true;
             }
             ProjectSettingsAction::CloseDialog => {
-                root.state.project_settings_dialog.is_open = false;
+                root.state.dialogs.project_settings_dialog.is_open = false;
                 root.state.dialog_result = Some(DialogResult::Cancel);
             }
             ProjectSettingsAction::Confirm => {
                 self.handle_confirm_project_settings(root);
             }
             ProjectSettingsAction::TitleChanged(value) => {
-                root.state.project_settings_dialog.title = value;
+                root.state.dialogs.project_settings_dialog.title = value;
             }
             ProjectSettingsAction::TempoChanged(value) => {
                 // 只允许数字和小数点
                 if value.chars().all(|c| c.is_ascii_digit() || c == '.') {
-                    root.state.project_settings_dialog.tempo = value;
+                    root.state.dialogs.project_settings_dialog.tempo = value;
                 }
             }
             ProjectSettingsAction::CopyrightChanged(value) => {
-                root.state.project_settings_dialog.copyright = value;
+                root.state.dialogs.project_settings_dialog.copyright = value;
             }
             ProjectSettingsAction::AuthorChanged(value) => {
-                root.state.project_settings_dialog.author = value;
+                root.state.dialogs.project_settings_dialog.author = value;
             }
             ProjectSettingsAction::TimeSignatureNumeratorChanged(value) => {
                 if value.chars().all(|c| c.is_ascii_digit()) {
-                    root.state.project_settings_dialog.time_signature_numerator = value;
+                    root.state
+                        .dialogs
+                        .project_settings_dialog
+                        .time_signature_numerator = value;
                 }
             }
             ProjectSettingsAction::TimeSignatureDenominatorChanged(value) => {
                 if value.chars().all(|c| c.is_ascii_digit()) {
                     root.state
+                        .dialogs
                         .project_settings_dialog
                         .time_signature_denominator = value;
                 }
@@ -53,7 +57,7 @@ impl DialogHandler {
             ProjectSettingsAction::Use10Changed(value) => {
                 // 独立窗口只有自己的 Root：这里只更新对话框状态，
                 // 真正写入生成侧在「确定」后的 ApplyProjectSettings 链路。
-                root.state.project_settings_dialog.use10 = value;
+                root.state.dialogs.project_settings_dialog.use10 = value;
             }
             ProjectSettingsAction::OpenPortSoundfonts => {
                 tracing::info!("Root: 请求打开端口音色库对话框");
@@ -66,7 +70,7 @@ impl DialogHandler {
     }
 
     fn handle_confirm_project_settings(&self, root: &mut Root) {
-        let dialog = &root.state.project_settings_dialog;
+        let dialog = &root.state.dialogs.project_settings_dialog;
 
         // 验证 BPM 值
         if let Some(tempo) = dialog.parse_tempo() {
@@ -93,7 +97,7 @@ impl DialogHandler {
                 time_signatures: vec![(0, numerator, denominator)],
                 use10: dialog.use10,
             });
-            root.state.project_settings_dialog.is_open = false;
+            root.state.dialogs.project_settings_dialog.is_open = false;
         } else {
             tracing::warn!("工程设置: BPM 值无效: {}", dialog.tempo);
         }

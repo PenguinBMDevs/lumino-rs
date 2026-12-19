@@ -133,17 +133,18 @@ async fn init_shared_gpu(
     instance: &wgpu::Instance,
     surface: &wgpu::Surface<'static>,
 ) -> std::result::Result<SharedGpu, ContextError> {
-    // ⚠️ 启动 GPU 兼容性检测（`device_check`）用的是**另一套选卡**：
-    // `required_backends()` + `PowerPreference::HighPerformance` + 无 surface。
-    // 而这里是 `Backends::all()` + 环境变量/默认偏好 + surface 兼容性 ⇒
-    // 两者可能选中不同适配器。故启动门控指纹缓存的语义只是「被检测的那张卡
-    // 仍在枚举列表中」，**不保证**运行时用的就是它（详见
+    // 选卡统一入口（lumino-gpu-adapter）：与重连、启动检测、gpu-synth、探针共用同一口径
+    // （`WGPU_ADAPTER_NAME` 指定 > 默认 HighPerformance 独立显卡优先，可被
+    // `WGPU_POWER_PREF` 覆盖）。
+    // ⚠️ 启动检测（`device_check`）仍走 `required_backends()` + 无 surface，而这里是
+    // `Backends::all()` + surface 兼容约束 ⇒ 后端集合 / surface 约束不同，两者仍可能选中
+    // 不同适配器（如检测只认 Vulkan、运行时回退 DX12）。故启动门控指纹缓存的语义只是
+    // 「被检测的那张卡仍在枚举列表中」，**不保证**运行时用的就是它（详见
     // `runner::device_check_policy::cache_hit` 的「不变量边界」）。
-    let adapter = wgpu::util::initialize_adapter_from_env_or_default(instance, Some(surface))
-        .await
-        .map_err(|e| ContextError::AdapterCreation(e.to_string()))?;
-    // REND-021：与重连路径共用同一日志口径——现场对比两条日志即可判断是否换卡。
-    super::log_adapter_selection("初建（surface 兼容约束）", &adapter);
+    let adapter =
+        lumino_gpu_adapter::select_adapter(instance, Some(surface), "初建（surface 兼容约束）")
+            .await
+            .map_err(|e| ContextError::AdapterCreation(e.to_string()))?;
 
     let (device, queue) = super::build_device_queue(&adapter).await?;
 

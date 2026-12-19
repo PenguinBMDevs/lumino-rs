@@ -25,21 +25,4 @@ impl RunnerInner {
         }
         tracing::error!("{message}");
     }
-
-    /// 显示信息对话框
-    pub(super) fn show_info_dialog(&self, message: &str) {
-        #[cfg(not(test))]
-        {
-            let _ = lumino_platform::dialog::MessageDialog::new()
-                .set_title(tr!("提示"))
-                .set_description(message)
-                .set_level(lumino_platform::dialog::MessageLevel::Info)
-                .show();
-        }
-        #[cfg(test)]
-        {
-            let _ = message;
-        }
-        tracing::info!("{message}");
-    }
 }

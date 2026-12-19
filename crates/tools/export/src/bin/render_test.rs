@@ -55,10 +55,55 @@ fn main() {
     println!("  MIDI:  {:?} ({:.2} MB)", midi_path, midi_size_mb);
     println!("  SF2:   {:?} ({:.2} MB)", sf2_path, sf2_size_mb);
     println!("  输出:  {:?}", output_path);
+    analyze_midi(&midi_path);
 
+    let config = render_config(&midi_path, &sf2_path, &output_path, sample_rate);
+
+    // ── 流式渲染 ──
+    println!("\n── 开始流式渲染 ──");
+    let start = Instant::now();
+    let render_result = render_audio(&config);
+    let elapsed = start.elapsed();
+
+    match render_result {
+        Ok(()) => {
+            let out_size = std::fs::metadata(&output_path)
+                .map(|m| {
+                    let bytes = m.len();
+                    let mb = bytes as f64 / 1_048_576.0;
+                    let duration_secs = bytes as f64 / (config.sample_rate as f64 * 8.0);
+                    (bytes, mb, duration_secs)
+                })
+                .unwrap_or((0, 0.0, 0.0));
+
+            println!("\n════════════════════════════════════════════════════");
+            println!("  渲染完成 ✓");
+            println!("════════════════════════════════════════════════════");
+            println!("  渲染耗时: {:?} ({:.2}s)", elapsed, elapsed.as_secs_f64());
+            println!(
+                "  输出:     {:?} ({} bytes / {:.2} MB)",
+                output_path, out_size.0, out_size.1
+            );
+            if out_size.2 > 0.0 {
+                println!(
+                    "  音频时长: ~{:.1}s ({:.1}分)",
+                    out_size.2,
+                    out_size.2 / 60.0
+                );
+            }
+            println!("  采样率:   {} Hz", config.sample_rate);
+            println!("  声道:     立体声 (32-bit float)");
+        }
+        Err(e) => {
+            eprintln!("\n✗ 渲染失败: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+fn analyze_midi(midi_path: &std::path::Path) {
     // 先分析 MIDI 基本信息
     println!("\n── 分析 MIDI ──");
-    match std::fs::read(&midi_path) {
+    match std::fs::read(midi_path) {
         Ok(data) => {
             match lumino_midi_loader::StreamingMidiPlayer::from_bytes(&data) {
                 Ok(player) => {
@@ -105,12 +150,18 @@ fn main() {
         }
         Err(e) => println!("  读取 MIDI 失败: {e}"),
     }
-
+}
+fn render_config(
+    midi_path: &std::path::Path,
+    sf2_path: &std::path::Path,
+    output_path: &std::path::Path,
+    sample_rate: u32,
+) -> AudioRenderConfig {
     // ── 配置 ──
-    let config = AudioRenderConfig {
-        midi_path: midi_path.clone(),
-        soundfonts: vec![sf2_path],
-        output_path: output_path.clone(),
+    AudioRenderConfig {
+        midi_path: midi_path.to_path_buf(),
+        soundfonts: vec![sf2_path.to_path_buf()],
+        output_path: output_path.to_path_buf(),
         sample_rate,
         channels: AudioChannelMode::Stereo,
         layer_limit: Some(64),
@@ -141,46 +192,5 @@ fn main() {
         port_soundfonts: lumino_midi_model::multi_port::PortSoundfontMap::default(),
         progress_callback: None,
         control: None,
-    };
-
-    // ── 流式渲染 ──
-    println!("\n── 开始流式渲染 ──");
-    let start = Instant::now();
-    let render_result = render_audio(&config);
-    let elapsed = start.elapsed();
-
-    match render_result {
-        Ok(()) => {
-            let out_size = std::fs::metadata(&output_path)
-                .map(|m| {
-                    let bytes = m.len();
-                    let mb = bytes as f64 / 1_048_576.0;
-                    let duration_secs = bytes as f64 / (config.sample_rate as f64 * 8.0);
-                    (bytes, mb, duration_secs)
-                })
-                .unwrap_or((0, 0.0, 0.0));
-
-            println!("\n════════════════════════════════════════════════════");
-            println!("  渲染完成 ✓");
-            println!("════════════════════════════════════════════════════");
-            println!("  渲染耗时: {:?} ({:.2}s)", elapsed, elapsed.as_secs_f64());
-            println!(
-                "  输出:     {:?} ({} bytes / {:.2} MB)",
-                output_path, out_size.0, out_size.1
-            );
-            if out_size.2 > 0.0 {
-                println!(
-                    "  音频时长: ~{:.1}s ({:.1}分)",
-                    out_size.2,
-                    out_size.2 / 60.0
-                );
-            }
-            println!("  采样率:   {} Hz", config.sample_rate);
-            println!("  声道:     立体声 (32-bit float)");
-        }
-        Err(e) => {
-            eprintln!("\n✗ 渲染失败: {e}");
-            std::process::exit(1);
-        }
     }
 }

@@ -29,21 +29,24 @@ impl std::error::Error for PngDecodeError {}
 ///
 /// 返回所有像素的 RGBA 颜色列表。
 pub(crate) fn decode_palette_png(data: &[u8]) -> Result<Vec<PaletteColor>, PngDecodeError> {
-    let decoder = png::Decoder::new(data);
+    let decoder = png::Decoder::new(std::io::Cursor::new(data));
     let mut reader = decoder.read_info().map_err(|e| PngDecodeError {
         msg: format!("无法读取 PNG: {}", e),
     })?;
 
     // Clone the info data to avoid borrow issues with reader
-    let width = reader.info().width as usize;
-    let height = reader.info().height as usize;
+    let (width, height) = reader.info().size();
+    let width = width as usize;
+    let height = height as usize;
     let color_type = reader.info().color_type;
     let bit_depth = reader.info().bit_depth;
     let palette_data = reader.info().palette.clone();
     let trns_data = reader.info().trns.clone();
 
-    // 分配输出缓冲
-    let output_size = reader.output_buffer_size();
+    // 分配输出缓冲（png 0.18 起尺寸超出限制时返回 None）
+    let output_size = reader.output_buffer_size().ok_or_else(|| PngDecodeError {
+        msg: "PNG 输出缓冲尺寸超出限制".to_string(),
+    })?;
     let mut buf = vec![0u8; output_size];
     let _ = reader.next_frame(&mut buf).map_err(|e| PngDecodeError {
         msg: format!("无法解码帧: {}", e),

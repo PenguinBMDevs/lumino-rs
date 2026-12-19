@@ -4,7 +4,7 @@
 //! 工具栏上方的小面板 → 输入 x（x 分音符）→ 应用到 `LineToolState::fill_division`。
 //!
 //! 该面板与画刷 / 形状下拉同属「工具栏 Ctrl+弹出的小面板」家族，由
-//! `state.fill_division_dialog`（is_open + value）驱动，无需 runner / DialogManager。
+//! `state.dialogs.fill_division_dialog`（is_open + value）驱动，无需 runner / DialogManager。
 
 /// 分音符填充对话框动作
 #[derive(Debug, Clone)]

@@ -15,6 +15,7 @@ pub fn lookup(zh: &str) -> Option<&'static str> {
         "画刷绘制行为" => Some("Brush Drawing Behavior"),
         "音符画设置" => Some("Note Drawing Settings"),
         "形状抽屉" => Some("Shape Drawer"),
+        "选择要加载的文件" => Some("Select a File to Load"),
         // ── GPU 兼容性检测（`crates/editor/gfx/src/device_check/**`）──
         // 检测结论会渲染到启动警告窗、设置页「兼容性」结果与「复制诊断信息」，
         // 因此内部失败原因按用户可见文案登记。

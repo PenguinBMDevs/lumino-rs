@@ -213,119 +213,126 @@ fn pick_and_text_dispatch() {
 
 /// 计数器 / 数据曲线分区在 egui 渲染器里的可访问性与回传。
 fn rich_model() -> VideoExportModel {
-    let cell = |label: &str, value: &str, id: u16, width: f32| TextPairCell {
-        label: label.to_owned(),
-        label_width: 110.0,
-        value: value.to_owned(),
-        hint: "0".to_owned(),
-        width,
-        id: id.into(),
-    };
     VideoExportModel {
         title: "视频导出".to_owned(),
-        sections: vec![
-            VideoSection {
-                title: "计数器设置".to_owned(),
-                rows: vec![
-                    VideoRow::TextArea {
-                        label: String::new(),
-                        value: "Notes: {nc}".to_owned(),
-                        hint: "Notes".to_owned(),
-                        height: 140.0,
-                        id: 100.into(),
-                    },
-                    VideoRow::Buttons {
-                        buttons: vec![
-                            VideoButton {
-                                label: "恢复默认".to_owned(),
-                                id: 101.into(),
-                                fill: VideoButtonFill::Primary,
-                                width: 0.0,
-                            },
-                            VideoButton {
-                                label: "完整模板".to_owned(),
-                                id: 102.into(),
-                                fill: VideoButtonFill::Primary,
-                                width: 0.0,
-                            },
-                        ],
-                    },
-                    VideoRow::Gap { height: 12.0 },
-                    VideoRow::Pick {
-                        label: "对齐:".to_owned(),
-                        label_width: 100.0,
-                        options: vec!["左上".to_owned(), "右下".to_owned()],
-                        selected: 0,
-                        width: 140.0,
-                        id: 107.into(),
-                    },
-                    VideoRow::Slider {
-                        label: "字号:".to_owned(),
-                        label_width: 100.0,
-                        value: 40.0,
-                        min: 7.0,
-                        max: 256.0,
-                        step: 1.0,
-                        slider_width: 140.0,
-                        value_text: "40 px".to_owned(),
-                        id: 108.into(),
-                    },
-                    VideoRow::Toggle {
-                        label: "使用千分位分隔符（1,234,567）".to_owned(),
-                        checked: true,
-                        id: 109.into(),
-                    },
-                    VideoRow::TextPair {
-                        left: cell("BPM 整数", "3", 120, 56.0),
-                        right: cell("BPM 小数", "2", 121, 56.0),
-                        separator: String::new(),
-                    },
-                    VideoRow::TextButton {
-                        label: "路径:".to_owned(),
-                        label_width: 50.0,
-                        value: "C:/a.csv".to_owned(),
-                        hint: "选择 CSV 输出路径...".to_owned(),
-                        width: 0.0,
-                        text_id: 112.into(),
-                        button: VideoButton {
-                            label: "浏览...".to_owned(),
-                            id: 113.into(),
-                            fill: VideoButtonFill::Primary,
-                            width: 0.0,
-                        },
-                    },
-                ],
-            },
-            VideoSection {
-                title: "数据曲线设置".to_owned(),
-                rows: vec![
-                    VideoRow::Pick {
-                        label: "数据来源:".to_owned(),
-                        label_width: 100.0,
-                        options: vec!["NPS（每秒音符数）".to_owned(), "复音数".to_owned()],
-                        selected: 0,
-                        width: 180.0,
-                        id: 200.into(),
-                    },
-                    VideoRow::TextPair {
-                        left: cell("背景色", "#000000", 210, 96.0),
-                        right: cell("折线色", "#00FFFF", 211, 96.0),
-                        separator: String::new(),
-                    },
-                    VideoRow::Toggle {
-                        label: "显示水平网格线".to_owned(),
-                        checked: true,
-                        id: 236.into(),
-                    },
-                ],
-            },
-        ],
+        sections: vec![counter_section(), data_curve_section()],
         buttons: vec![VideoButton {
             label: "开始导出".to_owned(),
             id: 18.into(),
             fill: VideoButtonFill::Primary,
             width: 120.0,
         }],
+    }
+}
+fn cell(label: &str, value: &str, id: u16, width: f32) -> TextPairCell {
+    TextPairCell {
+        label: label.to_owned(),
+        label_width: 110.0,
+        value: value.to_owned(),
+        hint: "0".to_owned(),
+        width,
+        id: id.into(),
+    }
+}
+
+fn counter_section() -> VideoSection {
+    VideoSection {
+        title: "计数器设置".to_owned(),
+        rows: vec![
+            VideoRow::TextArea {
+                label: String::new(),
+                value: "Notes: {nc}".to_owned(),
+                hint: "Notes".to_owned(),
+                height: 140.0,
+                id: 100.into(),
+            },
+            VideoRow::Buttons {
+                buttons: vec![
+                    VideoButton {
+                        label: "恢复默认".to_owned(),
+                        id: 101.into(),
+                        fill: VideoButtonFill::Primary,
+                        width: 0.0,
+                    },
+                    VideoButton {
+                        label: "完整模板".to_owned(),
+                        id: 102.into(),
+                        fill: VideoButtonFill::Primary,
+                        width: 0.0,
+                    },
+                ],
+            },
+            VideoRow::Gap { height: 12.0 },
+            VideoRow::Pick {
+                label: "对齐:".to_owned(),
+                label_width: 100.0,
+                options: vec!["左上".to_owned(), "右下".to_owned()],
+                selected: 0,
+                width: 140.0,
+                id: 107.into(),
+            },
+            VideoRow::Slider {
+                label: "字号:".to_owned(),
+                label_width: 100.0,
+                value: 40.0,
+                min: 7.0,
+                max: 256.0,
+                step: 1.0,
+                slider_width: 140.0,
+                value_text: "40 px".to_owned(),
+                id: 108.into(),
+            },
+            VideoRow::Toggle {
+                label: "使用千分位分隔符（1,234,567）".to_owned(),
+                checked: true,
+                id: 109.into(),
+            },
+            VideoRow::TextPair {
+                left: cell("BPM 整数", "3", 120, 56.0),
+                right: cell("BPM 小数", "2", 121, 56.0),
+                separator: String::new(),
+            },
+            VideoRow::TextButton {
+                label: "路径:".to_owned(),
+                label_width: 50.0,
+                value: "C:/a.csv".to_owned(),
+                hint: "选择 CSV 输出路径...".to_owned(),
+                width: 0.0,
+                text_id: 112.into(),
+                button: VideoButton {
+                    label: "浏览...".to_owned(),
+                    id: 113.into(),
+                    fill: VideoButtonFill::Primary,
+                    width: 0.0,
+                },
+            },
+        ],
+    }
+}
+
+fn data_curve_section() -> VideoSection {
+    VideoSection {
+        title: "数据曲线设置".to_owned(),
+        rows: vec![
+            VideoRow::Pick {
+                label: "数据来源:".to_owned(),
+                label_width: 100.0,
+                options: vec!["NPS（每秒音符数）".to_owned(), "复音数".to_owned()],
+                selected: 0,
+                width: 180.0,
+                id: 200.into(),
+            },
+            VideoRow::TextPair {
+                left: cell("背景色", "#000000", 210, 96.0),
+                right: cell("折线色", "#00FFFF", 211, 96.0),
+                separator: String::new(),
+            },
+            VideoRow::Toggle {
+                label: "显示水平网格线".to_owned(),
+                checked: true,
+                id: 236.into(),
+            },
+        ],
     }
 }
 

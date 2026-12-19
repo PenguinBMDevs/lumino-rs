@@ -101,6 +101,22 @@ fn test_apply_settings_256key_changed() {
 }
 
 #[test]
+fn test_apply_settings_velocity_color_enabled_changed() {
+    let mut root = create_test_root();
+    let old_settings = root.settings.clone();
+
+    let mut new_settings = old_settings.clone();
+    new_settings.display.velocity_color_enabled = !old_settings.display.velocity_color_enabled;
+
+    root.apply_settings(new_settings.clone());
+
+    assert_eq!(
+        root.settings.display.velocity_color_enabled, new_settings.display.velocity_color_enabled,
+        "设置确认后力度颜色显示开关必须同步到主 Root（渲染参数每帧读取）"
+    );
+}
+
+#[test]
 fn test_apply_settings_no_changes() {
     let mut root = create_test_root();
     let old_settings = root.settings.clone();
@@ -247,7 +263,7 @@ fn test_apply_settings_tempo_max_bpm_unchanged_keeps_default() {
 fn test_apply_settings_domino_clipboard_enabled_changed() {
     let mut root = create_test_root();
     assert!(
-        !root.editor.domino_clipboard_enabled(),
+        !root.editor.editor_state.domino_clipboard_enabled(),
         "默认应关闭（UiConfig 默认值）"
     );
 
@@ -257,7 +273,7 @@ fn test_apply_settings_domino_clipboard_enabled_changed() {
 
     assert!(root.settings.compat.domino_clipboard_enabled);
     assert!(
-        root.editor.domino_clipboard_enabled(),
+        root.editor.editor_state.domino_clipboard_enabled(),
         "开关应同步到 Editor 侧字段，否则复制/粘贴闸门不生效"
     );
 }
@@ -270,16 +286,74 @@ fn test_apply_settings_domino_clipboard_enabled_disabled() {
         ..UiConfig::default()
     };
     let mut root = Root::new(&ui_config);
-    assert!(root.editor.domino_clipboard_enabled(), "启动应注入配置值");
+    assert!(
+        root.editor.editor_state.domino_clipboard_enabled(),
+        "启动应注入配置值"
+    );
 
     let mut new_settings = root.settings.clone();
     new_settings.compat.domino_clipboard_enabled = false;
     root.apply_settings(new_settings);
 
-    assert!(!root.editor.domino_clipboard_enabled());
+    assert!(!root.editor.editor_state.domino_clipboard_enabled());
 }
 
 fn create_test_root() -> Root {
     let ui_config = UiConfig::default();
     Root::new(&ui_config)
+}
+
+/// 历史步名投影（DRAW-035B）：形状编辑必须投影为 `ShapeEdit`，音符类不得回归。
+#[test]
+fn test_shape_edit_maps_to_shape_edit() {
+    use crate::state::root_state::HistoryKind;
+    use lumino_note_core::history::OpKind;
+
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::ShapeEdit),
+        HistoryKind::ShapeEdit
+    );
+}
+
+#[test]
+fn test_note_kinds_do_not_regress() {
+    use crate::state::root_state::HistoryKind;
+    use lumino_note_core::history::OpKind;
+
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::NoteCreate),
+        HistoryKind::NoteCreate
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::NoteMove),
+        HistoryKind::NoteMove
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::NoteDelete),
+        HistoryKind::NoteDelete
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::NoteTransform),
+        HistoryKind::NoteTransform
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::VelocityEdit),
+        HistoryKind::VelocityEdit
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::AutomationEdit),
+        HistoryKind::AutomationEdit
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::Recording),
+        HistoryKind::Recording
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::Other),
+        HistoryKind::Other
+    );
+    assert_eq!(
+        dialog_toggles::history_kind(OpKind::ChainMarker),
+        HistoryKind::Other
+    );
 }

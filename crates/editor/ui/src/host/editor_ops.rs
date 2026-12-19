@@ -160,11 +160,6 @@ impl Host {
         self.root.set_midi_output(output);
     }
 
-    /// 清除播放用 MIDI 输出连接
-    pub fn clear_playback_midi_output(&mut self) {
-        self.root.clear_midi_output();
-    }
-
     /// 同步清除播放用 MIDI 输出连接（等待播放线程释放完成后返回；#127）。
     ///
     /// Runner 在重初始化 MIDI 前调用：必须确认旧 WinMM 连接已释放，
@@ -185,11 +180,6 @@ impl Host {
         if self.root.statusbar.set_gpu_stats(stats) {
             self.mark_dirty();
         }
-    }
-
-    /// 播放管理器是否已初始化
-    pub fn has_playback_manager(&self) -> bool {
-        self.root.playback.manager.is_some()
     }
 
     /// 检查是否正在播放

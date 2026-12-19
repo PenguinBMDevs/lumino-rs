@@ -6,6 +6,23 @@ use bit_vec::BitVec;
 use lumino_note_core::history::MoveOp;
 use lumino_note_core::note::Note;
 
+/// 有界等待异步提交完成：5s 内未完成直接失败，避免工作线程异常时测试挂死。
+///
+/// 1ms 是轮询节拍，不是固定等待。
+fn wait_async_commit(data: &mut EditorData) -> usize {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        if let Some(result) = data.poll_async_commit() {
+            return result.expect("异步提交应成功");
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "异步提交在 5s 内未完成，工作线程可能异常"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 fn make_data_with_notes() -> EditorData {
     EditorData::with_f32_notes(
         1,
@@ -50,12 +67,7 @@ fn test_async_commit_applies_and_pushes_history() {
         data.apply_move_ops_async(ops.clone(), 127)
             .expect("异步移动提交应成功")
     );
-    let modified = loop {
-        if let Some(result) = data.poll_async_commit() {
-            break result.expect("异步提交应成功");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    };
+    let modified = wait_async_commit(&mut data);
     assert_eq!(modified, 2);
     assert_eq!(
         data.get_note_view(0).expect("第 1 个音符视图应存在").tick,
@@ -101,12 +113,7 @@ fn test_async_commit_preserves_note_length() {
         data.apply_move_ops_async(ops.clone(), 127)
             .expect("异步移动提交应成功")
     );
-    let modified = loop {
-        if let Some(result) = data.poll_async_commit() {
-            break result.expect("异步提交应成功");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    };
+    let modified = wait_async_commit(&mut data);
     assert_eq!(modified, 1);
     // 右移 100：tick 0 → 100（越过 10/20 → 重排为 10/20/100），长度必须保持。
     // 按 tick 定位（重排后索引变化，不再固定索引 0）。
@@ -207,16 +214,10 @@ fn test_poll_async_commit_returns_none_while_pending() {
         data.apply_move_ops_async(ops, 127)
             .expect("异步移动提交应成功")
     );
-    // 立即轮询可能返回 None（线程尚未完成）
+    // 立即轮询可能返回 None（线程尚未完成）；保留这次前置 poll 的判空语义
     if data.poll_async_commit().is_none() {
-        // 等待完成
-        loop {
-            if let Some(result) = data.poll_async_commit() {
-                result.expect("异步结果应成功");
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        // 有界等待完成
+        let _modified = wait_async_commit(&mut data);
     }
     assert!(!data.has_pending_commit());
 }
@@ -264,12 +265,7 @@ fn test_async_commit_restores_sorted_order() {
         data.apply_move_ops_async(ops, 127)
             .expect("异步移动提交应成功")
     );
-    let modified = loop {
-        if let Some(result) = data.poll_async_commit() {
-            break result.expect("异步提交应成功");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    };
+    let modified = wait_async_commit(&mut data);
     assert_eq!(modified, 1);
     let ticks: Vec<u32> = data.track_notes(1).iter().map(|n| n.start_tick).collect();
     assert_eq!(ticks, vec![10, 20, 30], "异步提交后必须保持升序不变式");
@@ -302,12 +298,7 @@ fn test_async_commit_no_reorder_keeps_range_events() {
         data.apply_move_ops_async(ops, 127)
             .expect("异步移动提交应成功")
     );
-    let modified = loop {
-        if let Some(result) = data.poll_async_commit() {
-            break result.expect("异步提交应成功");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    };
+    let modified = wait_async_commit(&mut data);
     assert_eq!(modified, 1);
     let ticks: Vec<u32> = data.track_notes(1).iter().map(|n| n.start_tick).collect();
     assert_eq!(ticks, vec![0, 10, 20], "tick 未变，顺序不变");
@@ -341,12 +332,7 @@ fn test_async_commit_writes_back_to_originating_track_after_switch() {
     // 提交窗口内切轨（模拟侧边栏在松手后立刻点击另一音轨）
     data.current_track = 0;
 
-    let modified = loop {
-        if let Some(result) = data.poll_async_commit() {
-            break result.expect("异步提交应成功");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    };
+    let modified = wait_async_commit(&mut data);
     assert_eq!(modified, 1);
 
     // 结果必须落在发起轨 1：音符移动生效且保持升序

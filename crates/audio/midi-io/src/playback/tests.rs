@@ -100,11 +100,27 @@ fn test_playback_state() {
 // 使用一个计数型 `OutputConnection` 作为默认输出后端，统计到达的 NoteOn 数量。
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::OutputConnection;
 use crate::playback::PlaybackManager;
 use lumino_midi_loader::{MidiDocument, NoteEvent as DocNoteEvent, TrackManager};
+
+/// 有界轮询：反复执行 `step`，直到返回 true 或超时。
+///
+/// 1ms 是轮询节拍，不是固定等待；调用方必须在 false 时用带上下文的断言失败。
+fn wait_until(timeout: Duration, mut step: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if step() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
 
 /// 计数型 MIDI 输出：统计到达的 NoteOn / NoteOff 数量（用于验证过滤）。
 struct CountingOutput {
@@ -166,7 +182,13 @@ fn test_manager_solo_filters_default_output() {
         counts: Arc::clone(&counts),
     }));
     manager.play();
-    std::thread::sleep(Duration::from_millis(100));
+    // 负向断言必须先证明播放线程真的跑起来了，否则"没有音符"可能只是还没开始播。
+    assert!(manager.flush_commands(), "播放命令应收到回执");
+    assert!(
+        wait_until(Duration::from_secs(2), || manager.current_tick() > 50.0),
+        "播放线程应在 2 秒内把 current_tick 推进到 50 以上（实际 {}）",
+        manager.current_tick()
+    );
     let (note_on, _note_off) = *counts.lock().expect("计数锁未中毒");
     assert_eq!(note_on, 0, "独奏未包含的音轨不应经默认输出发声");
     manager.stop();
@@ -183,7 +205,13 @@ fn test_manager_mute_filters_default_output() {
         counts: Arc::clone(&counts),
     }));
     manager.play();
-    std::thread::sleep(Duration::from_millis(100));
+    // 负向断言必须先证明播放线程真的跑起来了，否则"没有音符"可能只是还没开始播。
+    assert!(manager.flush_commands(), "播放命令应收到回执");
+    assert!(
+        wait_until(Duration::from_secs(2), || manager.current_tick() > 50.0),
+        "播放线程应在 2 秒内把 current_tick 推进到 50 以上（实际 {}）",
+        manager.current_tick()
+    );
     let (note_on, _note_off) = *counts.lock().expect("计数锁未中毒");
     assert_eq!(note_on, 0, "被静音的音轨不应经默认输出发声");
     manager.stop();
@@ -200,7 +228,15 @@ fn test_manager_no_filter_plays_default_output() {
         counts: Arc::clone(&counts),
     }));
     manager.play();
-    std::thread::sleep(Duration::from_millis(100));
+    // 等待引擎真正发出音符，而不是靠固定 sleep 赌播放线程已被调度。
+    assert!(manager.flush_commands(), "播放命令应收到回执");
+    assert!(
+        wait_until(Duration::from_secs(2), || {
+            counts.lock().expect("计数锁未中毒").0 > 0
+        }),
+        "2 秒内默认输出应收到 note_on（实际 {}）",
+        counts.lock().expect("计数锁未中毒").0
+    );
     let (note_on, _note_off) = *counts.lock().expect("计数锁未中毒");
     assert!(
         note_on > 0,
@@ -239,8 +275,8 @@ fn test_manager_clear_midi_output_sync_waits_for_release() {
     manager.set_midi_output(Box::new(DropProbeOutput {
         dropped: Arc::clone(&dropped),
     }));
-    // set_midi_output 异步投递：等待播放线程安装连接后再清除。
-    std::thread::sleep(Duration::from_millis(60));
+    // set_midi_output 异步投递：用命令屏障确认播放线程已安装连接后再清除。
+    assert!(manager.flush_commands(), "安装输出应收到回执");
     assert!(!dropped.load(Ordering::SeqCst), "清除前不应释放");
 
     assert!(manager.clear_midi_output_sync(), "同步清除应收到回执");
@@ -284,23 +320,24 @@ fn test_manager_resets_stats_on_fresh_play_only() {
     manager.set_midi_output(Box::new(ResetRecordingOutput {
         resets: Arc::clone(&resets),
     }));
-    // set_midi_output 异步投递：等待播放线程安装连接。
-    std::thread::sleep(Duration::from_millis(60));
+    // set_midi_output 异步投递：用命令屏障确认播放线程已安装连接。
+    assert!(manager.flush_commands(), "安装输出应收到回执");
 
     manager.play();
-    std::thread::sleep(Duration::from_millis(60));
+    // reset_playback_stats 由播放线程在起播处理时执行，屏障返回即代表已执行。
+    assert!(manager.flush_commands(), "停止态起播应收到回执");
     assert_eq!(resets.load(Ordering::SeqCst), 1, "停止态起播应清零一次");
 
     manager.pause();
-    std::thread::sleep(Duration::from_millis(60));
+    assert!(manager.flush_commands(), "暂停应收到回执");
     manager.play();
-    std::thread::sleep(Duration::from_millis(60));
+    assert!(manager.flush_commands(), "暂停恢复起播应收到回执");
     assert_eq!(resets.load(Ordering::SeqCst), 1, "暂停恢复不应清零");
 
     manager.stop();
-    std::thread::sleep(Duration::from_millis(60));
+    assert!(manager.flush_commands(), "停止应收到回执");
     manager.play();
-    std::thread::sleep(Duration::from_millis(60));
+    assert!(manager.flush_commands(), "停止后起播应收到回执");
     assert_eq!(resets.load(Ordering::SeqCst), 2, "停止后再次起播应再清零");
     manager.stop();
 }

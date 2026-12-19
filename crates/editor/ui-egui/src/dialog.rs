@@ -1,16 +1,16 @@
 //! 对话框：未保存更改确认（整窗）+ 动作通道。
 //!
-//! 几何来自生产 上一代 `view/save_confirm_dialog.rs`：
+//! 几何按下述固定数值（不再引用已删除视图）：
 //! - 自制标题栏 30px（系统原生标题栏时跳过）；
 //! - 提示语 16px、垂直居中于内容区顶 + 90px；
 //! - 三个按钮 90×35、间距 10，水平居中于内容区，顶边 = 内容区顶 + 126。
 //!
-//! 颜色全部来自 [`DialogPalette`]（生产 上一代 `extended_palette` 映射），
+//! 颜色全部来自 [`DialogPalette`]（本代主题映射），
 //! 因此深色 / 浅色主题都能整窗接管。
 //!
 //! 三个按钮与标题栏红绿灯都回传 [`SaveConfirmAction`]，生产侧再翻译成
 //! `Message::SaveConfirm(...)` / `window::Event`；标题栏空白区按下即请求拖动
-//! 窗口，保持与 上一代 自制标题栏一致的行为。
+//! 窗口，保持自制标题栏的既有行为。
 
 use egui::{Align, Align2, Color32, CornerRadius, Id, Layout, Rect, Stroke, Vec2};
 
@@ -24,7 +24,7 @@ use crate::widgets;
 const ACTION_ID: &str = "lumino.save-confirm.action";
 const RECTS_ID: &str = "lumino.save-confirm.rects";
 
-/// 保存确认对话框产生的动作（不依赖 上一代）。
+/// 保存确认对话框产生的动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveConfirmAction {
     /// 保存后继续。
@@ -43,15 +43,8 @@ pub enum SaveConfirmAction {
     CloseWindow,
 }
 
-/// 记录本帧要回传给生产的动作（一帧只保留第一个）。
-pub fn push_action(ctx: &egui::Context, action: SaveConfirmAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<SaveConfirmAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧要回传给生产的动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(SaveConfirmAction, ACTION_ID);
 
 /// 便于测试：本帧记录的控件矩形（`dialog:save` / `dialog:discard` /
 /// `dialog:cancel` / `dialog:drag` / `dialog:close` / `dialog:max` / `dialog:min`）。
@@ -97,14 +90,13 @@ pub fn show(ui: &mut egui::Ui, state: &mut DialogState) {
 
 /// 按只读模型渲染整窗（真实窗口叠加层与场景共用）。
 pub fn show_model(ui: &mut egui::Ui, model: &SaveConfirmModel, icons: &mut IconCache) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
     ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
     ui.ctx()
         .data_mut(|d| d.remove_temp::<Vec<(String, Rect)>>(Id::unique(RECTS_ID)));
 
     // `egui_kittest`（以及部分宿主）给到的 Ui 带 8px 外缩进；Panel 需要铺满视口，
-    // 否则 band 会整体内缩、与 上一代 原位置错开。
+    // 否则 band 会整体内缩、与上一代原位置错开。内嵌弹窗等非整窗路径取当前 Ui 矩形。
     let full = ui.max_rect();
     let mut root = ui.new_child(
         egui::UiBuilder::new()
@@ -175,7 +167,7 @@ fn content(ui: &mut egui::Ui, model: &SaveConfirmModel) {
     let rect = ui.max_rect();
     ui.painter().rect_filled(rect, 0, palette.background);
 
-    // 生产 上一代：提示 + 按钮的主列在内容区垂直居中（`center_y(Fill)`）。
+    // 布局约束：提示 + 按钮的主列在内容区垂直居中（`center_y(Fill)`）。
     // 场景视口足够高时保持既有基线偏移（90 / 126）；对话框窗口按内容测量高度
     // （169 逻辑高），固定偏移会把按钮推出窗口底边——仅在会越界时整体上移，
     // 保证底部仍留 24px 内边距。
@@ -220,10 +212,12 @@ fn content(ui: &mut egui::Ui, model: &SaveConfirmModel) {
         ui,
         Rect::from_min_size(egui::pos2(start_x, y), Vec2::new(button_w, button_h)),
         &model.save,
-        palette.primary,
-        palette.primary_hover,
-        theme::on_accent(),
-        palette.primary_border,
+        DialogButtonStyle {
+            fill: palette.primary,
+            hover: palette.primary_hover,
+            text_color: theme::on_accent(),
+            border: palette.primary_border,
+        },
         "dialog:save",
     );
     if save.clicked() {
@@ -236,10 +230,12 @@ fn content(ui: &mut egui::Ui, model: &SaveConfirmModel) {
             Vec2::new(button_w, button_h),
         ),
         &model.close,
-        palette.secondary,
-        palette.secondary_hover,
-        palette.text,
-        palette.secondary_border,
+        DialogButtonStyle {
+            fill: palette.secondary,
+            hover: palette.secondary_hover,
+            text_color: palette.text,
+            border: palette.secondary_border,
+        },
         "dialog:discard",
     );
     if discard.clicked() {
@@ -252,10 +248,12 @@ fn content(ui: &mut egui::Ui, model: &SaveConfirmModel) {
             Vec2::new(button_w, button_h),
         ),
         &model.cancel,
-        palette.secondary,
-        palette.secondary_hover,
-        palette.text,
-        palette.secondary_border,
+        DialogButtonStyle {
+            fill: palette.secondary,
+            hover: palette.secondary_hover,
+            text_color: palette.text,
+            border: palette.secondary_border,
+        },
         "dialog:cancel",
     );
     if cancel.clicked() {
@@ -263,16 +261,27 @@ fn content(ui: &mut egui::Ui, model: &SaveConfirmModel) {
     }
 }
 
+/// 对话框按钮的配色样式。
+///
+/// 将填充、悬停、文字与边框颜色收敛为一个值，避免调用处出现过多颜色参数。
+#[derive(Clone, Copy)]
+struct DialogButtonStyle {
+    /// 按钮默认填充色。
+    fill: Color32,
+    /// 鼠标悬停时的填充色。
+    hover: Color32,
+    /// 按钮文字颜色。
+    text_color: Color32,
+    /// 按钮边框颜色。
+    border: Color32,
+}
+
 /// 对话框按钮：`90×35`、圆角 4、1px 边框、悬停换底色。
-#[allow(clippy::too_many_arguments)]
 fn button(
     ui: &mut egui::Ui,
     rect: Rect,
     text: &str,
-    fill: Color32,
-    hover: Color32,
-    text_color: Color32,
-    border: Color32,
+    style: DialogButtonStyle,
     key: &str,
 ) -> egui::Response {
     record_rect(ui.ctx(), key, rect);
@@ -280,8 +289,12 @@ fn button(
     ui.painter().rect(
         rect,
         CornerRadius::same(4),
-        if response.hovered() { hover } else { fill },
-        Stroke::new(1.0, border),
+        if response.hovered() {
+            style.hover
+        } else {
+            style.fill
+        },
+        Stroke::new(1.0, style.border),
         egui::StrokeKind::Inside,
     );
     crate::text::paint_truncated(
@@ -290,7 +303,7 @@ fn button(
         Align2::CENTER_CENTER,
         text,
         theme::font::LABEL,
-        text_color,
+        style.text_color,
         (rect.width() - 10.0).max(1.0),
     );
     response

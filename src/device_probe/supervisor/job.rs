@@ -4,11 +4,11 @@
 //! 孤儿探针会让**重启后的新实例**继续被拖死——这比「没做隔离」更糟，因为用户
 //! 以为问题已经修好了。`KILL_ON_JOB_CLOSE` 让「父进程句柄关闭」等价于「杀掉子树」。
 
-use std::ffi::c_void;
 use std::os::windows::io::AsRawHandle;
 use std::process::Child;
 use std::ptr;
 
+use winapi::ctypes::c_void;
 use winapi::um::handleapi::CloseHandle;
 use winapi::um::jobapi2::{AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject};
 use winapi::um::winnt::{
@@ -46,7 +46,7 @@ impl KillOnCloseJob {
                 return None;
             }
 
-            if AssignProcessToJobObject(job, child.as_raw_handle()) == 0 {
+            if AssignProcessToJobObject(job, child.as_raw_handle() as *mut c_void) == 0 {
                 CloseHandle(job);
                 return None;
             }

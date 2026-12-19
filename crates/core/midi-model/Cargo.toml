@@ -1,0 +1,37 @@
+[package]
+name = "lumino-midi-model"
+version.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+description.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Tracy 剖析：文档编辑/剪贴板编解码 zone（默认零开销）。
+tracy = ["dep:tracy-client"]
+
+[[bench]]
+name = "clipboard_bench"
+harness = false
+
+[[bench]]
+name = "real_midi_clipboard_bench"
+harness = false
+
+[dependencies]
+# 性能剖析（optional，由 `tracy` feature 开启）
+tracy-client = { workspace = true, optional = true }
+lumino-core = { workspace = true }
+midly = { workspace = true }
+tracing = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+bincode = { workspace = true }
+encoding_rs = { workspace = true }
+lumino-diagnostics = { workspace = true }
+flate2 = "1"

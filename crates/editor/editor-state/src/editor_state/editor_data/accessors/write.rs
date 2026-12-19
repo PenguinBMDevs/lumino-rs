@@ -29,6 +29,7 @@ impl EditorData {
     /// （redo 时原样重插，保证 undo/redo 往返 id 稳定）。音轨不存在返回 `None`。
     /// 当前音轨插入会记录 `NoteDeltaEvent::InsertAt`，供 GPU 主音轨段内增量同步。
     pub fn insert_note_with_id(&mut self, track_id: usize, note: Note) -> Option<u64> {
+        crate::profiling::tracy_span!("edit.state.insert_note");
         let doc = self.document.as_mut()?;
         self.modified = true;
         let event = note_to_event(note.clone());

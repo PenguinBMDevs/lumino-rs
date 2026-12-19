@@ -13,6 +13,7 @@
 
 pub mod about;
 mod action_slot;
+pub mod archive_midi_select;
 pub mod area_palette;
 pub mod audio_export;
 pub mod autosave_recover;
@@ -61,6 +62,7 @@ pub mod shape_drawer;
 pub mod shape_edit;
 pub mod shape_list;
 pub mod shape_preview;
+mod skin;
 pub mod speed_change;
 pub mod tempo_max_bpm;
 pub mod text;

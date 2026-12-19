@@ -21,6 +21,10 @@ mod profiling;
 mod runner;
 mod services;
 mod storage;
+/// 视频导出：按风格拆分的帧合成、参数构建与 CPU/GPU 辅助函数
+mod video_export;
+/// 视频导出后台任务与编码编排（原 `runner::menu::window::video_export_handler`）
+mod video_export_handler;
 
 /// 平台入口句柄。
 ///

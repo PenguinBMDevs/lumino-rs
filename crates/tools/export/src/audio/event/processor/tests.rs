@@ -273,6 +273,220 @@ fn tail_batch_all_non_finite_becomes_silent() {
     let _ = sink.into_samples();
 }
 
+// ── REND-007 S2：SysEx 指令派发 ───────────────────────────────────
+
+use lumino_midi_model::sysex::{ModalityCommand, SysExEntry};
+
+/// 构造一条 SysEx 条目（端口 0）；`command` 为 `None` 表示被解释器忽略。
+fn sysex_entry(command: Option<ModalityCommand>) -> SysExEntry {
+    SysExEntry {
+        tick: 0,
+        port: 0,
+        command,
+        ignore: None,
+        raw: vec![0xF0, 0xF7],
+    }
+}
+
+/// 取出事件序列中逐通道 `SystemReset` 的全局通道号。
+fn system_reset_channels(events: &[SynthEvent]) -> Vec<u32> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            SynthEvent::Channel(ch, ChannelEvent::Audio(ChannelAudioEvent::SystemReset)) => {
+                Some(*ch)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// 取出事件序列中的 `(全局通道, 模态值)`。
+fn percussion_modes(events: &[SynthEvent]) -> Vec<(u32, bool)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            SynthEvent::Channel(
+                ch,
+                ChannelEvent::Config(ChannelConfigEvent::SetPercussionMode(on)),
+            ) => Some((*ch, *on)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 端口 0 上指定通道的 `CC0=120`（GS Rhythm → 鼓）。
+fn gs_rhythm_cc(channel: u8) -> TrackEventKind<'static> {
+    TrackEventKind::Midi {
+        channel: u4::from(channel),
+        message: MidiMessage::Controller {
+            controller: u7::from(0),
+            value: u7::from(120),
+        },
+    }
+}
+
+#[test]
+fn dispatch_sysex_reset_emits_system_reset_and_default_modality() {
+    let config = AudioRenderConfig::default();
+    let mut recorder = RecordingSink::new(config.sample_rate);
+    let mut conv = TickToTime::new(vec![(0, 120.0)], 480);
+    let mut sink = VecSampleSink::new();
+    {
+        let mut processor = MidiEventProcessor::new(&config, &mut recorder, &mut conv, &mut sink);
+        processor
+            .dispatch_sysex(&sysex_entry(Some(ModalityCommand::Reset { port: 0 })))
+            .expect("复位派发");
+    }
+    let expected_resets: Vec<u32> = (0..16).collect();
+    let expected_modes: Vec<(u32, bool)> = (0..16).map(|ch| (ch, ch == 9)).collect();
+
+    assert_eq!(
+        system_reset_channels(&recorder.events),
+        expected_resets,
+        "端口块应逐通道下发 SystemReset"
+    );
+    assert_eq!(
+        percussion_modes(&recorder.events),
+        expected_modes,
+        "复位后必须显式重发默认模态（ch9 为鼓），不赌 fork 内部行为"
+    );
+}
+
+#[test]
+fn dispatch_sysex_set_percussion_emits_single_mode_event() {
+    let config = AudioRenderConfig::default();
+    let mut recorder = RecordingSink::new(config.sample_rate);
+    let mut conv = TickToTime::new(vec![(0, 120.0)], 480);
+    let mut sink = VecSampleSink::new();
+    {
+        let mut processor = MidiEventProcessor::new(&config, &mut recorder, &mut conv, &mut sink);
+        let entry = sysex_entry(Some(ModalityCommand::SetPercussion {
+            port: 0,
+            channel: 3,
+            on: true,
+        }));
+        processor.dispatch_sysex(&entry).expect("鼓通道重指派派发");
+    }
+    assert_eq!(
+        percussion_modes(&recorder.events),
+        vec![(3, true)],
+        "只应下发一条目标通道的模态切换"
+    );
+}
+
+#[test]
+fn dispatch_sysex_ignored_entry_emits_nothing() {
+    let config = AudioRenderConfig::default();
+    let mut recorder = RecordingSink::new(config.sample_rate);
+    let mut conv = TickToTime::new(vec![(0, 120.0)], 480);
+    let mut sink = VecSampleSink::new();
+    {
+        let mut processor = MidiEventProcessor::new(&config, &mut recorder, &mut conv, &mut sink);
+        processor
+            .dispatch_sysex(&sysex_entry(None))
+            .expect("被忽略的条目不应报错");
+    }
+    assert!(
+        recorder.events.is_empty(),
+        "被忽略的 SysEx 不得产生任何合成事件"
+    );
+}
+
+#[test]
+fn dispatch_sysex_reset_syncs_tracker_for_later_bank_select() {
+    let config = AudioRenderConfig::default();
+    let mut recorder = RecordingSink::new(config.sample_rate);
+    let mut conv = TickToTime::new(vec![(0, 120.0)], 480);
+    let mut sink = VecSampleSink::new();
+    {
+        let mut processor = MidiEventProcessor::new(&config, &mut recorder, &mut conv, &mut sink);
+        processor
+            .dispatch_event(&gs_rhythm_cc(0), 0)
+            .expect("首次切鼓");
+        processor
+            .dispatch_sysex(&sysex_entry(Some(ModalityCommand::Reset { port: 0 })))
+            .expect("复位");
+        processor
+            .dispatch_event(&gs_rhythm_cc(0), 0)
+            .expect("复位后再次切鼓");
+    }
+    let ch0_modes: Vec<bool> = percussion_modes(&recorder.events)
+        .into_iter()
+        .filter(|(ch, _)| *ch == 0)
+        .map(|(_, on)| on)
+        .collect();
+
+    assert_eq!(
+        ch0_modes,
+        vec![true, false, true],
+        "复位必须同步 tracker：否则复位后的 Bank Select 会因旧状态漏切换"
+    );
+}
+
+// ── REND-007 B3：导出链与实时链共享基准对拍 ──────────────────────
+
+/// 端口 0 块复位的归一化期望：`(类型, 通道, 模态值)`，类型 0=模态、1=复位。
+///
+/// **与 midi-io 侧同名测试使用同一份期望**——两条链各自锚定同一基准，
+/// 间接保证导出与实时的 SysEx 语义一致（跨 crate 对拍）。
+fn expected_port_reset() -> Vec<(u8, u32, bool)> {
+    (0_u32..16)
+        .flat_map(|ch| [(1, ch, false), (0, ch, ch == 9)])
+        .collect()
+}
+
+/// 归一化 SysEx 派发事件（滤掉非模态 / 复位事件）。
+fn normalized_sysex_events(events: &[SynthEvent]) -> Vec<(u8, u32, bool)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            SynthEvent::Channel(
+                ch,
+                ChannelEvent::Config(ChannelConfigEvent::SetPercussionMode(on)),
+            ) => Some((0, *ch, *on)),
+            SynthEvent::Channel(ch, ChannelEvent::Audio(ChannelAudioEvent::SystemReset)) => {
+                Some((1, *ch, false))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// B3 导出侧：Reset@0 → 鼓通道 ch0@480 → Reset@960 的序列必须等于共享基准。
+#[test]
+fn sysex_chain_matches_shared_baseline() {
+    let config = AudioRenderConfig::default();
+    let mut recorder = RecordingSink::new(config.sample_rate);
+    let mut conv = TickToTime::new(vec![(0, 120.0)], 480);
+    let mut sink = VecSampleSink::new();
+    {
+        let mut processor = MidiEventProcessor::new(&config, &mut recorder, &mut conv, &mut sink);
+        processor
+            .dispatch_sysex(&sysex_entry(Some(ModalityCommand::Reset { port: 0 })))
+            .expect("复位@0");
+        processor
+            .dispatch_sysex(&sysex_entry(Some(ModalityCommand::SetPercussion {
+                port: 0,
+                channel: 0,
+                on: true,
+            })))
+            .expect("鼓通道@480");
+        processor
+            .dispatch_sysex(&sysex_entry(Some(ModalityCommand::Reset { port: 0 })))
+            .expect("复位@960");
+    }
+    let mut expected = expected_port_reset();
+    expected.push((0, 0, true));
+    expected.extend(expected_port_reset());
+
+    assert_eq!(
+        normalized_sysex_events(&recorder.events),
+        expected,
+        "导出链 SysEx 序列必须与共享基准一致（与实时链同素材同期望）"
+    );
+}
+
 /// `finalize` 收尾有界、输出全有限（限幅器开/关双例）。
 ///
 /// 静音合成器首批即判静音：写出量应恰好 1 批。旧实现下若尾部受污染，

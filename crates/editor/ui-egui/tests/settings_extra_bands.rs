@@ -1,86 +1,13 @@
 //! 编辑 / 调色板 / 关于行交互（从 `settings_pages_bands.rs` 拆出）。
 
-use std::cell::RefCell;
-use std::rc::Rc;
+mod common;
 
-use egui_kittest::Harness;
-use lumino_ui_egui::chrome::{
-    self, ChromeModel, DialogModel, SettingsLabels, SettingsPageModel, SettingsPalette,
-    SettingsSnapshot, UiField, UiPageModel, UiRow,
-};
-use lumino_ui_egui::settings::{SettingsAction, take_action};
+use common::{click, settings_harness as harness, settings_snapshot as snapshot};
+use lumino_ui_egui::chrome::{SettingsPageModel, UiField, UiPageModel, UiRow};
+use lumino_ui_egui::settings::SettingsAction;
 
-fn labels() -> SettingsLabels {
-    SettingsLabels {
-        menu: (0..10).map(|index| format!("M{index}")).collect(),
-        title: "General".to_owned(),
-        eraser_label: "Eraser".to_owned(),
-        eraser_options: vec!["Default".to_owned(), "Direct".to_owned()],
-        track_add_label: "Track".to_owned(),
-        track_add_options: vec!["Auto".to_owned(), "Stay".to_owned()],
-        log_section: "Log".to_owned(),
-        log_label: "Keep".to_owned(),
-        log_placeholder: "10".to_owned(),
-        confirm: "OK".to_owned(),
-    }
-}
-
-fn harness(model: ChromeModel) -> (Harness<'static>, Rc<RefCell<Vec<SettingsAction>>>) {
-    let actions = Rc::new(RefCell::new(Vec::new()));
-    let actions_w = actions.clone();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1200.0, 800.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let mut icons = lumino_ui_egui::icons::IconCache::default();
-            chrome::show_bands(ui, &model, &mut icons);
-            if let Some(action) = take_action(ui.ctx()) {
-                actions_w.borrow_mut().push(action);
-            }
-        });
-    harness.run();
-    (harness, actions)
-}
-
-fn click(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    harness
-        .input_mut()
-        .events
-        .push(egui::Event::PointerMoved(pos));
-    harness.input_mut().events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    });
-    harness.input_mut().events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    harness.run();
-}
-
-fn snapshot(page: SettingsPageModel) -> ChromeModel {
-    ChromeModel {
-        dialog: Some(DialogModel::Settings(Box::new(SettingsSnapshot {
-            titlebar: true,
-            palette: SettingsPalette::DARK,
-            labels: labels(),
-            selected: 0,
-            eraser: "Default".to_owned(),
-            track_add: "Auto".to_owned(),
-            log_retention: "10".to_owned(),
-            page,
-        }))),
-        ..ChromeModel::default()
-    }
-}
-
-#[test]
-fn editing_palette_about_rows_dispatch() {
-    let page = UiPageModel {
+fn editing_palette_page() -> UiPageModel {
+    UiPageModel {
         title: "编辑".to_owned(),
         rows: vec![
             UiRow::Text {
@@ -115,7 +42,12 @@ fn editing_palette_about_rows_dispatch() {
                 opacity: 1.0,
             },
         ],
-    };
+    }
+}
+
+#[test]
+fn editing_palette_about_rows_dispatch() {
+    let page = editing_palette_page();
     let (mut harness, actions) = harness(snapshot(SettingsPageModel::Ui(Box::new(page))));
 
     let hits = lumino_ui_egui::settings::hits(&harness.ctx);

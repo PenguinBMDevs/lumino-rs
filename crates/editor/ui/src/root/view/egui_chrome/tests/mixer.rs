@@ -13,8 +13,8 @@ fn root() -> Root {
 }
 
 fn open_mixer(root: &mut Root) {
-    root.mixer_panel.open = true;
-    root.mixer_panel.master_volume = 100;
+    root.mixer.panel.open = true;
+    root.mixer.panel.master_volume = 100;
 }
 
 #[test]
@@ -34,7 +34,7 @@ fn mixer_snapshot_is_built_from_state() {
 #[test]
 fn mixer_snapshot_is_none_when_closed() {
     let mut root = root();
-    root.mixer_panel.open = false;
+    root.mixer.panel.open = false;
     assert!(
         root.mixer_snapshot().is_none(),
         "关闭时不应产出快照（Runner 也不会推给对话框）"
@@ -47,7 +47,7 @@ fn dialog_model_uses_local_scroll_and_titlebar() {
     open_mixer(&mut root);
     let snapshot = root.mixer_snapshot().expect("快照");
     assert!(root.set_mixer_dialog_model(snapshot));
-    root.mixer_dialog.scroll_x = 42.0;
+    root.mixer.dialog.scroll_x = 42.0;
 
     let model = root.mixer_dialog_model();
     assert!(
@@ -119,7 +119,7 @@ fn mixer_actions_map_to_sidebar_events() {
 fn mixer_dialog_action_routes_scroll_locally() {
     let mut root = root();
     root.apply_mixer_dialog_action(MixerAction::Scrolled(30.0));
-    assert!((root.mixer_dialog.scroll_x - 30.0).abs() < 0.01);
+    assert!((root.mixer.dialog.scroll_x - 30.0).abs() < 0.01);
     assert!(
         root.take_mixer_dialog_actions().is_empty(),
         "滚动不得进入待回放队列"

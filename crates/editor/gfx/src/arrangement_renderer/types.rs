@@ -51,8 +51,9 @@ pub struct ArrangementUniform {
 /// ghost 的高度与纵向位置就会和真实音符错开。
 pub const ARRANGEMENT_NOTE_HEIGHT: f32 = 4.0;
 
-/// 走带音符描边加深系数 —— 必须与 `shaders/arrangement_note.wgsl` 及
-/// `shaders/arrangement.wgsl` 中的 `BORDER_DARKEN_FACTOR` 保持同值。
+/// 走带音符描边加深系数 —— 必须与 `shaders/arrangement_note.wgsl`、
+/// `shaders/arrangement_lod.wgsl` 及 `shaders/arrangement.wgsl` 中的
+/// `BORDER_DARKEN_FACTOR` 保持同值。
 ///
 /// 为什么 CPU 侧也需要它：走带音符层复用洋葱皮共享缓冲，其 `border_width`
 /// 低 16 位恒为 1（`host::render::onion_skin::onion_border_width`），而
@@ -121,6 +122,22 @@ impl Default for ArrangementUniform {
             _pad4: 0.0,
         }
     }
+}
+
+/// 走带 cull 单次区间 dispatch 规划（单 chunk：start/len 即全局实例区间）。
+///
+/// `prepare` 按 `cull_ranges` 规划并写入 range uniform 槽位，`run_cull` 直接消费，
+/// 避免每帧重新计算 / 分配。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ArrangementCullDispatch {
+    /// 全局实例起始索引（含）
+    pub start: u32,
+    /// 区间长度（实例数，> 0）
+    pub len: u32,
+    /// range uniform 槽位号（动态 offset = slot × slot_align）
+    pub slot: usize,
+    /// 2D dispatch 的 x 维宽度（= min(workgroup_count, MAX_DISPATCH_X)）
+    pub dispatch_cols: u32,
 }
 
 /// 走带视图音符实例数据 — 32字节

@@ -2,11 +2,38 @@ use super::common::*;
 use crate::editor::note::Note;
 use crate::message::Message;
 use crate::playback::PlaybackState;
+use crate::root::Root;
 use crate::toolbar;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
+
+/// 起播命令屏障 + 有界条件等待：确认 Play 已被播放线程处理，再泵帧直到 `ready` 成立。
+///
+/// `ready` 拿到 `&mut Root`，可查询管理器状态；计数器等外部状态由调用闭包自行捕获。
+fn start_and_wait(root: &mut Root, mut ready: impl FnMut(&mut Root) -> bool) -> bool {
+    assert!(
+        root.playback
+            .manager
+            .as_mut()
+            .is_some_and(|manager| manager.flush_commands()),
+        "播放线程应在超时内处理完起播命令"
+    );
+    wait_until(Duration::from_secs(2), || {
+        root.update_playback();
+        ready(&mut *root)
+    })
+}
+
+/// 读取引擎播放头位置；管理器缺失时用带上下文的断言报错。
+fn engine_tick(root: &Root) -> f32 {
+    root.playback
+        .manager
+        .as_ref()
+        .expect("播放管理器应在 Play 后存在")
+        .current_tick()
+}
 
 /// 端到端测试：验证引擎线程实际发送了 MIDI note_on 消息
 #[test]
@@ -41,14 +68,15 @@ fn test_end_to_end_note_actually_plays() {
     );
     assert!(root.toolbar.is_playing, "工具栏应标记为 playing");
 
-    // 给引擎线程一点时间启动
-    thread::sleep(Duration::from_millis(50));
-
-    // 手动调用 update_playback 来驱动引擎
-    for _ in 0..100 {
-        root.update_playback();
-        thread::sleep(Duration::from_millis(1));
-    }
+    // 起播屏障 + 按 note_on 计数的有界等待，取代原来的固定 50ms + 100 帧空转。
+    assert!(
+        start_and_wait(&mut root, |_root| {
+            note_on_count.load(Ordering::Relaxed) > 0
+        }),
+        "端到端播放：note_on > 0 的条件应在 2 秒内满足，实际 note_on={}, note_off={}",
+        note_on_count.load(Ordering::Relaxed),
+        note_off_count.load(Ordering::Relaxed)
+    );
 
     let on_count = note_on_count.load(Ordering::Relaxed);
     let off_count = note_off_count.load(Ordering::Relaxed);
@@ -91,8 +119,20 @@ fn test_pause_button_state_not_overridden_by_playing_frame() {
     root.update(Message::Toolbar(toolbar::Event::Play));
     assert!(root.toolbar.is_playing, "播放后工具栏应标记为 playing");
 
-    // 给引擎线程一点时间启动并持续推 Playing 帧
-    thread::sleep(Duration::from_millis(50));
+    // 起播屏障 + 按「引擎已推送首个播放帧」的有界等待，取代固定 50ms 启动等待。
+    // 用帧是否到达而非「仍为 Playing」作条件：即便测试机很慢导致轨尾自动停止，
+    // 也不会把「起播已完成」误判为失败。
+    assert!(
+        start_and_wait(&mut root, |root| {
+            root.playback
+                .manager
+                .as_ref()
+                .expect("播放管理器应在 Play 后存在")
+                .last_frame()
+                .is_some()
+        }),
+        "引擎推送首个播放帧的条件应在 2 秒内满足（起播命令未被处理）"
+    );
 
     // 暂停（等价于播放中按下空格：handle_space_shortcut -> Pause）
     root.update(Message::Toolbar(toolbar::Event::Pause));
@@ -118,13 +158,18 @@ fn test_pause_button_state_not_overridden_by_playing_frame() {
     // - 旧实现读有界通道，先排干的 8 个陈旧 Playing 帧会把 `is_playing` 翻回 true，
     //   之后通道空、再无纠错帧，按钮永久卡在「播放中」→ 本断言失败。
     // - 修复后读 `last_frame`（永不丢帧），且只在 Stopped 时复位，恒为 false → 通过。
-    for i in 0..30 {
+    // 随时间反复采样的回归护栏：改为 500ms 截止时间驱动，1ms 仅为采样节拍。
+    let sample_deadline = std::time::Instant::now() + Duration::from_millis(500);
+    let mut sample_index = 0u32;
+    while std::time::Instant::now() < sample_deadline {
         root.update_playback();
         assert!(
             !root.toolbar.is_playing,
-            "暂停后第 {i} 次 update_playback 不应把按钮翻回「播放中」\
+            "暂停后第 {sample_index} 次采样不应把按钮翻回「播放中」\
              （修复丢帧 + 消除 Playing 帧竞态翻写）"
         );
+        sample_index += 1;
+        // 采样节拍，不是固定等待长度；截止时间由上方 deadline 控制。
         thread::sleep(Duration::from_millis(1));
     }
 
@@ -192,12 +237,15 @@ fn test_draw_note_then_play() {
         "pending_midi_output 应被消费"
     );
 
-    thread::sleep(Duration::from_millis(50));
-
-    for _ in 0..100 {
-        root.update_playback();
-        thread::sleep(Duration::from_millis(1));
-    }
+    // 起播屏障 + 按 note_on 计数的有界等待，取代原来的固定 50ms + 100 帧空转。
+    assert!(
+        start_and_wait(&mut root, |_root| {
+            note_on_count.load(Ordering::Relaxed) > 0
+        }),
+        "画音符后播放：note_on > 0 的条件应在 2 秒内满足，实际 note_on={}, note_off={}",
+        note_on_count.load(Ordering::Relaxed),
+        note_off_count.load(Ordering::Relaxed)
+    );
 
     let on_count = note_on_count.load(Ordering::Relaxed);
     let off_count = note_off_count.load(Ordering::Relaxed);
@@ -253,14 +301,15 @@ fn test_solo_via_sidebar_filters_root_playback() {
         Arc::clone(&note_off_count),
     )));
 
-    // 先无独奏播放一次（驱动管理器创建），随后停止
+    // 先无独奏播放一次（驱动管理器创建），随后停止。
     root.update(Message::Toolbar(toolbar::Event::Play));
     assert!(root.playback.manager.is_some(), "播放应创建管理器");
-    thread::sleep(Duration::from_millis(50));
-    for _ in 0..30 {
-        root.update_playback();
-        thread::sleep(Duration::from_millis(1));
-    }
+    // 起播屏障 + 按引擎推进位置的有界等待，取代固定 50ms + 30 帧空转。
+    assert!(
+        start_and_wait(&mut root, |root| engine_tick(root) > 100.0),
+        "首次播放：引擎 tick > 100 的条件应在 2 秒内满足，实际 tick={}",
+        engine_tick(&root)
+    );
     root.update(Message::Toolbar(toolbar::Event::Stop));
 
     // 经卷帘面板独奏轨道 0（当前轨 = 1 不在独奏内）
@@ -271,11 +320,14 @@ fn test_solo_via_sidebar_filters_root_playback() {
     note_on_count.store(0, Ordering::Relaxed);
     note_off_count.store(0, Ordering::Relaxed);
     root.update(Message::Toolbar(toolbar::Event::Play));
-    thread::sleep(Duration::from_millis(50));
-    for _ in 0..100 {
-        root.update_playback();
-        thread::sleep(Duration::from_millis(1));
-    }
+    // 该测试断言精确值 == 1，不能只等「>= 1」就停：改等引擎推进到覆盖两个 tick=0 音符，
+    // 再补一帧消费最后到达的播放帧后读取计数。
+    assert!(
+        start_and_wait(&mut root, |root| engine_tick(root) > 100.0),
+        "再次播放：引擎 tick > 100 的条件应在 2 秒内满足，实际 tick={}",
+        engine_tick(&root)
+    );
+    root.update_playback();
     let on_count = note_on_count.load(Ordering::Relaxed);
     let off_count = note_off_count.load(Ordering::Relaxed);
     root.update(Message::Toolbar(toolbar::Event::Stop));
@@ -318,9 +370,15 @@ fn test_play_then_draw_then_play() {
     root.update(Message::Toolbar(toolbar::Event::Play));
     assert!(root.playback.manager.is_some(), "第一次播放应创建管理器");
 
-    // 停止
+    // 停止：命令屏障确认 Stop 已执行，取代固定 50ms 等待。
     root.update(Message::Toolbar(toolbar::Event::Stop));
-    thread::sleep(Duration::from_millis(50));
+    assert!(
+        root.playback
+            .manager
+            .as_mut()
+            .is_some_and(|manager| manager.flush_commands()),
+        "播放线程应在超时内处理完停止命令"
+    );
 
     // 步骤2：再画一个音符（document 已挂载，直接插入）
     root.editor.editor_state.data.insert_note(
@@ -337,11 +395,15 @@ fn test_play_then_draw_then_play() {
     // 步骤3：再次播放
     root.update(Message::Toolbar(toolbar::Event::Play));
 
-    thread::sleep(Duration::from_millis(50));
-    for _ in 0..100 {
-        root.update_playback();
-        thread::sleep(Duration::from_millis(1));
-    }
+    // 起播屏障 + 按 note_on>=2 的有界等待，取代固定 50ms + 100 帧空转。
+    assert!(
+        start_and_wait(&mut root, |_root| {
+            note_on_count.load(Ordering::Relaxed) >= 2
+        }),
+        "先播再画再播：note_on >= 2 的条件应在 2 秒内满足，实际 note_on={}, note_off={}",
+        note_on_count.load(Ordering::Relaxed),
+        note_off_count.load(Ordering::Relaxed)
+    );
 
     let on_count = note_on_count.load(Ordering::Relaxed);
     let off_count = note_off_count.load(Ordering::Relaxed);
@@ -382,6 +444,7 @@ fn test_first_play_starts_from_dragged_playhead() {
 
     // 等待引擎处理命令后的**第一个非零位置**：修复后应≈240（seek 先于 play 入队）；
     // 未修复时从 0 播起、首个非零位置远小于 240（该断言可区分两种实现）。
+    // 已是「截止时间 + 状态条件」的有界轮询，2ms 仅为轮询节拍，不是固定等待。
     let deadline = std::time::Instant::now() + Duration::from_millis(500);
     let mut tick = manager.current_tick();
     while tick <= 0.5 && std::time::Instant::now() < deadline {

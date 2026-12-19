@@ -52,7 +52,13 @@ impl RunnerInner {
         let (progress_tx, control, progress_cb) = self.prepare_export_channels();
 
         // REND-005：端口音色库映射来自工程态（与实时/保存共用同一权威字段）。
-        let port_soundfonts = self.window_state.window.ui().get_project_port_soundfonts();
+        let port_soundfonts = self
+            .window_state
+            .window
+            .ui()
+            .root()
+            .port_soundfonts()
+            .clone();
 
         let render_config = config::build_render_config(
             config,

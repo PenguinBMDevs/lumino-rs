@@ -57,20 +57,12 @@ pub enum RecoverTrackAction {
     CloseDialog,
 }
 
-/// 记录本帧动作（一帧只保留第一个）。
-pub fn push_action(ctx: &egui::Context, action: RecoverTrackAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<RecoverTrackAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(RecoverTrackAction, ACTION_ID);
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &RecoverTrackModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
 
     let rect = ui.max_rect();
     let body = crate::layout::body_rect(rect, model.titlebar);
@@ -208,22 +200,7 @@ fn list_rows(ui: &mut egui::Ui, rect: egui::Rect, model: &RecoverTrackModel) {
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::top_down(Align::Min)),
-    );
-    {
-        let scroll = &mut child.spacing_mut().scroll;
-        scroll.bar_width = 8.0;
-        scroll.bar_inner_margin = 0.0;
-        scroll.bar_outer_margin = 0.0;
-        scroll.floating = false;
-    }
-    let visuals = child.visuals_mut();
-    visuals.widgets.inactive.fg_stroke.color = theme::selected_bg();
-    visuals.widgets.hovered.fg_stroke.color = theme::hover_border();
-    visuals.widgets.active.fg_stroke.color = theme::active_bg();
+    let mut child = crate::widgets::scroll_child(ui, rect);
 
     if model.entries.is_empty() {
         let mut empty = ui.new_child(

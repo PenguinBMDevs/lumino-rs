@@ -2,12 +2,11 @@
 //!
 //! 内含 `Event` 分发逻辑（`SettingsPanel::update`），从 `lib.rs` 拆分而来。
 //! - 构造器 `SettingsPanel::new` 见 `panel/new`（纯结构拆分，语义不变）；
-//! - 阻塞式文件选择器（音色库 / 程序字体）见 `panel/file_pickers`；
+//! - 文件选择器由 Host 在后台线程处理，面板只接收结果（避免阻塞 UI）；
 //! - `update` 的分组事件处理见 `panel/update_groups`（按 UI 区块拆分，臂序与语义不变）。
 
 use crate::{Event, SettingsPanel};
 
-mod file_pickers;
 mod new;
 mod update_groups;
 
@@ -39,6 +38,7 @@ impl SettingsPanel {
             | Event::XSynthVoiceTargetRatioChanged(_)
             | Event::XSynthSoftNpsGateChanged(_)
             | Event::LgsBlockSizeChanged(_)
+            | Event::LgsSampleRateChanged(_)
             | Event::LgsOfflineBlockSizeChanged(_)
             | Event::LgsMaxVoicesChanged(_)
             | Event::LgsGlobalVoiceLimitChanged(_)
@@ -62,7 +62,8 @@ impl SettingsPanel {
             | Event::IconHiDPIChanged(_)
             | Event::Enable256keyChanged(_)
             | Event::NoteCountDisplayChanged(_)
-            | Event::VelocityCurveStyleChanged(_) => self.update_view_settings(event),
+            | Event::VelocityCurveStyleChanged(_)
+            | Event::VelocityColorEnabledChanged(_) => self.update_view_settings(event),
 
             Event::DeviceSelected(_)
             | Event::ScanMidiDevices

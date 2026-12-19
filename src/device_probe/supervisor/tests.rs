@@ -51,6 +51,11 @@ fn test_hung_child_is_killed_and_reaped() {
     let mut cmd = sleeping_command();
     cmd.stdout(Stdio::null()).stderr(Stdio::null());
     let mut child = cmd.spawn().expect("假子进程应能启动");
+    // Windows 上 `cmd /C ping` 还会再派生 ping.exe：只杀 cmd 会留下孤儿进程，
+    // 测试进程结束时它仍在运行，nextest 判为 LEAK。这里复用生产路径的 Job
+    // Object，句柄关闭时整棵进程树一起结束。
+    #[cfg(windows)]
+    let _job = job::KillOnCloseJob::assign(&child);
     let started = Instant::now();
 
     let supervision = supervise(&mut child, Instant::now() + Duration::from_millis(200));

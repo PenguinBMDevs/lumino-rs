@@ -5,7 +5,7 @@ use super::*;
 /// 构造已打开的找回删除音轨对话框（含 2 个缓存条目，默认选中第一个）
 fn setup_recover_track_dialog() -> Root {
     let mut root = create_root();
-    root.set_recover_track_dialog_open(true);
+    root.set_dialog_open(crate::state::root_state::DialogType::RecoverTrack, true);
     root.set_recover_track_dialog_entries(vec![
         crate::state::root_state::RecoverTrackEntry {
             path: "C:\\cache\\a.lmdeltrack".into(),
@@ -49,7 +49,7 @@ fn test_recover_track_permanent_delete_keeps_dialog_open() {
 
     assert!(result.is_none(), "处理器应消费消息");
     assert!(
-        root.state.recover_track_dialog.is_open,
+        root.state.dialogs.recover_track_dialog.is_open,
         "永久删除后对话框应保持开启，支持连续操作"
     );
     assert!(
@@ -77,7 +77,7 @@ fn test_recover_track_restore_closes_dialog() {
 
     assert!(result.is_none(), "处理器应消费消息");
     assert!(
-        !root.state.recover_track_dialog.is_open,
+        !root.state.dialogs.recover_track_dialog.is_open,
         "恢复后对话框应关闭"
     );
     assert!(

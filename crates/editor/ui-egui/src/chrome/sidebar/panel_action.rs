@@ -7,6 +7,8 @@
 //! （另一条音轨、添加行、工具栏…），挤进同一槽必然吞掉一个。它走独立的
 //! [`SidebarRenameBlur`]，由宿主在分发任何面板动作之前先收口。
 
+use crate::action_slot::Slot;
+
 /// 音轨列表上的动作。
 #[derive(Debug, Clone, PartialEq)]
 pub enum SidebarPanelAction {
@@ -79,23 +81,8 @@ pub enum SidebarPanelAction {
 /// 动作通道 ID。
 const ACTION_ID: &str = "lumino.sidebar-panel.action";
 
-/// 记录本帧动作（一帧只保留第一个，避免「点行 + 点添加」互相覆盖）。
-pub fn push_panel_action(ctx: &egui::Context, action: SidebarPanelAction) {
-    let pending = ctx
-        .data(|d| d.get_temp::<Option<SidebarPanelAction>>(egui::Id::unique(ACTION_ID)))
-        .flatten()
-        .is_some();
-    if pending {
-        return;
-    }
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(ACTION_ID), Some(action)));
-}
-
-/// 取走本帧动作。
-pub fn take_panel_action(ctx: &egui::Context) -> Option<SidebarPanelAction> {
-    ctx.data_mut(|d| d.remove_temp::<Option<SidebarPanelAction>>(egui::Id::unique(ACTION_ID)))
-        .flatten()
-}
+// 面板动作通道：先到先得（一帧只保留第一个，避免「点行 + 点添加」互相覆盖）。
+crate::action_slot::define_action_channel!(SidebarPanelAction, ACTION_ID);
 
 /// 重命名输入框失焦的结局。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,13 +116,12 @@ const RENAME_BLUR_ID: &str = "lumino.sidebar-rename.blur";
 
 /// 记录本帧重命名输入框失焦。
 pub fn push_rename_blur(ctx: &egui::Context, blur: SidebarRenameBlur) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(RENAME_BLUR_ID), Some(blur)));
+    Slot::new(egui::Id::unique(RENAME_BLUR_ID)).push(ctx, blur);
 }
 
 /// 取走本帧重命名失焦信号（宿主每帧调用一次，取走即清）。
 pub fn take_rename_blur(ctx: &egui::Context) -> Option<SidebarRenameBlur> {
-    ctx.data_mut(|d| d.remove_temp::<Option<SidebarRenameBlur>>(egui::Id::unique(RENAME_BLUR_ID)))
-        .flatten()
+    Slot::new(egui::Id::unique(RENAME_BLUR_ID)).take(ctx)
 }
 
 /// 重命名会话「已抢过焦点」标记的 id。
@@ -188,18 +174,10 @@ const MENU_ACTION_ID: &str = "lumino.sidebar-menu.action";
 
 /// 记录本帧菜单动作。
 pub fn push_menu_action(ctx: &egui::Context, action: SidebarMenuAction) {
-    let pending = ctx
-        .data(|d| d.get_temp::<Option<SidebarMenuAction>>(egui::Id::unique(MENU_ACTION_ID)))
-        .flatten()
-        .is_some();
-    if pending {
-        return;
-    }
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(MENU_ACTION_ID), Some(action)));
+    Slot::new(egui::Id::unique(MENU_ACTION_ID)).push_first(ctx, action);
 }
 
 /// 取走本帧菜单动作。
 pub fn take_menu_action(ctx: &egui::Context) -> Option<SidebarMenuAction> {
-    ctx.data_mut(|d| d.remove_temp::<Option<SidebarMenuAction>>(egui::Id::unique(MENU_ACTION_ID)))
-        .flatten()
+    Slot::new(egui::Id::unique(MENU_ACTION_ID)).take(ctx)
 }

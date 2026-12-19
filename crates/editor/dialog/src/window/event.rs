@@ -12,7 +12,7 @@ impl DialogWindow {
     pub fn handle_event(&mut self, event: WindowEvent) {
         // 先把事件交给 egui：对话框的输入框 / 下拉 / 浮层同样由它翻译。
         // 克隆窗口句柄，避免闭包同时借用 `egui_input` 与 `window` 两个字段。
-        let window = self.window.clone();
+        let window = self.native.window.clone();
         let egui = self
             .egui_input
             .as_mut()
@@ -27,7 +27,7 @@ impl DialogWindow {
             // 不变，只有 DPI 变）。视口里缓存着缩放因子，必须按当前窗口状态重建，
             // 否则布局按旧 DPI 换算、渲染按旧 DPI 缩放，而光标用的是新 DPI。
             WindowEvent::ScaleFactorChanged { .. } => {
-                let size = self.window.inner_size();
+                let size = self.native.window.inner_size();
                 self.apply_window_size(size.width, size.height);
             }
             WindowEvent::CloseRequested => {
@@ -77,9 +77,9 @@ impl DialogWindow {
         if width == 0 || height == 0 {
             return;
         }
-        if let (Some(gfx), Some(ui)) = (self.gfx.as_mut(), self.ui.as_mut()) {
+        if let Some(ui) = self.ui.as_mut() {
             ui.resize(width, height);
-            gfx.resize(width, height);
+            self.native.gfx.resize(width, height);
         }
     }
 
@@ -106,19 +106,19 @@ impl DialogWindow {
                     self.should_close = true;
                 }
                 TrafficAction::Minimize => {
-                    self.window.set_minimized(true);
+                    self.native.window.set_minimized(true);
                 }
                 TrafficAction::ToggleMaximize => {
                     // 不可缩放的对话框无需响应最大化
-                    if self.window.is_resizable() {
-                        let is_max = self.window.is_maximized();
-                        self.window.set_maximized(!is_max);
+                    if self.native.window.is_resizable() {
+                        let is_max = self.native.window.is_maximized();
+                        self.native.window.set_maximized(!is_max);
                     }
                 }
             }
         }
 
-        if drag && let Err(e) = self.window.drag_window() {
+        if drag && let Err(e) = self.native.window.drag_window() {
             tracing::warn!("拖动对话框窗口失败: {}", e);
             if let Some(ui) = self.ui.as_mut() {
                 ui.release_left_mouse_button();
@@ -129,15 +129,11 @@ impl DialogWindow {
     /// 检查并获取对话框结果（需在 handle_event 之后调用）
     pub fn check_result(&mut self) -> Option<DialogResult> {
         if let Some(ui) = self.ui.as_mut()
-            && let Some(result) = ui.take_dialog_result()
+            && let Some(result) = ui.root_mut().take_dialog_result()
         {
             // 永久删除音轨缓存后对话框保持开启（Runner 会刷新条目列表，支持连续操作）；
             // 其余结果沿用"取到结果即关闭"的默认行为。
-            let keep_open = matches!(
-                &result,
-                DialogResult::RecoverTrackPermanentlyDelete { .. }
-                    | DialogResult::InsertShapeDrawing { .. }
-            );
+            let keep_open = keep_open_after_result(&result);
             self.result_data = Some(result);
             if !keep_open {
                 self.should_close = true;
@@ -145,5 +141,68 @@ impl DialogWindow {
             return self.result_data.take();
         }
         None
+    }
+}
+
+/// 取到结果后是否保持窗口开启。
+///
+/// 永久删除音轨与形状抽屉插入都支持连续操作：结果被 runner 消费后窗口继续
+/// 接收输入，由用户显式关闭；其余结果沿用「取到即关闭」。
+fn keep_open_after_result(result: &DialogResult) -> bool {
+    matches!(
+        result,
+        DialogResult::RecoverTrackPermanentlyDelete { .. }
+            | DialogResult::InsertShapeDrawing { .. }
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumino_core::shape::ShapeDrawing;
+    use lumino_ui::host::ShapeInsertOptions;
+
+    fn shape_drawing() -> ShapeDrawing {
+        ShapeDrawing {
+            id: "id".to_owned(),
+            name: "shape".to_owned(),
+            strokes: Vec::new(),
+            areas: Vec::new(),
+            roles: Vec::new(),
+            fill: Default::default(),
+            gate_beats: 1.0 / 16.0,
+            align: Default::default(),
+            ends: Default::default(),
+            union: false,
+            apart: false,
+            borders: false,
+        }
+    }
+
+    #[test]
+    fn permanent_delete_keeps_dialog_open() {
+        assert!(keep_open_after_result(
+            &DialogResult::RecoverTrackPermanentlyDelete {
+                path: std::path::PathBuf::new(),
+                track_id: 0,
+            }
+        ));
+    }
+
+    #[test]
+    fn shape_insert_keeps_dialog_open() {
+        assert!(keep_open_after_result(&DialogResult::InsertShapeDrawing {
+            drawing: Box::new(shape_drawing()),
+            options: ShapeInsertOptions::default(),
+        }));
+    }
+
+    #[test]
+    fn ordinary_results_close_dialog() {
+        assert!(!keep_open_after_result(&DialogResult::Cancel));
+        assert!(!keep_open_after_result(&DialogResult::LoadConfirm));
+        assert!(!keep_open_after_result(
+            &DialogResult::MaterialDeleteConfirm { index: 0 }
+        ));
     }
 }

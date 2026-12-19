@@ -11,7 +11,7 @@ impl crate::root::Root {
     pub(super) fn custom_precision_model(&self) -> CustomPrecisionModel {
         let language = self.settings.display.language;
         let translations = main_translations(language);
-        let state = &self.state.custom_precision_dialog;
+        let state = &self.state.dialogs.custom_precision_dialog;
         CustomPrecisionModel {
             titlebar: self.in_app_dialog_titlebar(),
             tuplet_count: state.tuplet_count.clone(),

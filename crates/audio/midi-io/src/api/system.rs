@@ -181,6 +181,23 @@ impl OutputConnection for SystemOutputConn {
         self.send(&data)
     }
 
+    /// REND-007：SysEx 原样透传给系统 MIDI 设备（midir WinMM 原生支持）。
+    ///
+    /// midir 的 WinMM 后端发送 SysEx 是**阻塞式**（等 `UnprepareHeader` 完成），
+    /// 超阈值消息必须告警可见（见 [`SYSEX_WARN_BYTES`]）。
+    fn send_sysex(&mut self, _port: u8, bytes: &[u8]) -> Result<(), Error> {
+        if sysex_exceeds_warn_limit(bytes) {
+            tracing::warn!(
+                "[REND-007] 系统 MIDI 透传 {} 字节 SysEx：midir WinMM 发送为阻塞式，\
+                 bulk dump 会按 MIDI 线速卡住播放线程",
+                bytes.len()
+            );
+        }
+        self.conn
+            .send(bytes)
+            .map_err(|e| Error::SendFailed(e.to_string()))
+    }
+
     fn close(self: Box<Self>) {
         let _ = self.conn.close();
     }
@@ -192,5 +209,43 @@ impl PlaybackOutput for SystemOutputConn {}
 impl InputConnection for SystemInputConn {
     fn close(self: Box<Self>) {
         let _ = self.conn.close();
+    }
+}
+
+/// 透传 SysEx 的告警阈值（字节）。
+///
+/// midir 的 WinMM 后端发送 SysEx 是**阻塞式**（`midiOutLongMsg` + 等
+/// `UnprepareHeader` 完成）：GS/XG 设置消息 11~16 字节，亚毫秒无碍；
+/// KB 级 bulk dump 会按 MIDI 线速（~3.2KB/s）卡住播放线程数秒。
+pub(crate) const SYSEX_WARN_BYTES: usize = 1024;
+
+/// SysEx 是否超过透传告警阈值（超过仍发送，但必须告警可见）。
+pub(crate) fn sysex_exceeds_warn_limit(bytes: &[u8]) -> bool {
+    bytes.len() > SYSEX_WARN_BYTES
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_setup_messages_stay_silent() {
+        assert!(
+            !sysex_exceeds_warn_limit(&[0xF0, 0x7E, 0x7F, 0x09, 0x01, 0xF7]),
+            "GM System On（6 字节）不应触发告警"
+        );
+    }
+
+    #[test]
+    fn bulk_dump_exceeds_warn_limit() {
+        let bulk = vec![0xF0; SYSEX_WARN_BYTES + 1];
+        assert!(
+            sysex_exceeds_warn_limit(&bulk),
+            "超阈值 bulk dump 必须告警（阻塞式发送风险）"
+        );
+        assert!(
+            !sysex_exceeds_warn_limit(&vec![0xF0; SYSEX_WARN_BYTES]),
+            "恰好等于阈值不告警"
+        );
     }
 }

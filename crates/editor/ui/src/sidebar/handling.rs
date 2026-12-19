@@ -73,7 +73,7 @@ impl Sidebar {
             TrackSoloToggled(id) => self.handle_track_solo_toggled(id),
             TrackGainChanged(id, gain) => self.handle_track_gain_changed(id, gain),
             TrackPanChanged(id, pan) => self.handle_track_pan_changed(id, pan),
-            // 混音台窗口控制由 Root 层处理（状态在 Root.mixer_panel），
+            // 混音台窗口控制由 Root 层处理（状态在 Root.mixer.panel），
             // 此处不持有相关状态，原样返回"无需重绘"。
             MixerPanelToggled => {}
             MixerPanelMasterVolumeChanged(_) => {}
@@ -115,7 +115,6 @@ impl Sidebar {
             TrackRenameConfirmed(id) => self.handle_track_rename_confirmed(id),
             TrackRenameCancelled(id) => self.handle_track_rename_cancelled(id),
             // ── 音轨颜色选择 ──
-            TrackColorPickerOpened(id) => self.handle_track_color_picker_opened(id),
             TrackColorSelected(id, color) => self.handle_track_color_selected(id, color),
             TrackColorReset(id) => self.handle_track_color_reset(id),
             TrackColorPickerClosed(id) => self.handle_track_color_picker_closed(id),

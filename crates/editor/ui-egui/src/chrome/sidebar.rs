@@ -18,11 +18,12 @@ mod track_list;
 use egui::{Rect, Vec2};
 
 use super::{ChromeState, SidebarModel, SidebarPanel};
+use crate::action_slot;
 use crate::theme;
 
 pub use panel_action::{
-    RenameBlur, SidebarMenuAction, SidebarPanelAction, SidebarRenameBlur, take_menu_action,
-    take_panel_action, take_rename_blur,
+    RenameBlur, SidebarMenuAction, SidebarPanelAction, SidebarRenameBlur, take_action,
+    take_menu_action, take_rename_blur,
 };
 pub use rail::show_right_model;
 
@@ -61,20 +62,12 @@ const ROUTE_ACTION_ID: &str = "lumino.sidebar.route-action";
 
 /// 记录本帧路由栏点击（一帧一条）。
 pub fn push_route_action(ctx: &egui::Context, route: SidebarRoute) {
-    if ctx
-        .data(|d| d.get_temp::<Option<SidebarRoute>>(egui::Id::unique(ROUTE_ACTION_ID)))
-        .flatten()
-        .is_some()
-    {
-        return;
-    }
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(ROUTE_ACTION_ID), Some(route)));
+    action_slot::Slot::new(egui::Id::unique(ROUTE_ACTION_ID)).push_first(ctx, route);
 }
 
 /// 取走本帧路由栏点击。
 pub fn take_route_action(ctx: &egui::Context) -> Option<SidebarRoute> {
-    ctx.data_mut(|d| d.remove_temp::<Option<SidebarRoute>>(egui::Id::unique(ROUTE_ACTION_ID)))
-        .flatten()
+    action_slot::Slot::new(egui::Id::unique(ROUTE_ACTION_ID)).take(ctx)
 }
 
 /// 左侧栏：路由栏 + 音轨面板。
@@ -134,10 +127,10 @@ pub fn show_model(ui: &mut egui::Ui, model: &SidebarModel, icons: &mut crate::ic
         let down = response.is_pointer_button_down_on();
         if down && !started {
             ui.ctx().data_mut(|d| d.insert_temp(dragging, true));
-            panel_action::push_panel_action(ui.ctx(), SidebarPanelAction::ResizeStarted);
+            panel_action::push_action(ui.ctx(), SidebarPanelAction::ResizeStarted);
         } else if !down && started {
             ui.ctx().data_mut(|d| d.insert_temp(dragging, false));
-            panel_action::push_panel_action(ui.ctx(), SidebarPanelAction::ResizeEnded);
+            panel_action::push_action(ui.ctx(), SidebarPanelAction::ResizeEnded);
         }
         crate::chrome::menu::extend_blocked(ui.ctx(), [handle]);
     }

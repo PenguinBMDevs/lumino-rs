@@ -31,7 +31,7 @@ fn test_shape_drawer_save_delete_and_insert_action() {
 
     let mut root = Root::new_dialog("dark", DialogType::ShapeDrawer);
     root.state.shape_drawer.shapes_dir = dir.clone();
-    root.state.shape_drawer.doc.borrow_mut().add_stroke(Stroke {
+    root.state.shape_drawer.doc.add_stroke(Stroke {
         kind: StrokeKind::Line,
         anchors: vec![ShapeAnchor::new((0.1, 0.1)), ShapeAnchor::new((0.9, 0.9))],
         rect: None,
@@ -119,7 +119,7 @@ fn test_shape_drawer_area_paint_and_insert_result() {
     use lumino_core::shape::{ShapeAnchor, Stroke, StrokeKind};
 
     let mut root = Root::new_dialog("dark", DialogType::ShapeDrawer);
-    root.state.shape_drawer.doc.borrow_mut().add_stroke(Stroke {
+    root.state.shape_drawer.doc.add_stroke(Stroke {
         kind: StrokeKind::Polyline,
         anchors: vec![
             ShapeAnchor::new((0.1, 0.1)),
@@ -130,18 +130,12 @@ fn test_shape_drawer_area_paint_and_insert_result() {
         ],
         rect: None,
     });
-    assert!(root.state.shape_drawer.doc.borrow().can_area_paint());
+    assert!(root.state.shape_drawer.doc.can_area_paint());
     root.update(crate::Message::ShapeDrawer(
         ShapeDrawerAction::ToggleAreaMode,
     ));
-    assert!(root.state.shape_drawer.doc.borrow().area_mode);
-    assert!(
-        root.state
-            .shape_drawer
-            .doc
-            .borrow_mut()
-            .paint_area(0.5, 0.5, 3)
-    );
+    assert!(root.state.shape_drawer.doc.area_mode);
+    assert!(root.state.shape_drawer.doc.paint_area(0.5, 0.5, 3));
     root.update(crate::Message::ShapeDrawer(ShapeDrawerAction::Insert));
     match root.state.dialog_result.as_ref() {
         Some(crate::host::DialogResult::InsertShapeDrawing { drawing, .. }) => {
@@ -155,10 +149,10 @@ fn test_shape_drawer_area_paint_and_insert_result() {
 #[test]
 fn test_shape_drawer_open_close_switches_dialog_type() {
     let mut root = Root::new_dialog("dark", DialogType::None);
-    root.set_shape_drawer_dialog_open(true);
-    assert_eq!(root.state.dialog_type, DialogType::ShapeDrawer);
-    root.set_shape_drawer_dialog_open(false);
-    assert_eq!(root.state.dialog_type, DialogType::None);
+    root.set_dialog_open(DialogType::ShapeDrawer, true);
+    assert_eq!(root.state.dialogs.dialog_type, DialogType::ShapeDrawer);
+    root.set_dialog_open(DialogType::ShapeDrawer, false);
+    assert_eq!(root.state.dialogs.dialog_type, DialogType::None);
 }
 
 #[test]
@@ -172,7 +166,7 @@ fn test_close_settings_dialog_preserves_dialog_type() {
 
     // 关闭设置对话框不应复位 dialog_type（防止窗口销毁前一帧闪跳到精度面板）
     assert_eq!(
-        root.state.dialog_type,
+        root.state.dialogs.dialog_type,
         DialogType::Settings,
         "CloseSettingsDialog 不应修改 dialog_type"
     );
@@ -192,7 +186,7 @@ fn test_close_project_settings_dialog_preserves_dialog_type() {
     );
 
     assert_eq!(
-        root.state.dialog_type,
+        root.state.dialogs.dialog_type,
         DialogType::ProjectSettings,
         "CloseProjectSettingsDialog 不应修改 dialog_type"
     );
@@ -208,7 +202,7 @@ fn test_confirm_load_preserves_dialog_type() {
     root.handle_confirm_load();
 
     assert_eq!(
-        root.state.dialog_type,
+        root.state.dialogs.dialog_type,
         DialogType::LoadConfirm,
         "handle_confirm_load 不应修改 dialog_type"
     );
@@ -224,13 +218,13 @@ fn test_cancel_load_preserves_dialog_type() {
     root.handle_cancel_load();
 
     assert_eq!(
-        root.state.dialog_type,
+        root.state.dialogs.dialog_type,
         DialogType::LoadConfirm,
         "handle_cancel_load 不应修改 dialog_type"
     );
     // handle_cancel_load 仅关闭对话框，不设置结果
     assert!(
-        !root.state.load_confirm_dialog.is_open,
+        !root.state.dialogs.load_confirm_dialog.is_open,
         "handle_cancel_load 应关闭加载确认对话框"
     );
 }
@@ -321,19 +315,19 @@ fn test_reset_project_settings_restores_defaults() {
         use10: true,
         port_soundfonts: lumino_midi_model::multi_port::PortSoundfontMap::default(),
     });
-    assert_eq!(root.state.project_settings_dialog.title, "我的工程");
-    assert_eq!(root.state.project_settings_dialog.tempo, "96");
-    assert_eq!(root.state.project_settings_dialog.author, "张三");
-    assert_eq!(root.state.project_settings_dialog.note_count, 12345);
+    assert_eq!(root.state.dialogs.project_settings_dialog.title, "我的工程");
+    assert_eq!(root.state.dialogs.project_settings_dialog.tempo, "96");
+    assert_eq!(root.state.dialogs.project_settings_dialog.author, "张三");
+    assert_eq!(root.state.dialogs.project_settings_dialog.note_count, 12345);
     assert!(
-        root.state.project_settings_dialog.use10,
+        root.state.dialogs.project_settings_dialog.use10,
         "启用通道 10 应随对话框数据回填（独立窗口快照）"
     );
 
     // 关闭工程：工程设置必须恢复默认值，不得残留
     root.reset_project_settings();
 
-    let dialog = &root.state.project_settings_dialog;
+    let dialog = &root.state.dialogs.project_settings_dialog;
     assert!(dialog.title.is_empty(), "关闭工程后标题应为空");
     assert_eq!(dialog.tempo, "120", "关闭工程后 BPM 应恢复默认 120");
     assert!(dialog.copyright.is_empty(), "关闭工程后版权应为空");
@@ -440,6 +434,7 @@ mod draw_settings_panel;
 mod draw_thickness_entry;
 mod echo_cave;
 mod fill_division_panel;
+mod focus;
 mod port;
 mod port_soundfonts;
 mod sidebar;

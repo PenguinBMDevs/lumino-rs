@@ -170,6 +170,8 @@ fn lookup_shell_2(zh: &str) -> Option<&'static str> {
 
         "素材已重命名" => Some("Material renamed"),
 
+        "素材操作失败：{e}" => Some("Material operation failed: {e}"),
+
         "素材重命名失败：{e}" => Some("Failed to rename material: {e}"),
         _ => None,
     }
@@ -233,6 +235,8 @@ fn lookup_shell_3(zh: &str) -> Option<&'static str> {
 
         "音色库文件" => Some("Soundfont Files"),
 
+        "选择音色库文件" => Some("Select Soundfont File"),
+
         "原生 K-Means" => Some("Native K-Means"),
 
         "圆形" => Some("Circle"),
@@ -268,6 +272,8 @@ fn lookup_shell_4(zh: &str) -> Option<&'static str> {
         "准备中..." => Some("Preparing..."),
 
         "字体文件" => Some("Font Files"),
+
+        "选择程序字体文件" => Some("Select Program Font File"),
 
         "最大化" => Some("Maximize"),
 

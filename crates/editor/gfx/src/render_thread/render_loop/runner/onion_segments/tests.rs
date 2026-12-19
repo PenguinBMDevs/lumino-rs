@@ -201,7 +201,7 @@ fn main_track_inplace_increment_bumps_onion_epoch() {
     })
     .expect("发送事件");
     assert!(
-        process_main_track_events(&mut renderers, &mut segments, 1, &rx, &device, &queue),
+        process_main_track_events(&mut renderers, &mut segments, 1, &rx, &device, &queue).0,
         "事件应被消费"
     );
     assert_eq!(
@@ -222,7 +222,7 @@ fn main_track_noop_batch_does_not_bump_onion_epoch() {
     tx.send(crate::NoteEvent::RemoveAt { index: 0, count: 0 })
         .expect("发送事件");
     assert!(
-        process_main_track_events(&mut renderers, &mut segments, 1, &rx, &device, &queue),
+        process_main_track_events(&mut renderers, &mut segments, 1, &rx, &device, &queue).0,
         "事件应被消费"
     );
     assert_eq!(
@@ -235,7 +235,7 @@ fn main_track_noop_batch_does_not_bump_onion_epoch() {
     tx2.send(crate::NoteEvent::RemoveAt { index: 0, count: 1 })
         .expect("发送事件");
     assert!(
-        !process_main_track_events(&mut renderers, &mut segments, 9, &rx2, &device, &queue),
+        !process_main_track_events(&mut renderers, &mut segments, 9, &rx2, &device, &queue).0,
         "缺段表应返回 false"
     );
     assert_eq!(

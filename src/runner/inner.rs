@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use winit::event_loop::ControlFlow;
-use winit::window::WindowId;
 
 use super::dialog_manager::DialogManager;
 use super::file_handler::FileHandler;
@@ -19,20 +18,38 @@ pub use lumino_midi_loader::ParsedMidi;
 
 // ── 子模块 ──────────────────────────────────────────────────────────────
 
+mod autosave_state;
+mod close_flow;
+mod cloud_state;
 mod collab;
 mod crash_log;
+mod device_scan;
+mod gpu_check_runtime;
+mod i2m;
 mod lgs_reconnect;
+mod material;
+mod path_dialogs;
 mod pending_close;
 mod persist;
 mod reconnect;
+mod save_gate;
 mod session;
+mod startup_state;
 mod test;
+mod ui_task_state;
 mod window;
 
+pub(crate) use autosave_state::AutosaveState;
+pub(crate) use close_flow::CloseFlowState;
+pub(crate) use cloud_state::CloudState;
 pub(crate) use collab::CollaborationStatus;
+pub(crate) use gpu_check_runtime::GpuCheckRuntime;
 pub(crate) use pending_close::PendingCloseAction;
+pub(crate) use save_gate::SaveGateState;
 pub(crate) use session::SessionTracker;
+pub(crate) use startup_state::StartupState;
 pub(crate) use test::TestModeState;
+pub(crate) use ui_task_state::UiTaskState;
 
 // ── 错误类型 ────────────────────────────────────────────────────────────
 
@@ -110,6 +127,8 @@ pub(crate) struct WindowState {
 /// MIDI 相关状态
 pub(crate) struct MidiState {
     pub(crate) midi: MidiManager,
+    /// 设备枚举的请求-注入服务（H-D1a：Root 只置请求位，枚举在本服务执行）
+    pub(crate) device_scan: crate::runner::device_scan::DeviceScanService,
     pub(crate) current_midi: Option<Arc<ParsedMidi>>,
     pub(crate) current_midi_source: Option<std::path::PathBuf>,
     pub(crate) midi_handler: MidiHandler,
@@ -133,12 +152,18 @@ pub(crate) struct CloudSource {
 pub(crate) struct FileState {
     pub(crate) file_handler: FileHandler,
     pub(crate) file_service: FileService,
+    /// 路径对话框在飞任务（H-D1b：Root 只排队，线程在本服务）
+    pub(crate) path_dialogs: crate::runner::path_dialog::PathDialogService,
     pub(crate) pending_load_path: Option<std::path::PathBuf>,
     /// 用户从「打开」对话框选中的原始路径（压缩包 = 压缩包本身，不是解压临时文件）。
     ///
     /// 只在加载成功后消费并写入「最近打开」；导入 / 自动保存恢复 / 云下载 / 命令行
     /// 加载都不设置它，避免污染历史。
     pub(crate) pending_open_path: Option<std::path::PathBuf>,
+    /// 压缩包多文件选择的挂起请求（MIDI-LOADER-001）：对话框打开期间有效，
+    /// 确认时解压所选条目，取消 / 窗口关闭只丢弃，不触碰压缩包。
+    pub(crate) pending_archive_midi:
+        crate::runner::menu::file::archive_midi::PendingArchiveMidiSelect,
 }
 
 /// 协作功能状态
@@ -185,103 +210,47 @@ pub(crate) struct RunnerInner {
     pub(crate) window_state: WindowState,
     pub(crate) midi_state: MidiState,
     pub(crate) file_state: FileState,
+    /// 素材扫描 / 导入在飞任务（H-D1c）
+    pub(crate) material: crate::runner::material::MaterialService,
+    /// 图片转 MIDI 在飞任务（H-D1d）
+    pub(crate) i2m: crate::runner::i2m::I2mService,
     pub(crate) collab_state: CollabState,
     pub(crate) test_state: TestState,
     pub(crate) session_tracker: SessionTracker,
-    /// 云存储管理器（后台线程锁内执行耗时操作）
-    pub(crate) cloud: std::sync::Arc<std::sync::Mutex<lumino_cloud::CloudManager>>,
-    /// 云连接无锁快照（DEBT-06 #123）：UI 只读，后台操作完成后发布，
-    /// UI 永不等待跨网络 IO 的业务锁。
-    pub(crate) cloud_status:
-        std::sync::Arc<std::sync::RwLock<crate::runner::cloud::CloudStatusSnapshot>>,
-    /// 云入口意图（记录用户从哪里进入，连接成功后按意图打开对应面板）
-    pub(crate) cloud_intent: Option<crate::runner::cloud::CloudIntent>,
-    /// 断连提醒面板是否已弹出（每次会话只弹一次）
-    pub(crate) cloud_alert_shown: bool,
-    /// 找回删除音轨对话框的待填充条目列表
+    /// 云状态聚合：管理器 + 只读快照 + UI 瞬态。
     ///
-    /// 用户请求打开对话框时，Runner 先扫描缓存目录得到条目列表存于此字段，
-    /// 在 `about_to_wait` 中检测对话框 UI 就绪后填充并清空。对话框分帧
-    /// 初始化（窗口 → GFX → UI）导致打开请求与 UI 就绪之间有数帧延迟，
-    /// 此字段作为缓冲。
-    pub(crate) pending_recover_track_entries:
-        Option<Vec<lumino_ui::event::window::track::RecoverTrackEntryPayload>>,
-    /// 本地保存进行中标志（异步保存任务开始时置 true，结束置 false）。
-    /// 保存期间禁止关闭软件，关闭请求转为 `pending_close` 延迟处理。
-    pub(crate) saving: std::sync::Arc<AtomicBool>,
-    /// 云端上传进行中标志（保存到云/自动回传期间置 true）
-    pub(crate) cloud_saving: std::sync::Arc<AtomicBool>,
-    /// 关闭/打开/退出操作被保存确认对话框挂起时的待执行动作。
+    /// `cloud` 业务锁只由后台线程持有（DEBT-06 #123），UI 只读 `status` 快照，
+    /// 永不等待跨网络 IO 的业务锁。
+    pub(crate) cloud: CloudState,
+    /// 保存门状态：本地保存 / 云上传进行中标志。
+    ///
+    /// 两个 `Arc<AtomicBool>` 与 `WindowManager`（关闭拦截）共享，本对象只持
+    /// 同一份句柄；保存期间禁止关闭软件，关闭请求转为 `pending_close` 延迟处理。
+    pub(crate) save_gate: SaveGateState,
+    /// 关闭 / 打开 / 退出操作被保存确认对话框挂起时的流程状态。
     ///
     /// 用户在工程有未保存更改时触发「关闭工程 / 打开另一个工程 / 新建 / 退出」
-    /// 或点击窗口关闭按钮，Runner 会先弹出保存确认对话框，并将本动作暂存；
+    /// 或点击窗口关闭按钮，Runner 会先弹出保存确认对话框，并将动作暂存在此；
     /// 待用户在对话框中选择「保存 / 关闭（放弃）」后执行，选择「取消」则清空。
-    pub(crate) pending_close_action: Option<PendingCloseAction>,
-    /// 保存确认对话框选择「保存」后，是否在执行保存完成后继续挂起的关闭动作。
+    pub(crate) close_flow: CloseFlowState,
+    /// GPU 检测运行时状态：会话真值 + 灌注窗口 + 统计轮询节流。
     ///
-    /// 仅当 `pending_close_action.is_some()` 且用户选择「保存」时为 true；
-    /// 保存任务完成后（`handle_save_completed`）据此继续原动作。
-    pub(crate) run_pending_after_save: bool,
-    /// 手动 GPU 检测会话状态（唯一真源：在飞 / 冷却 / 会话锁定 + 最近一次结果）。
-    ///
-    /// 设置面板只是它的投影——面板每次打开都会重建，故瞬态不能放面板内。
+    /// 设置面板只是会话状态的投影——面板每次打开都会重建，故瞬态不能放面板内。
     /// 检测结果只在兼容性页可见时保留，离开该页由 `clear_result` 作废。
-    pub(crate) gpu_check: crate::runner::gpu_check::GpuCheckState,
-    /// 已灌注 GPU 检测状态的设置对话框窗口。
-    ///
-    /// 用来识别「设置对话框被重开」：窗口 id 变化即重新灌注一次（含 `Running` 与
-    /// 冷却 / 锁定）。关窗后置 `None`；重开时面板落在常规页，上一次结果按
-    /// 「只在兼容性页驻留」的规则被作废，冷却 / 锁定与在飞状态照常重放。
-    pub(crate) gpu_check_ui_window: Option<WindowId>,
+    pub(crate) gpu_check_runtime: GpuCheckRuntime,
     /// 内嵌 Settings 是否已经注入过 GPU 检查状态（替代窗口 Id 去重）。
     pub(crate) gpu_check_ui_embedded: bool,
     /// #127：播放输出创建失败后的自愈重试状态（启动即失败时立即武装）。
     pub(crate) midi_output_retry: MidiOutputRetry,
-    /// GPU 缓冲状态上次轮询时刻（250ms 节流，避免每帧取快照）。
-    pub(crate) gpu_stats_last_poll: std::time::Instant,
-    /// 周期自动保存下一次触发时刻（由 `autosave_tick` 维护，`control_flow` 合并唤醒）。
-    pub(crate) autosave_next: Option<std::time::Instant>,
-    /// 周期自动保存写入任务进行中标志（防上轮写入与本轮快照重叠）。
-    pub(crate) autosave_in_flight: std::sync::Arc<AtomicBool>,
-    /// 退出时若自动保存仍在飞，标记“完成后删除”，避免正常退出留下过期文件。
-    pub(crate) autosave_cleanup_pending: std::sync::Arc<AtomicBool>,
-    /// 正在进行的自动保存恢复（主/备份候选；加载成功或失败后消费）。
-    pub(crate) autosave_recovery: Option<crate::runner::menu::file::auto_save::AutosaveRecovery>,
-    /// 自动保存写入失败标记（后台任务置位，主线程每会话提示一次）。
-    pub(crate) autosave_failed: std::sync::Arc<AtomicBool>,
-    /// 自动保存失败提示是否已显示（每会话只提示一次）。
-    pub(crate) autosave_notice_shown: bool,
-    /// 启动提示延迟到首帧之后，避免原生模态框在窗口绘制前阻塞事件循环。
-    pub(crate) startup_prompt_at: Option<std::time::Instant>,
-    /// 启动时待处理的崩溃日志提示。
-    pub(crate) pending_crash_notice: bool,
-    /// 启动时待处理的自动保存恢复提示。
-    pub(crate) pending_autosave_prompt: bool,
-    /// 应用内恢复对话框已弹出、等待用户选择（DEBT-12）。
+    /// 周期自动保存与恢复流程状态。
     ///
-    /// 与 `pending_autosave_prompt` 的区别：后者是「还没弹」，本字段是「已弹出、
-    /// 结果未回」。退出清理必须两者都检查，否则会在用户决策前删掉文件。
-    pub(crate) autosave_prompt_pending: bool,
-    /// 恢复询问被用户关闭（未做决定）：正常退出必须**保留**自动保存文件。
-    ///
-    /// 误关窗口不该等于「放弃恢复」——否则关窗 + 正常退出会把用户唯一一份
-    /// 崩溃前内容删掉，下次启动再也看不到候选。
-    pub(crate) autosave_preserve_on_exit: bool,
-    /// 主自动保存文件是否「本会话已确认可信」（DEBT-12）。
-    ///
-    /// 只有可信的 main 才允许在下次写入前轮换为 backup；损坏的 main 在改名
-    /// `*-lost-*` 时同步置 false，防止覆盖有效备份。
-    pub(crate) autosave_main_trusted: Arc<AtomicBool>,
-    /// 「退回抽屉」待回填的数据（DEBT-14）
-    ///
-    /// 主窗口只把 payload 放进自己的 RootState；Runner 每帧取走，抽屉窗口
-    /// 未打开时先暂存在这里并触发打开，窗口就绪后推给它。
-    pub(crate) pending_drawer_return: Option<lumino_core::shape::DrawerInsert>,
-    /// 混音台窗口本轮「打开请求」是否已发出。
-    ///
-    /// 防止窗口创建 / 初始化失败时 `sync_mixer_dialog` 每帧重发请求形成建窗循环；
-    /// 用户把开关关掉再打开（`desired == false`）后复位，可重试。
-    pub(crate) mixer_open_requested: bool,
+    /// 聚合写入排程、在飞 / 待清理 / 失败标志、恢复候选与退出保留决策；
+    /// 后台只持有 `Arc<AtomicBool>`，主线程通过状态对象的方法迁移瞬态。
+    pub(crate) autosave: AutosaveState,
+    /// 启动提示延迟状态：崩溃日志与自动保存恢复都排到首帧之后。
+    pub(crate) startup: StartupState,
+    /// 主线程 UI 任务状态：找回音轨条目、抽屉回填、混音台开窗请求。
+    pub(crate) ui_tasks: UiTaskState,
 }
 
 // ── impl Runner ─────────────────────────────────────────────────────────
@@ -306,11 +275,9 @@ impl Runner {
         Self::apply_ui_language(&storage);
 
         // 保存进行中标志：WindowManager（关闭拦截）与 RunnerInner（保存任务）共享
-        let saving = Arc::new(AtomicBool::new(false));
-        let cloud_saving = Arc::new(AtomicBool::new(false));
+        let save_gate = SaveGateState::default();
 
-        let (window_state, midi) =
-            Self::init_window_state(event_loop, storage, &saving, &cloud_saving)?;
+        let (window_state, midi) = Self::init_window_state(event_loop, storage, &save_gate)?;
 
         let collaboration_status = CollaborationStatus::Disconnected;
 
@@ -327,6 +294,7 @@ impl Runner {
 
         let midi_state = MidiState {
             midi,
+            device_scan: crate::runner::device_scan::DeviceScanService::default(),
             current_midi: None,
             current_midi_source: None,
             midi_handler,
@@ -336,8 +304,11 @@ impl Runner {
         let file_state = FileState {
             file_handler,
             file_service,
+            path_dialogs: crate::runner::path_dialog::PathDialogService::default(),
             pending_load_path: None,
             pending_open_path: None,
+            pending_archive_midi:
+                crate::runner::menu::file::archive_midi::PendingArchiveMidiSelect::default(),
         };
         let collab_state = CollabState {
             collaboration_status,
@@ -359,7 +330,7 @@ impl Runner {
             file_state,
             collab_state,
             test_state,
-            (saving, cloud_saving),
+            save_gate,
         )?;
 
         // 为播放引擎创建输出连接（#127：启动失败转入自愈重试）
@@ -419,8 +390,7 @@ impl Runner {
     fn init_window_state(
         event_loop: &winit::event_loop::ActiveEventLoop,
         storage: storage::Storage,
-        saving: &Arc<AtomicBool>,
-        cloud_saving: &Arc<AtomicBool>,
+        save_gate: &SaveGateState,
     ) -> Result<(WindowState, MidiManager), InitError> {
         let config = storage.config.get();
         let ui_state = storage.ui_state.get();
@@ -430,8 +400,8 @@ impl Runner {
             event_loop,
             ui_state,
             &config.ui,
-            Arc::clone(saving),
-            Arc::clone(cloud_saving),
+            Arc::clone(save_gate.saving()),
+            Arc::clone(save_gate.cloud_saving()),
         )
         .map_err(|e| InitError::Window(e.to_string()))?;
 
@@ -487,60 +457,45 @@ impl Runner {
 
     /// 装配 `RunnerInner`：领域状态已就绪，这里补齐会话、云、自动保存与 GPU 字段。
     ///
-    /// `save` 是 `(saving, cloud_saving)` 两个保存进行中标志——它们同时被
-    /// `WindowManager`（关闭拦截）与本结构（保存任务）共享，成对传递以守参数上限。
+    /// `save_gate` 持有与 `WindowManager`（关闭拦截）共享的两个保存进行中标志；
+    /// 构造发生在窗口初始化之前，因此这里拿到的是同一份 `Arc` 句柄。
     fn assemble_inner(
         window_state: WindowState,
         midi_state: MidiState,
         file_state: FileState,
         collab_state: CollabState,
         test_state: TestState,
-        save: (Arc<AtomicBool>, Arc<AtomicBool>),
+        save_gate: SaveGateState,
     ) -> Result<RunnerInner, InitError> {
-        let (saving, cloud_saving) = save;
         Ok(RunnerInner {
             window_state,
             midi_state,
             file_state,
+            material: crate::runner::material::MaterialService::default(),
+            i2m: crate::runner::i2m::I2mService::default(),
             collab_state,
             test_state,
             session_tracker: SessionTracker::new(),
-            pending_recover_track_entries: None,
             // 云存储管理器：配置与 config.json 同目录（cloud.json）
             // 配置解析失败已在 CloudConfigStore 内回退默认，此处失败仅剩
             // tokio Runtime 创建失败（内存不足等不可恢复错误）——传播为 InitError，
             // 由上层以启动失败而非运行时 panic 处理。
-            cloud: Arc::new(Mutex::new(lumino_cloud::CloudManager::new(
-                crate::storage::config_dir().join("cloud.json"),
-            )?)),
-            cloud_status: Arc::new(std::sync::RwLock::new(
-                crate::runner::cloud::CloudStatusSnapshot::default(),
-            )),
-            cloud_intent: None,
-            cloud_alert_shown: false,
-            saving,
-            cloud_saving,
-            pending_close_action: None,
-            run_pending_after_save: false,
-            gpu_check: crate::runner::gpu_check::GpuCheckState::default(),
-            gpu_check_ui_window: None,
+            cloud: CloudState::new(
+                Arc::new(Mutex::new(lumino_cloud::CloudManager::new(
+                    crate::storage::config_dir().join("cloud.json"),
+                )?)),
+                Arc::new(std::sync::RwLock::new(
+                    crate::runner::cloud::CloudStatusSnapshot::default(),
+                )),
+            ),
+            save_gate,
+            close_flow: CloseFlowState::default(),
+            gpu_check_runtime: GpuCheckRuntime::default(),
             gpu_check_ui_embedded: false,
             midi_output_retry: MidiOutputRetry::default(),
-            gpu_stats_last_poll: std::time::Instant::now(),
-            autosave_next: None,
-            autosave_in_flight: Arc::new(AtomicBool::new(false)),
-            autosave_cleanup_pending: Arc::new(AtomicBool::new(false)),
-            autosave_recovery: None,
-            autosave_failed: Arc::new(AtomicBool::new(false)),
-            autosave_notice_shown: false,
-            startup_prompt_at: None,
-            pending_crash_notice: false,
-            pending_autosave_prompt: false,
-            autosave_prompt_pending: false,
-            autosave_preserve_on_exit: false,
-            autosave_main_trusted: Arc::new(AtomicBool::new(false)),
-            pending_drawer_return: None,
-            mixer_open_requested: false,
+            autosave: AutosaveState::default(),
+            startup: StartupState::default(),
+            ui_tasks: UiTaskState::default(),
         })
     }
 }
@@ -548,11 +503,11 @@ impl Runner {
 impl RunnerInner {
     /// 本地保存是否进行中
     pub(crate) fn is_saving(&self) -> bool {
-        self.saving.load(std::sync::atomic::Ordering::SeqCst)
+        self.save_gate.is_saving()
     }
 
     /// 云端上传是否进行中
     pub(crate) fn is_cloud_saving(&self) -> bool {
-        self.cloud_saving.load(std::sync::atomic::Ordering::SeqCst)
+        self.save_gate.is_cloud_saving()
     }
 }

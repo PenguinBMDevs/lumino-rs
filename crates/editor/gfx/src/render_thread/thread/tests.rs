@@ -1,12 +1,12 @@
 use super::onion_send::{OnionSendOutcome, send_with_timeout};
-use super::{ControlCommand, RenderCommand, RenderParams, RenderStats};
+use super::{ControlCommand, OnionMutationClock, RenderCommand, RenderParams, RenderStats};
 
 #[test]
 fn test_render_params_default() {
     let params = RenderParams::default();
-    assert_eq!(params.viewport_size, (800, 600));
-    assert_eq!(params.keyboard_width, 60.0);
-    assert_eq!(params.ruler_height, 30.0);
+    assert_eq!(params.viewport.size, (800, 600));
+    assert_eq!(params.viewport.keyboard_width, 60.0);
+    assert_eq!(params.viewport.ruler_height, 30.0);
 }
 
 #[test]
@@ -35,6 +35,41 @@ fn test_render_command_debug() {
     };
     let debug_str = format!("{:?}", cmd);
     assert!(debug_str.contains("Render"));
+}
+
+/// 洋葱皮发送时钟：成功发送单调计数；失败置 unclean；新全量会话 Begin 清除。
+#[test]
+fn test_onion_mutation_clock_tracks_seq_and_unclean() {
+    let clock = OnionMutationClock::default();
+    assert_eq!(clock.seq(), 0);
+    assert!(!clock.is_unclean());
+
+    clock.mark_sent(false);
+    clock.mark_sent(false);
+    assert_eq!(
+        clock.seq(),
+        2,
+        "每次成功发送必须 +1（与渲染侧消费计数配对）"
+    );
+    assert!(!clock.is_unclean());
+
+    clock.mark_failed();
+    assert!(clock.is_unclean(), "发送失败必须禁用 cull 裁剪计划");
+    assert_eq!(clock.seq(), 2, "失败消息未入队，不得增加发送计数");
+
+    // 失败后新的全量会话 Begin 成功入队：清除 unclean，序号继续单调递增。
+    clock.mark_sent(true);
+    assert!(
+        !clock.is_unclean(),
+        "BeginSession 成功开启新会话后应恢复裁剪资格"
+    );
+    assert_eq!(clock.seq(), 3);
+
+    // 普通消息成功不得清除 unclean（只有 Begin 能清）
+    clock.mark_failed();
+    clock.mark_sent(false);
+    assert!(clock.is_unclean(), "非 Begin 消息成功不得掩盖数据分叉");
+    assert_eq!(clock.seq(), 4);
 }
 
 /// 回归测试：验证 NoteEvent channel 不会因 sender 被立即 drop 而死信。

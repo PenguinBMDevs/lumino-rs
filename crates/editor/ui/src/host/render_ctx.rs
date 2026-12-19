@@ -190,29 +190,29 @@ impl RenderViewKey {
     /// 从渲染参数提取指纹。
     pub(crate) fn from_params(params: &lumino_gfx::RenderParams) -> Self {
         Self {
-            scroll: params.scroll,
-            zoom: params.zoom,
-            logical_size: params.logical_size,
-            viewport_size: params.viewport_size,
-            scale_factor: params.scale_factor,
-            canvas_offset: params.canvas_offset,
-            canvas_size: params.canvas_size,
-            keyboard_width: params.keyboard_width,
-            ruler_height: params.ruler_height,
-            max_key_index: params.max_key_index,
-            ppq: params.ppq,
-            is_vertical_roll: params.is_vertical_roll,
-            is_arrangement_mode: params.is_arrangement_mode,
-            skip_scene_render: params.skip_scene_render,
+            scroll: params.viewport.scroll,
+            zoom: params.viewport.zoom,
+            logical_size: params.viewport.logical_size,
+            viewport_size: params.viewport.size,
+            scale_factor: params.viewport.scale_factor,
+            canvas_offset: params.viewport.canvas_offset,
+            canvas_size: params.viewport.canvas_size,
+            keyboard_width: params.viewport.keyboard_width,
+            ruler_height: params.viewport.ruler_height,
+            max_key_index: params.viewport.max_key_index,
+            ppq: params.time_base.ppq,
+            is_vertical_roll: params.layout.vertical,
+            is_arrangement_mode: params.arrangement.active,
+            skip_scene_render: params.toggles.skip_scene,
             velocity_panel_rect: params.velocity_panel_rect,
             theme_colors: [
-                color_bits(params.color_bg),
-                color_bits(params.color_bg_black_key),
-                color_bits(params.color_bar),
-                color_bits(params.color_beat),
-                color_bits(params.color_half_beat),
-                color_bits(params.color_grid),
-                color_bits(params.color_key_line),
+                color_bits(params.colors.bg),
+                color_bits(params.colors.bg_black_key),
+                color_bits(params.colors.bar_line),
+                color_bits(params.colors.beat_line),
+                color_bits(params.colors.half_beat_line),
+                color_bits(params.colors.grid_line),
+                color_bits(params.colors.key_line),
             ],
         }
     }
@@ -246,8 +246,8 @@ mod tests {
     fn test_view_key_ignores_derived_instance_vectors() {
         let base = RenderParams::default();
         let mut with_notes = base.clone();
-        with_notes.note_instances.push(inst(0.0));
-        with_notes.note_instances.push(inst(480.0));
+        with_notes.instances.notes.push(inst(0.0));
+        with_notes.instances.notes.push(inst(480.0));
 
         assert_eq!(
             RenderViewKey::from_params(&base),
@@ -263,7 +263,7 @@ mod tests {
         let base = RenderParams::default();
 
         let mut scrolled = base.clone();
-        scrolled.scroll = (base.scroll.0 + 1.0, base.scroll.1);
+        scrolled.viewport.scroll = (base.viewport.scroll.0 + 1.0, base.viewport.scroll.1);
         assert_ne!(
             RenderViewKey::from_params(&base),
             RenderViewKey::from_params(&scrolled),
@@ -271,7 +271,7 @@ mod tests {
         );
 
         let mut zoomed = base.clone();
-        zoomed.zoom = (base.zoom.0, base.zoom.1 * 2.0);
+        zoomed.viewport.zoom = (base.viewport.zoom.0, base.viewport.zoom.1 * 2.0);
         assert_ne!(
             RenderViewKey::from_params(&base),
             RenderViewKey::from_params(&zoomed),
@@ -287,7 +287,7 @@ mod tests {
         );
 
         let mut resized = base.clone();
-        resized.viewport_size = (base.viewport_size.0 + 16, base.viewport_size.1);
+        resized.viewport.size = (base.viewport.size.0 + 16, base.viewport.size.1);
         assert_ne!(
             RenderViewKey::from_params(&base),
             RenderViewKey::from_params(&resized),
@@ -304,10 +304,10 @@ mod tests {
         let base = RenderParams::default();
 
         let mut new_bg = base.clone();
-        new_bg.color_bg = [
-            base.color_bg[0] + 0.01,
-            base.color_bg[1],
-            base.color_bg[2],
+        new_bg.colors.bg = [
+            base.colors.bg[0] + 0.01,
+            base.colors.bg[1],
+            base.colors.bg[2],
             1.0,
         ];
         assert_ne!(
@@ -317,7 +317,7 @@ mod tests {
         );
 
         let mut new_grid = base.clone();
-        new_grid.color_grid = [0.2, 0.2, 0.2, 0.2];
+        new_grid.colors.grid_line = [0.2, 0.2, 0.2, 0.2];
         assert_ne!(
             RenderViewKey::from_params(&base),
             RenderViewKey::from_params(&new_grid),
@@ -326,7 +326,12 @@ mod tests {
 
         // alpha 参与比较：只有透明度不同也是不同的绘制输入。
         let mut new_alpha = base.clone();
-        new_alpha.color_bar = [base.color_bar[0], base.color_bar[1], base.color_bar[2], 0.5];
+        new_alpha.colors.bar_line = [
+            base.colors.bar_line[0],
+            base.colors.bar_line[1],
+            base.colors.bar_line[2],
+            0.5,
+        ];
         assert_ne!(
             RenderViewKey::from_params(&base),
             RenderViewKey::from_params(&new_alpha),

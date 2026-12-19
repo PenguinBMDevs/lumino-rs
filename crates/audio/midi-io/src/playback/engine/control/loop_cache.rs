@@ -33,6 +33,8 @@ pub(crate) struct LoopWrapCache {
     pub(crate) control_cursor: usize,
     /// 额外 MIDI 事件游标
     pub(crate) midi_cursor: usize,
+    /// REND-007：SysEx 时间线游标
+    pub(crate) sysex_cursor: usize,
 }
 
 /// 扫描 `seek_tick` 处仍在发声的悬挂 NoteOff。
@@ -82,6 +84,7 @@ impl PlaybackEngine {
             midi_cursor: self
                 .midi_events
                 .partition_point(|event| event.tick < loop_start),
+            sysex_cursor: self.sys_ex.partition_point(|entry| entry.tick < seek_tick),
         });
     }
 
@@ -98,5 +101,6 @@ impl PlaybackEngine {
         }
         self.control_event_cursor = cache.control_cursor;
         self.midi_event_cursor = cache.midi_cursor;
+        self.sysex_cursor = cache.sysex_cursor;
     }
 }

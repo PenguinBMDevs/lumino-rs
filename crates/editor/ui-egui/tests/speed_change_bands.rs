@@ -1,11 +1,13 @@
 //! 变速对话框的无头交互测试：按钮动作 + 倍率输入回传。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use lumino_ui_egui::chrome::{self, ChromeModel, DialogModel, SpeedChangeModel};
+use lumino_ui_egui::chrome::{DialogModel, SpeedChangeModel};
 use lumino_ui_egui::speed_change::SpeedChangeAction;
 
 fn model() -> SpeedChangeModel {
@@ -26,21 +28,16 @@ fn make_harness(
 ) -> (Harness<'static>, Rc<RefCell<Vec<SpeedChangeAction>>>) {
     let actions = Rc::new(RefCell::new(Vec::new()));
     let actions_w = actions.clone();
-    let mut icons = lumino_ui_egui::icons::IconCache::default();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(360.0, 220.0))
-        .with_accessibility_check(false)
-        .build_ui(move |ui| {
-            let model = ChromeModel {
-                dialog: Some(DialogModel::SpeedChange(Box::new(model.clone()))),
-                ..ChromeModel::default()
-            };
-            chrome::show_bands(ui, &model, &mut icons);
+    let harness = common::dialog_harness(
+        [360.0, 220.0],
+        model,
+        |model| DialogModel::SpeedChange(Box::new(model)),
+        move |ui| {
             if let Some(action) = lumino_ui_egui::speed_change::take_action(ui.ctx()) {
                 actions_w.borrow_mut().push(action);
             }
-        });
-    harness.run();
+        },
+    );
     (harness, actions)
 }
 

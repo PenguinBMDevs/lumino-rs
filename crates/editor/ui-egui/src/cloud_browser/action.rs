@@ -71,12 +71,5 @@ pub enum CloudBrowserAction {
     DismissNotice,
 }
 
-/// 记录本帧动作（一帧只保留第一个）。
-pub fn push_action(ctx: &egui::Context, action: CloudBrowserAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<CloudBrowserAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录 / 取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(CloudBrowserAction, ACTION_ID);

@@ -99,6 +99,15 @@ fn render_gpu_bytes<'a>(
             e = e
         ))
     })?;
+    // REF-LGS-020：与实时 LGS 一致，解析临时期已 drop，主动归还 mimalloc 空闲页。
+    let rss_before = lumino_diagnostics::MemoryMonitor::global().current_rss();
+    lumino_diagnostics::memtrace::purge_free_pages();
+    let rss_after = lumino_diagnostics::MemoryMonitor::global().current_rss();
+    tracing::info!(
+        "GPU 导出: 音色库加载后回收空闲页 RSS {} MB -> {} MB",
+        rss_before / (1024 * 1024),
+        rss_after / (1024 * 1024)
+    );
 
     let midi_bytes = prepare(config)?;
 

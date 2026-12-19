@@ -26,14 +26,13 @@
 //! 无需 GFX 管线/跨线程同步。
 
 use crate::Editor;
-use crate::grid::confirm_buttons::BUTTON_SIZE;
 use crate::grid::utils::{clip_rect, content_bounds};
 use lumino_editor_state::brush_tool::cov::{self, MAX_KEY};
 use lumino_message::Tool;
 use lumino_ui_core::geom::{Point, Rectangle, Size};
 
-/// 按钮组与笔画包围盒的间距
-const BUTTON_SPACING: f32 = 8.0;
+/// 按钮组与笔画包围盒的间距（统一定义在 `confirm_buttons`）。
+pub use crate::grid::confirm_buttons::BUTTON_SPACING;
 
 /// 由 上一代 传入的 `bounds` 计算**画布局部坐标**下的可见窗口（逻辑区间）
 ///
@@ -129,30 +128,8 @@ pub fn brush_button_rects(editor: &Editor) -> Option<BrushButtonRects> {
         return None;
     }
     let (min_x, max_x, min_y, max_y) = editor.brush_strokes_screen_bounds()?;
-    let content = content_bounds(editor);
-    if content.height < BUTTON_SIZE {
-        return None;
-    }
-    let mid_x = (min_x + max_x) * 0.5;
-    let mid_y = (min_y + max_y) * 0.5;
-
-    let group_w = BUTTON_SIZE * 2.0 + BUTTON_SPACING;
-    // 垂直中心钳制到内容区内，避免笔画 Y 向越界时按钮悬浮到键盘/标尺上方
-    let center_y = mid_y.clamp(
-        content.y + BUTTON_SIZE * 0.5,
-        content.y + content.height - BUTTON_SIZE * 0.5,
-    );
-    // 水平位置：优先包围盒右侧，超出内容区右边缘时钳制到右边缘
-    let x0 = (mid_x + BUTTON_SPACING).min(content.x + content.width - group_w - BUTTON_SPACING);
-    if x0 < content.x + BUTTON_SPACING {
-        return None;
-    }
-    let y0 = center_y - BUTTON_SIZE * 0.5;
-    let confirm = Rectangle::new(Point::new(x0, y0), Size::new(BUTTON_SIZE, BUTTON_SIZE));
-    let cancel = Rectangle::new(
-        Point::new(x0 + BUTTON_SIZE + BUTTON_SPACING, y0),
-        Size::new(BUTTON_SIZE, BUTTON_SIZE),
-    );
+    let (confirm, cancel) =
+        crate::grid::confirm_buttons::confirm_cancel_buttons(editor, min_x, max_x, min_y, max_y)?;
     Some(BrushButtonRects { confirm, cancel })
 }
 

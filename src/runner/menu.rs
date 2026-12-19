@@ -19,100 +19,104 @@ impl RunnerInner {
     pub(super) fn process_core_events(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
         let events = lumino_ui::event::take_events();
         for event in events {
-            self.handle_core_event(event_loop, event);
+            handle_core_event(self, event_loop, event);
         }
 
         // 定时同步协作状态（每 50ms 检查一次）
-        self.sync_collaboration_if_needed();
+        sync_collaboration_if_needed(self);
+    }
+}
+
+/// 根据需要同步协作状态（50ms 节流）
+fn sync_collaboration_if_needed(inner: &mut RunnerInner) {
+    let is_connected = inner.collab_state.collaboration_service.is_connected();
+    tracing::debug!(
+        "sync_collaboration_if_needed: is_connected={}",
+        is_connected
+    );
+
+    if !is_connected {
+        return;
     }
 
-    /// 根据需要同步协作状态（50ms 节流）
-    fn sync_collaboration_if_needed(&mut self) {
-        let is_connected = self.collab_state.collaboration_service.is_connected();
-        tracing::debug!(
-            "sync_collaboration_if_needed: is_connected={}",
-            is_connected
-        );
+    let now = std::time::Instant::now();
+    let should_sync = match inner.collab_state.last_collab_sync {
+        None => true,
+        Some(last) => now.duration_since(last).as_millis() >= 50,
+    };
 
-        if !is_connected {
-            return;
+    if should_sync {
+        inner.sync_collaboration_state();
+        inner.collab_state.last_collab_sync = Some(now);
+    }
+}
+
+/// 处理单个核心事件
+fn handle_core_event(
+    inner: &mut RunnerInner,
+    event_loop: &winit::event_loop::ActiveEventLoop,
+    event: lumino_ui::event::Event,
+) {
+    use lumino_ui::event::Event;
+
+    match event {
+        Event::Menu(menu_event) => {
+            handle_menu_event(inner, event_loop, menu_event);
         }
-
-        let now = std::time::Instant::now();
-        let should_sync = match self.collab_state.last_collab_sync {
-            None => true,
-            Some(last) => now.duration_since(last).as_millis() >= 50,
-        };
-
-        if should_sync {
-            self.sync_collaboration_state();
-            self.collab_state.last_collab_sync = Some(now);
+        Event::Window(window_event) => {
+            inner.handle_window_event(window_event);
+        }
+        Event::Cloud(cloud_event) => {
+            inner.handle_cloud_event(cloud_event);
         }
     }
+}
 
-    /// 处理单个核心事件
-    fn handle_core_event(
-        &mut self,
-        event_loop: &winit::event_loop::ActiveEventLoop,
-        event: lumino_ui::event::Event,
-    ) {
-        use lumino_ui::event::Event;
+/// 处理菜单事件
+fn handle_menu_event(
+    inner: &mut RunnerInner,
+    event_loop: &winit::event_loop::ActiveEventLoop,
+    menu_event: lumino_ui::event::menu::Event,
+) {
+    use lumino_ui::event::menu::Event::*;
 
-        match event {
-            Event::Menu(menu_event) => {
-                self.handle_menu_event(event_loop, menu_event);
-            }
-            Event::Window(window_event) => {
-                self.handle_window_event(window_event);
-            }
-            Event::Cloud(cloud_event) => {
-                self.handle_cloud_event(cloud_event);
-            }
+    match menu_event {
+        File(file_event) => {
+            inner.handle_file_menu_event(event_loop, file_event);
+        }
+        Edit(edit_event) => {
+            inner.handle_edit_menu_event(edit_event);
+        }
+        View(view_event) => {
+            inner.handle_view_menu_event(view_event);
+        }
+        Help(help_event) => {
+            handle_help_menu_event(inner, help_event);
         }
     }
+}
 
-    /// 处理菜单事件
-    fn handle_menu_event(
-        &mut self,
-        event_loop: &winit::event_loop::ActiveEventLoop,
-        menu_event: lumino_ui::event::menu::Event,
-    ) {
-        use lumino_ui::event::menu::Event::*;
+/// 处理帮助菜单事件。
+fn handle_help_menu_event(
+    inner: &mut RunnerInner,
+    help_event: lumino_ui::event::menu::help::Event,
+) {
+    use lumino_ui::event::menu::help::Event::*;
 
-        match menu_event {
-            File(file_event) => {
-                self.handle_file_menu_event(event_loop, file_event);
+    match help_event {
+        About => {
+            // 独立窗口：已打开或正在初始化时只聚焦，不叠开第二个。
+            if inner.focus_dialog_if_open(
+                DialogType::About,
+                "关于窗口已打开或在初始化中，忽略重复打开请求",
+            ) {
+                return;
             }
-            Edit(edit_event) => {
-                self.handle_edit_menu_event(edit_event);
-            }
-            View(view_event) => {
-                self.handle_view_menu_event(view_event);
-            }
-            Help(help_event) => {
-                self.handle_help_menu_event(help_event);
-            }
-        }
-    }
-
-    /// 处理帮助菜单事件。
-    fn handle_help_menu_event(&mut self, help_event: lumino_ui::event::menu::help::Event) {
-        use lumino_ui::event::menu::help::Event::*;
-
-        match help_event {
-            About => {
-                // 独立窗口：已打开或正在初始化时只聚焦，不叠开第二个。
-                if self.focus_dialog_if_open(
-                    DialogType::About,
-                    "关于窗口已打开或在初始化中，忽略重复打开请求",
-                ) {
-                    return;
-                }
-                tracing::info!("请求打开关于对话框");
-                self.window_state
-                    .dialog_manager
-                    .open_dialog(DialogType::About);
-            }
+            tracing::info!("请求打开关于对话框");
+            inner
+                .window_state
+                .dialog_manager
+                .open_dialog(DialogType::About);
         }
     }
 }

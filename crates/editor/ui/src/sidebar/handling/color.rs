@@ -1,4 +1,4 @@
-//! 音轨颜色选择处理 — 打开选择器、选择颜色、重置、关闭
+//! 音轨颜色选择处理 — 打开 / 选中 / 重置 / 关闭
 
 use crate::sidebar::core::{Sidebar, TrackContextMenuState};
 use lumino_ui_core::geom::Color;

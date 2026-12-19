@@ -30,7 +30,9 @@ impl RunnerInner {
         );
         // 应用设置到主窗口
         let main_ui = self.window_state.window.ui_mut();
-        main_ui.apply_project_settings(title, tempo, copyright, author, time_signatures, use10);
+        lumino_ui::host::update_root(main_ui, |root| {
+            root.apply_project_settings(title, tempo, copyright, author, time_signatures, use10);
+        });
         self.sync_shape_drawer_use10(use10);
     }
 
@@ -38,7 +40,7 @@ impl RunnerInner {
         tracing::info!("应用音符变速: 倍率={}", factor);
         // 应用变速到主窗口
         let main_ui = self.window_state.window.ui_mut();
-        main_ui.apply_speed_change(factor);
+        lumino_ui::host::update_root(main_ui, |root| root.apply_speed_change(factor));
     }
 
     pub(super) fn on_confirm_batch_edit(&mut self) {

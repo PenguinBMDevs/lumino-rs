@@ -3,6 +3,136 @@
 use super::gpu_common::*;
 use super::*;
 
+/// 叠压场景：洋葱皮渲染器（track_enc=1 为主音轨）+ 预览渲染器，加上实例数。
+struct OverlapScene {
+    onion: NoteRenderer,
+    note: NoteRenderer,
+    onion_len: usize,
+    preview_len: usize,
+}
+
+impl OverlapScene {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let onion_notes = onion_scene();
+        let preview_notes = preview_scene();
+
+        let mut onion =
+            NoteRenderer::new_onion_skin(device, queue, format, crate::GpuEpoch::INITIAL);
+        // track_enc = 1 为主音轨（主轨蓝 + 主音轨区深度）；洋葱皮显示
+        onion.set_view_state(queue, 1, &[], true, (1, u32::MAX));
+        onion.upload_instances(&onion_notes, device, queue);
+
+        let mut note = NoteRenderer::new(device, queue, format, crate::GpuEpoch::INITIAL);
+        note.upload_instances(&preview_notes, device, queue);
+
+        write_camera(&onion, queue);
+        write_camera(&note, queue);
+        Self {
+            onion,
+            note,
+            onion_len: onion_notes.len(),
+            preview_len: preview_notes.len(),
+        }
+    }
+}
+
+/// 深度测试的输出目标：颜色纹理（回读用）+ 深度纹理及其视图。
+struct FrameTargets {
+    color: wgpu::Texture,
+    /// 仅用于保活 `depth_view`，本身不读取。
+    _depth: wgpu::Texture,
+    color_view: wgpu::TextureView,
+    depth_view: wgpu::TextureView,
+}
+
+impl FrameTargets {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let color = make_color_texture(device, format);
+        let depth = make_depth_texture(device);
+        let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
+        Self {
+            color,
+            _depth: depth,
+            color_view,
+            depth_view,
+        }
+    }
+}
+
+/// 画一帧（洋葱皮先、预览后，与生产同序），返回颜色回读。
+fn render_overlap_frame(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    scene: &OverlapScene,
+    targets: &FrameTargets,
+    frame: u32,
+) -> Vec<u8> {
+    write_visible_order(&scene.onion, queue, &permuted_order(scene.onion_len, frame));
+    write_visible_order(
+        &scene.note,
+        queue,
+        &permuted_order(scene.preview_len, frame.wrapping_mul(7)),
+    );
+
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("note_depth_order_encoder"),
+    });
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("note_depth_order_pass"),
+            color_attachments: &[Some(color_attachment(&targets.color_view))],
+            depth_stencil_attachment: Some(depth_attachment(&targets.depth_view)),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        // 与生产同序：洋葱皮（含主音轨）先画，预览音符后画
+        scene.onion.draw(&mut pass, true, None);
+        scene.note.draw(&mut pass, true, None);
+    }
+    queue.submit(Some(encoder.finish()));
+    readback_pixels(device, queue, &targets.color)
+}
+
+/// 首帧：锁定叠压赢家与预览层级，返回基线像素。
+fn assert_first_overlap_frame(pixels: Vec<u8>, frame: u32) -> Vec<u8> {
+    // 叠压赢家锁定：索引最小（depth 最小）的 n0 恒在最前，
+    // n1 的右边框（x ∈ [76, 80)）必须被 n0 的填充覆盖
+    let y = 5;
+    let overlap = pixel(&pixels, 78, y);
+    let plain_fill = pixel(&pixels, 194, y);
+    assert_eq!(
+        overlap, plain_fill,
+        "帧 {frame}：重叠区应显示最前音符（索引最小者）的纯填充而非后画者描边"
+    );
+    // 预览层级：预览音符（白色 70% alpha）恒覆盖主音轨填充
+    let preview_pixel = pixel(&pixels, 182, y);
+    assert_ne!(
+        preview_pixel, plain_fill,
+        "帧 {frame}：预览音符未覆盖主音轨（预览层未生效）"
+    );
+    pixels
+}
+
+/// 与基线逐位比较；不等时报告首个差异坐标。
+fn assert_overlap_frame_identical(pixels: &[u8], expected: &[u8], frame: u32) {
+    assert_eq!(
+        pixels.len(),
+        expected.len(),
+        "帧 {frame}：回读像素数量不一致"
+    );
+    if let Some(diff) = pixels.iter().zip(expected.iter()).position(|(a, b)| a != b) {
+        let x = (diff as u32 / 4) % TEST_W;
+        let y = (diff as u32 / 4) / TEST_W;
+        panic!(
+            "帧 {frame}：绘制顺序改变导致像素差异 @({x},{y})：{:?} vs {:?}（重叠区描边不应随 cull 输出顺序变化）",
+            pixel(pixels, x, y),
+            pixel(expected, x, y)
+        );
+    }
+}
+
 /// 核心回归测试：同一场景、同一源数据，仅改变可见索引的输出顺序，
 /// 连续 64 帧像素必须逐位一致；并锁定确定性的叠压赢家与预览层级。
 #[test]
@@ -19,88 +149,15 @@ fn test_overlap_pixels_are_draw_order_independent() {
         return;
     }
 
-    let onion_notes = onion_scene();
-    let preview_notes = preview_scene();
-
-    let mut onion = NoteRenderer::new_onion_skin(&device, &queue, format, crate::GpuEpoch::INITIAL);
-    // track_enc = 1 为主音轨（主轨蓝 + 主音轨区深度）；洋葱皮显示
-    onion.set_view_state(&queue, 1, &[], true, (1, u32::MAX));
-    onion.upload_instances(&onion_notes, &device, &queue);
-
-    let mut note = NoteRenderer::new(&device, &queue, format, crate::GpuEpoch::INITIAL);
-    note.upload_instances(&preview_notes, &device, &queue);
-
-    write_camera(&onion, &queue);
-    write_camera(&note, &queue);
-
-    let color_texture = make_color_texture(&device, format);
-    let depth_texture = make_depth_texture(&device);
-    let color_view = color_texture.create_view(&wgpu::TextureViewDescriptor::default());
-    let depth_view = depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let scene = OverlapScene::new(&device, &queue, format);
+    let targets = FrameTargets::new(&device, format);
 
     let mut baseline: Option<Vec<u8>> = None;
     for frame in 0..ORDER_FRAMES {
-        write_visible_order(&onion, &queue, &permuted_order(onion_notes.len(), frame));
-        write_visible_order(
-            &note,
-            &queue,
-            &permuted_order(preview_notes.len(), frame.wrapping_mul(7)),
-        );
-
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("note_depth_order_encoder"),
-        });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("note_depth_order_pass"),
-                color_attachments: &[Some(color_attachment(&color_view))],
-                depth_stencil_attachment: Some(depth_attachment(&depth_view)),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            // 与生产同序：洋葱皮（含主音轨）先画，预览音符后画
-            onion.draw(&mut pass, true, None);
-            note.draw(&mut pass, true, None);
-        }
-        queue.submit(Some(encoder.finish()));
-
-        let pixels = readback_pixels(&device, &queue, &color_texture);
+        let pixels = render_overlap_frame(&device, &queue, &scene, &targets, frame);
         match baseline.as_ref() {
-            None => {
-                // 叠压赢家锁定：索引最小（depth 最小）的 n0 恒在最前，
-                // n1 的右边框（x ∈ [76, 80)）必须被 n0 的填充覆盖
-                let y = 5;
-                let overlap = pixel(&pixels, 78, y);
-                let plain_fill = pixel(&pixels, 194, y);
-                assert_eq!(
-                    overlap, plain_fill,
-                    "帧 {frame}：重叠区应显示最前音符（索引最小者）的纯填充而非后画者描边"
-                );
-                // 预览层级：预览音符（白色 70% alpha）恒覆盖主音轨填充
-                let preview_pixel = pixel(&pixels, 182, y);
-                assert_ne!(
-                    preview_pixel, plain_fill,
-                    "帧 {frame}：预览音符未覆盖主音轨（预览层未生效）"
-                );
-                baseline = Some(pixels);
-            }
-            Some(expected) => {
-                assert_eq!(
-                    pixels.len(),
-                    expected.len(),
-                    "帧 {frame}：回读像素数量不一致"
-                );
-                if let Some(diff) = pixels.iter().zip(expected.iter()).position(|(a, b)| a != b) {
-                    let x = (diff as u32 / 4) % TEST_W;
-                    let y = (diff as u32 / 4) / TEST_W;
-                    panic!(
-                        "帧 {frame}：绘制顺序改变导致像素差异 @({x},{y})：{:?} vs {:?}（重叠区描边不应随 cull 输出顺序变化）",
-                        pixel(&pixels, x, y),
-                        pixel(expected, x, y)
-                    );
-                }
-            }
+            None => baseline = Some(assert_first_overlap_frame(pixels, frame)),
+            Some(expected) => assert_overlap_frame_identical(&pixels, expected, frame),
         }
     }
 

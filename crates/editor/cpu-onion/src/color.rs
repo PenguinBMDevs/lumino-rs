@@ -7,6 +7,14 @@
 //!   sRGB render target，CPU 端必须做 linear → sRGB 编码才能与屏幕像素一致；
 //! - 边框 = `color * 0.4`，在线性空间计算后再编码；
 //! - 音符不透明：内部帧 alpha 固定 0xFF，输出 RGBA8 alpha = 255。
+//!
+//! # 力度颜色显示（未实现，已记录）
+//!
+//! GPU 钢琴卷帘按 `settings.display.velocity_color_enabled`（默认开启）把力度
+//! 0-127 映射为亮度 50-100%（`onion_note_common.wgsl::resolve_track_note`）；
+//! **CPU 洋葱皮后端暂不实现该着色**：`NoteStyle` 只缓存每轨基色（无 velocity
+//! 维度），`notes.rs::draw_note` 也不读取 `NoteEvent::velocity`。开关开启时 CPU
+//! 叠加层保持轨道基色；此为已确认的已知差异，勿误判为漏接。
 
 use lumino_extras::palette;
 

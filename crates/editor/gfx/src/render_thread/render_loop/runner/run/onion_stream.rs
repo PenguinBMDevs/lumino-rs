@@ -29,6 +29,7 @@ pub(super) fn drain_onion_skin_stream(
     onion_segments: &mut Vec<OnionSegment>,
     onion_skin_streaming_in_progress: &mut bool,
     current_track_encoded: &mut u32,
+    applied_mutation_seq: &mut u64,
     rx: &crossbeam_channel::Receiver<crate::OnionSkinStreamMsg>,
 ) {
     loop {
@@ -40,6 +41,9 @@ pub(super) fn drain_onion_skin_stream(
                 break;
             }
         };
+        // 每消费一条消息 +1（与 UI `WgpuRenderThread::send_onion_skin_msg` 成功
+        // 发送计数一一对应）；`Done` 也会被消费并计数，随后 break。
+        *applied_mutation_seq = applied_mutation_seq.wrapping_add(1);
         if !apply_onion_stream_msg(
             ctx,
             renderers,

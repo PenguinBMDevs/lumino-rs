@@ -66,3 +66,17 @@ fn default_release_all_dampers_sends_cc64_all_channels() {
         assert_eq!(data[2], 0, "值应为 0（释放延音）");
     }
 }
+
+/// AUD-013：默认 `set_playing` 为 no-op（外部设备 / 非 LGS 后端行为不变）。
+#[test]
+fn default_set_playing_is_noop() {
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let mut conn = RawRecorder {
+        sent: Arc::clone(&sent),
+    };
+    conn.set_playing(true)
+        .expect("默认实现应成功且不发送任何字节");
+    conn.set_playing(false)
+        .expect("默认实现应成功且不发送任何字节");
+    assert!(sent.lock().expect("锁未 poison").is_empty());
+}

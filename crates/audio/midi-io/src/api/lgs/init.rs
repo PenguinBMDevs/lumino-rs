@@ -51,9 +51,19 @@ impl Lgs {
         synth
             .load_soundfont(soundfont_path, 0, 0)
             .map_err(|e| Error::InitFailed(trf!("LGS (GPU) 音色库加载失败: {e}", e = e)))?;
+        // REF-LGS-020：解析期的临时缓冲已 drop，但 App 的 TaggedAlloc（mimalloc）
+        // 会把空闲页留在 arena 里；主动归还 OS，避免空载 RSS 停在 ~10 GiB。
+        let (_, cpu_sample_bytes, _) = synth.sample_memory_breakdown();
+        let rss_before = lumino_diagnostics::MemoryMonitor::global().current_rss();
+        lumino_diagnostics::memtrace::purge_free_pages();
+        let rss_after = lumino_diagnostics::MemoryMonitor::global().current_rss();
         tracing::info!(
-            "LGS (GPU): 音色库加载完成（耗时 {}ms）",
-            t_sf.elapsed().as_millis()
+            "LGS (GPU): 音色库加载完成（耗时 {}ms，采样率 {} Hz，CPU 采样 {} B），回收空闲页 RSS {} MB -> {} MB",
+            t_sf.elapsed().as_millis(),
+            options.sample_rate,
+            cpu_sample_bytes,
+            rss_before / (1024 * 1024),
+            rss_after / (1024 * 1024)
         );
         Ok(synth)
     }

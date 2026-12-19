@@ -4,23 +4,17 @@ use super::{
 use crate::grid::text_tool_box::button_rects;
 use crate::{EditState, Editor, Note};
 use lumino_core::shape::{ShapeGeometry, ShapeKind, ShapeModel, ShapeOp, ShapeRect, TextOpV2};
-use lumino_editor_state::text_tool::TextToolMode;
 use lumino_editor_state::{ShapeNote, note_to_event};
 use lumino_note_core::history::CreateOp;
 use lumino_ui_core::geom::Point;
 
 impl Editor {
-    /// 文字工具：设置输入框文字（来自画布覆盖层 TextInput 的 on_input）
-    pub(crate) fn set_text_tool_text(&mut self, text: String) {
-        if self.editor_state.text_tool.active {
-            self.editor_state.text_tool.text = text;
-        }
-    }
-
     /// 文字工具：写入面板参数并**自动切到 Parametric**
     ///
     /// 自动切换是有意保留的：面板 Mode 行即时显示当前路径，用户看得见，不算「静默」。
-    /// 单位在 Font ⇄ Rows 之间切换时按同字体 cap height 比例换算字号，保持观感。
+    /// 单位在 Font ⇄ Rows 之间切换时按同字体 cap height 比例换算字号，保持观感；
+    /// 换算依赖字体加载（ab_glyph），因此留在 ui-editor 层，纯状态写入交给
+    /// [`lumino_editor_state::TextToolState::set_params`]。
     pub(crate) fn set_text_params(&mut self, params: lumino_core::TextParams) {
         if params.validate().is_err() {
             return;
@@ -34,36 +28,7 @@ impl Editor {
                     lumino_core::shape::convert_size_unit(prev.size, prev.unit, params.unit, ratio);
             }
         }
-        self.editor_state.text_tool.params = params;
-        self.editor_state.text_tool.layout_mode = lumino_core::TextLayoutMode::Parametric;
-    }
-
-    /// 文字工具：显式切换排版路径 LegacyBox / Parametric
-    pub(crate) fn set_text_layout_mode(&mut self, mode: lumino_core::TextLayoutMode) {
-        self.editor_state.text_tool.layout_mode = mode;
-    }
-
-    /// 参数面板 Reset：恢复默认排版参数，保留当前字体与排版模式。
-    ///
-    /// 字体是面板 Font 行的显式选择，重置参数不该顺带换字体；排版模式是独立控件，
-    /// 重置后仍保持 LegacyBox / Parametric 不变。不走 `set_text_params`，
-    /// 因此也不会触发「自动切 Parametric」。
-    pub(crate) fn reset_text_params(&mut self) {
-        let font = self.editor_state.text_tool.params.font.clone();
-        self.editor_state.text_tool.params = lumino_core::TextParams {
-            font,
-            ..lumino_core::TextParams::default()
-        };
-    }
-
-    /// 文字工具：切换采样模式（正常 / key 范围合并）
-    pub(crate) fn toggle_text_tool_mode(&mut self) {
-        let m = &mut self.editor_state.text_tool.mode;
-        *m = if m.is_merged() {
-            TextToolMode::Normal
-        } else {
-            TextToolMode::KeyRangeMerged
-        };
+        self.editor_state.text_tool.set_params(params);
     }
 
     /// 文字工具：取消并清空文本框
@@ -113,7 +78,7 @@ impl Editor {
                     return;
                 }
                 if point_in_rect(pos, btns.mode) {
-                    self.toggle_text_tool_mode();
+                    self.editor_state.text_tool.toggle_mode();
                     return;
                 }
             }

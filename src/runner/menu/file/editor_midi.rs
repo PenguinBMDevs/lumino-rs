@@ -4,8 +4,7 @@
 //! 生成可用于保存/导出的 `MidiDocument` 或 MIDI 字节。
 
 use lumino_export::midi::{
-    DocPassthrough, MidiExportData, MidiExportOptions, MidiNoteEvent, MidiTempoEvent,
-    MidiTimeSignatureEvent, MidiTrackData, ReleaseMap, build_release_map,
+    MidiExportData, MidiExportOptions, MidiTempoEvent, MidiTimeSignatureEvent, MidiTrackData,
     extract_passthrough_events, extract_pc_cc_events,
 };
 use lumino_midi_loader::{MidiDocument, bpm_to_tempo};
@@ -25,17 +24,12 @@ type ControlChangeMap = HashMap<u16, Vec<lumino_export::midi::MidiControlChangeE
 // `EditorData.document`——无文档时必然为空 → 恒返回 `None`，属死路径。
 // 唯一调用方 `save.rs` 已改为直接返回 `None`。
 
-/// 编辑器音符表示
-pub(super) type EditorNotes = Vec<(usize, Vec<(f32, u8, f32, u8, u8)>)>;
+// 2026-12-19：素材构建下沉到 `lumino_project::project::material`，选区音符类型
+// 改用 `MaterialSelection`；原 `EditorNotes` 本地别名随实现一并删除。
 
 /// 从当前已加载文档提取 PC/CC 事件（经 UI 只读借用，零拷贝）
 fn extract_current_pc_cc(runner: &RunnerInner) -> Option<(ProgramChangeMap, ControlChangeMap)> {
     current_document(runner).map(extract_pc_cc_events)
-}
-
-/// 从当前已加载文档提取透传事件 + 释放力度匹配表（经 UI 只读借用）
-fn extract_current_passthrough(runner: &RunnerInner) -> Option<(DocPassthrough, ReleaseMap)> {
-    current_document(runner).map(|doc| (extract_passthrough_events(doc), build_release_map(doc)))
 }
 
 /// 当前已加载文档（UI 编辑器数据的单一权威源，只读借用）
@@ -57,17 +51,6 @@ fn current_track_names(runner: &RunnerInner) -> Vec<Option<String>> {
     current_document(runner).map_or_else(Vec::new, |doc| doc.track_names.to_vec())
 }
 
-/// 读取编辑器中的音符与 tempo 点
-fn editor_notes_and_tempos(runner: &RunnerInner) -> Option<(EditorNotes, Vec<TempoPoint>)> {
-    let ui = runner.window_state.window.ui();
-    let notes = ui.get_editor_notes();
-    if notes.iter().all(|(_, n)| n.is_empty()) {
-        return None;
-    }
-    let tempos = ui.root().editor.editor_state.data.tempo_points.clone();
-    Some((notes, tempos))
-}
-
 /// 根据编辑器内容构造 `MidiExportData`
 ///
 /// `tempos_on_first_track` 控制 tempo 事件是否只放在第一轨。
@@ -75,43 +58,52 @@ pub(super) fn build_midi_export_data_from_editor(
     runner: &RunnerInner,
     tempos_on_first_track: bool,
 ) -> Option<MidiExportData> {
-    let (notes, tempo_points) = editor_notes_and_tempos(runner)?;
+    let doc = current_document(runner)?;
+    // 直接携带文档的有序分块快照（O(块数)），不再展开 2000 万条 NoteData 元组
+    // 与 MidiNoteEvent；延迟写出器按块并行编码，并保留每条音符的释放力度。
+    let mut active_tracks = Vec::new();
+    for orig_idx in 0..doc.track_count() {
+        let notes = doc.track_notes(orig_idx);
+        if !notes.is_empty() {
+            active_tracks.push(notes.clone());
+        }
+    }
+    if active_tracks.is_empty() {
+        return None;
+    }
+    let tempo_points = runner
+        .window_state
+        .window
+        .ui()
+        .root()
+        .editor
+        .editor_state
+        .data
+        .tempo_points
+        .clone();
     // 使用编辑器当前 PPQ（用户可在工具栏修改），不硬编码默认值——
     // 否则新工程保存的 MIDI/工程文件 PPQ 与 UI 显示不一致（同类 BUG 一并修复）。
-    let ppq = runner.window_state.window.ui().ppq();
+    let ppq = runner
+        .window_state
+        .window
+        .ui()
+        .root()
+        .editor
+        .editor_state
+        .view
+        .ppq;
     let time_signatures = editor_time_signatures(runner);
     let pc_cc = extract_current_pc_cc(runner);
-    // 透传事件 + 释放力度匹配表：编辑器未建模的内容（弯音/触后/文本/SysEx/端口/
-    // 调号）与未编辑音符的释放力度全部从已加载文档回查，保存=无损往返。
-    let (pass, mut release_map): (DocPassthrough, ReleaseMap) =
-        extract_current_passthrough(runner).unwrap_or_default();
+    // 透传事件：编辑器未建模的内容（弯音/触后/文本/SysEx/端口/调号）
+    // 全部从已加载文档回查，保存=无损往返。
+    let pass = extract_passthrough_events(doc);
     let track_names = current_track_names(runner);
 
-    let tracks: Vec<MidiTrackData> = notes
-        .iter()
+    let tracks: Vec<MidiTrackData> = active_tracks
+        .into_iter()
         .enumerate()
-        .map(|(i, (_, notes))| {
+        .map(|(i, midi_notes)| {
             let track_id = i as u16;
-            let midi_notes: Vec<MidiNoteEvent> = notes
-                .iter()
-                .map(|&(tick, key, length, velocity, channel)| {
-                    let tick_u32 = tick as u32;
-                    // tick=0 与零长度音符按原样写出，不再钳制为 1
-                    // （钳制会挪动音符位置/拉长零长度音符，破坏往返等价）。
-                    let release_velocity = release_map
-                        .get_mut(&track_id)
-                        .and_then(|by_key| by_key.get_mut(&(tick_u32, key, channel))?.pop_front())
-                        .unwrap_or(0);
-                    MidiNoteEvent {
-                        tick: tick_u32,
-                        channel,
-                        key,
-                        velocity,
-                        release_velocity,
-                        duration: length as u32,
-                    }
-                })
-                .collect();
             let (program_changes, control_changes) = match &pc_cc {
                 Some((pc, cc)) => (
                     pc.get(&track_id).cloned().unwrap_or_default(),
@@ -120,7 +112,8 @@ pub(super) fn build_midi_export_data_from_editor(
                 None => (Vec::new(), Vec::new()),
             };
             MidiTrackData {
-                notes: midi_notes,
+                notes: Vec::new(),
+                deferred_notes: Some(midi_notes),
                 tempos: if tempos_on_first_track && i == 0 {
                     tempo_events_from_points(&tempo_points)
                 } else {

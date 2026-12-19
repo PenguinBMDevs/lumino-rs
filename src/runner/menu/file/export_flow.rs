@@ -59,7 +59,10 @@ impl RunnerInner {
 
         // 5. 构建导出数据（重活）：此时用户已确认路径与风险。
         let build_t0 = std::time::Instant::now();
-        let Some(export_data) = editor_midi::build_midi_export_data_from_editor(self, true) else {
+        let export_data_opt = crate::profiling::tracy_zone!("app.export_midi.build_data", {
+            editor_midi::build_midi_export_data_from_editor(self, true)
+        });
+        let Some(export_data) = export_data_opt else {
             let language = self.window_state.window.ui().settings().display.language;
             let msg = lumino_core::i18n::main_translations(language)
                 .status_no_midi_content
@@ -77,7 +80,10 @@ impl RunnerInner {
         );
 
         // 6. 写文件。
-        match lumino_export::export_midi(&save_path, &export_data) {
+        let export_result = crate::profiling::tracy_zone!("app.export_midi.write", {
+            lumino_export::export_midi(&save_path, &export_data)
+        });
+        match export_result {
             Ok(()) => {
                 tracing::info!("MIDI 已导出: {:?}", save_path);
                 let language = self.window_state.window.ui().settings().display.language;

@@ -10,11 +10,12 @@ use winit::{
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize, Position},
     event::WindowEvent,
     event_loop::ActiveEventLoop,
-    window::{Window, WindowAttributes, WindowButtons, WindowId},
+    window::{Window, WindowButtons, WindowId},
 };
 
 use lumino_core::storage::config::UiConfig;
 use lumino_ui::window::TrafficAction;
+use lumino_ui_runtime::{NativeWindow, WindowSpec};
 
 /// 关闭语义：立即释放，或置标志交调用方决策（设备警告窗）。
 #[derive(Clone, Copy)]
@@ -38,10 +39,39 @@ pub(crate) struct OverlaySpec {
     pub(crate) initial_redraw: bool,
 }
 
-/// 通用浮窗：窗口 + 图形上下文 + Host + egui 输入缓冲。
+/// 浮窗规格 → 运行时窗口规格（保留锚点覆盖定位与主窗标题栏配置）。
+fn overlay_window_spec(
+    ui_config: &UiConfig,
+    spec: &OverlaySpec,
+    anchor: Option<&Window>,
+) -> WindowSpec {
+    // 覆盖型定位：窗口中心对齐锚点窗口中心（云进度窗策略）。
+    let position = anchor.and_then(|anchor| {
+        let Ok(pos) = anchor.outer_position() else {
+            return None;
+        };
+        let anchor_size = anchor.outer_size();
+        let x = pos.x + anchor_size.width as i32 / 2 - spec.size.width as i32 / 2;
+        let y = pos.y + anchor_size.height as i32 / 2 - spec.size.height as i32 / 2;
+        Some(Position::Physical(PhysicalPosition { x, y }))
+    });
+
+    WindowSpec {
+        title: spec.title.clone(),
+        inner_size: spec.size,
+        min_inner_size: None,
+        visible: true,
+        resizable: spec.resizable,
+        maximized: false,
+        position,
+        enabled_buttons: spec.buttons,
+        native_titlebar: ui_config.use_native_titlebar,
+    }
+}
+
+/// 通用浮窗：运行时窗口宿主 + Host + egui 输入缓冲。
 pub(crate) struct OverlayWindow {
-    window: Option<Arc<Window>>,
-    gfx: Option<lumino_gfx::Context>,
+    native: Option<NativeWindow>,
     ui: Option<lumino_ui::Host>,
     egui_input: lumino_ui_runtime::EguiInput,
     modifiers: winit::keyboard::ModifiersState,
@@ -87,82 +117,24 @@ impl OverlayWindow {
         if cfg!(target_os = "android") {
             return Err("Android 不支持独立浮窗，应走主窗口内嵌层".to_string());
         }
-        let size = spec.size;
-        let mut attributes = WindowAttributes::default()
-            .with_inner_size(size)
-            .with_title(spec.title.clone())
-            .with_visible(true)
-            .with_resizable(spec.resizable);
-        if let Some(buttons) = spec.buttons {
-            attributes = attributes.with_enabled_buttons(buttons);
-        }
+        let native =
+            NativeWindow::create_with(event_loop, overlay_window_spec(ui_config, spec, anchor))
+                .map_err(|e| format!("创建浮窗失败: {e}"))?;
+        let window = Arc::clone(&native.window);
+        let physical_size = native.size;
 
-        // 浮窗跟随主窗口的标题栏配置（三份拷贝原有逻辑，逐字收敛）
-        #[cfg(target_os = "windows")]
-        {
-            use winit::platform::windows::WindowAttributesExtWindows;
-            attributes = if ui_config.use_native_titlebar {
-                attributes.with_decorations(true)
-            } else {
-                attributes
-                    .with_decorations(false)
-                    .with_undecorated_shadow(true)
-            };
-        }
-        #[cfg(target_os = "macos")]
-        {
-            use winit::platform::macos::WindowAttributesExtMacOS;
-            if !ui_config.use_native_titlebar {
-                attributes = attributes
-                    .with_titlebar_transparent(true)
-                    .with_fullsize_content_view(true);
-            }
-        }
-        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-        {
-            attributes = attributes.with_decorations(ui_config.use_native_titlebar);
-        }
-
-        // 覆盖型定位：窗口中心对齐锚点窗口中心（云进度窗策略）
-        if let Some(anchor) = anchor
-            && let Ok(pos) = anchor.outer_position()
-        {
-            let anchor_size = anchor.outer_size();
-            let x = pos.x + anchor_size.width as i32 / 2 - size.width as i32 / 2;
-            let y = pos.y + anchor_size.height as i32 / 2 - size.height as i32 / 2;
-            attributes = attributes.with_position(Position::Physical(PhysicalPosition { x, y }));
-        }
-
-        let window = Arc::new(
-            event_loop
-                .create_window(attributes)
-                .map_err(|e| format!("创建浮窗失败: {e}"))?,
-        );
-        let physical_size = window.inner_size();
-
-        let gfx = lumino_gfx::Context::new_blocking(
-            {
-                let window = Arc::clone(&window);
-                move |instance| instance.create_surface(Arc::clone(&window))
-            },
-            physical_size.width,
-            physical_size.height,
-        )
-        .map_err(|e| format!("初始化浮窗图形上下文失败: {e}"))?;
-
-        let ui = build_host(&window, &gfx, physical_size);
+        let ui = build_host(&window, &native.gfx, physical_size);
         let egui_input = lumino_ui_runtime::EguiInput::new(
             ui.egui_context(),
             &window,
-            Some(gfx.device.limits().max_texture_dimension_2d as usize),
+            Some(native.gfx.device.limits().max_texture_dimension_2d as usize),
         );
         if spec.initial_redraw {
             window.request_redraw();
         }
 
         Ok(Self {
-            window: Some(window),
-            gfx: Some(gfx),
+            native: Some(native),
             ui: Some(ui),
             egui_input,
             modifiers: winit::keyboard::ModifiersState::default(),
@@ -174,13 +146,15 @@ impl OverlayWindow {
 
     /// 是否为该浮窗的窗口 ID
     pub(crate) fn is_window(&self, window_id: WindowId) -> bool {
-        self.window.as_ref().is_some_and(|w| w.id() == window_id)
+        self.native
+            .as_ref()
+            .is_some_and(|native| native.window.id() == window_id)
     }
 
     /// REND-019 PR-C：重连——浮窗存活时重绑到新 device（不存在则 no-op）。
     pub(crate) fn rebind_gpu(&mut self, epoch: lumino_gfx::GpuEpoch, gpu: &lumino_gfx::SharedGpu) {
-        if let Some(gfx) = self.gfx.as_mut() {
-            gfx.rebind_device(epoch, gpu);
+        if let Some(native) = self.native.as_mut() {
+            native.gfx.rebind_device(epoch, gpu);
         }
         if let Some(ui) = self.ui.as_mut() {
             ui.rebind_gpu(epoch, gpu);
@@ -189,7 +163,11 @@ impl OverlayWindow {
 
     /// 处理浮窗事件
     pub(crate) fn handle_event(&mut self, event: WindowEvent) {
-        let Some(window) = self.window.clone() else {
+        let Some(window) = self
+            .native
+            .as_ref()
+            .map(|native| Arc::clone(&native.window))
+        else {
             return;
         };
 
@@ -259,9 +237,10 @@ impl OverlayWindow {
     /// 处理重绘
     fn handle_redraw(&mut self, window: &Arc<Window>) {
         let input = self.egui_input.take_input(window);
-        let (Some(ui), Some(gfx)) = (self.ui.as_mut(), self.gfx.as_ref()) else {
+        let (Some(ui), Some(native)) = (self.ui.as_mut(), self.native.as_ref()) else {
             return;
         };
+        let gfx = &native.gfx;
         match gfx.with_frame(|frame, view| ui.redraw_requested(frame, view, gfx, input)) {
             Ok(Some(output)) => {
                 // 光标 / IME / 剪贴板 / OpenUrl 统一由官方桥落地。
@@ -292,25 +271,25 @@ impl OverlayWindow {
                     ClosePolicy::Flag => self.close_requested = true,
                 },
                 TrafficAction::Minimize => {
-                    if let Some(window) = self.window.as_ref() {
-                        window.set_minimized(true);
+                    if let Some(native) = self.native.as_ref() {
+                        native.window.set_minimized(true);
                     }
                 }
                 TrafficAction::ToggleMaximize => {
                     // 浮窗通常不可缩放；is_resizable() 兜底保留原行为
-                    if let Some(window) = self.window.as_ref()
-                        && window.is_resizable()
+                    if let Some(native) = self.native.as_ref()
+                        && native.window.is_resizable()
                     {
-                        let is_max = window.is_maximized();
-                        window.set_maximized(!is_max);
+                        let is_max = native.window.is_maximized();
+                        native.window.set_maximized(!is_max);
                     }
                 }
             }
         }
 
         if drag
-            && let Some(window) = self.window.clone()
-            && let Err(e) = window.drag_window()
+            && let Some(native) = self.native.as_ref()
+            && let Err(e) = native.window.drag_window()
         {
             tracing::warn!("拖动浮窗失败: {}", e);
             if let Some(ui) = self.ui.as_mut() {
@@ -324,22 +303,21 @@ impl OverlayWindow {
         if let Some(ref mut ui) = self.ui {
             ui.resize(size.width, size.height);
         }
-        if let Some(ref mut gfx) = self.gfx {
-            gfx.resize(size.width, size.height);
+        if let Some(ref mut native) = self.native {
+            native.gfx.resize(size.width, size.height);
         }
         window.request_redraw();
     }
 
     /// 关闭并释放窗口资源
     pub(crate) fn close(&mut self) {
-        self.window = None;
-        self.gfx = None;
+        self.native = None;
         self.ui = None;
     }
 
     /// 窗口是否已关闭（薄壳据此同步清理自身状态）
     pub(crate) fn is_closed(&self) -> bool {
-        self.window.is_none()
+        self.native.is_none()
     }
 
     /// 更新浮窗进度显示
@@ -351,8 +329,8 @@ impl OverlayWindow {
 
     /// 请求浮窗重绘
     pub(crate) fn request_redraw(&self) {
-        if let Some(ref window) = self.window {
-            window.request_redraw();
+        if let Some(native) = self.native.as_ref() {
+            native.window.request_redraw();
         }
     }
 
@@ -364,5 +342,41 @@ impl OverlayWindow {
     /// 取走关闭标志（设备警告窗用）
     pub(crate) fn take_close_requested(&mut self) -> bool {
         std::mem::take(&mut self.close_requested)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlay_window_spec_maps_fields_and_titlebar_config() {
+        let mut ui_config = UiConfig::default();
+        let spec = OverlaySpec {
+            size: LogicalSize::new(500, 200),
+            title: "进度".to_owned(),
+            resizable: false,
+            buttons: Some(WindowButtons::CLOSE | WindowButtons::MINIMIZE),
+            close_policy: ClosePolicy::Immediate,
+            redraw_on_input: false,
+            initial_redraw: false,
+        };
+
+        let window_spec = overlay_window_spec(&ui_config, &spec, None);
+        assert_eq!(window_spec.title, "进度");
+        assert_eq!(window_spec.inner_size, LogicalSize::new(500, 200));
+        assert!(window_spec.visible);
+        assert!(!window_spec.resizable);
+        assert!(!window_spec.maximized);
+        assert_eq!(
+            window_spec.enabled_buttons,
+            Some(WindowButtons::CLOSE | WindowButtons::MINIMIZE)
+        );
+        assert_eq!(window_spec.position, None);
+        assert!(!window_spec.native_titlebar);
+
+        ui_config.use_native_titlebar = true;
+        let native_spec = overlay_window_spec(&ui_config, &spec, None);
+        assert!(native_spec.native_titlebar);
     }
 }

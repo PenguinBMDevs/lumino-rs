@@ -139,25 +139,17 @@ fn print_samples(label: &str, samples: &[f64]) {
     }
 }
 
-/// 1080p 全帧 / 脏区 / 索引构建三段性能实测。
-#[test]
-#[ignore = "release 性能实测，手工运行（cargo test --release ... -- --ignored --nocapture）"]
-fn perf_1080p_cpu_onion() {
-    let bands = worker_bands();
-    let cores = std::thread::available_parallelism().map_or(0, |p| p.get());
-    println!("== CPU 洋葱皮 1080p 性能实测 ==");
-    println!(
-        "profile: debug_assertions={} | CPU 核数 {cores} | band 数 {bands} | 视口 {W}×{H} | zoom {:?}",
-        cfg!(debug_assertions),
-        ZOOM
-    );
-    assert!(
-        !cfg!(debug_assertions) || std::env::var_os("LUMINO_ALLOW_DEBUG_BENCH").is_some(),
-        "本实测必须在 release 下跑：cargo test --release -p lumino-cpu-onion --test perf_1080p \
-         -- --ignored --nocapture（debug 数字没有参考价值）"
-    );
+/// 基准夹具：确定性语料、索引与基础相机（滚动 0）。
+struct BenchFixture {
+    document: Arc<MidiDocument>,
+    index: Arc<TrackIndex>,
+    base_camera: CanvasCamera,
+    corpus_ms: f64,
+    index_ms: f64,
+}
 
-    // ── 夹具 ────────────────────────────────────────────────────────────────
+/// 构建夹具：语料 + `TrackIndex` + 基础相机。
+fn build_fixture() -> BenchFixture {
     let started = Instant::now();
     let document = corpus(NOTES_FULL, TRACKS);
     let corpus_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -165,122 +157,145 @@ fn perf_1080p_cpu_onion() {
 
     let started = Instant::now();
     let index = Arc::new(TrackIndex::build(&document));
-    let index_200k_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let index_ms = started.elapsed().as_secs_f64() * 1000.0;
 
-    let base_camera = camera(0.0);
-    let visible = visible_notes(&document, &base_camera);
+    BenchFixture {
+        base_camera: camera(0.0),
+        document,
+        index,
+        corpus_ms,
+        index_ms,
+    }
+}
+
+/// 打印夹具规模、可见比例与构建耗时。
+fn report_fixture(fixture: &BenchFixture) {
+    let visible = visible_notes(&fixture.document, &fixture.base_camera);
     println!(
         "夹具：{} 轨 / {} 音符（可见 {}，{:.1}%）｜语料构建 {:.1} ms｜TrackIndex::build {:.2} ms",
         TRACKS,
-        index.total_notes,
+        fixture.index.total_notes,
         visible,
-        visible as f64 * 100.0 / index.total_notes.max(1) as f64,
-        corpus_ms,
-        index_200k_ms
+        visible as f64 * 100.0 / fixture.index.total_notes.max(1) as f64,
+        fixture.corpus_ms,
+        fixture.index_ms
     );
+}
 
-    let mut renderer = CpuOnionRenderer::new(bands, TRACKS);
-    renderer.resize(W, H);
-
-    // ── render_full：冷启动 + 60 帧 ─────────────────────────────────────────
+/// 以给定相机渲染一帧全量（无当前轨、无静音），返回耗时（毫秒）。
+fn render_full_frame(
+    renderer: &mut CpuOnionRenderer,
+    fixture: &BenchFixture,
+    camera: &CanvasCamera,
+) -> f64 {
     let started = Instant::now();
     renderer.render_full(
-        Arc::clone(&document),
-        Arc::clone(&index),
-        &base_camera,
+        Arc::clone(&fixture.document),
+        Arc::clone(&fixture.index),
+        camera,
         NO_CURRENT_TRACK,
         &[],
     );
-    let cold_ms = started.elapsed().as_secs_f64() * 1000.0;
+    started.elapsed().as_secs_f64() * 1000.0
+}
 
-    let mut full_samples = Vec::with_capacity(FRAMES);
-    let mut full_visible = Vec::with_capacity(FRAMES);
+/// 第一组 60 帧：逐帧横向滚动，返回 (耗时样本, 可见音符数)。
+fn run_full_group(renderer: &mut CpuOnionRenderer, fixture: &BenchFixture) -> (Vec<f64>, Vec<u64>) {
+    let mut samples = Vec::with_capacity(FRAMES);
+    let mut visible = Vec::with_capacity(FRAMES);
     for frame in 0..FRAMES {
         // 每帧横向滚动 1px（真实滚动场景；避免固定输入带来的过度缓存命中）
         let camera = camera(frame as f32);
-        let started = Instant::now();
-        renderer.render_full(
-            Arc::clone(&document),
-            Arc::clone(&index),
-            &camera,
-            NO_CURRENT_TRACK,
-            &[],
-        );
-        full_samples.push(started.elapsed().as_secs_f64() * 1000.0);
-        full_visible.push(renderer.visible_notes());
+        samples.push(render_full_frame(renderer, fixture, &camera));
+        visible.push(renderer.visible_notes());
     }
-    let (full_p50, full_p99, full_max, full_mean) = summarize(&mut full_samples);
+    (samples, visible)
+}
+
+/// 热态第二组 60 帧：只记录耗时，区分「帧间上升」与「逐帧残留增长」。
+fn run_hot_group(renderer: &mut CpuOnionRenderer, fixture: &BenchFixture) -> Vec<f64> {
+    let mut samples = Vec::with_capacity(FRAMES);
+    for frame in 0..FRAMES {
+        let camera = camera((FRAMES + frame) as f32);
+        samples.push(render_full_frame(renderer, fixture, &camera));
+    }
+    samples
+}
+
+/// 打印第一组全帧统计（含冷启动与可见音符数）。
+fn report_cold_group(cold_ms: f64, samples: &mut [f64], visible: &[u64]) {
+    let (full_p50, full_p99, full_max, full_mean) = summarize(&mut *samples);
     println!(
         "render_full  ：冷启动 {cold_ms:.2} ms｜p50 {full_p50:.2} ms｜p99 {full_p99:.2} ms｜max {full_max:.2} ms｜mean {full_mean:.2} ms（{FRAMES} 帧）"
     );
     println!(
         "  可见音符（band 内绘制次数，跨 band 音符重复计数）：首帧 {}｜末帧 {}｜最小 {}｜最大 {}",
-        full_visible.first().copied().unwrap_or(0),
-        full_visible.last().copied().unwrap_or(0),
-        full_visible.iter().min().copied().unwrap_or(0),
-        full_visible.iter().max().copied().unwrap_or(0)
+        visible.first().copied().unwrap_or(0),
+        visible.last().copied().unwrap_or(0),
+        visible.iter().min().copied().unwrap_or(0),
+        visible.iter().max().copied().unwrap_or(0)
     );
-    print_samples("full", &full_samples);
+    print_samples("full", samples);
+}
 
-    // 第二组 60 帧（热态）：区分「频率/散热导致的帧间上升」与「逐帧残留增长」。
-    let mut full_samples2 = Vec::with_capacity(FRAMES);
-    for frame in 0..FRAMES {
-        let camera = camera((FRAMES + frame) as f32);
-        let started = Instant::now();
-        renderer.render_full(
-            Arc::clone(&document),
-            Arc::clone(&index),
-            &camera,
-            NO_CURRENT_TRACK,
-            &[],
-        );
-        full_samples2.push(started.elapsed().as_secs_f64() * 1000.0);
-    }
-    let (full2_p50, full2_p99, full2_max, full2_mean) = summarize(&mut full_samples2);
+/// 打印热态第二组统计。
+fn report_hot_group(samples: &mut [f64]) {
+    let (full2_p50, full2_p99, full2_max, full2_mean) = summarize(&mut *samples);
     println!(
         "render_full#2：p50 {full2_p50:.2} ms｜p99 {full2_p99:.2} ms｜max {full2_max:.2} ms｜mean {full2_mean:.2} ms（热态第 2 组 {FRAMES} 帧）"
     );
-    print_samples("full#2", &full_samples2);
+    print_samples("full#2", samples);
+}
 
-    // ── render_region：200×24 脏区 ──────────────────────────────────────────
-    // 先整帧渲染一次，保证脏区路径在已填充的帧上工作（生产调用序）。
-    renderer.render_full(
-        Arc::clone(&document),
-        Arc::clone(&index),
-        &base_camera,
+/// 以 200×24 脏区渲染一帧，返回耗时（毫秒）。
+fn render_region_frame(
+    renderer: &mut CpuOnionRenderer,
+    fixture: &BenchFixture,
+    camera: &CanvasCamera,
+) -> f64 {
+    let started = Instant::now();
+    renderer.render_region(
+        Arc::clone(&fixture.document),
+        Arc::clone(&fixture.index),
+        camera,
         NO_CURRENT_TRACK,
         &[],
+        REGION,
     );
-    let mut region_samples = Vec::with_capacity(FRAMES);
+    started.elapsed().as_secs_f64() * 1000.0
+}
+
+/// 脏区 60 帧：先整帧渲染一次，保证脏区路径在已填充的帧上工作（生产调用序）。
+fn run_region_group(renderer: &mut CpuOnionRenderer, fixture: &BenchFixture) -> Vec<f64> {
+    render_full_frame(renderer, fixture, &fixture.base_camera);
+    let mut samples = Vec::with_capacity(FRAMES);
     for frame in 0..FRAMES {
         let camera = camera(frame as f32);
-        let started = Instant::now();
-        renderer.render_region(
-            Arc::clone(&document),
-            Arc::clone(&index),
-            &camera,
-            NO_CURRENT_TRACK,
-            &[],
-            REGION,
-        );
-        region_samples.push(started.elapsed().as_secs_f64() * 1000.0);
+        samples.push(render_region_frame(renderer, fixture, &camera));
     }
-    let (region_p50, region_p99, region_max, region_mean) = summarize(&mut region_samples);
-    let full_bytes = u64::from(W) * u64::from(H) * 4;
-    let region_bytes = u64::from(REGION.width) * u64::from(REGION.height) * 4;
+    samples
+}
+
+/// 打印脏区统计与局部/全量上传字节对比。
+fn report_region(samples: &mut [f64]) {
+    let (region_p50, region_p99, region_max, region_mean) = summarize(&mut *samples);
     println!(
         "render_region：{}×{} 脏区 p50 {region_p50:.3} ms｜p99 {region_p99:.3} ms｜max {region_max:.3} ms｜mean {region_mean:.3} ms（{FRAMES} 帧）",
         REGION.width, REGION.height
     );
-    print_samples("region", &region_samples);
+    print_samples("region", samples);
 
     // ── 局部上传 vs 全量上传（字节数，计算值）───────────────────────────────
+    let full_bytes = u64::from(W) * u64::from(H) * 4;
+    let region_bytes = u64::from(REGION.width) * u64::from(REGION.height) * 4;
     println!(
         "上传字节（计算值，非实测）：全量 {full_bytes} B｜局部 {region_bytes} B｜比值 {:.1}×",
         full_bytes as f64 / region_bytes as f64
     );
+}
 
-    // ── TrackIndex::build 规模曲线 ──────────────────────────────────────────
+/// `TrackIndex::build` 规模曲线（20 万 / 100 万音符，各取 3 次最好值）。
+fn run_index_scale_curve() {
     for total in [200_000usize, 1_000_000] {
         let started = Instant::now();
         let document = corpus(total, TRACKS);
@@ -305,4 +320,44 @@ fn perf_1080p_cpu_onion() {
                 .collect::<Vec<_>>()
         );
     }
+}
+
+/// 1080p 全帧 / 脏区 / 索引构建三段性能实测。
+#[test]
+#[ignore = "release 性能实测，手工运行（cargo test --release ... -- --ignored --nocapture）"]
+fn perf_1080p_cpu_onion() {
+    let bands = worker_bands();
+    let cores = std::thread::available_parallelism().map_or(0, |p| p.get());
+    println!("== CPU 洋葱皮 1080p 性能实测 ==");
+    println!(
+        "profile: debug_assertions={} | CPU 核数 {cores} | band 数 {bands} | 视口 {W}×{H} | zoom {:?}",
+        cfg!(debug_assertions),
+        ZOOM
+    );
+    assert!(
+        !cfg!(debug_assertions) || std::env::var_os("LUMINO_ALLOW_DEBUG_BENCH").is_some(),
+        "本实测必须在 release 下跑：cargo test --release -p lumino-cpu-onion --test perf_1080p \
+         -- --ignored --nocapture（debug 数字没有参考价值）"
+    );
+
+    // ── 夹具 ────────────────────────────────────────────────────────────────
+    let fixture = build_fixture();
+    report_fixture(&fixture);
+
+    let mut renderer = CpuOnionRenderer::new(bands, TRACKS);
+    renderer.resize(W, H);
+
+    // ── render_full：冷启动 + 60 帧 ─────────────────────────────────────────
+    let cold_ms = render_full_frame(&mut renderer, &fixture, &fixture.base_camera);
+    let (mut full_samples, full_visible) = run_full_group(&mut renderer, &fixture);
+    report_cold_group(cold_ms, &mut full_samples, &full_visible);
+    let mut hot_samples = run_hot_group(&mut renderer, &fixture);
+    report_hot_group(&mut hot_samples);
+
+    // ── render_region：200×24 脏区 ──────────────────────────────────────────
+    let mut region_samples = run_region_group(&mut renderer, &fixture);
+    report_region(&mut region_samples);
+
+    // ── TrackIndex::build 规模曲线 ──────────────────────────────────────────
+    run_index_scale_curve();
 }

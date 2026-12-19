@@ -115,6 +115,7 @@ impl EditorData {
         snap_precision: f32,
         default_note_length: f32,
     ) -> Option<Note> {
+        crate::profiling::tracy_span!("edit.state.finish_drawing");
         if self.current_track == 0 {
             tracing::debug!("编辑器: Conductor 轨道禁止放置音符");
             return None;

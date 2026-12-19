@@ -31,34 +31,15 @@ pub enum BatchEditAction {
     Cancel,
 }
 
-/// 记录本帧动作（一帧只保留第一个）。
-pub fn push_action(ctx: &egui::Context, action: BatchEditAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<BatchEditAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(BatchEditAction, ACTION_ID);
 
 /// 渲染整个对话框窗口（`ui` = 客户端区域）。
 pub fn show(ui: &mut egui::Ui, model: &BatchEditModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
-
-    let rect = ui.max_rect();
-    let body = crate::layout::body_rect(rect, model.titlebar);
-    ui.painter().rect_filled(body, 0, theme::base_bg());
-    let inner = body.shrink(PAD);
-    if inner.width() <= 0.0 || inner.height() <= 0.0 {
+    let Some(inner) = crate::widgets::dialog_body(ui, model.titlebar, PAD) else {
         return;
-    }
-
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(inner)
-            .layout(Layout::top_down(Align::Min)),
-    );
+    };
+    let mut child = crate::widgets::body_child(ui, inner);
     child.spacing_mut().item_spacing = Vec2::ZERO;
 
     child.add(egui::Label::new(

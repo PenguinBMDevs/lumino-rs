@@ -14,7 +14,10 @@ workspace = true
 lumino-core = { workspace = true }
 tracing = { workspace = true }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+# `libc` 只在真正调用它的目标上声明：Linux / Android 读 `/proc` 与 `getrusage`，
+# macOS 用 `sysctl` / `task_info`。Windows 走 winapi；此前把它挂在 `not(macos)`
+# 分组里，Windows 也被带上，于是出现 unused dependency 提示。
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
 libc = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -23,7 +26,6 @@ tikv-jemallocator = { workspace = true }
 tikv-jemalloc-ctl = { workspace = true }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-libc = { workspace = true }
 mimalloc = { workspace = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]

@@ -13,7 +13,7 @@ impl Root {
     /// 工程设置对话框模型（系统原生标题栏 / 自制标题栏，整窗内容）。
     pub(super) fn project_settings_model(&self) -> ProjectSettingsModel {
         let translations = main_translations(self.settings.display.language);
-        let dialog = &self.state.project_settings_dialog;
+        let dialog = &self.state.dialogs.project_settings_dialog;
         let configured_ports = self.port_soundfonts().len();
         ProjectSettingsModel {
             titlebar: self.in_app_dialog_titlebar(),

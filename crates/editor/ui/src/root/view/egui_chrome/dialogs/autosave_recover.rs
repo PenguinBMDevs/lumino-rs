@@ -8,7 +8,7 @@ use crate::Message;
 impl crate::root::Root {
     /// 自动保存恢复模型：标题 / 路径 / 修改时间 / 说明 / 两个按钮。
     pub(super) fn autosave_recover_model(&self) -> AutosaveRecoverModel {
-        let state = &self.state.autosave_recover_dialog;
+        let state = &self.state.dialogs.autosave_recover_dialog;
         AutosaveRecoverModel {
             titlebar: self.in_app_dialog_titlebar(),
             title: tr!("检测到未保存的自动保存").to_string(),

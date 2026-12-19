@@ -264,6 +264,12 @@ fn push_interaction_rows(
         checked: settings.display.velocity_curve_style,
     });
     rows.push(UiRow::Checkbox {
+        field: UiField::VelocityColorEnabled,
+        label: tr!("按力度显示音符亮度").to_string(),
+        hint: tr!("力度 0-127 映射为亮度 50-100%（保留色相与饱和度，默认开启）").to_string(),
+        checked: settings.display.velocity_color_enabled,
+    });
+    rows.push(UiRow::Checkbox {
         field: UiField::PlaybackKeyColors,
         label: tr!("播放时键盘颜色指示（默认关闭）").to_string(),
         hint: tr!("开启后播放时在钢琴键盘上高亮当前音符位置，占用额外内存").to_string(),

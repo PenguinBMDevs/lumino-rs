@@ -1,0 +1,15 @@
+[package]
+name = "lumino-gpu-adapter"
+version.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+description.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+wgpu = { workspace = true }
+tracing = { workspace = true }

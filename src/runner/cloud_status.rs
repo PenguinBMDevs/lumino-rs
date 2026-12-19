@@ -23,8 +23,8 @@ impl RunnerInner {
     /// 后台线程执行，逐个尝试 auto_connect 标记的连接；
     /// 失败仅记录日志并显示离线标志，**不弹提醒面板**（用户主动操作才提醒）。
     pub(super) fn startup_auto_connect(&self) {
-        let mgr = Arc::clone(&self.cloud);
-        let status = Arc::clone(&self.cloud_status);
+        let mgr = Arc::clone(self.cloud.manager());
+        let status = Arc::clone(self.cloud.status());
         std::thread::spawn(move || {
             let mut mgr = lock_cloud(&mgr);
             let results = mgr.connect_all_auto();
@@ -55,8 +55,7 @@ impl RunnerInner {
         // 广播到已打开的设置/云对话框
         self.sync_cloud_to_dialogs();
         // 只弹一次独立提醒面板
-        if !self.cloud_alert_shown {
-            self.cloud_alert_shown = true;
+        if self.cloud.mark_alert_shown() {
             self.window_state
                 .dialog_manager
                 .open_dialog(crate::runner::dialog_manager::DialogType::CloudNotice);
@@ -97,7 +96,7 @@ impl RunnerInner {
     /// DEBT-06 #123：只读**无锁快照**，不再抢 `cloud` 业务锁——旧实现在大文件
     /// 传输期间被后台线程持锁，UI 线程打开设置页/云面板会冻结。
     pub(super) fn refresh_cloud_connections(&mut self) {
-        let snapshot = super::cloud::read_cloud_snapshot(&self.cloud_status);
+        let snapshot = super::cloud::read_cloud_snapshot(self.cloud.status());
         let snapshot: Vec<super::cloud::CloudConnSnapshot> = snapshot.connections;
         let ui = self.window_state.window.ui_mut();
         // 文件浏览面板的设备下拉

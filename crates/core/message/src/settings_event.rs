@@ -57,6 +57,8 @@ pub enum Event {
     XSynthSoftNpsGateChanged(bool),
     /// LGS (GPU) 缓冲区大小（GPU 块大小，2 的幂）变更
     LgsBlockSizeChanged(usize),
+    /// LGS (GPU) 内部渲染采样率变更（Hz；0 = 跟随输出设备；AUD-003）
+    LgsSampleRateChanged(u32),
     /// LGS (GPU) 离线导出块长（2 的幂）变更；REF-LGS-009
     LgsOfflineBlockSizeChanged(usize),
     /// LGS (GPU) 每键最大同音数变更（0=不限制）
@@ -99,6 +101,8 @@ pub enum Event {
     Enable256keyChanged(bool),
     /// 力度面板显示样式变更（曲线/柱状）
     VelocityCurveStyleChanged(bool),
+    /// 力度颜色显示开关变更（按力度调整钢琴卷帘音符亮度，保留色相与饱和度）
+    VelocityColorEnabledChanged(bool),
     /// 音符总量统计显示位置变更（工程设置面板 / 下边栏；UI-015）
     NoteCountDisplayChanged(NoteCountDisplay),
     /// 选中 MIDI 设备（设备序号）

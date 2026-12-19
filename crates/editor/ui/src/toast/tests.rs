@@ -1,8 +1,6 @@
 //! Toast 单元测试
 
 use super::*;
-use std::thread;
-
 use std::time::{Duration, Instant};
 
 /// 创建测试用 Toast（自定义创建时间）
@@ -221,9 +219,9 @@ fn test_toast_lifecycle_push_and_expire() {
     mgr.push_with_duration(ToastLevel::Info, "short-lived", Duration::from_millis(50));
     assert_eq!(mgr.len(), 1);
 
-    // 等待过期
-    thread::sleep(Duration::from_millis(80));
-    let removed = mgr.cleanup_expired(Instant::now());
+    // 用未来时刻确定性触发过期，不 sleep 等墙钟时间：cleanup_expired 接受显式 now，
+    // 传入比 50ms 过期时长严格更大的 51ms 即可稳定命中过期边界，避免调度抖动。
+    let removed = mgr.cleanup_expired(Instant::now() + Duration::from_millis(51));
     assert_eq!(removed, 1);
     assert!(mgr.is_empty());
 }

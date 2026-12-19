@@ -3,7 +3,7 @@
 use super::*;
 use lumino_core::storage::config::SynthBackend;
 use lumino_ui_core::settings_event::OutputType;
-use lumino_ui_egui::chrome::{AudioField, DialogModel, SettingsPageModel};
+use lumino_ui_egui::chrome::{AudioControlModel, AudioField, DialogModel, SettingsPageModel};
 use lumino_ui_egui::settings::SettingsAction;
 
 use crate::Message;
@@ -27,9 +27,16 @@ fn audio_page_reflects_backend_and_maps_actions() {
     let mut root = settings_root();
     root.settings.selected_menu_index = 1;
 
+    assert_xsynth_page(&mut root);
+    assert_lgs_page(&mut root);
+    assert_maestro_page(&mut root);
+    assert_system_page(&mut root);
+    assert_audio_actions(&mut root);
+}
+fn assert_xsynth_page(root: &mut Root) {
     // XSynth：顶层选择 + 引擎 + 设备 + 音色库 + 参数行。
     root.settings.synth.backend = SynthBackend::XSynth;
-    let values = settings_model(&mut root);
+    let values = settings_model(root);
     let SettingsPageModel::Audio(page) = values.page else {
         panic!("第 1 页应为音频");
     };
@@ -50,10 +57,12 @@ fn audio_page_reflects_backend_and_maps_actions() {
         assert!(fields.contains(&field), "XSynth 页缺少 {field:?}");
     }
     assert!(!page.title.is_empty());
+}
 
+fn assert_lgs_page(root: &mut Root) {
     // LGS：块大小 / 离线块 / GPU 指标。
     root.settings.synth.backend = SynthBackend::Lgs;
-    let values = settings_model(&mut root);
+    let values = settings_model(root);
     let SettingsPageModel::Audio(page) = values.page else {
         panic!("音频页");
     };
@@ -70,10 +79,12 @@ fn audio_page_reflects_backend_and_maps_actions() {
     ] {
         assert!(fields.contains(&field), "LGS 页缺少 {field:?}");
     }
+}
 
+fn assert_maestro_page(root: &mut Root) {
     // Maestro：只显示说明行，不显示音色库/音频设备行（由 Maestro profile 管理）。
     root.settings.synth.backend = SynthBackend::Maestro;
-    let values = settings_model(&mut root);
+    let values = settings_model(root);
     let SettingsPageModel::Audio(page) = values.page else {
         panic!("音频页");
     };
@@ -86,10 +97,12 @@ fn audio_page_reflects_backend_and_maps_actions() {
         !fields.contains(&AudioField::SoundfontPath),
         "Maestro 页不应显示 Lumino 音色库路径"
     );
+}
 
+fn assert_system_page(root: &mut Root) {
     // System：WinMM 输出。
     root.settings.synth.backend = SynthBackend::System;
-    let values = settings_model(&mut root);
+    let values = settings_model(root);
     let SettingsPageModel::Audio(page) = values.page else {
         panic!("音频页");
     };
@@ -99,7 +112,9 @@ fn audio_page_reflects_backend_and_maps_actions() {
             .any(|row| row.field == AudioField::WinmmOutput),
         "系统 MIDI 页应有 WinMM 输出选择"
     );
+}
 
+fn assert_audio_actions(root: &mut Root) {
     // 动作 → 生产 Message（AUD-009：2 = Maestro，3 = System）。
     assert!(matches!(
         root.settings_action_message(&SettingsAction::AudioCombo {
@@ -176,4 +191,68 @@ fn audio_page_reflects_backend_and_maps_actions() {
             crate::settings::Event::SoundfontPathChanged(path)
         )) if path == "C:/sf2/demo.sf2"
     ));
+}
+
+/// AUD-003：LGS 页展示内部渲染率下拉与设备协商率只读行。
+#[test]
+fn lgs_page_shows_sample_rate_and_device_rate_rows() {
+    let mut root = settings_root();
+    root.settings.selected_menu_index = 1;
+    root.settings.synth.backend = SynthBackend::Lgs;
+    root.settings.synth.lgs_sample_rate = 48_000;
+    root.settings.synth.device_sample_rate = Some(44_100);
+
+    let values = settings_model(&mut root);
+    let SettingsPageModel::Audio(page) = values.page else {
+        panic!("第 1 页应为音频");
+    };
+
+    let sample_rate = page
+        .rows
+        .iter()
+        .find(|row| row.field == AudioField::LgsSampleRate)
+        .expect("LGS 页应有内部渲染采样率行");
+    assert!(
+        sample_rate.label.contains("48000 Hz"),
+        "标签应回显当前内部率: {}",
+        sample_rate.label
+    );
+
+    let device_rate = page
+        .rows
+        .iter()
+        .find(|row| row.field == AudioField::LgsDeviceRate)
+        .expect("LGS 页应有设备协商率只读行");
+    match &device_rate.control {
+        AudioControlModel::Static { text, .. } => assert_eq!(text, "44100 Hz"),
+        other => panic!("设备率应为只读静态行: {other:?}"),
+    }
+}
+
+/// AUD-003：下拉下标 → 采样率事件（0 = 跟随设备，其余为标准档）。
+#[test]
+fn lgs_sample_rate_combo_maps_standard_rates() {
+    let root = settings_root();
+    for (index, expected) in [
+        (0usize, 0u32),
+        (1, 44_100),
+        (2, 48_000),
+        (3, 64_000),
+        (4, 88_200),
+        (5, 96_000),
+        (6, 192_000),
+    ] {
+        assert!(
+            matches!(
+                root.settings_action_message(&SettingsAction::AudioCombo {
+                    field: AudioField::LgsSampleRate,
+                    index,
+                }),
+                Some(Message::Settings(
+                    crate::settings::Event::LgsSampleRateChanged(rate)
+                )) if rate == expected
+            ),
+            "下标 {index} 应映射为 {expected} Hz"
+        );
+    }
 }

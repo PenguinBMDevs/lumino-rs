@@ -2,9 +2,9 @@
 # 成员按功能域分组：crates/core(基础/基础设施) / crates/audio(MIDI·音频·播放) / crates/editor(UI·渲染·编辑) / crates/network(协作·云) / crates/tools(工具·导出)
 members = [
     # core — 基础数据与基础设施
-    "crates/core/core", "crates/core/diagnostics", "crates/core/message", "crates/core/platform", "crates/core/project",
+    "crates/core/core", "crates/core/diagnostics", "crates/core/gpu-adapter", "crates/core/message", "crates/core/midi-model", "crates/core/platform", "crates/core/project",
     # audio — MIDI / 音频 / 播放
-    "crates/audio/midi-io", "crates/audio/midi-loader", "crates/audio/midi-model", "crates/audio/note-core",
+    "crates/audio/midi-io", "crates/audio/midi-loader", "crates/audio/note-core",
     "crates/audio/gpu-synth",
     # editor — UI / 渲染 / 编辑
     "crates/editor/dialog", "crates/editor/editor-state", "crates/editor/gfx", "crates/editor/ui", "crates/editor/ui-core", "crates/editor/ui-editor", "crates/editor/ui-settings", "crates/editor/ui-egui",
@@ -25,7 +25,9 @@ resolver = "3"
 # - fork 含定制修改：音频设备拔出/更换后，在 stream owner 线程内原地重定向 cpal 流（合成管线不动）
 # - ⚠️ 必须三包一起 patch：fork 的 realtime/soundfonts 通过 workspace path 依赖 fork 内 core，
 #   若只 patch 单个包，会产生 crates.io 与 git 双实例类型分裂（E0308）
-# - rev 固定到 master 6335b113（含历史 ac53f16 及之后两笔：
+# - REF-LGS-020：在 6335b113 基础上新增 soundfonts 流式解析（404d318），
+#   SF2 加载峰值 16.7 → 7.0 GiB，输出逐位一致。
+# - rev 固定到 404d318（含历史 ac53f16 及之后两笔：
 #   1e0eb2c 缓冲等待改 native_sleep 粗睡（消除渲染线程常驻自旋，实测 4.7~5.7% → 0.0%）；
 #   0d21c17 热路径去掉逐块 env 查询与每块 Vec 分配；
 #   999ea7f 音频回调不再持有互斥量（播放消费端拆分为独占 reader）；
@@ -34,9 +36,9 @@ resolver = "3"
 #   6335b11 每键上限只回收释放中声部 + Kill 淡出 1ms→5ms）。
 #   显式 rev 防止 `cargo update` 静默漂移而丢失修复。
 [patch.crates-io]
-xsynth-core = { git = "https://github.com/PenguinBMDevs/xsynth-Lumino", rev = "3fd31db15c7dc7c996fb242a78fa77fd00300e26" }
-xsynth-realtime = { git = "https://github.com/PenguinBMDevs/xsynth-Lumino", rev = "3fd31db15c7dc7c996fb242a78fa77fd00300e26" }
-xsynth-soundfonts = { git = "https://github.com/PenguinBMDevs/xsynth-Lumino", rev = "3fd31db15c7dc7c996fb242a78fa77fd00300e26" }
+xsynth-core = { git = "https://github.com/PenguinBMDevs/xsynth-Lumino", rev = "404d318eefcbdad8ee0a4ce8a0117b70e253236a" }
+xsynth-realtime = { git = "https://github.com/PenguinBMDevs/xsynth-Lumino", rev = "404d318eefcbdad8ee0a4ce8a0117b70e253236a" }
+xsynth-soundfonts = { git = "https://github.com/PenguinBMDevs/xsynth-Lumino", rev = "404d318eefcbdad8ee0a4ce8a0117b70e253236a" }
 
 [workspace.package]
 version = "0.2.1"
@@ -48,6 +50,7 @@ edition = "2024"
 
 [workspace.dependencies]
 lumino-core = { path = "crates/core/core", version = "0.2.1-crates-io-preview1" }
+lumino-gpu-adapter = { path = "crates/core/gpu-adapter", version = "0.2.1-crates-io-preview1" }
 lumino-arrangement-core = { path = "crates/editor/arrangement-core", version = "0.2.1-crates-io-preview1" }
 lumino-cpu-onion = { path = "crates/editor/cpu-onion", version = "0.2.1-crates-io-preview1" }
 lumino-export = { path = "crates/tools/export", version = "0.2.1-crates-io-preview1" }
@@ -58,7 +61,7 @@ lumino-midi-loader = { path = "crates/audio/midi-loader", version = "0.2.1-crate
 lumino-waterfall = { path = "crates/editor/waterfall", version = "0.2.1-crates-io-preview1" }
 lumino-diagnostics = { path = "crates/core/diagnostics", version = "0.2.1-crates-io-preview1" }
 lumino-platform = { path = "crates/core/platform", version = "0.2.1-crates-io-preview1" }
-lumino-midi-model = { path = "crates/audio/midi-model", version = "0.2.1-crates-io-preview1" }
+lumino-midi-model = { path = "crates/core/midi-model", version = "0.2.1-crates-io-preview1" }
 lumino-message = { path = "crates/core/message", version = "0.2.1-crates-io-preview1" }
 midly = { version = "0.7.0", package = "lumino-midly", features = ["std", "alloc", "parallel", "memmap"] }
 lumino-dialog = { path = "crates/editor/dialog", version = "0.2.1-crates-io-preview1" }
@@ -105,7 +108,7 @@ wgpu = "30.0"
 # 否则会出现两个 alsa-sys（native link）版本冲突，且 cpal 0.16+ 移除了
 # build_output_stream 的 timeout 参数（gpu-synth 使用 4 参形式）。
 cpal = "0.15.3"
-pollster = "0.4"
+pollster = "1.0"
 sysinfo = "0.39.6"
 tracing = "0.1.43"
 tracing-subscriber = { version = "0.3.22", features = ["env-filter"] }
@@ -113,7 +116,7 @@ thiserror = "2.0.17"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 bincode = "1.3.3"
-rfd = { version = "0.15", features = ["common-controls-v6"] }
+rfd = { version = "0.18", features = ["common-controls-v6"] }
 tokio = { version = "1.42", features = ["full"] }
 anyhow = "1.0"
 # Android：winit 的 android 后端需要显式选 game-activity（否则 android-activity
@@ -140,21 +143,21 @@ xsynth-core = "0.4.0"
 xsynth-soundfonts = "0.4.0"
 xsynth-realtime = "0.4.0"
 # duplicated dependencies — unified to workspace
-zstd = "0.13.2"
+zstd = "0.14.5"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 encoding_rs = "0.8"
 puffin = "0.19.1"
 parking_lot = "0.12"
 hound = "3.5"
 rayon = "1"
-png = "0.17"
+png = "0.18"
 # 纯 CPU 窗口呈现（CPU ONIONSKIN 示例；不引入 GPU 渲染后端）
 softbuffer = "0.4"
 
 # 视频导出计数器模式：TTF/OTF 字体光栅化（中文字符支持）
 ab_glyph = "0.2"
-# 字体枚举与字形覆盖（note-core 使用）；cosmic-text 既有依赖，feature 在此收口
-fontdb = { version = "0.23", features = ["fs", "memmap"] }
+# 字体枚举与字形覆盖（note-core 使用）；与 usvg 0.44 传递依赖的 0.22 对齐，避免双版本
+fontdb = { version = "0.22", features = ["fs", "memmap"] }
 # ── UI 基础设施 ──
 image = "0.25"
 resvg = "0.44"
@@ -168,7 +171,8 @@ naga = "30.0"
 # ── 网络 ──
 tokio-tungstenite = "0.28"
 # ── 音频 / MIDI / 播放 ──
-libloading = "0.9.0"
+# 与 ash / bindgen 的传递依赖统一为 0.8，避免双版本并存
+libloading = "0.8"
 # Maestro 合成器宿主 API（AUD-009）：运行时加载 maestro.dll / libmaestro.so /
 # libmaestro.dylib；未安装也能编译运行。Android 可编译，运行期由 Maestro::new
 # 返回“平台不支持”，不会尝试加载 libmaestro.so。
@@ -189,8 +193,8 @@ mimalloc = { version = "0.1", default-features = false }
 tikv-jemallocator = "0.6"
 tikv-jemalloc-ctl = "0.6"
 # ── 压缩 / 归档 / 文件 ──
-unarc-rs = "0.6"
-zip = "8" # 8.x 与 unarc-rs 传递依赖对齐，避免双版本
+unarc-rs = "0.8"
+zip = "9" # 9.x 与 unarc-rs 0.8 传递依赖对齐，避免双版本
 tar = "0.4"
 flate2 = "1"
 xz2 = "0.1"
@@ -199,7 +203,7 @@ tempfile = "3"
 memmap2 = "0.9"
 crc32fast = "1.3"
 # ── 其他 ──
-bit-vec = "0.8"
+bit-vec = "0.9"
 i2m-rs = "0.1.1"
 # Tracy 性能剖析客户端（optional，由 midi-io / cpu-onionskin 的 feature 开启）
 tracy-client = { version = "0.19.0", default-features = false, features = ["enable"] }
@@ -220,6 +224,10 @@ edition.workspace = true
 name = "lumino"
 crate-type = ["cdylib", "rlib"]
 
+[[bench]]
+name = "edit_chains_bench"
+harness = false
+
 [features]
 # REND-019 §三 R2：GPU 重连进程内冒烟注入（env LUMINO_TEST_DEVICE_LOST，
 # 用法见 .ai-context/tdr-kit/checklist-R2R3.md）。
@@ -231,6 +239,9 @@ tracy = [
     "lumino-midi-io/tracy",
     "lumino-gfx/tracy",
     "lumino-export/tracy",
+    "lumino-project/tracy",
+    "lumino-midi-model/tracy",
+    "lumino-ui/tracy",
 ]
 # voice 阶段级性能探针（配合 tracy 使用；运行期 XSYNTH_VOICE_PROBE=1 开启采样）。
 voice_probe = ["lumino-midi-io/voice_probe"]
@@ -383,6 +394,9 @@ embed-resource = { workspace = true }
 wgpu = { workspace = true }
 # 剪贴板探测示例 (examples/domino_clipboard_probe.rs) 依赖
 encoding_rs = { workspace = true }
+# 压缩包多文件选择 helper 单测（MIDI-LOADER-001）：临时 zip 夹具与 guard 清理断言
+tempfile = { workspace = true }
+zip = { workspace = true }
 
 [target.'cfg(windows)'.dev-dependencies]
 winapi = { workspace = true }

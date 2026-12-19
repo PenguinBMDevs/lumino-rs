@@ -39,6 +39,7 @@ impl EditorData {
     /// 用于 undo/redo 时生成 redo/undo 快照：当用户切轨后 undo 另一条音轨的编辑，
     /// redo 快照必须记录**被 undo 的音轨**而非当前视图音轨，否则 redo 无法恢复。
     pub(super) fn make_snapshot_for_track(&self, track_id: usize) -> EditorSnapshot {
+        crate::profiling::tracy_span!("edit.history.make_snapshot");
         let notes = Arc::new(self.track_notes(track_id).clone());
         EditorSnapshot {
             notes,
@@ -80,6 +81,7 @@ impl EditorData {
     /// **新代码应使用 `push_history_with_op_kind` 或 `push_history_mergeable`**
     /// 以获得逻辑撤销链 / 合并窗口能力。
     pub fn push_history(&mut self) {
+        crate::profiling::tracy_span!("edit.history.push_snapshot");
         self.commit_history_pending();
         self.history.push(self.make_snapshot());
     }
@@ -89,6 +91,7 @@ impl EditorData {
     /// 适用：NoteMove / NoteDelete / NoteTransform / VelocityEdit / AutomationEdit / Recording
     /// 这些操作不走合并窗口，但需要 group_id 以支持未来扩展（如批量操作的逻辑分组）。
     pub fn push_history_with_op_kind(&mut self, op_kind: OpKind) {
+        crate::profiling::tracy_span!("edit.history.push_snapshot_op");
         self.commit_history_pending();
         self.history
             .push_with_op_kind(self.make_snapshot(), op_kind);
@@ -100,6 +103,7 @@ impl EditorData {
     /// 合并规则：栈顶 op_kind 相同 + 在合并窗口内 + 未超 entry 上限 → 合并。
     /// 返回 `true` 表示合并到上一条，`false` 表示新增/分割。
     pub fn push_history_mergeable(&mut self, op_kind: OpKind) -> bool {
+        crate::profiling::tracy_span!("edit.history.push_snapshot_mergeable");
         self.commit_history_pending();
         self.history.push_mergeable(self.make_snapshot(), op_kind)
     }
@@ -118,6 +122,7 @@ impl EditorData {
     /// 1600W 音符工程在合并窗口内连续绘制不再复制音符数据。
     /// 返回 `true` 表示合并到上一条（300ms 窗口内）。
     pub fn push_note_create(&mut self, ops: Vec<CreateOp>) -> bool {
+        crate::profiling::tracy_span!("edit.history.push_note_create");
         self.commit_history_pending_for_create(&ops);
         self.history.push_note_create(ops)
     }
@@ -136,6 +141,7 @@ impl EditorData {
         ranges: Vec<(u32, u32)>,
         snapshot_full: bool,
     ) {
+        crate::profiling::tracy_span!("edit.history.apply_entry");
         // `apply_move_ops` / `apply_create_ops` 内部会调用
         // `mark_track_notes_changed_for`，这是覆盖语义。多步历史跳转在同一帧
         // 连续 apply 时，上一步的脏集合会在这里被中间覆盖；先保存并在末尾并集。

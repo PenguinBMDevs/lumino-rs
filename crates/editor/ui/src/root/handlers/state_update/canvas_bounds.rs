@@ -1,7 +1,7 @@
 //! Canvas 尺寸/偏移更新后的视口钳正。
 //!
-//! 原臂体的「先写 canvas、再按卷帘方向钳正缩放与滚动」顺序逐行保持不变；
-//! 两个方向的钳正逻辑按业务对象拆成独立函数，避免单个函数超长。
+//! 钢琴卷帘保留缩小上限：视口变化后若琴键内容未填满视口，自动抬升 `zoom_y`
+//! 到铺满值（与缩放动态最小下限一致），避免面板开关或窗口 resize 后露白。
 
 use crate::message::{Point2, Size2};
 use crate::root::Root;
@@ -21,7 +21,7 @@ impl Root {
             .set_size(size.width, size.height);
 
         // 缩放不应出现空白区域：viewport 变化后，若琴键没填满 viewport，
-        // 自动钳正 zoom_y，始终让 content 高度 ≥ viewport 高度。
+        // 自动钳正 zoom_y，始终让内容高度 ≥ viewport 高度。
         // 确保面板开关或 window resize 后不留空区。
         let state = &mut self.editor.editor_state;
         let is_vertical = state.is_vertical_roll;

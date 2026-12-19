@@ -7,12 +7,13 @@
 
 use crate::editor::note::Note;
 use crate::message::Message;
-use crate::root::editor_ops::midi::tests::common::{attach_test_document, create_root};
+use crate::root::editor_ops::midi::tests::common::{attach_test_document, create_root, wait_until};
 use crate::toolbar;
 use lumino_note_core::automation::{
     AutomationEvent, AutomationLane, AutomationTarget, SegmentShape,
 };
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// 记录型 MIDI 输出：按到达顺序保存全部 CC，用于顺序与字节断言。
 struct RecordingOutput {
@@ -110,10 +111,25 @@ fn test_rpn_lane_reaches_midi_output() {
     root.set_midi_output(Box::new(output));
 
     root.update(Message::Toolbar(toolbar::Event::Play));
-    for _ in 0..200 {
+    // 起播屏障 + 按期望 CC 序列前缀就绪的有界等待，取代 200×1ms 固定泵帧。
+    assert!(
+        root.playback
+            .manager
+            .as_mut()
+            .is_some_and(|manager| manager.flush_commands()),
+        "播放线程应在超时内处理完起播命令"
+    );
+    let ready = wait_until(Duration::from_secs(2), || {
         root.update_playback();
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+        cc_log.lock().is_ok_and(|log| {
+            rpn_cc_only(&log).starts_with(&[(0, 101, 0), (0, 100, 1), (0, 6, 66), (0, 38, 52)])
+        })
+    });
+    assert!(
+        ready,
+        "RPN 序列 CC101/100/6/38 应在 2 秒内到达输出，实际 log={:?}",
+        cc_log.lock().expect("cc log 未 poison")
+    );
     root.update(Message::Toolbar(toolbar::Event::Stop));
 
     let log = cc_log.lock().expect("cc log 未 poison");
@@ -186,10 +202,32 @@ fn test_same_tick_data_entry_never_precedes_selection() {
     root.set_midi_output(Box::new(output));
 
     root.update(Message::Toolbar(toolbar::Event::Play));
-    for _ in 0..200 {
+    // 起播屏障 + 按期望 CC 序列前缀就绪的有界等待，取代 200×1ms 固定泵帧。
+    assert!(
+        root.playback
+            .manager
+            .as_mut()
+            .is_some_and(|manager| manager.flush_commands()),
+        "播放线程应在超时内处理完起播命令"
+    );
+    let ready = wait_until(Duration::from_secs(2), || {
         root.update_playback();
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+        cc_log.lock().is_ok_and(|log| {
+            rpn_cc_only(&log).starts_with(&[
+                (0, 99, 0),
+                (0, 98, 99),
+                (0, 6, 10),
+                (0, 101, 0),
+                (0, 100, 1),
+                (0, 6, 64),
+            ])
+        })
+    });
+    assert!(
+        ready,
+        "NRPN+RPN 序列应在 2 秒内按 99/98/6/101/100/6 顺序到达输出，实际 log={:?}",
+        cc_log.lock().expect("cc log 未 poison")
+    );
     root.update(Message::Toolbar(toolbar::Event::Stop));
 
     let log = cc_log.lock().expect("cc log 未 poison");

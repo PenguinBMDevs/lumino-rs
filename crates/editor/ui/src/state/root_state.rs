@@ -3,22 +3,24 @@
 // 保持路径不变：crate::state::root_state::Xxx 通过 core 重导出
 pub use crate::state::dialog_type::DialogType;
 
+mod dialogs;
+pub use dialogs::RootDialogs;
+
 pub use lumino_ui_core::state::{
-    AboutEggState, AudioExportDialogState, AutosaveRecoverDialogState, BatchEditDialogState,
-    COUNTER_DEFAULT_CSV_FORMAT, COUNTER_DEFAULT_TEXT, COUNTER_FULL_TEXT, CollaborationDialogState,
-    CollaborationViewState, CustomPrecisionDialogState, EchoCaveState, ExportProgressDialogState,
-    FillDivisionDialogState, GpuCheckOutcome, GpuCheckRetryGate, GpuCheckUiResult, GpuCheckUiState,
-    HistoryDialogState, HistoryKind, HistoryStepView, LoadConfirmDialogState,
-    MIDITRAIL_SPEED_DEFAULT, MIDITRAIL_VIEW_MODE_DEFAULT, MIDITRAIL_Z_FAR_DEFAULT,
-    MIDITRAIL_Z_FAR_MAX, MaterialDeleteDialogState, MemoryMonitorDialogState,
-    ProjectSettingsDialogState, RecoverTrackDialogState, RecoverTrackEntry, SaveConfirmDialogState,
-    SpeedChangeDialogState, TempoMaxBpmDialogState, ToggleAnimationState, VideoClipState,
-    VideoExportDialogState, VideoExportOverlayState,
+    AboutEggState, ArchiveMidiSelectDialogState, AudioExportDialogState,
+    AutosaveRecoverDialogState, BatchEditDialogState, COUNTER_DEFAULT_CSV_FORMAT,
+    COUNTER_DEFAULT_TEXT, COUNTER_FULL_TEXT, CollaborationDialogState, CollaborationViewState,
+    CustomPrecisionDialogState, EchoCaveState, ExportProgressDialogState, FillDivisionDialogState,
+    GpuCheckOutcome, GpuCheckRetryGate, GpuCheckUiResult, GpuCheckUiState, HistoryDialogState,
+    HistoryKind, HistoryStepView, LoadConfirmDialogState, MIDITRAIL_SPEED_DEFAULT,
+    MIDITRAIL_VIEW_MODE_DEFAULT, MIDITRAIL_Z_FAR_DEFAULT, MIDITRAIL_Z_FAR_MAX,
+    MaterialDeleteDialogState, MemoryMonitorDialogState, ProjectSettingsDialogState,
+    RecoverTrackDialogState, RecoverTrackEntry, SaveConfirmDialogState, SpeedChangeDialogState,
+    TempoMaxBpmDialogState, ToggleAnimationState, VideoClipState, VideoExportDialogState,
+    VideoExportOverlayState,
 };
 
-use std::cell::RefCell;
 use std::path::PathBuf;
-use std::rc::Rc;
 
 use crate::app_mode::AppMode;
 use crate::shape_drawer::doc::{DrawerDoc, DrawerInteraction};
@@ -31,16 +33,20 @@ use lumino_ui_core::help::{HelpDialogState, HelpTipsState};
 
 /// 形状抽屉窗口状态（DRAW-033B0/B1）。
 ///
-/// B0 承载目录注入；B1 增加共享文档与画布交互。窗口关闭重开会得到新的
+/// B0 承载目录注入；B1 增加画布文档与交互。窗口关闭重开会得到新的
 /// 空文档；库加载与持久化由 B2 接管。
-#[derive(Debug, Clone)]
+///
+/// 文档与交互由状态独占（不再用 `Rc<RefCell<..>>` 共享）：画布模型只读
+/// `&self`，所有变更都经 `&mut self` 的动作入口，借用边界由编译器保证。
+/// 不再派生 `Clone`——克隆整份状态会静默复制 undo/redo 历史且无任何调用方。
+#[derive(Debug)]
 pub struct ShapeDrawerState {
     /// 用户形状库目录（由 Runner 注入；空表示尚未注入）
     pub shapes_dir: PathBuf,
-    /// 画布文档（窗口内共享；工具/undo/选择都写这里）
-    pub doc: Rc<RefCell<DrawerDoc>>,
+    /// 画布文档（工具/undo/选择都写这里）
+    pub doc: DrawerDoc,
     /// 拖拽草稿与中键平移
-    pub interaction: Rc<RefCell<DrawerInteraction>>,
+    pub interaction: DrawerInteraction,
     /// 库（内置 + 用户）
     pub library: ShapeLibrary,
     /// 当前选中的库图形 id
@@ -75,8 +81,8 @@ impl Default for ShapeDrawerState {
     fn default() -> Self {
         Self {
             shapes_dir: PathBuf::new(),
-            doc: Rc::new(RefCell::new(DrawerDoc::default())),
-            interaction: Rc::new(RefCell::new(DrawerInteraction::default())),
+            doc: DrawerDoc::default(),
+            interaction: DrawerInteraction::default(),
             library: ShapeLibrary::with_builtins(),
             selected: None,
             name_input: "New Shape".to_string(),
@@ -102,51 +108,15 @@ pub struct RootState {
     pub dialog_result: Option<crate::host::DialogResult>,
     /// 是否是对话框窗口（用于自定义精度对话框等）
     pub is_dialog_window: bool,
-    /// 是否是主窗口内的内嵌对话框 Root（Android 无多窗口）
+    /// 是否是主窗口内的内嵌对话框 Root（Android 无多窗口）。
     ///
     /// 与 `is_dialog_window` 的区别：内嵌 Root 仍是独立 Root，
     /// 但它不拥有 winit 窗口，标题栏必须由 egui 自己画（即使配置了原生标题栏）。
     pub is_embedded_dialog: bool,
     /// 主窗口内嵌进度浮层是否可见（Android 无多窗口）。
     pub embedded_progress_visible: bool,
-    /// 对话框类型
-    pub dialog_type: DialogType,
-    /// 自定义精度对话框状态
-    pub custom_precision_dialog: CustomPrecisionDialogState,
-    /// 颜料桶「分音符填充」对话框状态（主窗口覆盖层）
-    pub fill_division_dialog: FillDivisionDialogState,
-    /// 加载确认对话框状态
-    pub load_confirm_dialog: LoadConfirmDialogState,
-    /// 协作对话框状态
-    pub collaboration_dialog: CollaborationDialogState,
-    /// 工程设置对话框状态
-    pub project_settings_dialog: ProjectSettingsDialogState,
-    /// 端口音色库对话框状态（REND-005，独立窗口）
-    pub port_soundfonts_dialog: PortSoundfontsDialogState,
-    /// 「端口音色库未生效」提示窗状态（REND-005，独立窗口）
-    pub port_soundfonts_unsupported_dialog: PortSoundfontsUnsupportedDialogState,
-    /// 音频导出对话框状态
-    pub audio_export_dialog: AudioExportDialogState,
-    /// 视频导出对话框状态
-    pub video_export_dialog: VideoExportDialogState,
-    /// 音频导出进度对话框状态
-    pub export_progress_dialog: ExportProgressDialogState,
-    /// 音符变速对话框状态
-    pub speed_change_dialog: SpeedChangeDialogState,
-    /// 素材删除确认对话框状态（DRAW-045，独立窗口）
-    pub material_delete_dialog: MaterialDeleteDialogState,
-    /// 自定义 Tempo BPM 上限对话框状态（DRAW-045，独立窗口）
-    pub tempo_max_bpm_dialog: TempoMaxBpmDialogState,
-    /// 批量编辑对话框状态
-    pub batch_edit_dialog: BatchEditDialogState,
-    /// 内存监控对话框状态
-    pub memory_monitor_dialog: MemoryMonitorDialogState,
-    /// 找回删除音轨对话框状态
-    pub recover_track_dialog: RecoverTrackDialogState,
-    /// 保存确认对话框状态
-    pub save_confirm_dialog: SaveConfirmDialogState,
-    /// 自动保存恢复对话框状态（DEBT-12）
-    pub autosave_recover_dialog: AutosaveRecoverDialogState,
+    /// 对话框状态集合（含当前对话框类型；T-30b 有界切片）
+    pub dialogs: RootDialogs,
     /// 视频剪辑面板状态（瀑布流预览 zoom/pan）
     pub video_clip: VideoClipState,
     /// 当前应用模式（编辑器/瀑布流）
@@ -182,14 +152,10 @@ pub struct RootState {
     /// 动画持续重绘。起始相位为 `Idle`（不要求逐帧驱动），打字由「菜单切到关于页」
     /// 时调用 `begin_typing` 显式装填。
     pub echo_cave: EchoCaveState,
-    /// Help 窗口本地状态（搜索词 / 当前选中项；DRAW-038）
-    pub help_dialog: HelpDialogState,
     /// 首次使用提示状态（已读集合 + 当前提示；DRAW-038）
     pub help_tips: HelpTipsState,
     /// 形状抽屉窗口状态（DRAW-033）
     pub shape_drawer: ShapeDrawerState,
-    /// 撤销历史面板状态（DRAW-035）
-    pub history_dialog: HistoryDialogState,
     /// 「退回抽屉」待交给抽屉窗口的回填数据（DEBT-14）
     ///
     /// 主窗口与抽屉是两个独立 Root：主窗口只把数据放在这里，Runner 每帧取走
@@ -204,6 +170,11 @@ impl Default for RootState {
 }
 
 impl RootState {
+    /// 对话框开关（委托 `RootDialogs`；语义见该类型的 `apply_dialog_toggle` 文档）。
+    pub(crate) fn apply_dialog_toggle(&mut self, ty: DialogType, open: bool) -> bool {
+        self.dialogs.apply_dialog_toggle(ty, open)
+    }
+
     /// 创建一个默认的根组件状态
     pub fn new() -> Self {
         puffin::profile_scope!("root_state_new");
@@ -213,25 +184,7 @@ impl RootState {
             is_dialog_window: false,
             is_embedded_dialog: false,
             embedded_progress_visible: false,
-            dialog_type: DialogType::None,
-            custom_precision_dialog: CustomPrecisionDialogState::new(),
-            fill_division_dialog: FillDivisionDialogState::new(),
-            load_confirm_dialog: LoadConfirmDialogState::default(),
-            collaboration_dialog: CollaborationDialogState::new(),
-            project_settings_dialog: ProjectSettingsDialogState::new(),
-            port_soundfonts_dialog: PortSoundfontsDialogState::new(),
-            port_soundfonts_unsupported_dialog: PortSoundfontsUnsupportedDialogState::default(),
-            audio_export_dialog: AudioExportDialogState::new(),
-            video_export_dialog: VideoExportDialogState::new(),
-            export_progress_dialog: ExportProgressDialogState::new(),
-            speed_change_dialog: SpeedChangeDialogState::new(),
-            material_delete_dialog: MaterialDeleteDialogState::new(),
-            tempo_max_bpm_dialog: TempoMaxBpmDialogState::new(),
-            batch_edit_dialog: BatchEditDialogState::new(),
-            memory_monitor_dialog: MemoryMonitorDialogState::new(),
-            recover_track_dialog: RecoverTrackDialogState::default(),
-            save_confirm_dialog: SaveConfirmDialogState::default(),
-            autosave_recover_dialog: AutosaveRecoverDialogState::default(),
+            dialogs: RootDialogs::default(),
             video_clip: VideoClipState::new(),
             current_mode: AppMode::default(),
             toggle_animation: ToggleAnimationState::new(),
@@ -243,10 +196,8 @@ impl RootState {
             device_warning_action: None,
             about_egg: AboutEggState::new(),
             echo_cave: EchoCaveState::new(),
-            help_dialog: HelpDialogState::default(),
             help_tips: HelpTipsState::default(),
             shape_drawer: ShapeDrawerState::default(),
-            history_dialog: HistoryDialogState::default(),
             shape_drawer_return: None,
         }
     }
@@ -373,6 +324,6 @@ mod tests {
         let state = RootState::new();
         assert!(!state.is_menu_open);
         assert!(!state.is_dialog_window);
-        assert_eq!(state.dialog_type, DialogType::None);
+        assert_eq!(state.dialogs.dialog_type, DialogType::None);
     }
 }

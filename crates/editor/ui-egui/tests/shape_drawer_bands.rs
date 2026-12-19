@@ -29,46 +29,19 @@ fn model() -> ShapeDrawerModel {
         ],
         name_input: "New Shape".to_owned(),
         name_hint: "Shape name".to_owned(),
-        file_actions: vec![
-            ShapeActionButton {
-                label: "New".to_owned(),
-                action: ShapePanelAction::New,
-            },
-            ShapeActionButton {
-                label: "Save".to_owned(),
-                action: ShapePanelAction::Save,
-            },
-            ShapeActionButton {
-                label: "Rename".to_owned(),
-                action: ShapePanelAction::Rename,
-            },
-            ShapeActionButton {
-                label: "Del".to_owned(),
-                action: ShapePanelAction::Delete,
-            },
-        ],
-        edit_actions: vec![
-            ShapeActionButton {
-                label: "Copy".to_owned(),
-                action: ShapePanelAction::Copy,
-            },
-            ShapeActionButton {
-                label: "Paste".to_owned(),
-                action: ShapePanelAction::Paste,
-            },
-            ShapeActionButton {
-                label: "FlipH".to_owned(),
-                action: ShapePanelAction::FlipHorizontal,
-            },
-            ShapeActionButton {
-                label: "FlipV".to_owned(),
-                action: ShapePanelAction::FlipVertical,
-            },
-            ShapeActionButton {
-                label: "Rot90".to_owned(),
-                action: ShapePanelAction::Rotate90,
-            },
-        ],
+        file_actions: buttons(vec![
+            ("New", ShapePanelAction::New),
+            ("Save", ShapePanelAction::Save),
+            ("Rename", ShapePanelAction::Rename),
+            ("Del", ShapePanelAction::Delete),
+        ]),
+        edit_actions: buttons(vec![
+            ("Copy", ShapePanelAction::Copy),
+            ("Paste", ShapePanelAction::Paste),
+            ("FlipH", ShapePanelAction::FlipHorizontal),
+            ("FlipV", ShapePanelAction::FlipVertical),
+            ("Rot90", ShapePanelAction::Rotate90),
+        ]),
         area_toggle_label: "Area".to_owned(),
         area_mode: false,
         area_clear: "Clear".to_owned(),
@@ -81,38 +54,20 @@ fn model() -> ShapeDrawerModel {
                 selected: false,
             })
             .collect(),
-        fill_actions: vec![
-            ShapeActionButton {
-                label: "Fill: Empty".to_owned(),
-                action: ShapePanelAction::CycleFill,
-            },
-            ShapeActionButton {
-                label: "Align: Auto".to_owned(),
-                action: ShapePanelAction::CycleAlign,
-            },
-            ShapeActionButton {
-                label: "Ends: Round".to_owned(),
-                action: ShapePanelAction::CycleEnds,
-            },
-        ],
+        fill_actions: buttons(vec![
+            ("Fill: Empty", ShapePanelAction::CycleFill),
+            ("Align: Auto", ShapePanelAction::CycleAlign),
+            ("Ends: Round", ShapePanelAction::CycleEnds),
+        ]),
         gate_label: "Gate".to_owned(),
         gate_beats: 0.25,
         gate_minus: "-".to_owned(),
         gate_plus: "+".to_owned(),
-        switch_actions: vec![
-            ShapeActionButton {
-                label: "Union: Off".to_owned(),
-                action: ShapePanelAction::ToggleUnion,
-            },
-            ShapeActionButton {
-                label: "Apart: Off".to_owned(),
-                action: ShapePanelAction::ToggleApart,
-            },
-            ShapeActionButton {
-                label: "Borders: Off".to_owned(),
-                action: ShapePanelAction::ToggleBorders,
-            },
-        ],
+        switch_actions: buttons(vec![
+            ("Union: Off", ShapePanelAction::ToggleUnion),
+            ("Apart: Off", ShapePanelAction::ToggleApart),
+            ("Borders: Off", ShapePanelAction::ToggleBorders),
+        ]),
         status: None,
         warning: None,
         size_label: "Size".to_owned(),
@@ -131,6 +86,16 @@ fn model() -> ShapeDrawerModel {
         bend_corner: false,
         insert: "Insert".to_owned(),
     }
+}
+
+fn buttons(items: Vec<(&str, ShapePanelAction)>) -> Vec<ShapeActionButton> {
+    items
+        .into_iter()
+        .map(|(label, action)| ShapeActionButton {
+            label: label.to_owned(),
+            action,
+        })
+        .collect()
 }
 
 fn make_harness(

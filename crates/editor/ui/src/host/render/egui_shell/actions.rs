@@ -3,6 +3,7 @@
 //! 从 `egui_shell.rs` 拆出（REF-001：单文件 ≤600 行）。动作在 `run_ui` 之后
 //! 统一取走，保证一帧内不遗漏、顺序稳定（先控件后弹层）。
 
+use lumino_ui_egui::archive_midi_select::ArchiveMidiSelectAction;
 use lumino_ui_egui::audio_export::AudioExportAction;
 use lumino_ui_egui::autosave_recover::AutosaveRecoverAction;
 use lumino_ui_egui::batch_edit::BatchEditAction;
@@ -33,12 +34,22 @@ use lumino_ui_egui::speed_change::SpeedChangeAction;
 use lumino_ui_egui::video_export::VideoExportAction;
 use lumino_ui_egui::video_export_overlay::VideoOverlayAction;
 
-use crate::host::Host;
+use crate::host::{Host, invalidate};
 
 /// 一帧内 egui 各通道产生的动作集合。
 ///
 /// 生产 `Host` 与原生运行时（`lumino-ui-runtime`）共用这张表；
 /// 新增通道只需在 [`Self::take`] 里加一行。
+///
+/// # 为什么字段这么多（DEBT-10 纯 DTO 例外）
+///
+/// 一个字段对应一个 egui 通道，`take` 是唯一构造点，消费端
+/// `Root::plan_egui_actions` 按**绘制阶段**（blurs → before_canvas →
+/// after_canvas_*）而非按域消费：`plan_egui_before_canvas` 一帧就跨
+/// titlebar / menu / dialog / project 等 17 个通道。按 transport / dialogs /
+/// panels / canvas 拆包会迫使每个 planner 同时持有多个 bundle，
+/// 把消费者改复杂而不是改简单；通道覆盖由
+/// `every_shell_channel_is_consumed` 守卫，漏接会红。
 #[derive(Default)]
 pub struct ShellActions {
     pub menu: Option<usize>,
@@ -66,6 +77,7 @@ pub struct ShellActions {
     pub load_confirm: Option<LoadConfirmAction>,
     pub brush_settings: Option<BrushSettingsAction>,
     pub recover_track: Option<RecoverTrackAction>,
+    pub archive_midi_select: Option<ArchiveMidiSelectAction>,
     pub collaboration: Option<CollaborationAction>,
     pub cloud_browser: Option<CloudBrowserAction>,
     pub shape_drawer: Option<ShapeDrawerAction>,
@@ -164,6 +176,7 @@ impl ShellActions {
             load_confirm: lumino_ui_egui::load_confirm::take_action(ctx),
             brush_settings: lumino_ui_egui::brush_settings::take_action(ctx),
             recover_track: lumino_ui_egui::recover_track::take_action(ctx),
+            archive_midi_select: lumino_ui_egui::archive_midi_select::take_action(ctx),
             collaboration: lumino_ui_egui::collaboration::take_action(ctx),
             cloud_browser: lumino_ui_egui::cloud_browser::take_action(ctx),
             shape_drawer: lumino_ui_egui::shape_drawer::take_action(ctx),
@@ -179,12 +192,12 @@ impl ShellActions {
             tempo_max_bpm: lumino_ui_egui::tempo_max_bpm::take_action(ctx),
             mask_panel: lumino_ui_egui::chrome::take_mask_panel_action(ctx),
             statusbar: lumino_ui_egui::chrome::statusbar::take_action(ctx),
-            sidebar_panel: lumino_ui_egui::chrome::take_panel_action(ctx),
+            sidebar_panel: lumino_ui_egui::chrome::sidebar::take_action(ctx),
             sidebar_rename_blur: lumino_ui_egui::chrome::take_rename_blur(ctx),
             sidebar_menu: lumino_ui_egui::chrome::take_menu_action(ctx),
             help_tip: lumino_ui_egui::chrome::take_help_tip_action(ctx),
             toast: lumino_ui_egui::chrome::toast::take_toast_action(ctx),
-            titlebar: lumino_ui_egui::chrome::take_titlebar_action(ctx),
+            titlebar: lumino_ui_egui::chrome::titlebar::take_action(ctx),
             first_screen: lumino_ui_egui::chrome::first_screen::take_action(ctx),
             piano_roll_menu: lumino_ui_egui::piano_roll_context_menu::take_action(ctx),
             editor_buttons: lumino_ui_egui::editor_action_buttons::take_action(ctx),
@@ -218,19 +231,17 @@ impl Host {
         let mut plan = self.root.plan_egui_actions(actions, logical);
         let messages = std::mem::take(&mut plan.messages);
         for message in messages {
-            self.dispatch_shell_message(message);
+            dispatch_shell_message(self, message);
         }
         if self.root.apply_egui_mutations(&mut plan) > 0 {
-            self.ui_dirty = true;
-            self.window_ctx.window.request_redraw();
+            invalidate(self);
         }
     }
+}
 
-    /// 把动作应用后的消息投递到生产处理器（含窗口 / 主题路由）。
-    fn dispatch_shell_message(&mut self, message: crate::Message) {
-        tracing::trace!(?message, "egui 动作 → 消息");
-        self.ui_dirty = true;
-        self.window_ctx.window.request_redraw();
-        let _ = self.process_message(message);
-    }
+/// 把动作应用后的消息投递到生产处理器（含窗口 / 主题路由）。
+fn dispatch_shell_message(root: &mut Host, message: crate::Message) {
+    tracing::trace!(?message, "egui 动作 → 消息");
+    invalidate(root);
+    let _ = root.process_message(message);
 }

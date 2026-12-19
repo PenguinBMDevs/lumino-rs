@@ -1,6 +1,29 @@
+use super::buffer::RenderBindGroupInputs;
 use super::chunk::MAX_CHUNKS;
 use super::types::{CameraUniform, CullUniform};
 use crate::note_renderer::NoteRenderer;
+
+pub(crate) mod cull_dispatch;
+
+use cull_dispatch::build_cull_dispatches;
+
+/// cull 区间 uniform（与 shader `CullRangeInfo` 同布局，16B）。
+///
+/// 每个候选区间一个槽位（动态 offset = `slot × slot_align`）：`start/len` 为
+/// chunk 内实例子区间，`dispatch_cols` 为该区间 2D dispatch 的 x 宽度。
+#[repr(C)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+struct CullRangeUniform {
+    start: u32,
+    len: u32,
+    dispatch_cols: u32,
+    _padding: u32,
+}
+
+/// 单个区间 dispatch 的 workgroup 数量（每 workgroup 256 线程）。
+const CULL_WORKGROUP_SIZE: u32 = 256;
+/// wgpu 单维 dispatch 上限（超限时拆 y 行，shader 用 `dispatch_cols` 线性化）。
+const MAX_DISPATCH_X: u32 = 65535;
 
 /// u32 溢出防御：实例数超过 u32::MAX 时截断并报错
 fn clamp_count(count: usize) -> u32 {
@@ -219,19 +242,20 @@ impl NoteRenderer {
             self.cull_uniform_buffer.inner(),
             self.view_state_buffer.inner(),
             self.viewport_buffer.inner(),
+            self.range_uniform_buffer.inner(),
             self.cull_uniform_buffer_size,
             &self.cull_bind_group_layout,
         );
-        self.render_bind_groups = Self::create_render_bind_groups(
+        self.render_bind_groups = Self::create_render_bind_groups(RenderBindGroupInputs {
             device,
-            &self.render_bind_group_layout,
-            self.viewport_buffer.inner(),
-            self.view_state_buffer.inner(),
-            source,
-            self.visible_instance_buffer.inner(),
-            self.cull_uniform_buffer.inner(),
-            &self.chunk_layout,
-        );
+            layout: &self.render_bind_group_layout,
+            viewport_buffer: self.viewport_buffer.inner(),
+            view_state_buffer: self.view_state_buffer.inner(),
+            instance_buffer: source,
+            visible_instance_buffer: self.visible_instance_buffer.inner(),
+            cull_uniform_buffer: self.cull_uniform_buffer.inner(),
+            chunk_layout: &self.chunk_layout,
+        });
 
         // 每 chunk 写入 uniform 条目（chunk_start / chunk_count）
         self.write_cull_uniforms(queue, current_count);
@@ -304,8 +328,8 @@ impl NoteRenderer {
         // 工程切换/增量搬移后 bind group 可能短于理论 chunk 数：
         // 取 min 防越界索引陈旧或半重建的 group（draw.rs 同策略）。
         let bind_group_count = self.cull_bind_groups.len();
-        let dispatch_count = chunk_count.min(bind_group_count);
-        if dispatch_count < chunk_count {
+        let dispatch_chunks = chunk_count.min(bind_group_count);
+        if dispatch_chunks < chunk_count {
             tracing::warn!(
                 "NoteRenderer: cull bind group 缺口 chunk={} group={} count={}，跳过尾部 chunk 防崩溃",
                 chunk_count,
@@ -313,6 +337,18 @@ impl NoteRenderer {
                 count
             );
         }
+
+        // 规划本帧 dispatch 列表（区间裁剪计划无/失效时 = 每 chunk 全量一区间）。
+        // 先写 range uniform 槽位（动态 offset），再开 compute pass 编码 dispatch。
+        let slots = build_cull_dispatches(
+            &mut self.cull_dispatch_scratch,
+            &self.chunk_layout,
+            count,
+            self.cull_ranges.as_deref(),
+            dispatch_chunks,
+        );
+        self.write_range_uniforms(queue, slots);
+
         let label = if is_vertical {
             "note_cull_vertical_pass"
         } else {
@@ -328,17 +364,39 @@ impl NoteRenderer {
             &self.cull_pipeline
         };
         compute_pass.set_pipeline(pipeline);
-
-        const WORKGROUP_SIZE: u32 = 256;
-        const MAX_DISPATCH_X: u32 = 65535;
-        for idx in 0..dispatch_count {
-            compute_pass.set_bind_group(0, &self.cull_bind_groups[idx], &[]);
-            let (_, chunk_len) = self.chunk_layout.chunk_range(count, idx);
-            let workgroup_count = clamp_count(chunk_len).div_ceil(WORKGROUP_SIZE);
+        for dispatch in &self.cull_dispatch_scratch {
+            let slot_offset = (dispatch.slot as u64 * self.chunk_layout.slot_align) as u32;
+            compute_pass.set_bind_group(
+                0,
+                &self.cull_bind_groups[dispatch.chunk_idx],
+                &[slot_offset],
+            );
+            let workgroup_count = dispatch.len.div_ceil(CULL_WORKGROUP_SIZE);
             let dispatch_x = workgroup_count.min(MAX_DISPATCH_X);
             let dispatch_y = workgroup_count.div_ceil(MAX_DISPATCH_X);
             compute_pass.dispatch_workgroups(dispatch_x, dispatch_y, 1);
         }
         drop(compute_pass);
+    }
+
+    /// 把本帧各 dispatch 的区间参数写入 range uniform 槽位（每槽位 `slot_align` 对齐）。
+    ///
+    /// `slots <= MAX_RANGE_SLOTS` 由 `build_cull_dispatches` 保证（超限时已回退全量）。
+    fn write_range_uniforms(&self, queue: &wgpu::Queue, slots: usize) {
+        let align = self.chunk_layout.slot_align;
+        for dispatch in self.cull_dispatch_scratch.iter().take(slots) {
+            let workgroup_count = dispatch.len.div_ceil(CULL_WORKGROUP_SIZE);
+            let uniform = CullRangeUniform {
+                start: dispatch.start,
+                len: dispatch.len,
+                dispatch_cols: workgroup_count.min(MAX_DISPATCH_X),
+                _padding: 0,
+            };
+            queue.write_buffer(
+                self.range_uniform_buffer.inner(),
+                dispatch.slot as u64 * align,
+                bytemuck::cast_slice(&[uniform]),
+            );
+        }
     }
 }

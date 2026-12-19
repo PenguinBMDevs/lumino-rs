@@ -20,7 +20,7 @@ impl Host {
     /// 尺寸并**照常显示窗口**。
     pub fn measure_dialog_window_size(&self, work_area: Size) -> Size {
         dialog_preferred_size::static_window_size(
-            dialog_preferred_size::dialog_size_hint(self.root.state.dialog_type),
+            dialog_preferred_size::dialog_size_hint(self.root.state.dialogs.dialog_type),
             work_area,
         )
     }

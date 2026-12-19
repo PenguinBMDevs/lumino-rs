@@ -6,16 +6,21 @@ mod cloud_progress;
 mod cloud_save;
 mod cloud_status;
 mod device_check_policy;
+mod device_scan;
 mod device_warning;
 mod dialog_manager;
+pub(crate) use dialog_manager::DialogType;
 mod file_handler;
 mod gpu_check;
+mod i2m;
 mod inner;
 mod lifecycle;
+mod material;
 mod menu;
 mod midi_handler;
 mod midi_manager;
 mod overlay_window;
+mod path_dialog;
 mod progress_manager;
 mod reconnect;
 mod user_event;
@@ -23,3 +28,6 @@ mod window_manager;
 pub use inner::Runner;
 pub(crate) use inner::{CollaborationStatus, RunnerInner};
 pub use user_event::UserEvent;
+
+#[cfg(test)]
+mod tests;

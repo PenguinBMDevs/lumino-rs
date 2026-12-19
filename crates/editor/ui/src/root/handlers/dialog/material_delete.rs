@@ -25,7 +25,7 @@ impl DialogHandler {
                 tracing::info!("素材删除确认：已取消");
             }
         }
-        root.state.material_delete_dialog.close();
+        root.state.dialogs.material_delete_dialog.close();
         None
     }
 }

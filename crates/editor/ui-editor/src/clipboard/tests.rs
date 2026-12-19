@@ -20,17 +20,70 @@ use crate::Editor;
 #[test]
 fn test_domino_clipboard_disabled_by_default() {
     let editor = Editor::new();
-    assert!(!editor.domino_clipboard_enabled(), "Domino 互粘默认应关闭");
+    assert!(
+        !editor.editor_state.domino_clipboard_enabled(),
+        "Domino 互粘默认应关闭"
+    );
 }
 
 /// 开关读写往返（Editor 侧字段，由 Root 设置链路注入）
 #[test]
 fn test_set_domino_clipboard_enabled_roundtrip() {
     let mut editor = Editor::new();
-    editor.set_domino_clipboard_enabled(true);
-    assert!(editor.domino_clipboard_enabled(), "开启后应读回 true");
-    editor.set_domino_clipboard_enabled(false);
-    assert!(!editor.domino_clipboard_enabled(), "关闭后应读回 false");
+    editor.editor_state.set_domino_clipboard_enabled(true);
+    assert!(
+        editor.editor_state.domino_clipboard_enabled(),
+        "开启后应读回 true"
+    );
+    editor.editor_state.set_domino_clipboard_enabled(false);
+    assert!(
+        !editor.editor_state.domino_clipboard_enabled(),
+        "关闭后应读回 false"
+    );
+}
+
+/// 钢琴卷帘二进制粘贴尾部追加快速路径：音符合并、选区为连续新区间、边界缓存同步。
+#[test]
+fn test_binary_paste_tail_append_fast_path_selects_pasted_range() {
+    use crate::note::Note;
+    use crate::tests::test_helpers::seed_notes;
+
+    let mut editor = Editor::default();
+    let original = vec![
+        Note::from_raw(0.0, 60, 10.0, 100, 0),
+        Note::from_raw(20.0, 62, 5.0, 90, 1),
+    ];
+    seed_notes(&mut editor, 1, 0, &original);
+    editor.select_all_notes();
+    let bytes = editor
+        .build_clipboard_binary(0, 480)
+        .expect("全选复制应生成二进制载荷");
+
+    editor.editor_state.view.set_snap_precision(1.0);
+    editor.playback_position = 100.0;
+    let anchor = editor.snap_tick(editor.playback_position);
+    assert_eq!(anchor, 100.0, "测试锚点应精确落在轨尾之后");
+    assert!(editor.paste_binary_payload(&bytes), "二进制粘贴应成功");
+    let notes = editor.editor_state.data.current_track_notes();
+    assert_eq!(notes.len(), 4, "粘贴后音符数应翻倍");
+    let starts: Vec<u32> = notes.iter().map(|n| n.start_tick).collect();
+    assert_eq!(
+        starts,
+        vec![0, 20, anchor as u32, anchor as u32 + 20],
+        "粘贴应追加在轨尾并保持有序"
+    );
+    let selected: Vec<usize> = editor
+        .editor_state
+        .interaction
+        .selected_notes
+        .iter()
+        .collect();
+    assert_eq!(selected, vec![2, 3], "选区应精确冻结为新粘贴的两个音符");
+    assert_eq!(
+        editor.selection_ui.bounds(),
+        Some((anchor, anchor + 25.0, 62, 60)),
+        "选区包围盒缓存应与新粘贴音符一致"
+    );
 }
 
 #[cfg(windows)]
@@ -131,7 +184,7 @@ mod clipboard_io {
         let mut editor = seeded_editor();
 
         // 关闭（默认）：闸门短路，不产出 Domino 载荷
-        assert!(!editor.domino_clipboard_enabled());
+        assert!(!editor.editor_state.domino_clipboard_enabled());
         assert!(
             crate::clipboard::domino_payload(&editor).is_none(),
             "关闭时不得构建 Domino 载荷"
@@ -143,7 +196,7 @@ mod clipboard_io {
         );
 
         // 开启：闸门等价于直接编码
-        editor.set_domino_clipboard_enabled(true);
+        editor.editor_state.set_domino_clipboard_enabled(true);
         let via_gate = crate::clipboard::domino_payload(&editor).expect("开启时应返回 Domino 载荷");
         let direct = editor
             .build_clipboard_domino()
@@ -161,7 +214,7 @@ mod clipboard_io {
         // 写入，最后断言 Domino 格式不存在。清空这一步不可省：剪贴板是进程外
         // 共享资源，残留的 Lumino 载荷会让"正向前置"假通过（见 nextest 的
         // clipboard-serial 组——即使并发已串行化，也可能留下上一次的残局）。
-        assert!(!editor.domino_clipboard_enabled());
+        assert!(!editor.editor_state.domino_clipboard_enabled());
         assert!(
             clear_clipboard_until_ok(),
             "前置条件：应能清空系统剪贴板（被其它进程长期占用？）"
@@ -175,7 +228,7 @@ mod clipboard_io {
         );
 
         // 开启：同一次剪贴板会话内双格式必须**同时**可见（主格式未被 EmptyClipboard 清掉）
-        editor.set_domino_clipboard_enabled(true);
+        editor.editor_state.set_domino_clipboard_enabled(true);
         let (lumino_after, domino) = copy_until_both(&mut editor)
             .expect("开启时应在同一次会话内写入 Lumino 二进制 + Domino(MidiPortalSequence) 双格式");
         assert!(
@@ -198,7 +251,7 @@ mod clipboard_io {
         assert_eq!(track_notes_before, 8, "前置条件：当前轨应有 8 个种子音符");
 
         // 开启态复制 → 拿到合法 Domino 载荷
-        editor.set_domino_clipboard_enabled(true);
+        editor.editor_state.set_domino_clipboard_enabled(true);
         let domino = copy_until(&mut editor, sys::get_clipboard_domino)
             .expect("前提：开启态复制应产出 Domino 载荷");
 
@@ -222,7 +275,7 @@ mod clipboard_io {
         );
 
         // 关闭：不得从 Domino 格式粘贴出新音符
-        editor.set_domino_clipboard_enabled(false);
+        editor.editor_state.set_domino_clipboard_enabled(false);
         editor.paste_notes_from_clipboard();
         assert_eq!(
             editor.editor_state.data.track_notes(0).len(),
@@ -237,7 +290,7 @@ mod clipboard_io {
         );
 
         // 开启：同一载荷应被解析并按 Domino 语义落到当前轨
-        editor.set_domino_clipboard_enabled(true);
+        editor.editor_state.set_domino_clipboard_enabled(true);
         let mut pasted = false;
         for attempt in 0..RETRY_ATTEMPTS {
             editor.paste_notes_from_clipboard();

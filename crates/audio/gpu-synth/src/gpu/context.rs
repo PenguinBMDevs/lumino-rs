@@ -127,12 +127,13 @@ fn create_gpu_context_impl(forward_lost_hook: bool) -> Result<GpuContext, SynthE
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
 
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        force_fallback_adapter: false,
-        compatible_surface: None,
-        apply_limit_buckets: false,
-    }))
+    // 统一选卡入口（lumino-gpu-adapter）：`WGPU_ADAPTER_NAME` > 默认 HighPerformance
+    // （独立显卡优先，可被 `WGPU_POWER_PREF` 覆盖），与主窗口 / 检测 / 探针同口径。
+    let adapter = pollster::block_on(lumino_gpu_adapter::select_adapter(
+        &instance,
+        None,
+        "gpu-synth",
+    ))
     .map_err(|e| SynthError::GpuInit(format!("request_adapter failed: {e:?}")))?;
 
     let adapter_info = adapter.get_info();

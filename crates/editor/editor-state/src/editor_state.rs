@@ -126,6 +126,13 @@ pub struct EditorState {
     pub pending_composed: Vec<pending_compose::PendingComposed>,
     /// 工程级「启用通道 10」（DRAW-032）：区域色号上限 15 → 16
     pub use10: bool,
+    /// Domino（TAKABO SOFT）剪贴板互粘开关（会话级；仅 Windows 生效）
+    ///
+    /// 关闭时复制只写 Lumino 私有二进制、粘贴不尝试解码 `MidiPortalSequence`，
+    /// 避免为用不到的格式支付编码成本（20 万音符档位实测 60~150ms + 26MB 堆峰值）。
+    /// 非 Windows 下 Domino 路径整体被 `#[cfg(windows)]` 裁掉，本字段无处可读；
+    /// 保留跨平台读写是为了让设置同步链路三平台一致，避免 cfg 分叉。
+    pub domino_clipboard_enabled: bool,
 }
 
 impl Default for EditorState {
@@ -145,6 +152,27 @@ impl EditorState {
     /// 设置 PPQ。
     pub fn set_ppq(&mut self, ppq: u16) {
         self.view.ppq = ppq;
+    }
+
+    /// 设置颜料桶填充模式开关（曲线工具与形状工具共享同一开关）
+    pub fn set_fill_enabled(&mut self, enabled: bool) {
+        self.line_tool.fill_enabled = enabled;
+        self.shape_tool.fill_enabled = enabled;
+    }
+
+    /// Domino（TAKABO SOFT）剪贴板互粘是否启用（默认关闭，仅 Windows 生效）
+    ///
+    /// 跨平台方法：非 Windows 下 Domino 路径整体被 `#[cfg(windows)]` 裁掉，该字段
+    /// 无处可读；保留跨平台读写是为了让设置同步链路三平台一致，避免 cfg 分叉。
+    #[inline]
+    pub fn domino_clipboard_enabled(&self) -> bool {
+        self.domino_clipboard_enabled
+    }
+
+    /// 设置 Domino（TAKABO SOFT）剪贴板互粘是否启用（仅 Windows 生效）
+    #[inline]
+    pub fn set_domino_clipboard_enabled(&mut self, enabled: bool) {
+        self.domino_clipboard_enabled = enabled;
     }
 
     /// 创建新的编辑器状态
@@ -172,6 +200,7 @@ impl EditorState {
             shape_store: shape_store::ShapeStore::new(),
             pending_composed: Vec::new(),
             use10: false,
+            domino_clipboard_enabled: false,
         }
     }
 
@@ -308,6 +337,27 @@ mod tests {
         state.interaction.selected_notes.insert(0);
         state.set_tool(Tool::Eraser);
         assert!(state.interaction.selected_notes.is_empty());
+    }
+
+    #[test]
+    fn test_set_fill_enabled_syncs_curve_and_shape() {
+        let mut state = EditorState::new();
+        state.set_fill_enabled(true);
+        assert!(state.line_tool.fill_enabled);
+        assert!(state.shape_tool.fill_enabled);
+        state.set_fill_enabled(false);
+        assert!(!state.line_tool.fill_enabled);
+        assert!(!state.shape_tool.fill_enabled);
+    }
+
+    #[test]
+    fn test_domino_clipboard_roundtrip() {
+        let mut state = EditorState::new();
+        assert!(!state.domino_clipboard_enabled(), "默认应关闭");
+        state.set_domino_clipboard_enabled(true);
+        assert!(state.domino_clipboard_enabled());
+        state.set_domino_clipboard_enabled(false);
+        assert!(!state.domino_clipboard_enabled());
     }
 
     #[test]

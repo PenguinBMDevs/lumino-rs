@@ -36,6 +36,8 @@ pub enum DialogType {
     MemoryMonitor,
     /// 找回删除音轨
     RecoverTrack,
+    /// 压缩包多文件选择（MIDI-LOADER-001；独立 OS 窗口）
+    ArchiveMidiSelect,
     /// 保存确认对话框（关闭工程 / 打开另一个工程 / 退出前的未保存更改确认）
     SaveConfirm,
     /// 自动保存恢复对话框（启动时询问是否恢复上次会话的自动保存；DEBT-12）

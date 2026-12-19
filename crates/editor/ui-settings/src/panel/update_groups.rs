@@ -14,8 +14,6 @@ use crate::{Event, SettingsPanel};
 use lumino_core::storage::config::SynthBackend;
 use lumino_message::settings_event::OutputType;
 
-use super::file_pickers;
-
 /// 解析设置输入字符串并应用；解析失败记录 warn 并忽略（保持旧行为不变）。
 ///
 /// 收敛 `update()` 中大量 `if let Ok(v) = s.parse::<T>()` 样板。
@@ -65,7 +63,8 @@ impl SettingsPanel {
                 self.synth.soundfont_path = path;
             }
             Event::BrowseSoundfont => {
-                file_pickers::browse_soundfont(self);
+                // 文件对话框由 Host 在后台线程打开，结果通过事件写回；
+                // 面板层不再同步阻塞 UI 线程。
             }
             Event::NativeTitlebarChanged(enabled) => {
                 self.synth.use_native_titlebar = enabled;
@@ -116,6 +115,15 @@ impl SettingsPanel {
                 // 仅接受 2 的幂（GUI 滑块已约束，这里兜底夹紧到 [64, 8192] 内的 2 的幂）
                 let clamped = size.clamp(64, 8192);
                 self.synth.lgs_block_size = clamped.next_power_of_two();
+            }
+            Event::LgsSampleRateChanged(rate) => {
+                // AUD-003：0 = 跟随输出设备；其余只接受标准档，脏事件忽略并告警。
+                const ALLOWED: [u32; 7] = [0, 44_100, 48_000, 64_000, 88_200, 96_000, 192_000];
+                if ALLOWED.contains(&rate) {
+                    self.synth.lgs_sample_rate = rate;
+                } else {
+                    tracing::warn!("LGS 采样率非法，已忽略: {} Hz", rate);
+                }
             }
             Event::LgsOfflineBlockSizeChanged(size) => {
                 // REF-LGS-009：离线导出块长只接受 [512, 8192] 的 2 的幂
@@ -177,7 +185,7 @@ impl SettingsPanel {
                 }
             }
             Event::BrowseProgramFont => {
-                file_pickers::browse_program_font(self);
+                // 同上：由 Host 后台打开，面板只接收结果。
             }
             _ => {}
         }
@@ -212,6 +220,9 @@ impl SettingsPanel {
             Event::VelocityCurveStyleChanged(enabled) => {
                 self.display.velocity_curve_style = enabled;
             }
+            Event::VelocityColorEnabledChanged(enabled) => {
+                self.display.velocity_color_enabled = enabled;
+            }
             _ => {}
         }
     }
@@ -224,7 +235,7 @@ impl SettingsPanel {
                 tracing::debug!("设置: MIDI 输入设备选择为 #{}", id);
             }
             Event::ScanMidiDevices => {
-                // 实际扫描由 editor/ui 的 Root::scan_midi_input_devices 执行并写回设置面板
+                // 实际枚举由 Runner 执行并注入设置面板（H-D1a：Root 只置请求位）
                 tracing::debug!("设置: 收到 MIDI 输入设备扫描请求");
             }
             Event::WinmmOutputSelected(id) => {
@@ -232,7 +243,7 @@ impl SettingsPanel {
                 tracing::debug!("设置: WinMM 输出设备(播表)选择为 #{}", id);
             }
             Event::ScanWinmmOutputs => {
-                // 实际扫描由 editor/ui 的 Root::scan_winmm_outputs 执行并写回设置面板
+                // 实际枚举由 Runner 执行并注入设置面板（H-D1a：Root 只置请求位）
                 tracing::debug!("设置: 收到 WinMM 播表扫描请求");
             }
             Event::AudioOutputSelected(name) => {

@@ -117,7 +117,7 @@ fn test_thickness_entry_does_not_disturb_tool_state() {
     let mut root = setup_toolbar_open();
     root.editor.set_tool(Tool::Brush);
     root.toolbar.current_tool = Tool::Brush;
-    root.editor.set_fill_enabled(true);
+    root.editor.editor_state.set_fill_enabled(true);
     root.toolbar.fill_enabled = true;
     let offset_before = root.toolbar.tool_panel_offset;
 
@@ -159,10 +159,10 @@ fn test_thickness_entry_closes_in_window_panels_like_any_other_action() {
         ToolPanelItem::FillBucket,
     ));
     assert!(
-        root.state.fill_division_dialog.is_open,
+        root.state.dialogs.fill_division_dialog.is_open,
         "前置：分音符填充面板已打开"
     );
-    let value_before = root.state.fill_division_dialog.value.clone();
+    let value_before = root.state.dialogs.fill_division_dialog.value.clone();
 
     root.update(Event::toggle_thickness_panel());
 
@@ -171,11 +171,11 @@ fn test_thickness_entry_closes_in_window_panels_like_any_other_action() {
         "粗细面板应打开"
     );
     assert!(
-        !root.state.fill_division_dialog.is_open,
+        !root.state.dialogs.fill_division_dialog.is_open,
         "「粗细」应与其它工具栏动作同口径收起窗口内浮层"
     );
     assert_eq!(
-        root.state.fill_division_dialog.value, value_before,
+        root.state.dialogs.fill_division_dialog.value, value_before,
         "收起面板不得丢掉用户已输入的档位（值存在 state 上）"
     );
 }

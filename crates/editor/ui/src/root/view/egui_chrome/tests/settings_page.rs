@@ -2,7 +2,7 @@
 
 use super::*;
 use lumino_core::storage::config::{EraserBehavior, OnionSkinBackend, TrackAddBehavior};
-use lumino_ui_egui::chrome::{DialogModel, SettingsPageModel, UiField, UiRow};
+use lumino_ui_egui::chrome::{DialogModel, SettingsPageModel, UiField, UiPageModel, UiRow};
 use lumino_ui_egui::settings::{SettingsAction, WindowControl};
 
 use crate::Message;
@@ -96,68 +96,7 @@ fn ui_page_reflects_settings_and_maps_actions() {
     let SettingsPageModel::Ui(page) = values.page else {
         panic!("第 2 页应为界面");
     };
-    assert!(!page.title.is_empty());
-    let has_field = |field| {
-        page.rows.iter().any(|row| match row {
-            UiRow::Combo { field: f, .. }
-            | UiRow::Text { field: f, .. }
-            | UiRow::Checkbox { field: f, .. }
-            | UiRow::Slider { field: f, .. }
-            | UiRow::Button { field: f, .. } => *f == field,
-            _ => false,
-        })
-    };
-    for field in [
-        UiField::Language,
-        UiField::ProgramFontName,
-        UiField::ProgramFontPath,
-        UiField::BrowseProgramFont,
-        UiField::IconHidpi,
-        UiField::NoteCountDisplay,
-        UiField::AutoScrollFixed,
-        UiField::AutoScrollTrigger,
-        UiField::AutoScrollReturn,
-        UiField::SelectionBoxMode,
-        UiField::Enable256Key,
-        UiField::VelocityCurveStyle,
-        UiField::PlaybackKeyColors,
-        UiField::AutomationLineThickness,
-        UiField::MonitorRefreshInterval,
-        UiField::FirstScreenOpacity,
-    ] {
-        assert!(has_field(field), "界面页缺少 {field:?}");
-    }
-
-    // 第一屏不透明度滑杆：值 / 百分比文案跟随设置。
-    let first_screen = page
-        .rows
-        .iter()
-        .find_map(|row| match row {
-            UiRow::Slider {
-                field: UiField::FirstScreenOpacity,
-                value,
-                value_text,
-                ..
-            } => Some((*value, value_text.clone())),
-            _ => None,
-        })
-        .expect("界面页缺少第一屏不透明度滑杆");
-    assert!((first_screen.0 - 0.35).abs() < f32::EPSILON);
-    assert_eq!(first_screen.1, "35%");
-    let cards = page
-        .rows
-        .iter()
-        .find_map(|row| match row {
-            UiRow::ThemeCards { cards, .. } => Some(cards),
-            _ => None,
-        })
-        .expect("主题卡片行");
-    assert_eq!(
-        cards.len(),
-        lumino_ui_core::Theme::ALL.len() + 1,
-        "高对比度 + 注册表全部主题"
-    );
-    assert_eq!(cards[0].display, "高对比度");
+    assert_ui_page_fields(&page);
 
     // 动作 → 生产 Message。
     assert!(matches!(
@@ -188,6 +127,13 @@ fn ui_page_reflects_settings_and_maps_actions() {
             checked: true,
         }),
         Some(Message::Settings(Event::Enable256keyChanged(true)))
+    ));
+    assert!(matches!(
+        root.settings_action_message(&SettingsAction::UiToggle {
+            field: UiField::VelocityColorEnabled,
+            checked: true,
+        }),
+        Some(Message::Settings(Event::VelocityColorEnabledChanged(true)))
     ));
     assert!(matches!(
         root.settings_action_message(&SettingsAction::UiText {
@@ -232,14 +178,76 @@ fn ui_page_reflects_settings_and_maps_actions() {
         ));
     }
 }
+fn assert_ui_page_fields(page: &UiPageModel) {
+    assert!(!page.title.is_empty());
+    let has_field = |field| {
+        page.rows.iter().any(|row| match row {
+            UiRow::Combo { field: f, .. }
+            | UiRow::Text { field: f, .. }
+            | UiRow::Checkbox { field: f, .. }
+            | UiRow::Slider { field: f, .. }
+            | UiRow::Button { field: f, .. } => *f == field,
+            _ => false,
+        })
+    };
+    for field in [
+        UiField::Language,
+        UiField::ProgramFontName,
+        UiField::ProgramFontPath,
+        UiField::BrowseProgramFont,
+        UiField::IconHidpi,
+        UiField::NoteCountDisplay,
+        UiField::AutoScrollFixed,
+        UiField::AutoScrollTrigger,
+        UiField::AutoScrollReturn,
+        UiField::SelectionBoxMode,
+        UiField::Enable256Key,
+        UiField::VelocityCurveStyle,
+        UiField::VelocityColorEnabled,
+        UiField::PlaybackKeyColors,
+        UiField::AutomationLineThickness,
+        UiField::MonitorRefreshInterval,
+        UiField::FirstScreenOpacity,
+    ] {
+        assert!(has_field(field), "界面页缺少 {field:?}");
+    }
 
-#[test]
-fn editing_palette_about_pages_reflect_state_and_map_actions() {
-    let mut root = settings_root();
+    // 第一屏不透明度滑杆：值 / 百分比文案跟随设置。
+    let first_screen = page
+        .rows
+        .iter()
+        .find_map(|row| match row {
+            UiRow::Slider {
+                field: UiField::FirstScreenOpacity,
+                value,
+                value_text,
+                ..
+            } => Some((*value, value_text.clone())),
+            _ => None,
+        })
+        .expect("界面页缺少第一屏不透明度滑杆");
+    assert!((first_screen.0 - 0.35).abs() < f32::EPSILON);
+    assert_eq!(first_screen.1, "35%");
+    let cards = page
+        .rows
+        .iter()
+        .find_map(|row| match row {
+            UiRow::ThemeCards { cards, .. } => Some(cards),
+            _ => None,
+        })
+        .expect("主题卡片行");
+    assert_eq!(
+        cards.len(),
+        lumino_ui_core::Theme::ALL.len() + 1,
+        "高对比度 + 注册表全部主题"
+    );
+    assert_eq!(cards[0].display, "高对比度");
+}
 
-    // 编辑页。
+/// 编辑页（第 6 项）：历史步数上限文本框 + 最大 BPM 下拉。
+fn assert_edit_page_rows(root: &mut Root) {
     root.settings.selected_menu_index = 6;
-    let values = settings_model(&mut root);
+    let values = settings_model(root);
     let SettingsPageModel::Ui(page) = values.page else {
         panic!("第 6 页应为编辑");
     };
@@ -258,10 +266,12 @@ fn editing_palette_about_pages_reflect_state_and_map_actions() {
             ..
         }
     )));
+}
 
-    // 调色板页：色块数量与生产调色板一致。
+/// 调色板页（第 5 项）：色块数量与生产调色板一致。
+fn assert_palette_page_rows(root: &mut Root) {
     root.settings.selected_menu_index = 5;
-    let values = settings_model(&mut root);
+    let values = settings_model(root);
     let SettingsPageModel::Ui(page) = values.page else {
         panic!("第 5 页应为调色板");
     };
@@ -274,10 +284,12 @@ fn editing_palette_about_pages_reflect_state_and_map_actions() {
         })
         .expect("应渲染色块");
     assert!(swatches > 0);
+}
 
-    // 关于页：logo + 回声洞。
+/// 关于页（第 9 项）：logo + 回声洞，版本号取编译期 `APP_VERSION`。
+fn assert_about_page_rows(root: &mut Root) {
     root.settings.selected_menu_index = 9;
-    let values = settings_model(&mut root);
+    let values = settings_model(root);
     let SettingsPageModel::Ui(page) = values.page else {
         panic!("第 9 页应为关于");
     };
@@ -292,8 +304,10 @@ fn editing_palette_about_pages_reflect_state_and_map_actions() {
             .any(|row| matches!(row, UiRow::Static { text } if text.contains(crate::APP_VERSION))),
         "关于页版本号必须取编译期 APP_VERSION"
     );
+}
 
-    // 动作翻译。
+/// 编辑页动作翻译：文本 / 开关 / 下拉（含自定义项）。
+fn assert_edit_page_action_mapping(root: &Root) {
     assert!(matches!(
         root.settings_action_message(&SettingsAction::UiText {
             field: UiField::HistoryTotalLimit,
@@ -323,6 +337,10 @@ fn editing_palette_about_pages_reflect_state_and_map_actions() {
         }),
         Some(Message::Settings(Event::TempoMaxBpmCustomOpen))
     ));
+}
+
+/// 调色板 / 关于页动作翻译：调色板切换、logo 点击、回声洞。
+fn assert_palette_about_action_mapping(root: &Root) {
     assert!(matches!(
         root.settings_action_message(&SettingsAction::UiCombo {
             field: UiField::Palette,
@@ -342,6 +360,16 @@ fn editing_palette_about_pages_reflect_state_and_map_actions() {
         }),
         Some(Message::Settings(Event::EchoCaveClicked))
     ));
+}
+
+#[test]
+fn editing_palette_about_pages_reflect_state_and_map_actions() {
+    let mut root = settings_root();
+    assert_edit_page_rows(&mut root);
+    assert_palette_page_rows(&mut root);
+    assert_about_page_rows(&mut root);
+    assert_edit_page_action_mapping(&root);
+    assert_palette_about_action_mapping(&root);
 }
 
 #[test]

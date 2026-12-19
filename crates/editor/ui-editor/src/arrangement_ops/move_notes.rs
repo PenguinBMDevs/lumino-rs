@@ -167,12 +167,25 @@ fn collect_move_sources_and_dests(
     if track_count == 0 {
         return (indices_by_source, moved_by_dest);
     }
-    for track_idx in 0..track_count {
-        let visual_pos = editor_data
-            .visual_position_of(track_idx)
-            .unwrap_or(track_idx);
-        for (i, note) in editor_data.track_notes(track_idx).iter().enumerate() {
-            if selection.contains(visual_pos as u16, note.start_tick, note.key) {
+
+    // 2026-12 写路径窗口化：按选区矩形的 tick 区间做 per-track `window_range`，
+    // 不再为每个手势扫描全文档；重叠矩形用 `seen_notes` 去重。
+    let mut seen_notes: HashSet<(usize, usize)> = HashSet::new();
+    for rect in &selection.rects {
+        for visual_pos in rect.track_low..=rect.track_high {
+            let track_idx = editor_data.document_track_at(visual_pos as usize);
+            if track_idx >= track_count {
+                continue;
+            }
+            let notes = editor_data.track_notes(track_idx);
+            let (lo, hi) = notes.window_range(rect.tick_start, rect.tick_end, 0);
+            for (i, note) in notes.iter_window(lo, hi) {
+                if !selection.contains(visual_pos, note.start_tick, note.key) {
+                    continue;
+                }
+                if !seen_notes.insert((track_idx, i)) {
+                    continue;
+                }
                 // DEBT-03 #120：目标视觉位必须钳制到文档轨数内。旧实现越界时
                 // `unwrap_or(dest_visual)` 会指向不存在的文档轨 → insert 失败静默丢音。
                 let dest_visual =

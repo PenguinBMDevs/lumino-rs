@@ -74,45 +74,6 @@ impl EguiShell {
         }
     }
 
-    /// 按原顺序把本帧的生产模型推入 egui 上下文。
-    fn publish_chrome(&self, ctx: &egui::Context, frame: &ShellFrame<'_>) {
-        // 真实窗口逻辑尺寸：路由栏底部按钮据此锚定（`ui.max_rect()` 可能无界）。
-        lumino_ui_egui::chrome::set_window_size(
-            ctx,
-            egui::vec2(
-                frame.size_px[0] as f32 / frame.pixels_per_point.max(1e-3),
-                frame.size_px[1] as f32 / frame.pixels_per_point.max(1e-3),
-            ),
-        );
-        // 「无面板」默认第一屏：主区域完全没有视图时显示品牌图标 + 字标；
-        // 尚未载入真实工程时右栏追加操作按钮（新建 / 打开 / 设置 / 协作）。
-        lumino_ui_egui::chrome::set_first_screen(ctx, frame.first_screen.clone());
-        // 走带标尺：把生产模型交给 egui（`LUMINO_EGUI_ARRANGEMENT=1` 时才会真正绘制）。
-        lumino_ui_egui::chrome::set_arrangement(ctx, frame.arrangement.clone());
-        lumino_ui_egui::chrome::set_video_timeline(ctx, frame.video_timeline.clone());
-        lumino_ui_egui::chrome::set_renderer_panel(ctx, frame.renderer_panel.clone());
-        lumino_ui_egui::chrome::set_video_preview(ctx, frame.video_preview.clone());
-        lumino_ui_egui::chrome::set_mask_panel(ctx, frame.mask_panel.clone());
-        // 右下角浮层：Toast 通知 + 首次使用帮助提示（上一代 视图已删除）。
-        lumino_ui_egui::chrome::set_toast(ctx, Some(frame.toast.clone()));
-        lumino_ui_egui::chrome::set_help_tip(ctx, frame.help_tip.clone());
-        lumino_ui_egui::chrome::set_egg(ctx, frame.egg);
-        lumino_ui_egui::chrome::set_piano_roll_menu(ctx, frame.piano_roll_menu);
-        lumino_ui_egui::chrome::set_editor_buttons(ctx, frame.editor_buttons.clone());
-        lumino_ui_egui::chrome::set_marquee(ctx, frame.marquee.clone());
-        lumino_ui_egui::chrome::set_shape_edit(ctx, frame.shape_edit.clone());
-        lumino_ui_egui::chrome::set_shape_list(ctx, frame.shape_list.clone());
-        lumino_ui_egui::chrome::set_area_palette(ctx, frame.area_palette.clone());
-        lumino_ui_egui::chrome::set_shape_preview(ctx, frame.shape_preview.clone());
-        lumino_ui_egui::chrome::set_curve_preview(ctx, frame.curve_preview.clone());
-        lumino_ui_egui::chrome::set_remote_cursors(ctx, frame.remote_cursors.clone());
-        lumino_ui_egui::chrome::set_editor_overlay(ctx, frame.editor_overlay.clone());
-        lumino_ui_egui::chrome::set_i2m_region(ctx, frame.i2m_region);
-        lumino_ui_egui::chrome::set_bend_buttons(ctx, frame.bend_buttons.clone());
-        lumino_ui_egui::chrome::set_text_tool(ctx, frame.text_tool.clone());
-        lumino_ui_egui::chrome::set_velocity_panel(ctx, frame.velocity_panel.clone());
-    }
-
     /// 收取菜单与覆盖面板的占用矩形（顺序与绘制顺序一致）。
     fn take_blocked(&self, ctx: &egui::Context, frame: &ShellFrame<'_>) -> Vec<egui::Rect> {
         let mut blocked = chrome::menu::take_blocked(ctx);
@@ -151,14 +112,11 @@ impl EguiShell {
         // 外壳是不透明 band，颜色必须跟随当前主题（默认配置是 Light）。
         lumino_ui_egui::theme::set_palette(frame.palette);
         self.sync_external_textures(&frame);
-        // 画布 hover 响应：矩形与光标由宿主算出，egui 负责落到 `platform_output`。
-        lumino_ui_egui::chrome::set_canvas_hit(&self.ctx, frame.canvas_hit);
         // DPI 不在这里同步：`egui-winit::State::take_egui_input` 每帧把
         // `native_pixels_per_point`（= window.scale_factor）放进 RawInput，
-        // egui 自己算 `ppp = zoom * native`。此前额外调
-        // `ctx.set_pixels_per_point(viewport_scale)` 会在首帧 native 仍为 1 时
-        // 把 zoom 写成 scale，导致有效 ppp 被平方（Android 2→4、布局屏幕减半、
-        // 触摸按 window scale 换算而与画面差 2 倍）。用户缩放请走 zoom_factor。
+        // egui 自己按 `ppp = zoom * native` 生效。额外调 `ctx.set_pixels_per_point`
+        // 会在首帧 native 仍为 1 时把 zoom 写成 scale，导致有效 ppp 被平方
+        // （Android 2×/4× 屏幕上布局缩小、触摸与画面错位）。用户缩放请用 zoom_factor。
 
         // 帧输入由窗口宿主的 `EguiInput::take_input` 组装：时间、屏幕矩形与
         // 事件列表都来自 `egui-winit`，本模块不再维护第二份时钟。
@@ -166,7 +124,18 @@ impl EguiShell {
         let input = std::mem::take(&mut frame.input);
 
         let ctx = self.ctx.clone();
-        self.publish_chrome(&ctx, &frame);
+        // 真实窗口逻辑尺寸：路由栏底部按钮据此锚定（`ui.max_rect()` 可能无界）。
+        // 该计算不属于 ChromeFrame，保持在原 publish_chrome 调用位置。
+        lumino_ui_egui::chrome::set_window_size(
+            &ctx,
+            egui::vec2(
+                frame.size_px[0] as f32 / frame.pixels_per_point.max(1e-3),
+                frame.size_px[1] as f32 / frame.pixels_per_point.max(1e-3),
+            ),
+        );
+        // 本帧全部叠加层载荷一次性交给 egui：模型在这里被移动，不再逐通道克隆。
+        let chrome = std::mem::take(&mut frame.chrome);
+        lumino_ui_egui::chrome::set_chrome_frame(&self.ctx, chrome);
         let icons = &mut self.icons;
         let output = ctx.run_ui(input, |ui| draw_overlays(ui, &frame, icons));
 

@@ -9,6 +9,7 @@
 //! - `panel/file_pickers`: 系统文件对话框（与 上一代 无关）；
 //! - `tests`: 状态机单元测试。
 
+mod from_config;
 mod panel;
 #[cfg(test)]
 mod tests;
@@ -67,6 +68,10 @@ pub struct SynthSettings {
     pub xsynth_soft_nps_gate: bool,
     /// LGS (GPU) 缓冲区大小（GPU 块大小，2 的幂，默认 512）
     pub lgs_block_size: usize,
+    /// LGS (GPU) 内部渲染采样率（Hz；0 = 跟随输出设备；AUD-003）
+    pub lgs_sample_rate: u32,
+    /// 输出设备默认采样率（协商基准；None = 未探测到，仅用于显示）
+    pub device_sample_rate: Option<u32>,
     /// LGS (GPU) 离线导出块长（2 的幂，默认 2048；REF-LGS-009，只影响导出）
     pub lgs_offline_block_size: usize,
     /// LGS (GPU) 每个 (通道, 键) 最大同音数（0=不限制，默认 4）
@@ -133,6 +138,8 @@ pub struct DisplaySettings {
     pub note_count_display: NoteCountDisplay,
     /// 力度面板显示样式（true=曲线折线图，false=柱状图）
     pub velocity_curve_style: bool,
+    /// 力度颜色显示：按 MIDI 力度（0-127）缩放钢琴卷帘音符亮度（50-100%，保留色相与饱和度，默认开启）
+    pub velocity_color_enabled: bool,
     /// 界面语言（已解析的生效值）
     pub language: Language,
     /// 界面语言偏好（跟随系统 / 固定语言；UI-018）

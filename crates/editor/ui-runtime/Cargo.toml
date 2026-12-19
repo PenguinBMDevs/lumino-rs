@@ -44,4 +44,9 @@ lumino-ui-core = { path = "../ui-core" }
 lumino-message = { workspace = true, optional = true }
 lumino-midi-loader = { workspace = true, optional = true }
 lumino-gfx = { path = "../gfx" }
+lumino-gpu-adapter = { workspace = true }
 lumino-core = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+winapi = { workspace = true }
+raw-window-handle = { workspace = true }

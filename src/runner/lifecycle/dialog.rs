@@ -59,11 +59,13 @@ impl RunnerInner {
             let main_ui = self.window_state.window.ui_mut();
             // 历史窗口打开时，拖动松手产生的 pending 移动/复制必须先落盘，
             // 否则面板看不到这一步，用户会误以为移动操作不可撤销。
-            main_ui.flush_history_pending();
-            main_ui.history_view()
+            lumino_ui::host::update_root(main_ui, |root| root.flush_history_pending());
+            main_ui.root().history_view()
         };
         if let Some(ui) = self.dialog_ui_mut(DialogType::History) {
-            ui.set_history_view(steps, current);
+            lumino_ui::host::update_root_if_changed(ui, |root| {
+                root.set_history_view(steps, current)
+            });
         }
     }
 
@@ -73,26 +75,22 @@ impl RunnerInner {
     /// `RootState.shape_drawer_return`，这里每帧取走并转发。
     /// 抽屉未打开时先打开并暂存，窗口就绪后的下一帧再推（不重复开窗）。
     pub(crate) fn sync_shape_drawer_return(&mut self) {
-        if self.pending_drawer_return.is_none() {
-            self.pending_drawer_return = self
+        if !self.ui_tasks.is_drawer_return_pending()
+            && let Some(payload) = self
                 .window_state
                 .window
                 .ui_mut()
                 .root_mut()
-                .take_shape_drawer_return();
+                .take_shape_drawer_return()
+        {
+            self.ui_tasks.set_drawer_return(payload);
         }
-        let Some(payload) = self.pending_drawer_return.take() else {
+        let Some(payload) = self.ui_tasks.take_drawer_return() else {
             return;
         };
 
-        if let Some(id) = self
-            .window_state
-            .dialog_manager
-            .first_dialog_id_of_type(DialogType::ShapeDrawer)
-            && let Some(dialog) = self.window_state.dialog_manager.get_dialog_mut(id)
-            && let Some(ui) = dialog.ui_mut()
-        {
-            ui.set_shape_drawer_returned(payload);
+        if let Some(ui) = self.dialog_ui_mut(DialogType::ShapeDrawer) {
+            lumino_ui::host::update_root(ui, |root| root.set_shape_drawer_returned(payload));
             return;
         }
 
@@ -105,7 +103,7 @@ impl RunnerInner {
             let dir = crate::storage::config_dir().join("shapes");
             self.window_state.dialog_manager.open_shape_drawer(dir);
         }
-        self.pending_drawer_return = Some(payload);
+        self.ui_tasks.set_drawer_return(payload);
     }
 
     /// 处理对话框窗口事件
@@ -120,7 +118,7 @@ impl RunnerInner {
             return false;
         }
 
-        let (dialog_result, should_close, dialog_type) = self.drive_dialog(window_id, event);
+        let (dialog_result, should_close, dialog_type) = drive_dialog(self, window_id, event);
 
         // 如果应该关闭，关闭对话框
         if should_close {
@@ -128,10 +126,11 @@ impl RunnerInner {
             // 混音台窗口被 X 关闭 / 被 Runner 请求关闭：主窗口镜像同步落回 false，
             // 否则路由栏灯条会一直亮着，下一帧 `sync_mixer_dialog` 还会把它再开回来。
             if dialog_type == Some(DialogType::Mixer) {
-                self.window_state.window.ui_mut().set_mixer_open(false);
+                let ui = self.window_state.window.ui_mut();
+                lumino_ui::host::update_root_if_changed(ui, |root| root.set_mixer_open(false));
                 // 允许用户关掉后立刻再点开：不复位会让 `sync_mixer_dialog` 误以为
                 // 本轮请求已发出而拒绝重建窗口。
-                self.mixer_open_requested = false;
+                self.ui_tasks.clear_mixer_open_requested();
             }
         }
 
@@ -142,7 +141,7 @@ impl RunnerInner {
         // 处理对话框返回的结果
         if let Some(result) = dialog_result {
             tracing::debug!("处理对话框结果: {:?}", std::mem::discriminant(&result));
-            self.process_dialog_result(dialog_type, result);
+            process_dialog_result(self, dialog_type, result);
         }
 
         true
@@ -166,7 +165,15 @@ impl RunnerInner {
         // （否则待确认下标会残留，下一次删除会被配对校验拒绝）。
         if dialog_type == Some(DialogType::MaterialDelete) {
             tracing::debug!("素材删除确认被窗口 X 关闭，视为取消");
-            self.window_state.window.ui_mut().cancel_material_delete();
+            let ui = self.window_state.window.ui_mut();
+            lumino_ui::host::update_root(ui, |root| root.cancel_material_delete());
+        }
+
+        // MIDI-LOADER-001：压缩包文件选择被窗口 X / 自制标题栏关闭 → 与「取消」
+        // 同义，丢弃挂起请求（不解压、不加载），避免残留快照被下一次确认错用。
+        if dialog_type == Some(DialogType::ArchiveMidiSelect) {
+            tracing::debug!("压缩包文件选择被窗口关闭，视为取消");
+            self.cancel_pending_archive_midi();
         }
     }
 
@@ -212,7 +219,7 @@ impl RunnerInner {
                     outcome.dialog_type,
                     std::mem::discriminant(&result)
                 );
-                self.process_dialog_result(Some(outcome.dialog_type), result);
+                process_dialog_result(self, Some(outcome.dialog_type), result);
             } else if outcome.should_close {
                 self.apply_dialog_close_without_result(Some(outcome.dialog_type));
             }
@@ -228,33 +235,65 @@ impl RunnerInner {
             }
         }
     }
+}
 
-    /// 驱动一次对话框窗口：消费窗口事件、检查关闭、必要时重绘并再次检查结果。
-    ///
-    /// 返回 `(对话框结果, 是否应该关闭, 对话框类型)`；关闭处理、被 X 关闭的清理与
-    /// 结果分发由调用方统一完成。
-    fn drive_dialog(
-        &mut self,
-        window_id: WindowId,
-        event: WindowEvent,
-    ) -> (Option<DialogResult>, bool, Option<DialogType>) {
-        let mut dialog_result = None;
-        let mut should_close = false;
-        // 记录对话框类型（用于块外判断保存确认对话框被 X 关闭的情况）
-        let mut dialog_type: Option<DialogType> = None;
+/// 驱动一次对话框窗口：消费窗口事件、检查关闭、必要时重绘并再次检查结果。
+///
+/// 返回 `(对话框结果, 是否应该关闭, 对话框类型)`；关闭处理、被 X 关闭的清理与
+/// 结果分发由调用方统一完成。
+fn drive_dialog(
+    inner: &mut RunnerInner,
+    window_id: WindowId,
+    event: WindowEvent,
+) -> (Option<DialogResult>, bool, Option<DialogType>) {
+    let mut dialog_result = None;
+    let mut should_close = false;
+    // 记录对话框类型（用于块外判断保存确认对话框被 X 关闭的情况）
+    let mut dialog_type: Option<DialogType> = None;
 
-        if let Some(dialog) = self.window_state.dialog_manager.get_dialog_mut(window_id) {
-            dialog.handle_event(event);
-            dialog_type = Some(dialog.dialog_type());
+    if let Some(dialog) = inner.window_state.dialog_manager.get_dialog_mut(window_id) {
+        dialog.handle_event(event);
+        dialog_type = Some(dialog.dialog_type());
 
-            // 检查对话框是否应该关闭
+        // 检查对话框是否应该关闭
+        should_close = dialog.should_close();
+        tracing::debug!("对话框 should_close: {}", should_close);
+
+        // 检查对话框结果（handle_event 只入队事件，不会处理消息）
+        if let Some(result) = dialog.check_result() {
+            tracing::debug!(
+                "对话框结果（第一次检查）: {:?}",
+                std::mem::discriminant(&result)
+            );
+            // 永久删除音轨缓存：对话框保持开启（Runner 处理完后刷新条目列表），
+            // 其余结果沿用"取到结果即关闭"的默认行为。
+            should_close = !matches!(
+                result,
+                DialogResult::RecoverTrackPermanentlyDelete { .. }
+                    | DialogResult::InsertShapeDrawing { .. }
+                    | DialogResult::HistoryJump(_)
+            );
+            dialog_result = Some(result);
+        }
+
+        // 请求重绘并处理待处理事件（process_pending_events）
+        // 注意：事件处理在 redraw 中同步执行，可能产生 dialog_result
+        if !should_close {
+            tracing::debug!("调用 dialog.redraw()");
+            dialog.redraw();
+            // 应用自制标题栏产生的窗口动作（关闭 / 最小化 / 拖动）
+            // 必须在 redraw（事件队列已消费）之后调用
+            dialog.apply_window_actions();
+        } else {
+            tracing::debug!("跳过 dialog.redraw()，因为 should_close = true");
+        }
+
+        // 再次检查结果：redraw 可能处理了事件并设置了 dialog_result
+        if dialog_result.is_none() {
             should_close = dialog.should_close();
-            tracing::debug!("对话框 should_close: {}", should_close);
-
-            // 检查对话框结果（handle_event 只入队事件，不会处理消息）
             if let Some(result) = dialog.check_result() {
                 tracing::debug!(
-                    "对话框结果（第一次检查）: {:?}",
+                    "对话框结果（第二次检查）: {:?}",
                     std::mem::discriminant(&result)
                 );
                 // 永久删除音轨缓存：对话框保持开启（Runner 处理完后刷新条目列表），
@@ -262,88 +301,64 @@ impl RunnerInner {
                 should_close = !matches!(
                     result,
                     DialogResult::RecoverTrackPermanentlyDelete { .. }
-                        | DialogResult::InsertShapeDrawing { .. }
                         | DialogResult::HistoryJump(_)
                 );
                 dialog_result = Some(result);
             }
-
-            // 请求重绘并处理待处理事件（process_pending_events）
-            // 注意：事件处理在 redraw 中同步执行，可能产生 dialog_result
-            if !should_close {
-                tracing::debug!("调用 dialog.redraw()");
-                dialog.redraw();
-                // 应用自制标题栏产生的窗口动作（关闭 / 最小化 / 拖动）
-                // 必须在 redraw（事件队列已消费）之后调用
-                dialog.apply_window_actions();
-            } else {
-                tracing::debug!("跳过 dialog.redraw()，因为 should_close = true");
-            }
-
-            // 再次检查结果：redraw 可能处理了事件并设置了 dialog_result
-            if dialog_result.is_none() {
-                should_close = dialog.should_close();
-                if let Some(result) = dialog.check_result() {
-                    tracing::debug!(
-                        "对话框结果（第二次检查）: {:?}",
-                        std::mem::discriminant(&result)
-                    );
-                    // 永久删除音轨缓存：对话框保持开启（Runner 处理完后刷新条目列表），
-                    // 其余结果沿用"取到结果即关闭"的默认行为。
-                    should_close = !matches!(
-                        result,
-                        DialogResult::RecoverTrackPermanentlyDelete { .. }
-                            | DialogResult::HistoryJump(_)
-                    );
-                    dialog_result = Some(result);
-                }
-            }
         }
-
-        (dialog_result, should_close, dialog_type)
     }
 
-    /// 处理对话框结果
-    fn process_dialog_result(&mut self, dialog_type: Option<DialogType>, result: DialogResult) {
-        match &result {
-            DialogResult::MaterialDeleteConfirm { index } => {
-                // DRAW-045：对话框只回传下标；删除文件与列表刷新在主窗口完成。
-                tracing::info!("素材删除确认：删除下标 {index}");
-                self.window_state
-                    .window
-                    .ui_mut()
-                    .apply_material_delete(*index);
-            }
-            DialogResult::TempoMaxBpm { bpm } => self.apply_tempo_max_bpm_result(bpm),
-            DialogResult::Cancel => self.apply_dialog_cancel(dialog_type),
-            DialogResult::SaveConfirm(choice) => {
-                // 保存确认对话框：保存 / 关闭（放弃）/ 取消 三选一
-                // 交由 RunnerInner 继续挂起的关闭动作或清空挂起状态。
-                self.handle_save_confirm_result(*choice);
-            }
-            DialogResult::AutosaveRecover(action) => {
-                // DEBT-12：恢复 / 不恢复（文件改名）由 Runner 的恢复状态机执行。
-                self.resolve_autosave_prompt(*action);
-            }
-            DialogResult::LoadConfirm => self.apply_load_confirm(),
-            DialogResult::ProjectSettings {
+    (dialog_result, should_close, dialog_type)
+}
+
+/// 处理对话框结果
+fn process_dialog_result(
+    inner: &mut RunnerInner,
+    dialog_type: Option<DialogType>,
+    result: DialogResult,
+) {
+    match &result {
+        DialogResult::MaterialDeleteConfirm { index } => {
+            // DRAW-045：对话框只回传下标；删除文件与列表刷新在主窗口完成。
+            tracing::info!("素材删除确认：删除下标 {index}");
+            let ui = inner.window_state.window.ui_mut();
+            lumino_ui::host::update_root(ui, |root| root.confirm_material_delete(*index));
+        }
+        DialogResult::TempoMaxBpm { bpm } => apply_tempo_max_bpm_result(inner, bpm),
+        DialogResult::ArchiveMidiSelect { name } => {
+            // MIDI-LOADER-001：只解压并加载用户所选的压缩包条目。
+            inner.apply_archive_midi_selected(name);
+        }
+        DialogResult::Cancel => apply_dialog_cancel(inner, dialog_type),
+        DialogResult::SaveConfirm(choice) => {
+            // 保存确认对话框：保存 / 关闭（放弃）/ 取消 三选一
+            // 交由 RunnerInner 继续挂起的关闭动作或清空挂起状态。
+            inner.handle_save_confirm_result(*choice);
+        }
+        DialogResult::AutosaveRecover(action) => {
+            // DEBT-12：恢复 / 不恢复（文件改名）由 Runner 的恢复状态机执行。
+            inner.resolve_autosave_prompt(*action);
+        }
+        DialogResult::LoadConfirm => apply_load_confirm(inner),
+        DialogResult::ProjectSettings {
+            title,
+            tempo,
+            copyright,
+            author,
+            time_signatures,
+            use10,
+        } => {
+            tracing::info!(
+                "应用工程设置(对话框结果): 标题={}, BPM={}, 版权={}, 作者={}, 拍号变化数={}",
                 title,
                 tempo,
                 copyright,
                 author,
-                time_signatures,
-                use10,
-            } => {
-                tracing::info!(
-                    "应用工程设置(对话框结果): 标题={}, BPM={}, 版权={}, 作者={}, 拍号变化数={}",
-                    title,
-                    tempo,
-                    copyright,
-                    author,
-                    time_signatures.len()
-                );
-                let main_ui = self.window_state.window.ui_mut();
-                main_ui.apply_project_settings(
+                time_signatures.len()
+            );
+            let main_ui = inner.window_state.window.ui_mut();
+            lumino_ui::host::update_root(main_ui, |root| {
+                root.apply_project_settings(
                     title.clone(),
                     *tempo,
                     copyright.clone(),
@@ -351,90 +366,96 @@ impl RunnerInner {
                     time_signatures.clone(),
                     *use10,
                 );
-                // 更新主窗口标题
-                self.window_state
-                    .window
-                    .window()
-                    .set_title(&format!("{} - Lumino", title));
-                // DRAW-032：已打开的形状抽屉是独立窗口，需显式推送新上限
-                self.sync_shape_drawer_use10(*use10);
-            }
-            DialogResult::Settings { settings, theme } => {
-                tracing::info!("应用设置面板配置到主窗口，主题: {}", theme);
-                let main_ui = self.window_state.window.ui_mut();
-                main_ui.apply_settings((**settings).clone(), theme.clone());
-            }
-            DialogResult::PortSoundfonts(map) => {
-                let map = (**map).clone();
-                tracing::info!("应用端口音色库映射（{} 个端口）", map.len());
-                self.window_state
-                    .window
-                    .ui_mut()
-                    .apply_project_port_soundfonts(map.clone());
-                // 实时合成器：空闲立即应用，播放中延后到停播（P2 状态机）。
-                self.midi_state
-                    .midi
-                    .apply_port_soundfonts_deferred(map.clone());
-                // 工程设置对话框可能仍开着：同步快照，避免摘要停留在旧值。
-                self.sync_project_settings_port_soundfonts(map);
-            }
-            _ => self.apply_fallback_dialog_result(result),
+            });
+            // 更新主窗口标题
+            inner
+                .window_state
+                .window
+                .window()
+                .set_title(&format!("{} - Lumino", title));
+            // DRAW-032：已打开的形状抽屉是独立窗口，需显式推送新上限
+            inner.sync_shape_drawer_use10(*use10);
         }
+        DialogResult::Settings { settings, theme } => {
+            tracing::info!("应用设置面板配置到主窗口，主题: {}", theme);
+            let main_ui = inner.window_state.window.ui_mut();
+            main_ui.apply_settings((**settings).clone(), theme.clone());
+        }
+        DialogResult::PortSoundfonts(map) => {
+            let map = (**map).clone();
+            tracing::info!("应用端口音色库映射（{} 个端口）", map.len());
+            let ui = inner.window_state.window.ui_mut();
+            lumino_ui::host::update_root(ui, |root| {
+                root.set_port_soundfonts(map.clone());
+            });
+            // 实时合成器：空闲立即应用，播放中延后到停播（P2 状态机）。
+            inner
+                .midi_state
+                .midi
+                .apply_port_soundfonts_deferred(map.clone());
+            // 工程设置对话框可能仍开着：同步快照，避免摘要停留在旧值。
+            sync_project_settings_port_soundfonts(inner, map);
+        }
+        _ => apply_fallback_dialog_result(inner, result),
     }
+}
 
-    /// 应用自定义 Tempo BPM 上限：先写回仍打开的设置窗口，再同步主窗口。
-    fn apply_tempo_max_bpm_result(&mut self, bpm: &f64) {
-        tracing::info!("应用自定义 Tempo BPM 上限: {bpm}");
-        // 设置窗口是编辑中的权威副本：打开时先写回它，避免关闭设置时
-        // 用旧面板覆盖刚确认的值；主窗口同步一份以即时刷新 Tempo 面板。
-        if let Some(ui) = self.dialog_ui_mut(DialogType::Settings) {
-            ui.apply_tempo_max_bpm(*bpm);
-        }
-        self.window_state.window.ui_mut().apply_tempo_max_bpm(*bpm);
+/// 应用自定义 Tempo BPM 上限：先写回仍打开的设置窗口，再同步主窗口。
+fn apply_tempo_max_bpm_result(inner: &mut RunnerInner, bpm: &f64) {
+    tracing::info!("应用自定义 Tempo BPM 上限: {bpm}");
+    // 设置窗口是编辑中的权威副本：打开时先写回它，避免关闭设置时
+    // 用旧面板覆盖刚确认的值；主窗口同步一份以即时刷新 Tempo 面板。
+    if let Some(ui) = inner.dialog_ui_mut(DialogType::Settings) {
+        ui.apply_tempo_max_bpm(*bpm);
     }
+    inner.window_state.window.ui_mut().apply_tempo_max_bpm(*bpm);
+}
 
-    /// 对话框「取消」结果：素材删除确认还需清除主窗口的待确认态。
-    fn apply_dialog_cancel(&mut self, dialog_type: Option<DialogType>) {
-        tracing::info!("对话框: 取消");
-        if dialog_type == Some(DialogType::MaterialDelete) {
-            self.window_state.window.ui_mut().cancel_material_delete();
-        }
+/// 对话框「取消」结果：素材删除确认还需清除主窗口的待确认态；
+/// 压缩包文件选择需丢弃挂起请求（不解压、不加载）。
+fn apply_dialog_cancel(inner: &mut RunnerInner, dialog_type: Option<DialogType>) {
+    tracing::info!("对话框: 取消");
+    if dialog_type == Some(DialogType::MaterialDelete) {
+        let ui = inner.window_state.window.ui_mut();
+        lumino_ui::host::update_root(ui, |root| root.cancel_material_delete());
     }
-
-    /// 确认加载：消费挂起的加载路径并加载文件。
-    fn apply_load_confirm(&mut self) {
-        if let Some(path) = self.file_state.pending_load_path.take() {
-            self.load_midi_file(path);
-        } else {
-            tracing::warn!("LoadConfirm: 没有 pending 的加载路径");
-        }
+    if dialog_type == Some(DialogType::ArchiveMidiSelect) {
+        inner.cancel_pending_archive_midi();
     }
+}
 
-    /// 工程设置对话框仍打开时，把端口音色库快照同步过去，避免摘要停在旧值。
-    fn sync_project_settings_port_soundfonts(
-        &mut self,
-        map: lumino_midi_model::multi_port::PortSoundfontMap,
-    ) {
-        if let Some(ui) = self.dialog_ui_mut(DialogType::ProjectSettings) {
-            ui.apply_project_port_soundfonts(map);
-        }
+/// 确认加载：消费挂起的加载路径并加载文件。
+fn apply_load_confirm(inner: &mut RunnerInner) {
+    if let Some(path) = inner.file_state.pending_load_path.take() {
+        inner.load_midi_file(path);
+    } else {
+        tracing::warn!("LoadConfirm: 没有 pending 的加载路径");
     }
+}
 
-    /// 其余对话框结果交给主窗口的消息处理入口；永久删除音轨缓存后重新扫描列表。
-    fn apply_fallback_dialog_result(&mut self, result: DialogResult) {
-        let is_permanent_delete =
-            matches!(&result, DialogResult::RecoverTrackPermanentlyDelete { .. });
-        let main_ui = self.window_state.window.ui_mut();
-        crate::runner::inner::RunnerInner::apply_dialog_result_to_ui(main_ui, result);
-        // 永久删除音轨缓存后对话框保持开启：重新扫描缓存目录，下一帧
-        // try_fill_recover_track_entries 会把新列表注入对话框，刷新已删除条目。
-        if is_permanent_delete {
-            let entries = self.scan_recover_track_entries();
-            tracing::info!(
-                "找回删除音轨：永久删除后重新扫描，剩余缓存 {} 个",
-                entries.len()
-            );
-            self.pending_recover_track_entries = Some(entries);
-        }
+/// 工程设置对话框仍打开时，把端口音色库快照同步过去，避免摘要停在旧值。
+fn sync_project_settings_port_soundfonts(
+    inner: &mut RunnerInner,
+    map: lumino_midi_model::multi_port::PortSoundfontMap,
+) {
+    if let Some(ui) = inner.dialog_ui_mut(DialogType::ProjectSettings) {
+        lumino_ui::host::update_root(ui, |root| root.set_port_soundfonts(map));
+    }
+}
+
+/// 其余对话框结果交给主窗口的消息处理入口；永久删除音轨缓存后重新扫描列表。
+fn apply_fallback_dialog_result(inner: &mut RunnerInner, result: DialogResult) {
+    let is_permanent_delete = matches!(&result, DialogResult::RecoverTrackPermanentlyDelete { .. });
+    let main_ui = inner.window_state.window.ui_mut();
+    crate::runner::inner::RunnerInner::apply_dialog_result_to_ui(main_ui, result);
+    // 永久删除音轨缓存后对话框保持开启：重新扫描缓存目录，下一帧
+    // try_fill_recover_track_entries 会把新列表注入对话框，刷新已删除条目。
+    if is_permanent_delete {
+        let entries = inner.scan_recover_track_entries();
+        tracing::info!(
+            "找回删除音轨：永久删除后重新扫描，剩余缓存 {} 个",
+            entries.len()
+        );
+        inner.ui_tasks.set_recover_track_entries(entries);
     }
 }

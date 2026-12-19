@@ -249,6 +249,23 @@ pub enum RecoverTrackAction {
     },
 }
 
+// ---- archive_midi_select ----
+// 压缩包多文件选择对话框动作（MIDI-LOADER-001） // 对话框只承载列表选择；解压与加载由 Runner 在确认后执行。
+
+/// 压缩包多文件选择对话框动作
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArchiveMidiSelectAction {
+    /// 选中第 `index` 行（0 基，对应条目列表下标）
+    SelectionChanged(usize),
+    /// 确认加载所选条目（携带完整条目名）
+    Confirm {
+        /// 所选条目完整名（与 `ArchiveLoadResult::MultipleMidiFiles` 同源）
+        name: String,
+    },
+    /// 取消（Esc / 取消按钮）
+    Cancel,
+}
+
 // ---- save_confirm ----
 // 保存确认对话框动作 // 关闭工程 / 打开另一个工程 / 退出软件时，若当前工程存在未保存的更改， // 弹出此对话框让用户决定：保存当前工程、放弃更改直接关闭、或取消关闭操作。
 

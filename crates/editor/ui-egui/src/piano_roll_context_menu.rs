@@ -129,15 +129,8 @@ pub fn cached_layout(ctx: &egui::Context) -> Option<MenuLayout> {
     ctx.data(|d| d.get_temp::<MenuLayout>(egui::Id::unique(LAYOUT_ID)))
 }
 
-/// 记录本帧菜单动作（一帧一条；后写入覆盖）。
-pub fn push_action(ctx: &egui::Context, action: PianoRollContextMenuAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push(ctx, action);
-}
-
-/// 取走本帧菜单动作。
-pub fn take_action(ctx: &egui::Context) -> Option<PianoRollContextMenuAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧菜单动作（后写覆盖先写）。
+crate::action_slot::define_action_channel!(PianoRollContextMenuAction, ACTION_ID, overwrite);
 
 /// 指针在面板上时用滚轮滚动菜单（面板放得下时不拦截）。
 fn apply_wheel(ctx: &egui::Context, layout: &MenuLayout, focus: &mut MenuFocus) {

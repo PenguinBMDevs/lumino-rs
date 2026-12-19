@@ -11,7 +11,7 @@ impl Root {
     ///
     /// 与 [`Self::right_sidebar_visible`] 的区别：后者只描述右侧栏归属，
     /// 工程走带下为 `false`，不能拿来当画布可见性。渲染线程的
-    /// `skip_scene_render` 与 UI 侧的底层纹理合成都只认本函数。
+    /// `toggles.skip_scene` 与 UI 侧的底层纹理合成都只认本函数。
     pub(crate) fn editor_canvas_visible(&self) -> bool {
         self.state.current_mode != crate::titlebar::mode_toggle::AppMode::Waterfall
             && (self.sidebar.is_arrangement_route() || self.sidebar.is_piano_roll_panel())
@@ -38,8 +38,8 @@ impl Root {
     pub(crate) fn shows_first_screen(&self) -> bool {
         self.state.current_mode == crate::titlebar::mode_toggle::AppMode::Editor
             && !self.state.is_dialog_window
-            && !self.is_progress_window
-            && !self.is_device_warning_window
+            && !self.window_state.is_progress_window
+            && !self.window_state.is_device_warning_window
             && !self.editor_canvas_visible()
             && !self.is_renderer_entry_active()
             && !self.sidebar.audio_export_visible

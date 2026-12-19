@@ -180,6 +180,8 @@ fn lookup_audio_2(zh: &str) -> Option<&'static str> {
         "zip 打开失败: {e}" => Some("zip failed to open: {e}"),
 
         "zip 读取条目失败: {e}" => Some("zip failed to read entry: {e}"),
+
+        "zip 条目名解码失败: {e}" => Some("Failed to decode ZIP entry name: {e}"),
         _ => None,
     }
 }

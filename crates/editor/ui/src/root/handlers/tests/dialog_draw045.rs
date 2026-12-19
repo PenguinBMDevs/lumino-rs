@@ -30,7 +30,7 @@ fn material_delete_confirm_yields_index_result_and_closes() {
         "确认必须回传待删除素材下标"
     );
     assert!(
-        !root.state.material_delete_dialog.is_open,
+        !root.state.dialogs.material_delete_dialog.is_open,
         "确认后对话框状态应关闭"
     );
 }
@@ -46,7 +46,7 @@ fn material_delete_cancel_yields_cancel_result() {
         root.take_dialog_result(),
         Some(DialogResult::Cancel)
     ));
-    assert!(!root.state.material_delete_dialog.is_open);
+    assert!(!root.state.dialogs.material_delete_dialog.is_open);
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn tempo_confirm_applies_parsed_value_and_closes() {
         }
         other => panic!("确认应产出 TempoMaxBpm 结果，实际 {other:?}"),
     }
-    assert!(!root.state.tempo_max_bpm_dialog.is_open);
+    assert!(!root.state.dialogs.tempo_max_bpm_dialog.is_open);
 }
 
 #[test]
@@ -80,11 +80,11 @@ fn tempo_confirm_invalid_keeps_dialog_open_with_error() {
 
     assert!(root.take_dialog_result().is_none(), "非法输入不得产出结果");
     assert!(
-        root.state.tempo_max_bpm_dialog.is_open,
+        root.state.dialogs.tempo_max_bpm_dialog.is_open,
         "非法输入必须保留窗口以便修正"
     );
     assert!(
-        root.state.tempo_max_bpm_dialog.error.is_some(),
+        root.state.dialogs.tempo_max_bpm_dialog.error.is_some(),
         "必须给出可读错误提示"
     );
 }
@@ -97,13 +97,13 @@ fn tempo_input_clears_previous_error() {
         "abc".to_string(),
     )));
     root.update(Message::TempoMaxBpm(TempoMaxBpmDialogAction::Confirm));
-    assert!(root.state.tempo_max_bpm_dialog.error.is_some());
+    assert!(root.state.dialogs.tempo_max_bpm_dialog.error.is_some());
 
     root.update(Message::TempoMaxBpm(TempoMaxBpmDialogAction::Input(
         "2048".to_string(),
     )));
     assert!(
-        root.state.tempo_max_bpm_dialog.error.is_none(),
+        root.state.dialogs.tempo_max_bpm_dialog.error.is_none(),
         "继续输入时应清除上一次的错误提示"
     );
 }

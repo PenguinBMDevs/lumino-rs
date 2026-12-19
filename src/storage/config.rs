@@ -46,6 +46,18 @@ impl ConfigWrapper {
     ) -> io::Result<Self> {
         let existed = path.exists() || path.with_extension("toml").exists();
         let mut inner = Self::load_or_migrate(&path)?;
+        // AUD-003：配置结构一次性迁移。64 kHz 是本字段在设置页暴露之前的默认值，
+        // 统一归一化为 48 kHz 标准档；迁移后写入 `schema_version`，用户之后再选
+        // 64 kHz 不会被重复覆盖。迁移结果标记 dirty，随下一次保存落盘。
+        let mut migrated = false;
+        if inner.schema_version < CONFIG_SCHEMA_VERSION {
+            if inner.ui.lgs_sample_rate == 64_000 {
+                tracing::info!("AUD-003：旧配置 LGS 采样率 64000 -> 48000（标准档迁移）");
+                inner.ui.lgs_sample_rate = 48_000;
+            }
+            inner.schema_version = CONFIG_SCHEMA_VERSION;
+            migrated = true;
+        }
         // 旧版配置（文件存在但缺 GPU 字段）：归一化为抑制警告，保证"老用户升级静默"
         let legacy_gpu = existed && inner.ui.gpu_warning_suppressed.is_none();
         if legacy_gpu {
@@ -64,7 +76,7 @@ impl ConfigWrapper {
         Ok(Self {
             inner,
             path,
-            dirty: false,
+            dirty: migrated,
             legacy_gpu,
             language_source: source,
             language_from_env,
@@ -327,6 +339,46 @@ mod tests {
         let ui = &wrapper.get().ui;
         assert_eq!(ui.language, Language::EnUs, "老配置的 language 必须被保留");
         assert_eq!(ui.language_preference, None, "老配置不应被强行写入偏好");
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn test_config_wrapper_migrates_legacy_64k_sample_rate() {
+        // AUD-003：旧配置（无 schema_version）的 64 kHz 归一化为 48 kHz，
+        // 并写入 schema_version，避免每次启动重复迁移。
+        let path = temp_config_path("aud003-legacy-64k");
+        fs::write(&path, br#"{"ui":{"lgs_sample_rate":64000}}"#).expect("写测试配置不应失败");
+        let wrapper = ConfigWrapper::new_with_language_override(path.clone(), None)
+            .expect("旧配置加载不应失败");
+        assert_eq!(wrapper.get().schema_version, CONFIG_SCHEMA_VERSION);
+        assert_eq!(wrapper.get().ui.lgs_sample_rate, 48_000);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn test_config_wrapper_migration_keeps_non_default_rate() {
+        // 旧配置里的非默认档（96 kHz）是用户手改的，迁移只补版本号，不改值。
+        let path = temp_config_path("aud003-legacy-96k");
+        fs::write(&path, br#"{"ui":{"lgs_sample_rate":96000}}"#).expect("写测试配置不应失败");
+        let wrapper = ConfigWrapper::new_with_language_override(path.clone(), None)
+            .expect("旧配置加载不应失败");
+        assert_eq!(wrapper.get().ui.lgs_sample_rate, 96_000);
+        assert_eq!(wrapper.get().schema_version, CONFIG_SCHEMA_VERSION);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn test_config_wrapper_migrated_64k_is_not_overwritten() {
+        // 已迁移配置（schema_version=1）里用户显式选的 64 kHz 必须保留。
+        let path = temp_config_path("aud003-migrated-64k");
+        fs::write(
+            &path,
+            br#"{"schema_version":1,"ui":{"lgs_sample_rate":64000}}"#,
+        )
+        .expect("写测试配置不应失败");
+        let wrapper = ConfigWrapper::new_with_language_override(path.clone(), None)
+            .expect("配置加载不应失败");
+        assert_eq!(wrapper.get().ui.lgs_sample_rate, 64_000);
         let _ = fs::remove_file(&path);
     }
 

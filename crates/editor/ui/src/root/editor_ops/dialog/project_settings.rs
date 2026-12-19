@@ -5,6 +5,30 @@ use lumino_midi_model::multi_port::PortSoundfontMap;
 
 use crate::root::Root;
 
+/// 工程设置对话框的只读数据源（从 `Root` 读出，供多窗口对话框填充）。
+///
+/// 不复用 [`ProjectSettingsDialogData`]：音符总量与端口音色映射由对话框窗口
+/// 单独注入，数据源只负责工程元数据，避免把 UI 展示字段带进读取路径。
+#[derive(Debug, Clone, Default)]
+pub struct ProjectSettingsSnapshot {
+    /// 项目标题
+    pub title: String,
+    /// 速度（BPM）
+    pub tempo: String,
+    /// 版权信息
+    pub copyright: String,
+    /// 作者
+    pub author: String,
+    /// 创建时间显示文本
+    pub created_display: String,
+    /// 累计编辑时长（秒）
+    pub total_editing_time_seconds: f64,
+    /// 拍号变化列表 (tick, 分子, 分母)
+    pub time_signatures: Vec<(u32, u8, u8)>,
+    /// 启用通道 10（DRAW-032）：区域着色色号上限 15 → 16
+    pub use10: bool,
+}
+
 /// 工程设置对话框数据包（消除 `set_project_settings_data` 的 8 个参数）
 #[derive(Debug, Clone, Default)]
 pub struct ProjectSettingsDialogData {
@@ -39,7 +63,7 @@ impl Root {
     /// 新建工程或加载新文件时必须重置，防止旧工程数据残留在
     /// 程序全局状态中（修复：关闭工程后工程设置面板仍显示旧工程数据）。
     pub fn reset_project_settings(&mut self) {
-        self.state.project_settings_dialog.reset();
+        self.state.dialogs.project_settings_dialog.reset();
         // 工程级「启用通道 10」同样属于工程数据：关闭/新建工程必须归零，
         // 否则上一工程的色号上限会污染下一工程的生成结果。
         self.editor.editor_state.use10 = false;
@@ -63,9 +87,9 @@ impl Root {
         use10: bool,
         i2m: Option<lumino_core::I2mSettings>,
     ) {
-        self.state.project_settings_dialog.author = author;
-        self.state.project_settings_dialog.copyright = copyright;
-        self.state.project_settings_dialog.use10 = use10;
+        self.state.dialogs.project_settings_dialog.author = author;
+        self.state.dialogs.project_settings_dialog.copyright = copyright;
+        self.state.dialogs.project_settings_dialog.use10 = use10;
         // 生成侧读的是编辑器状态，必须同步，否则「保存了但生成不变」
         self.editor.editor_state.use10 = use10;
         // DRAW-030：图片转 MIDI 参数随工程恢复；旧工程无该段时保持默认
@@ -78,7 +102,7 @@ impl Root {
     ///
     /// 返回是否有变化——调用方据此决定是否请求对话框重绘（避免每帧无效重绘）。
     pub fn set_project_settings_note_count(&mut self, count: usize) -> bool {
-        let state = &mut self.state.project_settings_dialog;
+        let state = &mut self.state.dialogs.project_settings_dialog;
         if state.note_count == count {
             return false;
         }
@@ -88,26 +112,34 @@ impl Root {
 
     /// 设置工程设置对话框数据
     pub fn set_project_settings_data(&mut self, data: ProjectSettingsDialogData) {
-        self.state.project_settings_dialog.title = data.title;
-        self.state.project_settings_dialog.tempo = data.tempo;
-        self.state.project_settings_dialog.copyright = data.copyright;
-        self.state.project_settings_dialog.author = data.author;
-        self.state.project_settings_dialog.created_display = data.created_display;
+        self.state.dialogs.project_settings_dialog.title = data.title;
+        self.state.dialogs.project_settings_dialog.tempo = data.tempo;
+        self.state.dialogs.project_settings_dialog.copyright = data.copyright;
+        self.state.dialogs.project_settings_dialog.author = data.author;
+        self.state.dialogs.project_settings_dialog.created_display = data.created_display;
         self.state
+            .dialogs
             .project_settings_dialog
             .total_editing_time_seconds = data.total_editing_time_seconds;
-        self.state.project_settings_dialog.note_count = data.note_count;
-        self.state.project_settings_dialog.note_count_display = data.note_count_display;
+        self.state.dialogs.project_settings_dialog.note_count = data.note_count;
+        self.state
+            .dialogs
+            .project_settings_dialog
+            .note_count_display = data.note_count_display;
         let (numerator, denominator) = data
             .time_signatures
             .first()
             .map(|(_, n, d)| (*n, *d))
             .unwrap_or((4, 4));
-        self.state.project_settings_dialog.time_signature_numerator = numerator.to_string();
         self.state
+            .dialogs
+            .project_settings_dialog
+            .time_signature_numerator = numerator.to_string();
+        self.state
+            .dialogs
             .project_settings_dialog
             .time_signature_denominator = denominator.to_string();
-        self.state.project_settings_dialog.use10 = data.use10;
+        self.state.dialogs.project_settings_dialog.use10 = data.use10;
         // REND-005：对话框是独立 Root，映射快照由 Runner 注入；摘要/入口据此展示
         self.port_soundfonts = data.port_soundfonts;
     }
@@ -132,12 +164,12 @@ impl Root {
         );
 
         // 持久化标题、版权和作者
-        self.state.project_settings_dialog.title = title.clone();
-        self.state.project_settings_dialog.copyright = copyright;
-        self.state.project_settings_dialog.author = author;
-        self.state.project_settings_dialog.tempo = format!("{:.0}", tempo);
+        self.state.dialogs.project_settings_dialog.title = title.clone();
+        self.state.dialogs.project_settings_dialog.copyright = copyright;
+        self.state.dialogs.project_settings_dialog.author = author;
+        self.state.dialogs.project_settings_dialog.tempo = format!("{:.0}", tempo);
         // DRAW-032：工程级「启用通道 10」由对话框确认后写入生成侧
-        self.state.project_settings_dialog.use10 = use10;
+        self.state.dialogs.project_settings_dialog.use10 = use10;
         self.editor.editor_state.use10 = use10;
 
         // 同步到编辑器 tempo 数据（用户编辑的源，同时同步 document.tempo_changes）
@@ -202,22 +234,36 @@ impl Root {
         self.load_tempo_changes(tempo_micros);
     }
 
+    /// 当前工程级图片转 MIDI 参数（保存 `.lmpj` / 云保存时写入 metadata）
+    pub fn get_project_i2m_config(&self) -> lumino_core::I2mSettings {
+        self.right_sidebar.config.to_settings()
+    }
+
+    /// 已保存的项目标题（不含「无标题」回退，用于对话框窗口标题）
+    pub fn get_project_settings_title(&self) -> String {
+        self.state.dialogs.project_settings_dialog.title.clone()
+    }
+
+    /// 当前工程的作者（工程设置对话框填写，保存 LMPJ/素材时写入 metadata）
+    pub fn get_project_author(&self) -> String {
+        self.state.dialogs.project_settings_dialog.author.clone()
+    }
+
+    /// 当前工程的版权信息（工程设置对话框填写）
+    pub fn get_project_copyright(&self) -> String {
+        self.state.dialogs.project_settings_dialog.copyright.clone()
+    }
+
+    /// 工程级「启用通道 10」（DRAW-032）
+    ///
+    /// 以编辑器状态为唯一权威源（生成侧实时读取同一字段）。
+    pub fn get_project_use10(&self) -> bool {
+        self.editor.editor_state.use10
+    }
+
     /// 获取当前项目设置数据（用于填充工程设置对话框）
-    /// 返回 (title, tempo, copyright, author, created_display, total_editing_time_seconds, time_signatures)
-    #[allow(clippy::type_complexity)]
-    pub fn get_project_settings_data(
-        &self,
-    ) -> (
-        String,
-        String,
-        String,
-        String,
-        String,
-        f64,
-        Vec<(u32, u8, u8)>,
-        bool,
-    ) {
-        let dialog = &self.state.project_settings_dialog;
+    pub fn get_project_settings_data(&self) -> ProjectSettingsSnapshot {
+        let dialog = &self.state.dialogs.project_settings_dialog;
         // 从编辑器 tempo_points 读取当前 BPM（反映工程设置和指挥轨道编辑的变更）
         let tempo = self
             .editor
@@ -246,15 +292,15 @@ impl Root {
             (dialog.title.clone(), dialog.copyright.clone())
         };
 
-        (
+        ProjectSettingsSnapshot {
             title,
             tempo,
             copyright,
-            dialog.author.clone(),
+            author: dialog.author.clone(),
             created_display,
-            editing_time,
+            total_editing_time_seconds: editing_time,
             time_signatures,
-            self.editor.editor_state.use10,
-        )
+            use10: self.editor.editor_state.use10,
+        }
     }
 }

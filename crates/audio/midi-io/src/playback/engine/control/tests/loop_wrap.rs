@@ -18,12 +18,13 @@ fn test_loop_wrapping_seek_back() {
     engine.set_looping(true);
     engine.set_loop_range(50.0, 100.0);
 
-    // 先播放再暂停来设置初始时间基线（让 Playback 进入 Playing→Paused 状态，积累 paused_microseconds）
+    // 先播放再暂停（让 Playback 进入 Playing→Paused）。此处不需要固定 sleep 建立
+    // 时间基线：seek 在 Paused 态会直接写入 paused_microseconds 与 current_tick，
+    // 基线由后续的 seek(120.0) 决定，不依赖墙钟等待。
     {
         let mut p = playback.lock();
         p.play();
     }
-    std::thread::sleep(Duration::from_millis(1));
     {
         let mut p = playback.lock();
         p.pause();
@@ -164,12 +165,12 @@ fn test_loop_wrapping_disabled() {
     engine.set_looping(false);
     engine.set_loop_range(50.0, 100.0);
 
-    // 先播放再暂停设基线
+    // 先播放再暂停（Playing→Paused）。无需固定 sleep：seek 在 Paused 态会重写
+    // paused_microseconds 与 current_tick，基线由后续 seek(150.0) 决定。
     {
         let mut p = playback.lock();
         p.play();
     }
-    std::thread::sleep(Duration::from_millis(1));
     {
         let mut p = playback.lock();
         p.pause();

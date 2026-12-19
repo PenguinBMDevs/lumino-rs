@@ -59,10 +59,9 @@ impl NativeApp {
             .map(|doc| {
                 (0..track_count)
                     .map(|track_id| {
-                        // 高 16 位 = track_enc（track_id + 1）：cull shader 据此
-                        // 判断「主音轨 / 洋葱皮可见区间」，低 16 位是描边像素。
+                        // 低 8 位 = 描边像素，bits 8..15 = 力度，高 16 位 = track_enc（track_id + 1）：
+                        // cull shader 据此判断「主音轨 / 洋葱皮可见区间」。
                         // 只写描边宽度（track_enc = 0）会让所有音符被裁掉。
-                        let border_width = note_border_width(track_id);
                         let instances = doc
                             .track_notes(track_id)
                             .iter()
@@ -72,7 +71,7 @@ impl NativeApp {
                                     note.key,
                                     (note.end_tick.saturating_sub(note.start_tick)) as f32,
                                     [0.30, 0.62, 0.95, 1.0],
-                                    border_width,
+                                    note_border_width(track_id, note.velocity),
                                 )
                             })
                             .collect();
@@ -99,32 +98,50 @@ impl NativeApp {
                 let es = &root.editor.editor_state;
                 let view = &es.view;
                 lumino_gfx::RenderParams {
-                    viewport_size: (size.width.max(1), size.height.max(1)),
-                    logical_size: (logical.x, logical.y),
-                    scale_factor: ppp,
-                    scroll: (view.scroll_x, view.scroll_y),
-                    zoom: (view.zoom_x, view.zoom_y),
-                    keyboard_width: view.keyboard_width,
-                    ruler_height: view.ruler_height,
-                    canvas_offset: (es.canvas.offset_x, es.canvas.offset_y),
-                    canvas_size: (es.canvas.size_x, es.canvas.size_y),
-                    ppq: view.ppq as f32,
-                    max_key_index: view.visible_key_count.saturating_sub(1) as f32,
-                    time_signatures: es.data.time_signatures.clone(),
+                    viewport: lumino_gfx::ViewportParams {
+                        size: (size.width.max(1), size.height.max(1)),
+                        logical_size: (logical.x, logical.y),
+                        scale_factor: ppp,
+                        scroll: (view.scroll_x, view.scroll_y),
+                        zoom: (view.zoom_x, view.zoom_y),
+                        keyboard_width: view.keyboard_width,
+                        ruler_height: view.ruler_height,
+                        canvas_offset: (es.canvas.offset_x, es.canvas.offset_y),
+                        canvas_size: (es.canvas.size_x, es.canvas.size_y),
+                        max_key_index: view.visible_key_count.saturating_sub(1) as f32,
+                    },
+                    time_base: lumino_gfx::TimeBaseParams {
+                        ppq: view.ppq as f32,
+                        time_signatures: es.data.time_signatures.clone(),
+                        ..Default::default()
+                    },
                     // 与 egui 深色底色区分，便于真机确认底层纹理确实来自 gfx。
-                    background_color: [0.07, 0.10, 0.16, 1.0],
-                    color_bg: [0.07, 0.10, 0.16, 1.0],
+                    colors: lumino_gfx::RenderColors {
+                        background: [0.07, 0.10, 0.16, 1.0],
+                        bg: [0.07, 0.10, 0.16, 1.0],
+                        ..Default::default()
+                    },
                     content_dirty: true,
+                    toggles: lumino_gfx::RenderToggles {
+                        velocity_color_enabled: root.settings().display.velocity_color_enabled,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 }
             })
             .unwrap_or_else(|| lumino_gfx::RenderParams {
-                viewport_size: (size.width.max(1), size.height.max(1)),
-                logical_size: (logical.x, logical.y),
-                scale_factor: ppp,
-                canvas_size: (logical.x, logical.y),
-                background_color: [0.07, 0.10, 0.16, 1.0],
-                color_bg: [0.07, 0.10, 0.16, 1.0],
+                viewport: lumino_gfx::ViewportParams {
+                    size: (size.width.max(1), size.height.max(1)),
+                    logical_size: (logical.x, logical.y),
+                    scale_factor: ppp,
+                    canvas_size: (logical.x, logical.y),
+                    ..Default::default()
+                },
+                colors: lumino_gfx::RenderColors {
+                    background: [0.07, 0.10, 0.16, 1.0],
+                    bg: [0.07, 0.10, 0.16, 1.0],
+                    ..Default::default()
+                },
                 content_dirty: true,
                 ..Default::default()
             })
@@ -270,5 +287,59 @@ fn demo_model(clicks: u32) -> ChromeModel {
             memory_tip: Default::default(),
         },
         ..ChromeModel::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_params_without_root_clamps_zero_size_and_keeps_logical() {
+        let app = NativeApp::default();
+        let params = app.render_params(PhysicalSize::new(0, 0), 2.0, Vec2::new(800.0, 600.0));
+
+        assert_eq!(params.viewport.size, (1, 1), "零物理尺寸应夹到 1×1");
+        assert_eq!(
+            params.viewport.logical_size,
+            (800.0, 600.0),
+            "逻辑尺寸应原样传入"
+        );
+        assert_eq!(params.viewport.scale_factor, 2.0, "缩放因子应原样传入");
+        assert_eq!(
+            params.viewport.canvas_size,
+            (800.0, 600.0),
+            "无 root 时画布尺寸应兜底为逻辑尺寸"
+        );
+        assert!(params.content_dirty, "无 root 时兜底参数应标记内容脏");
+        assert_eq!(
+            params.colors.background,
+            [0.07, 0.10, 0.16, 1.0],
+            "背景色应与实现中的兜底值一致"
+        );
+        assert_eq!(
+            params.colors.bg,
+            [0.07, 0.10, 0.16, 1.0],
+            "网格背景色应与实现中的兜底值一致"
+        );
+    }
+
+    #[test]
+    fn render_params_without_root_keeps_nonzero_physical_size() {
+        let app = NativeApp::default();
+        let params = app.render_params(PhysicalSize::new(1600, 1200), 2.0, Vec2::new(800.0, 600.0));
+
+        assert_eq!(params.viewport.size, (1600, 1200), "非零物理尺寸应原样保留");
+        assert_eq!(
+            params.viewport.logical_size,
+            (800.0, 600.0),
+            "逻辑尺寸应原样传入"
+        );
+        assert_eq!(params.viewport.scale_factor, 2.0, "缩放因子应原样传入");
+        assert_eq!(
+            params.viewport.canvas_size,
+            (800.0, 600.0),
+            "无 root 时画布尺寸应兜底为逻辑尺寸"
+        );
     }
 }

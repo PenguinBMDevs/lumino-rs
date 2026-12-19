@@ -18,8 +18,8 @@ impl DialogHandler {
         match action {
             PortSoundfontsAction::Browse(port) => {
                 // 文件对话框在后台线程打开（防 UI 冻结），结果由
-                // `Root::poll_path_dialogs` 写回对应端口行。
-                root.spawn_path_dialog(PathDialogTask::PortSoundfonts(port), move || {
+                // Runner 注入结果后写回对应端口行。
+                root.request_path_dialog(PathDialogTask::PortSoundfonts(port), move || {
                     lumino_platform::dialog::FileDialog::new()
                         .set_title(tr!("选择端口音色库"))
                         .add_filter(tr!("音色库文件"), &["sf2", "sfz"])
@@ -30,10 +30,10 @@ impl DialogHandler {
                 });
             }
             PortSoundfontsAction::Clear(port) => {
-                root.state.port_soundfonts_dialog.clear(port);
+                root.state.dialogs.port_soundfonts_dialog.clear(port);
             }
             PortSoundfontsAction::Confirm => {
-                let map = root.state.port_soundfonts_dialog.to_map();
+                let map = root.state.dialogs.port_soundfonts_dialog.to_map();
                 root.state.dialog_result = Some(DialogResult::PortSoundfonts(Box::new(map)));
             }
             PortSoundfontsAction::Cancel => {

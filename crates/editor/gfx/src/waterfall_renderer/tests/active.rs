@@ -4,7 +4,7 @@
 //! “桶内自上而下回溯首个覆盖者”（窗口含全部覆盖音符）：含并列与 f32 来回截断。
 
 use super::super::test_harness::*;
-use crate::NoteInstance;
+use crate::{GlobalBucketIndex, NoteInstance};
 
 /// CPU 参考循环（生产 legacy 语义）：稳定排序后窗口序 last-writer。
 fn cpu_active_colors_sorted(notes: &[NoteInstance], tick: u32) -> [u32; 128] {
@@ -31,11 +31,8 @@ fn cpu_active_colors_sorted(notes: &[NoteInstance], tick: u32) -> [u32; 128] {
     colors
 }
 
-#[test]
-fn test_active_kernel_matches_cpu_loop() {
-    use crate::GlobalBucketIndex;
-    // 活跃/已结束/未开始/越界键/零长/并列全覆盖；通道值遍历 stress f32 来回截断。
-    let tick = 5000u32;
+/// 测试场景：随机 2000 音符（含越界键、零长）+ 3 个同 key 同 start 的刻意并列。
+fn active_scene_notes() -> Vec<NoteInstance> {
     let mut notes = Vec::new();
     for i in 0..2000u32 {
         let key = (i * 131 % 160) as u8; // 含 >=128 越界键
@@ -56,14 +53,11 @@ fn test_active_kernel_matches_cpu_loop() {
             0,
         ));
     }
-    let expected = cpu_active_colors_sorted(&notes, tick);
+    notes
+}
 
-    let (device, queue) = test_device();
-    let resident = upload_storage(&device, "waterfall_active_test_notes", &notes);
-    let bucket = GlobalBucketIndex::build(&device, &queue, &resident, notes.len())
-        .expect("活跃键测试全局桶构建应成功");
-
-    // 最小管线装配（与 `WaterfallRenderer::run_active_kernel` 同布局语义）。
+/// 最小管线装配（与 `WaterfallRenderer::run_active_kernel` 同布局语义）。
+fn build_active_pipeline(device: &wgpu::Device) -> (wgpu::ComputePipeline, wgpu::BindGroupLayout) {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("waterfall_active_test"),
         source: wgpu::ShaderSource::Wgsl(
@@ -94,55 +88,100 @@ fn test_active_kernel_matches_cpu_loop() {
         compilation_options: wgpu::PipelineCompilationOptions::default(),
         cache: None,
     });
-    let params_buf = upload_storage_u32(&device, "waterfall_active_test_params", &[tick, 0, 0, 0]);
-    let colors_buf = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("waterfall_active_test_colors"),
-        size: 512,
-        usage: wgpu::BufferUsages::STORAGE
-            | wgpu::BufferUsages::COPY_DST
-            | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    });
-    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("waterfall_active_test_bg"),
-        layout: &layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: params_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: resident.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: bucket.key_offsets_buffer().as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: bucket.sort_index_buffer().as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: colors_buf.as_entire_binding(),
-            },
-        ],
-    });
-    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("waterfall_active_test_enc"),
-    });
-    {
-        let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("waterfall_active_test_pass"),
-            timestamp_writes: None,
+    (pipeline, layout)
+}
+
+/// 活跃键内核的完整装配：管线 + 参数/颜色缓冲 + 绑定组。
+struct ActiveKernel {
+    pipeline: wgpu::ComputePipeline,
+    bind_group: wgpu::BindGroup,
+    colors: wgpu::Buffer,
+}
+
+impl ActiveKernel {
+    fn new(
+        device: &wgpu::Device,
+        resident: &wgpu::Buffer,
+        bucket: &GlobalBucketIndex,
+        tick: u32,
+    ) -> Self {
+        let (pipeline, layout) = build_active_pipeline(device);
+        let params_buf =
+            upload_storage_u32(device, "waterfall_active_test_params", &[tick, 0, 0, 0]);
+        let colors = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("waterfall_active_test_colors"),
+            size: 512,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
         });
-        cpass.set_pipeline(&pipeline);
-        cpass.set_bind_group(0, &bg, &[]);
-        cpass.dispatch_workgroups(1, 1, 1);
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("waterfall_active_test_bg"),
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: params_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: resident.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: bucket.key_offsets_buffer().as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: bucket.sort_index_buffer().as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: colors.as_entire_binding(),
+                },
+            ],
+        });
+        Self {
+            pipeline,
+            bind_group,
+            colors,
+        }
     }
-    queue.submit(Some(enc.finish()));
-    let got = readback_u32_vec(&device, &queue, &colors_buf, 128);
+
+    /// 单 workgroup 运行内核并回读 128 键颜色。
+    fn read_colors(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u32> {
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("waterfall_active_test_enc"),
+        });
+        {
+            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("waterfall_active_test_pass"),
+                timestamp_writes: None,
+            });
+            cpass.set_pipeline(&self.pipeline);
+            cpass.set_bind_group(0, &self.bind_group, &[]);
+            cpass.dispatch_workgroups(1, 1, 1);
+        }
+        queue.submit(Some(enc.finish()));
+        readback_u32_vec(device, queue, &self.colors, 128)
+    }
+}
+
+#[test]
+fn test_active_kernel_matches_cpu_loop() {
+    // 活跃/已结束/未开始/越界键/零长/并列全覆盖；通道值遍历 stress f32 来回截断。
+    let tick = 5000u32;
+    let notes = active_scene_notes();
+    let expected = cpu_active_colors_sorted(&notes, tick);
+
+    let (device, queue) = test_device();
+    let resident = upload_storage(&device, "waterfall_active_test_notes", &notes);
+    let bucket = GlobalBucketIndex::build(&device, &queue, &resident, notes.len())
+        .expect("活跃键测试全局桶构建应成功");
+
+    let kernel = ActiveKernel::new(&device, &resident, &bucket, tick);
+    let got = kernel.read_colors(&device, &queue);
     assert_eq!(
         got.as_slice(),
         &expected,

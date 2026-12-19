@@ -14,6 +14,20 @@ use crate::archive::{ArchiveEntry, ArchiveError};
 
 // ── 内部辅助 ────────────────────────────────────────────────
 
+/// TAR 条目名解码（DECODE-002）。
+///
+/// 原实现走 `entry.path()?.to_string_lossy()`：GBK 条目名会产生 U+FFFD，
+/// 「多 MIDI 列表」显示与条目匹配都乱码。改用**原始字节**走多编码探测
+/// （与轨名解码同一事实源），探测失败回退既有的 UTF-8 lossy 行为（零回归）。
+///
+/// 注：`extract_all` 走 `tar::Archive::unpack`，其写出文件名是**字节保真**的
+/// （`OsStr` 保留原始字节），不存在显示乱码问题，故不改该路径。
+fn decode_tar_entry_name<R: Read>(entry: &tar::Entry<'_, R>) -> String {
+    let raw = entry.path_bytes();
+    lumino_midi_model::try_decode_midi_text(&raw)
+        .unwrap_or_else(|| String::from_utf8_lossy(&raw).into_owned())
+}
+
 /// 从已打开的 tar 存档中提取条目名称列表
 fn list_from<R: Read>(archive: &mut tar::Archive<R>) -> Result<Vec<ArchiveEntry>, ArchiveError> {
     let mut entries = Vec::new();
@@ -24,11 +38,7 @@ fn list_from<R: Read>(archive: &mut tar::Archive<R>) -> Result<Vec<ArchiveEntry>
     for entry in archive_entries {
         let entry =
             entry.map_err(|e| ArchiveError::LibraryError(trf!("tar 条目解析失败: {e}", e = e)))?;
-        let name = entry
-            .path()
-            .map_err(|e| ArchiveError::LibraryError(trf!("tar 路径解析失败: {e}", e = e)))?
-            .to_string_lossy()
-            .to_string();
+        let name = decode_tar_entry_name(&entry);
         let is_dir = entry.header().entry_type().is_dir();
         entries.push(ArchiveEntry { name, is_dir });
     }
@@ -51,11 +61,8 @@ fn extract_from<R: Read>(
         let mut entry =
             entry.map_err(|e| ArchiveError::LibraryError(trf!("tar 条目解析失败: {e}", e = e)))?;
 
-        let name = entry
-            .path()
-            .map_err(|e| ArchiveError::LibraryError(trf!("tar 路径解析失败: {e}", e = e)))?
-            .to_string_lossy()
-            .to_string();
+        // DECODE-002：匹配名与列表显示名共享同一解码结果。
+        let name = decode_tar_entry_name(&entry);
         let normalized_name = name.replace('\\', "/");
 
         if normalized_name == normalized_target

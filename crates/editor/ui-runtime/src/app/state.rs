@@ -44,12 +44,13 @@ pub(super) struct Gpu {
     pub(super) painter: lumino_ui_egui::render::Painter,
 }
 
-/// 主音轨音符描边编码：低 16 位 = 描边像素，高 16 位 = `track_enc`（`track_id + 1`）。
+/// 主音轨音符描边编码：低 8 位 = 描边像素，bits 8..15 = 力度，高 16 位 = `track_enc`
+/// （`track_id + 1`）。
 ///
 /// cull shader 用 `track_enc` 区分「主音轨 / 洋葱皮可见区间」：只写描边宽度
 /// （`track_enc = 0`）会让所有音符被裁掉，画布看起来「什么都没画」。
-pub(super) fn note_border_width(track_id: usize) -> u32 {
-    1 | (((track_id as u32) + 1) << 16)
+pub(super) fn note_border_width(track_id: usize, velocity: u8) -> u32 {
+    lumino_gfx::encode_border_width(1, (track_id as u32) + 1, velocity)
 }
 
 /// 编辑器画布：`lumino-gfx` 分离渲染线程 + 离屏纹理（供 egui 作为底层采样）。
@@ -132,12 +133,13 @@ impl Gpu {
         let surface = instance
             .create_surface(window.clone())
             .map_err(|error| format!("创建 Surface 失败: {error}"))?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
-            apply_limit_buckets: false,
-        }))
+        // 统一选卡入口（lumino-gpu-adapter）：`WGPU_ADAPTER_NAME` > 默认 HighPerformance
+        // （独立显卡优先，可被 `WGPU_POWER_PREF` 覆盖）。
+        let adapter = pollster::block_on(lumino_gpu_adapter::select_adapter(
+            &instance,
+            Some(&surface),
+            "ui-runtime 探针",
+        ))
         .map_err(|error| format!("请求 GPU 适配器失败: {error:?}"))?;
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))

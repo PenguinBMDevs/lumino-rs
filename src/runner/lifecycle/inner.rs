@@ -73,7 +73,13 @@ impl crate::runner::inner::RunnerInner {
         tracing::info!("LUMINO_TEST_DIALOG 打开: {:?}", dialog_type);
         match dialog_type {
             DialogType::ProjectSettings => {
-                let title = self.window_state.window.ui().get_project_settings_data().0;
+                let title = self
+                    .window_state
+                    .window
+                    .ui()
+                    .root()
+                    .get_project_settings_data()
+                    .title;
                 self.window_state
                     .dialog_manager
                     .open_project_settings(title);
@@ -125,7 +131,9 @@ impl crate::runner::inner::RunnerInner {
         };
         for (data, w, h) in frames {
             if let Some(ui) = self.dialog_ui_mut(DialogType::VideoExport) {
-                ui.update_video_export_preview_frame(data, w, h);
+                lumino_ui::host::update_root(ui, |root| {
+                    root.update_video_export_preview_frame(data, w, h);
+                });
             } else {
                 self.window_state
                     .dialog_manager
@@ -161,17 +169,23 @@ impl crate::runner::inner::RunnerInner {
                     if let Some(ui) = self.dialog_ui_mut(DialogType::VideoExport) {
                         if progress < 0.0 {
                             tracing::warn!("视频导出失败已转回内嵌对话框（保持开启）：{msg}");
-                            ui.set_video_export_failed(msg);
+                            lumino_ui::host::update_root(ui, |root| {
+                                root.set_video_export_failed(msg);
+                            });
                         } else if progress >= 1.0 {
-                            ui.set_video_export_completed(elapsed_secs);
+                            lumino_ui::host::update_root(ui, |root| {
+                                root.set_video_export_completed(elapsed_secs);
+                            });
                         } else {
-                            ui.update_video_export_progress(
-                                msg,
-                                progress,
-                                total_frames,
-                                render_fps,
-                                elapsed_secs,
-                            );
+                            lumino_ui::host::update_root(ui, |root| {
+                                root.update_video_export_progress(
+                                    msg,
+                                    progress,
+                                    total_frames,
+                                    render_fps,
+                                    elapsed_secs,
+                                );
+                            });
                         }
                     } else if progress < 0.0 {
                         tracing::warn!("视频导出失败已转发对话框（保持开启）：{msg}");
@@ -197,13 +211,22 @@ impl crate::runner::inner::RunnerInner {
                     // 音频导出
                     let main_ui = self.window_state.window.ui_mut();
                     if progress < 0.0 {
-                        main_ui.update_export_progress(msg.clone(), 0.0);
-                        main_ui.set_export_render_failed(msg);
+                        lumino_ui::host::update_root(main_ui, |root| {
+                            root.update_export_progress(msg.clone(), 0.0);
+                        });
+                        lumino_ui::host::update_root(main_ui, |root| {
+                            root.set_export_render_failed(msg);
+                        });
+                        // 清理控制句柄，避免暂停状态残留
                         self.window_state.audio_export_control = None;
                     } else {
-                        main_ui.update_export_progress(msg, progress);
+                        lumino_ui::host::update_root(main_ui, |root| {
+                            root.update_export_progress(msg, progress);
+                        });
                         if progress >= 1.0 {
-                            main_ui.set_export_render_completed();
+                            lumino_ui::host::update_root(main_ui, |root| {
+                                root.set_export_render_completed();
+                            });
                             self.window_state.audio_export_control = None;
                         }
                     }

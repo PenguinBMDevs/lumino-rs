@@ -25,14 +25,14 @@ impl DialogHandler {
     ) -> Option<Message> {
         match action {
             RecoverTrackAction::CloseDialog => {
-                root.set_recover_track_dialog_open(false);
+                root.set_dialog_open(crate::state::root_state::DialogType::RecoverTrack, false);
                 root.state.dialog_result = Some(DialogResult::Cancel);
                 tracing::debug!("找回删除音轨对话框关闭");
             }
             RecoverTrackAction::SelectionChanged(idx) => {
-                let len = root.state.recover_track_dialog.entries.len();
+                let len = root.state.dialogs.recover_track_dialog.entries.len();
                 if idx < len {
-                    root.state.recover_track_dialog.selected_index = Some(idx);
+                    root.state.dialogs.recover_track_dialog.selected_index = Some(idx);
                 } else {
                     tracing::warn!("RecoverTrack: 选中索引越界 idx={} len={}", idx, len);
                 }
@@ -50,7 +50,7 @@ impl DialogHandler {
                     path,
                     original_index,
                 });
-                root.set_recover_track_dialog_open(false);
+                root.set_dialog_open(crate::state::root_state::DialogType::RecoverTrack, false);
             }
             RecoverTrackAction::PermanentlyDelete { path, track_id } => {
                 tracing::info!(

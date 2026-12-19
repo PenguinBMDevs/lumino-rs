@@ -11,7 +11,7 @@ pub mod material;
 pub(crate) mod piano_waterfall;
 mod resize;
 
-pub use convert::{ConvertResult, run_conversion};
+pub use convert::{ConvertResult, run_conversion, run_conversion_cancellable};
 pub use core::{
     DEFAULT_PANEL_WIDTH as RIGHT_SIDEBAR_DEFAULT_WIDTH, MAX_PANEL_WIDTH as RIGHT_SIDEBAR_MAX_WIDTH,
     MIN_PANEL_WIDTH as RIGHT_SIDEBAR_MIN_WIDTH,
@@ -24,6 +24,7 @@ pub use i2m_tables::{
     resize_algorithms,
 };
 pub use material::{
-    MaterialEntry, MaterialLibrary, MaterialSource, copy_material_to_user_dir,
-    project_to_material_preview, scan_materials, user_materials_dir,
+    MaterialEntry, MaterialFileOp, MaterialFileOutcome, MaterialImportOutcome, MaterialLibrary,
+    MaterialSource, copy_material_to_user_dir, execute_material_file_op,
+    import_material_from_dialog, project_to_material_preview, scan_materials, user_materials_dir,
 };

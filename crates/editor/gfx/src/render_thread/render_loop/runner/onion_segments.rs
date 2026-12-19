@@ -47,7 +47,11 @@ pub struct OnionSegment {
 
 /// 主音轨事件级增量：将 `NoteEvent` 应用到当前音轨段（段内位置 = `seg.offset + index`）
 ///
-/// 返回 `true` 表示有事件被消费（调用方据此决定是否需要更新 cull info）。
+/// 返回 `(是否有事件被消费, 实际消费的事件条数)`。
+///
+/// 第二条用于渲染线程的洋葱皮数据版本计数（与 UI 成功发送计数比对）；
+/// 哪怕事件被丢弃（段表缺轨/空操作）也算已消费，保证计数最终对齐。
+///
 /// 段不存在（如全量会话尚未到达 / 切轨瞬间事件错位）→ 防御性忽略并记录警告；
 /// 下次全量会话（加载/布局变化）会重建段表兜底。
 ///
@@ -63,24 +67,24 @@ pub fn process_main_track_events(
     rx: &std::sync::mpsc::Receiver<NoteEvent>,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-) -> bool {
+) -> (bool, usize) {
     if current_track_encoded == 0 {
-        drain_stale_events(rx, None);
-        return false;
+        return (false, drain_stale_events(rx, None));
     }
     let track_id = current_track_encoded as usize - 1;
     let Some(segment_idx) = segments.iter().position(|s| s.track_id == track_id) else {
         // 段表缺该轨（如新增轨尚未收到 TrackLayout）：**丢弃**本批事件。
         // 事件内容以 document 为准，会由 TrackLayout + 新轨 TrackDelta 补齐；
         // 若堆积到下次全量会话后应用，会在已含该编辑的新段上二次应用（脏数据）。
-        drain_stale_events(rx, Some(track_id));
-        return false;
+        return (false, drain_stale_events(rx, Some(track_id)));
     };
 
     let mut updated = false;
+    let mut consumed = 0usize;
     // 常驻字节是否被本批事件改写（决定是否换代）；Reset/Clear 分支内部已换代。
     let mut bytes_changed = false;
     while let Ok(event) = rx.try_recv() {
+        consumed += 1;
         updated = true;
         // 每轮重新读取段元数据：段长可能被前序事件（删/插）改变
         let seg = segments[segment_idx];
@@ -110,7 +114,7 @@ pub fn process_main_track_events(
     if bytes_changed {
         bump_onion_epoch(renderers);
     }
-    updated
+    (updated, consumed)
 }
 
 /// 段内编辑对段长的影响（调用方据此决定是否联动段表）

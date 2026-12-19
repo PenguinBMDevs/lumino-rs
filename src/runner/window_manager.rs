@@ -119,7 +119,7 @@ impl WindowManager {
         // 在 Windows 上设置自定义拉伸区域（仅自定义标题栏模式）
         #[cfg(target_os = "windows")]
         if !ui_config.use_native_titlebar {
-            crate::platform::windows::setup_resize_border(&window)?;
+            lumino_ui_runtime::setup_resize_border(&window)?;
         }
 
         // egui 输入 / 输出桥：与 `Host` 共用同一个 `egui::Context`。
@@ -166,7 +166,6 @@ impl WindowManager {
     }
 
     /// REND-019 PR-C：重连——窗口 Context 与 Host 重绑到新 device（幂等）。
-    #[allow(dead_code)]
     pub(crate) fn rebind_gpu(&mut self, epoch: lumino_gfx::GpuEpoch, gpu: &lumino_gfx::SharedGpu) {
         self.gfx.rebind_device(epoch, gpu);
         self.ui.rebind_gpu(epoch, gpu);
@@ -271,7 +270,7 @@ impl WindowManager {
         }
 
         // 工程存在未保存更改：交给 Runner 弹出保存确认对话框，暂不关闭窗口
-        if self.ui.is_project_modified() {
+        if self.ui.root().is_project_modified() {
             tracing::debug!("窗口关闭：工程存在未保存更改，挂起保存确认对话框");
             self.deferred_save_confirm_close = true;
             self.close_requested = false;

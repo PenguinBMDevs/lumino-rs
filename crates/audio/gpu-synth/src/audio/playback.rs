@@ -142,6 +142,12 @@ pub enum PlaybackControl {
     /// 每次从停止态开始播放时下发：状态栏显示"本次播放"的累计值，
     /// 而不是进程生命周期的累计值；暂停恢复属同一播放会话，不清零。
     ResetStats,
+    /// 设置「播放中」状态（AUD-013）：欠载只在播放中统计。
+    ///
+    /// 实时 LGS 路径的 Play / Pause / Stop 经控制通道送达；渲染线程收到后写
+    /// `PlaybackStatsReader::playing`（音频回调只读，无锁）。暂停 / 停止为空回调
+    /// 不计欠载（AUD-012 语义）；Seek 不下发本命令。
+    SetPlaying(bool),
 }
 
 /// A running realtime playback session.

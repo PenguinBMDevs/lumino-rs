@@ -47,13 +47,30 @@ impl FolderPaths {
     pub const SHAPES_FILE: &str = "data/project/shapes.lmshapes";
 }
 
+/// 创建写入部件所需的两条关键目录链（`.lumino` 与 `data/project/tracks`）。
+///
+/// 其余空目录（image / loaded/*）可在写入部件时并发补齐，避免阻塞热路径。
+pub(crate) fn create_write_roots(base: &Path) -> Result<()> {
+    std::thread::scope(|scope| {
+        let lumino = scope.spawn(|| std::fs::create_dir_all(base.join(FolderPaths::LUMINO_DIR)));
+        let tracks = scope.spawn(|| std::fs::create_dir_all(base.join(FolderPaths::TRACKS_DIR)));
+        let lumino = lumino
+            .join()
+            .map_err(|_| CoreError::Other("创建工程目录线程异常".into()))?;
+        let tracks = tracks
+            .join()
+            .map_err(|_| CoreError::Other("创建工程目录线程异常".into()))?;
+        lumino?;
+        tracks?;
+        Ok(())
+    })
+}
+
 /// 创建文件夹工程的基础目录结构
 pub fn create_folder_structure(base: impl AsRef<Path>) -> Result<()> {
     let base = base.as_ref();
-    std::fs::create_dir_all(base.join(FolderPaths::LUMINO_DIR))?;
-    std::fs::create_dir_all(base.join(FolderPaths::TRACKS_DIR))?;
+    create_write_roots(base)?;
     std::fs::create_dir_all(base.join(FolderPaths::IMAGE_DIR))?;
-    std::fs::create_dir_all(base.join(FolderPaths::LOADED_DIR))?;
     std::fs::create_dir_all(base.join(FolderPaths::LOADED_DIR).join("mid"))?;
     std::fs::create_dir_all(base.join(FolderPaths::LOADED_DIR).join("lmpj"))?;
     Ok(())
@@ -101,7 +118,11 @@ pub fn read_all_tracks(base: impl AsRef<Path>) -> Result<Vec<LmtrackData>> {
     for entry in entries {
         let path = entry.path();
         let bytes = std::fs::read(&path)?;
-        let track = LmtrackData::decode(&bytes)?;
+        let track = if bytes.len() >= 4 && &bytes[0..4] == b"LMFP" {
+            LmtrackData::decode_folder_manifest(&bytes, &path)?
+        } else {
+            LmtrackData::decode(&bytes)?
+        };
         tracks.push(track);
     }
 

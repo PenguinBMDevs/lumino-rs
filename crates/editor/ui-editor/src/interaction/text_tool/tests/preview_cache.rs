@@ -62,7 +62,7 @@ fn test_reset_text_params_keeps_font_and_mode() {
     };
     editor.editor_state.text_tool.layout_mode = TextLayoutMode::LegacyBox;
 
-    editor.reset_text_params();
+    editor.editor_state.text_tool.reset_params();
 
     let params = &editor.editor_state.text_tool.params;
     let defaults = TextParams::default();

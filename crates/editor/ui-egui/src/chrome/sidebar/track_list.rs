@@ -131,7 +131,7 @@ fn show_header(ui: &mut egui::Ui, content: Rect, model: &SidebarModel) -> Rect {
         Sense::click(),
     );
     if backdrop.secondary_clicked() {
-        panel_action::push_panel_action(ui.ctx(), SidebarPanelAction::OpenPanelMenu);
+        panel_action::push_action(ui.ctx(), SidebarPanelAction::OpenPanelMenu);
     }
 
     // 内容底色只铺「音轨行 + 添加行」的高度（与 上一代 的可滚动内容同高），
@@ -222,16 +222,16 @@ fn push_reorder_actions(
         )
     };
     if let Some(track_id) = reorder_started {
-        panel_action::push_panel_action(ui.ctx(), SidebarPanelAction::ReorderStarted(track_id));
+        panel_action::push_action(ui.ctx(), SidebarPanelAction::ReorderStarted(track_id));
     }
     if reorder_ended {
         if let Some(index) = insert_index(ui) {
-            panel_action::push_panel_action(ui.ctx(), SidebarPanelAction::ReorderEnded { index });
+            panel_action::push_action(ui.ctx(), SidebarPanelAction::ReorderEnded { index });
         }
     } else if reorder_dragging.is_some()
         && let Some(index) = insert_index(ui)
     {
-        panel_action::push_panel_action(ui.ctx(), SidebarPanelAction::ReorderMoved { index });
+        panel_action::push_action(ui.ctx(), SidebarPanelAction::ReorderMoved { index });
     }
 }
 
@@ -264,7 +264,7 @@ fn add_track_row(ui: &mut egui::Ui, rect: Rect, label: &str, cache: &mut IconCac
             .rect_filled(rect, CornerRadius::same(6), theme::toolbar_bg());
     }
     if response.clicked() {
-        panel_action::push_panel_action(ui.ctx(), SidebarPanelAction::AddTrack);
+        panel_action::push_action(ui.ctx(), SidebarPanelAction::AddTrack);
     }
     super::super::menu::extend_blocked(ui.ctx(), [rect]);
 

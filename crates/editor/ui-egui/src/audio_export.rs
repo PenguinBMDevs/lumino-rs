@@ -76,23 +76,15 @@ pub enum AudioExportAction {
     ResetRendering,
 }
 
-/// 记录本帧动作（一帧只保留第一个）。
-pub fn push_action(ctx: &egui::Context, action: AudioExportAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push_first(ctx, action);
-}
-
-/// 取走本帧动作。
-pub fn take_action(ctx: &egui::Context) -> Option<AudioExportAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧动作（一帧只保留第一个）。
+crate::action_slot::define_action_channel!(AudioExportAction, ACTION_ID);
 
 /// 渲染整块面板（`rect` = 生产里被整块替换的右侧内容区）。
 ///
 /// 面板不透明地覆盖同位置的 上一代 内容（工具栏 / 画布 / 状态栏），
 /// 因此叠加层会在同一矩形上拦截点击，避免双层同时响应。
 pub fn show_panel(ui: &mut egui::Ui, model: &AudioExportPanelModel) {
-    theme::apply(ui.ctx());
-    crate::fonts::install(ui.ctx());
+    crate::skin::prepare(ui);
     ui.painter().rect_filled(model.rect, 0, theme::base_bg());
     let mut root = ui.new_child(
         egui::UiBuilder::new()

@@ -120,7 +120,7 @@ impl RunnerInner {
     /// 处理云存储事件：只做分流，落地动作见各私有助手（match 保持穷尽）
     pub(super) fn handle_cloud_event(&mut self, ev: cloud_event::Event) {
         match ev {
-            cloud_event::Event::OpenCloudPanel { intent } => self.handle_open_panel(intent),
+            cloud_event::Event::OpenCloudPanel { intent } => handle_open_panel(self, intent),
             cloud_event::Event::ConnectRequest {
                 name,
                 protocol,
@@ -129,8 +129,8 @@ impl RunnerInner {
                 username,
                 password,
             } => self.run_cloud_connect(name, protocol, address, port, username, password),
-            cloud_event::Event::DisconnectRequest(id) => self.run_cloud_disconnect(id),
-            cloud_event::Event::ListDirRequest { id, path } => self.request_cloud_list(id, path),
+            cloud_event::Event::DisconnectRequest(id) => run_cloud_disconnect(self, id),
+            cloud_event::Event::ListDirRequest { id, path } => request_cloud_list(self, id, path),
             cloud_event::Event::DownloadRequest {
                 id,
                 remote_path,
@@ -163,17 +163,17 @@ impl RunnerInner {
                 to_dir,
                 is_cut,
             } => self.run_cloud_copy(id, from, to_dir, is_cut),
-            cloud_event::Event::OpenConnectPanel => self.open_cloud_connect_panel(),
-            cloud_event::Event::OpenBrowserPanel { intent } => self.handle_browser_panel(intent),
-            cloud_event::Event::ConnectExisting { id } => self.run_cloud_connect_existing(id),
-            cloud_event::Event::DeleteConnection { id } => self.delete_cloud_connection(id),
-            cloud_event::Event::DismissAlert => self.dismiss_cloud_alert(),
+            cloud_event::Event::OpenConnectPanel => open_cloud_connect_panel(self),
+            cloud_event::Event::OpenBrowserPanel { intent } => handle_browser_panel(self, intent),
+            cloud_event::Event::ConnectExisting { id } => run_cloud_connect_existing(self, id),
+            cloud_event::Event::DeleteConnection { id } => delete_cloud_connection(self, id),
+            cloud_event::Event::DismissAlert => dismiss_cloud_alert(self),
             // 启动自动连接完成：静默刷新 UI 快照（不弹提醒，仅显示状态标志）
             cloud_event::Event::AutoConnectFinished => self.refresh_cloud_connections(),
 
             // ── 结果回传（后台线程 → 本函数 → UI 注入） ──
             cloud_event::Event::ConnectResult { id, ok, error } => {
-                self.apply_cloud_connect_result(id, ok, error);
+                apply_cloud_connect_result(self, id, ok, error);
             }
             cloud_event::Event::ListDirResult {
                 id: _,
@@ -200,83 +200,6 @@ impl RunnerInner {
         }
     }
 
-    /// 打开云面板入口：解析意图字符串后统一分流
-    fn handle_open_panel(&mut self, intent: String) {
-        let intent = match intent.as_str() {
-            "save" => CloudIntent::Save,
-            "material" => CloudIntent::Material,
-            "material_upload" => CloudIntent::UploadMaterial,
-            _ => CloudIntent::Import,
-        };
-        self.ensure_cloud_ready(intent);
-    }
-
-    /// 打开云浏览器面板入口：刷新连接快照后按意图打开
-    fn handle_browser_panel(&mut self, intent: String) {
-        let intent = match intent.as_str() {
-            "save" => CloudIntent::Save,
-            "material" => CloudIntent::Material,
-            "material_upload" => CloudIntent::UploadMaterial,
-            _ => CloudIntent::Import,
-        };
-        self.refresh_cloud_connections();
-        self.open_cloud_browser(intent);
-    }
-
-    /// 列目录请求：先同步云浏览状态，再投递后台任务
-    fn request_cloud_list(&mut self, id: String, path: String) {
-        // 云浏览状态唯一数据源为主窗口 Root：对话框的导航操作
-        // （切设备/进目录/返回/刷新）经事件回传并更新主窗口，
-        // 保证后续广播（snapshot 覆盖）值与对话框一致——
-        // 否则保存模式切换文件夹后会被广播覆盖回根目录。
-        {
-            let state = self.window_state.window.ui_mut().cloud_state_mut();
-            state.selected_id = Some(id.clone());
-            state.current_path = path.clone();
-            state.busy = true;
-            state.notice = None;
-            state.entries.clear();
-        }
-        self.run_cloud_list(id, path);
-    }
-
-    /// 打开"新建云连接"面板
-    fn open_cloud_connect_panel(&mut self) {
-        self.window_state
-            .dialog_manager
-            .open_dialog(crate::runner::dialog_manager::DialogType::CloudConnect);
-    }
-
-    /// 关闭云提示对话框
-    fn dismiss_cloud_alert(&mut self) {
-        self.window_state
-            .dialog_manager
-            .mark_dialog_for_close(crate::runner::dialog_manager::DialogType::CloudNotice);
-    }
-
-    /// 删除云连接：后台移除并发布快照，同时乐观更新 UI
-    fn delete_cloud_connection(&mut self, id: String) {
-        let mgr = Arc::clone(&self.cloud);
-        let status = Arc::clone(&self.cloud_status);
-        let id_for_thread = id.clone();
-        std::thread::spawn(move || {
-            let mut mgr = lock_cloud(&mgr);
-            if let Err(e) = mgr.remove_connection(&id_for_thread) {
-                tracing::warn!("删除云连接失败 {id_for_thread}: {e}");
-            }
-            // 删除完成后发布最新快照，UI 立即看到结果
-            publish_cloud_snapshot(&status, &mgr);
-        });
-        // 乐观更新 UI 快照（不等后台线程，也不抢业务锁）
-        {
-            let mut snap = self.cloud_status.write().unwrap_or_else(|e| e.into_inner());
-            snap.remove_connection(&id);
-        }
-        self.window_state.window.ui_mut().cloud_state_mut().notice =
-            Some(tr!("连接已删除").to_string());
-        self.refresh_cloud_connections();
-    }
-
     // ── 入口分流 ──
 
     /// 云入口统一分流：无在线连接 → 打开连接面板；已连接 → 打开文件浏览面板
@@ -284,13 +207,13 @@ impl RunnerInner {
     /// DEBT-06 #123：改为读无锁快照——旧实现 UI 线程抢 `cloud` 大锁，
     /// 后台大文件传输期间打开云入口会冻住事件循环。
     pub(super) fn ensure_cloud_ready(&mut self, intent: CloudIntent) {
-        self.cloud_intent = Some(intent);
-        let has_online = !read_cloud_snapshot(&self.cloud_status)
+        self.cloud.set_intent(intent);
+        let has_online = !read_cloud_snapshot(self.cloud.status())
             .online_ids()
             .is_empty();
         if has_online {
             self.refresh_cloud_connections();
-            self.open_cloud_browser(intent);
+            open_cloud_browser(self, intent);
         } else {
             self.window_state
                 .dialog_manager
@@ -298,43 +221,12 @@ impl RunnerInner {
         }
     }
 
-    /// 按意图打开云文件浏览面板
-    fn open_cloud_browser(&mut self, intent: CloudIntent) {
-        let (filter, save_mode) = match intent {
-            CloudIntent::Material => (Some("lmmaterial".to_string()), false),
-            // 保存模式：文件菜单"保存到云"（工程）与素材库"上传到云"（素材文件）
-            CloudIntent::Save | CloudIntent::UploadMaterial => (None, true),
-            CloudIntent::Import => (None, false),
-        };
-        let auto_list_id = {
-            let state = self.window_state.window.ui_mut().cloud_state_mut();
-            // 非素材上传入口：清除素材上传待办（防止残留导致"保存到云"
-            // 误把上一次未完成的素材上传当成当前上传目标）
-            if intent != CloudIntent::UploadMaterial {
-                state.pending_upload = None;
-            }
-            state.filter = filter;
-            state.save_mode = save_mode;
-            state.notice = None;
-            state.entries.clear();
-            state.current_path = String::new();
-            // 自动列出当前选中（在线）设备的根目录，避免打开后空目录
-            state.selected_id.clone()
-        };
-        if let Some(id) = auto_list_id {
-            event::emit(event::Event::cloud(cloud_event::Event::ListDirRequest {
-                id,
-                path: String::new(),
-            }));
-        }
-        self.window_state
-            .dialog_manager
-            .open_dialog(crate::runner::dialog_manager::DialogType::CloudBrowser);
-    }
-
     // ── 连接 ──
 
     /// 后台线程执行连接（保存配置 + 连接），结果回传
+    ///
+    /// 保留为方法而不外移：原签名已有 6 个参数，外移为首参 `inner` 后
+    /// 会到 7 个，越过 DEBT-10 的函数参数硬上限。
     fn run_cloud_connect(
         &mut self,
         name: String,
@@ -344,8 +236,8 @@ impl RunnerInner {
         username: String,
         password: String,
     ) {
-        let mgr = Arc::clone(&self.cloud);
-        let status = Arc::clone(&self.cloud_status);
+        let mgr = Arc::clone(self.cloud.manager());
+        let status = Arc::clone(self.cloud.status());
         std::thread::spawn(move || {
             let mut mgr = lock_cloud(&mgr);
             let protocol = match protocol.as_str() {
@@ -374,72 +266,266 @@ impl RunnerInner {
             }));
         });
     }
+}
 
-    /// 注入连接结果：成功 → 关闭面板并打开浏览面板；失败 → 面板内显示原因
-    fn apply_cloud_connect_result(&mut self, id: String, ok: bool, error: Option<String>) {
-        let failed = {
-            let state = self.window_state.window.ui_mut().cloud_state_mut();
-            state.connecting = false;
-            if ok {
-                state.connect_error = None;
-                state.selected_id = Some(id);
-                false
-            } else {
-                state.connect_error =
-                    Some(error.clone().unwrap_or_else(|| tr!("未知错误").to_string()));
-                true
-            }
+// ── 事件分发助手（从 RunnerInner 外移的自由函数，首参为 &mut RunnerInner） ──
+
+/// 打开云面板入口：解析意图字符串后统一分流
+fn handle_open_panel(inner: &mut RunnerInner, intent: String) {
+    let intent = match intent.as_str() {
+        "save" => CloudIntent::Save,
+        "material" => CloudIntent::Material,
+        "material_upload" => CloudIntent::UploadMaterial,
+        _ => CloudIntent::Import,
+    };
+    inner.ensure_cloud_ready(intent);
+}
+
+/// 打开云浏览器面板入口：刷新连接快照后按意图打开
+fn handle_browser_panel(inner: &mut RunnerInner, intent: String) {
+    let intent = match intent.as_str() {
+        "save" => CloudIntent::Save,
+        "material" => CloudIntent::Material,
+        "material_upload" => CloudIntent::UploadMaterial,
+        _ => CloudIntent::Import,
+    };
+    inner.refresh_cloud_connections();
+    open_cloud_browser(inner, intent);
+}
+
+/// 列目录请求：先同步云浏览状态，再投递后台任务
+fn request_cloud_list(inner: &mut RunnerInner, id: String, path: String) {
+    // 云浏览状态唯一数据源为主窗口 Root：对话框的导航操作
+    // （切设备/进目录/返回/刷新）经事件回传并更新主窗口，
+    // 保证后续广播（snapshot 覆盖）值与对话框一致——
+    // 否则保存模式切换文件夹后会被广播覆盖回根目录。
+    {
+        let state = inner.window_state.window.ui_mut().cloud_state_mut();
+        state.selected_id = Some(id.clone());
+        state.current_path = path.clone();
+        state.busy = true;
+        state.notice = None;
+        state.entries.clear();
+    }
+    inner.run_cloud_list(id, path);
+}
+
+/// 打开"新建云连接"面板
+fn open_cloud_connect_panel(inner: &mut RunnerInner) {
+    inner
+        .window_state
+        .dialog_manager
+        .open_dialog(crate::runner::dialog_manager::DialogType::CloudConnect);
+}
+
+/// 关闭云提示对话框
+fn dismiss_cloud_alert(inner: &mut RunnerInner) {
+    inner
+        .window_state
+        .dialog_manager
+        .mark_dialog_for_close(crate::runner::dialog_manager::DialogType::CloudNotice);
+}
+
+/// 删除云连接：后台移除并发布快照，同时乐观更新 UI
+fn delete_cloud_connection(inner: &mut RunnerInner, id: String) {
+    let mgr = Arc::clone(inner.cloud.manager());
+    let status = Arc::clone(inner.cloud.status());
+    let id_for_thread = id.clone();
+    std::thread::spawn(move || {
+        let mut mgr = lock_cloud(&mgr);
+        if let Err(e) = mgr.remove_connection(&id_for_thread) {
+            tracing::warn!("删除云连接失败 {id_for_thread}: {e}");
+        }
+        // 删除完成后发布最新快照，UI 立即看到结果
+        publish_cloud_snapshot(&status, &mgr);
+    });
+    // 乐观更新 UI 快照（不等后台线程，也不抢业务锁）
+    {
+        let mut snap = inner
+            .cloud
+            .status()
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        snap.remove_connection(&id);
+    }
+    inner.window_state.window.ui_mut().cloud_state_mut().notice =
+        Some(tr!("连接已删除").to_string());
+    inner.refresh_cloud_connections();
+}
+
+/// 按意图打开云文件浏览面板
+fn open_cloud_browser(inner: &mut RunnerInner, intent: CloudIntent) {
+    let (filter, save_mode) = match intent {
+        CloudIntent::Material => (Some("lmmaterial".to_string()), false),
+        // 保存模式：文件菜单"保存到云"（工程）与素材库"上传到云"（素材文件）
+        CloudIntent::Save | CloudIntent::UploadMaterial => (None, true),
+        CloudIntent::Import => (None, false),
+    };
+    let auto_list_id = {
+        let state = inner.window_state.window.ui_mut().cloud_state_mut();
+        // 非素材上传入口：清除素材上传待办（防止残留导致"保存到云"
+        // 误把上一次未完成的素材上传当成当前上传目标）
+        if intent != CloudIntent::UploadMaterial {
+            state.pending_upload = None;
+        }
+        state.filter = filter;
+        state.save_mode = save_mode;
+        state.notice = None;
+        state.entries.clear();
+        state.current_path = String::new();
+        // 自动列出当前选中（在线）设备的根目录，避免打开后空目录
+        state.selected_id.clone()
+    };
+    if let Some(id) = auto_list_id {
+        event::emit(event::Event::cloud(cloud_event::Event::ListDirRequest {
+            id,
+            path: String::new(),
+        }));
+    }
+    inner
+        .window_state
+        .dialog_manager
+        .open_dialog(crate::runner::dialog_manager::DialogType::CloudBrowser);
+}
+
+// ── 连接 ──
+
+/// 注入连接结果：成功 → 关闭面板并打开浏览面板；失败 → 面板内显示原因
+fn apply_cloud_connect_result(
+    inner: &mut RunnerInner,
+    id: String,
+    ok: bool,
+    error: Option<String>,
+) {
+    let failed = {
+        let state = inner.window_state.window.ui_mut().cloud_state_mut();
+        state.connecting = false;
+        if ok {
+            state.connect_error = None;
+            state.selected_id = Some(id);
+            false
+        } else {
+            state.connect_error =
+                Some(error.clone().unwrap_or_else(|| tr!("未知错误").to_string()));
+            true
+        }
+    };
+    if failed {
+        inner.report_cloud_error(tr!("云存储连接失败"), error.as_deref());
+        return;
+    }
+    // 连接成功：清除历史提醒标志（状态实时更新）
+    {
+        let ui = inner.window_state.window.ui_mut();
+        ui.cloud_state_mut().alert_message = None;
+        ui.settings_mut().cloud.alert = None;
+    }
+    inner.refresh_cloud_connections();
+    inner
+        .window_state
+        .dialog_manager
+        .mark_dialog_for_close(crate::runner::dialog_manager::DialogType::CloudConnect);
+    let intent = inner.cloud.take_intent().unwrap_or(CloudIntent::Import);
+    open_cloud_browser(inner, intent);
+}
+
+/// 断开连接（后台执行）
+fn run_cloud_disconnect(inner: &mut RunnerInner, id: String) {
+    let mgr = Arc::clone(inner.cloud.manager());
+    let status = Arc::clone(inner.cloud.status());
+    let id_for_thread = id.clone();
+    std::thread::spawn(move || {
+        let mut mgr = lock_cloud(&mgr);
+        mgr.disconnect(&id_for_thread);
+        publish_cloud_snapshot(&status, &mgr);
+    });
+    // 乐观置离线（不等后台线程，也不抢业务锁）
+    {
+        let mut snap = inner
+            .cloud
+            .status()
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        snap.mark_offline(&id);
+    }
+    // 立即刷新 UI 快照
+    inner.refresh_cloud_connections();
+}
+
+/// 后台连接已保存的指定连接，结果回传
+fn run_cloud_connect_existing(inner: &mut RunnerInner, id: String) {
+    let mgr = Arc::clone(inner.cloud.manager());
+    let status = Arc::clone(inner.cloud.status());
+    std::thread::spawn(move || {
+        let mut mgr = lock_cloud(&mgr);
+        let result = mgr.connect(&id);
+        publish_cloud_snapshot(&status, &mgr);
+        event::emit(event::Event::cloud(cloud_event::Event::ConnectResult {
+            id,
+            ok: result.is_ok(),
+            error: result.err().map(|e| e.to_string()),
+        }));
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CloudConnSnapshot, CloudStatusSnapshot};
+
+    /// 构造测试用连接快照条目（不依赖 CloudManager / 文件系统）。
+    fn conn_snapshot(id: &str, online: bool) -> CloudConnSnapshot {
+        CloudConnSnapshot {
+            id: id.to_string(),
+            name: format!("连接 {id}"),
+            protocol: "FTP".to_string(),
+            address: "127.0.0.1".to_string(),
+            online,
+        }
+    }
+
+    /// 在线 id 列表只包含在线连接，且保留原始顺序。
+    #[test]
+    fn test_online_ids_only_online_connections() {
+        let snapshot = CloudStatusSnapshot {
+            connections: vec![
+                conn_snapshot("sftp-main", true),
+                conn_snapshot("webdav-backup", false),
+                conn_snapshot("ftp-archive", true),
+            ],
         };
-        if failed {
-            self.report_cloud_error(tr!("云存储连接失败"), error.as_deref());
-            return;
-        }
-        // 连接成功：清除历史提醒标志（状态实时更新）
-        {
-            let ui = self.window_state.window.ui_mut();
-            ui.cloud_state_mut().alert_message = None;
-            ui.settings_mut().cloud.alert = None;
-        }
-        self.refresh_cloud_connections();
-        self.window_state
-            .dialog_manager
-            .mark_dialog_for_close(crate::runner::dialog_manager::DialogType::CloudConnect);
-        let intent = self.cloud_intent.take().unwrap_or(CloudIntent::Import);
-        self.open_cloud_browser(intent);
+        assert_eq!(
+            snapshot.online_ids(),
+            vec!["sftp-main".to_string(), "ftp-archive".to_string()]
+        );
     }
 
-    /// 断开连接（后台执行）
-    fn run_cloud_disconnect(&mut self, id: String) {
-        let mgr = Arc::clone(&self.cloud);
-        let status = Arc::clone(&self.cloud_status);
-        let id_for_thread = id.clone();
-        std::thread::spawn(move || {
-            let mut mgr = lock_cloud(&mgr);
-            mgr.disconnect(&id_for_thread);
-            publish_cloud_snapshot(&status, &mgr);
-        });
-        // 乐观置离线（不等后台线程，也不抢业务锁）
-        {
-            let mut snap = self.cloud_status.write().unwrap_or_else(|e| e.into_inner());
-            snap.mark_offline(&id);
-        }
-        // 立即刷新 UI 快照
-        self.refresh_cloud_connections();
+    /// 标记离线只影响指定 id，不存在的 id 不改变快照。
+    #[test]
+    fn test_mark_offline_targets_only_specified_id() {
+        let mut snapshot = CloudStatusSnapshot {
+            connections: vec![
+                conn_snapshot("sftp-main", true),
+                conn_snapshot("webdav-backup", true),
+            ],
+        };
+        snapshot.mark_offline("sftp-main");
+        assert_eq!(snapshot.online_ids(), vec!["webdav-backup".to_string()]);
+        snapshot.mark_offline("missing-id");
+        assert_eq!(snapshot.online_ids(), vec!["webdav-backup".to_string()]);
     }
 
-    /// 后台连接已保存的指定连接，结果回传
-    fn run_cloud_connect_existing(&mut self, id: String) {
-        let mgr = Arc::clone(&self.cloud);
-        let status = Arc::clone(&self.cloud_status);
-        std::thread::spawn(move || {
-            let mut mgr = lock_cloud(&mgr);
-            let result = mgr.connect(&id);
-            publish_cloud_snapshot(&status, &mgr);
-            event::emit(event::Event::cloud(cloud_event::Event::ConnectResult {
-                id,
-                ok: result.is_ok(),
-                error: result.err().map(|e| e.to_string()),
-            }));
-        });
+    /// 删除连接只移除指定 id，其余条目保持原样。
+    #[test]
+    fn test_remove_connection_deletes_only_specified_id() {
+        let mut snapshot = CloudStatusSnapshot {
+            connections: vec![
+                conn_snapshot("sftp-main", true),
+                conn_snapshot("webdav-backup", false),
+            ],
+        };
+        snapshot.remove_connection("sftp-main");
+        assert_eq!(snapshot.connections.len(), 1);
+        assert_eq!(snapshot.connections[0].id, "webdav-backup");
+        assert!(!snapshot.connections[0].online);
     }
 }

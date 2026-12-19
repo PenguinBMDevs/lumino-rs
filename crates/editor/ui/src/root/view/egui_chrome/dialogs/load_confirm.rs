@@ -8,7 +8,7 @@ use crate::Message;
 impl crate::root::Root {
     /// 载入确认模型：文件名 / 大小 / 路径 / 提示 / 两个按钮。
     pub(super) fn load_confirm_model(&self) -> LoadConfirmModel {
-        let state = &self.state.load_confirm_dialog;
+        let state = &self.state.dialogs.load_confirm_dialog;
         LoadConfirmModel {
             titlebar: self.in_app_dialog_titlebar(),
             file_line: trf!("文件: {name}", name = state.file_name),

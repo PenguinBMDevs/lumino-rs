@@ -17,11 +17,11 @@ fn dialog_root() -> Root {
 #[test]
 fn custom_precision_model_mirrors_state() {
     let mut root = dialog_root();
-    root.state.custom_precision_dialog.tuplet_count = "5".to_owned();
-    root.state.custom_precision_dialog.note_value = "8".to_owned();
-    root.state.custom_precision_dialog.divisor = "2".to_owned();
-    root.state.custom_precision_dialog.dot_type = DotType::Single;
-    root.state.custom_precision_dialog.error = Some("除数不能为 0".to_owned());
+    root.state.dialogs.custom_precision_dialog.tuplet_count = "5".to_owned();
+    root.state.dialogs.custom_precision_dialog.note_value = "8".to_owned();
+    root.state.dialogs.custom_precision_dialog.divisor = "2".to_owned();
+    root.state.dialogs.custom_precision_dialog.dot_type = DotType::Single;
+    root.state.dialogs.custom_precision_dialog.error = Some("除数不能为 0".to_owned());
 
     let model = root.egui_chrome_model();
     let Some(DialogModel::CustomPrecision(panel)) = model.dialog else {

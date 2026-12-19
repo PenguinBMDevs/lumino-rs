@@ -13,6 +13,7 @@ impl Root {
     pub(super) fn port_soundfonts_model(&self) -> PortSoundfontsModel {
         let rows = self
             .state
+            .dialogs
             .port_soundfonts_dialog
             .rows()
             .iter()

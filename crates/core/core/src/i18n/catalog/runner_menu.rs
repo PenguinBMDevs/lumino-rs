@@ -31,11 +31,6 @@ fn lookup_runner_menu_1(zh: &str) -> Option<&'static str> {
                 "This file cannot be loaded. Please check the file format!\n\nSupported formats:\n- MIDI files (.mid / .midi)\n- Lumino project files (.lmpj)\n- Archives containing the files above (.zip / .rar / .7z, etc.)",
             )
         }
-        "该压缩包中包含多个 MIDI 文件：\n\n{file_list}\n\n已自动加载第一个文件：{first_midi}\n如需加载其他文件，请直接打开对应的 MIDI 文件。" => {
-            Some(
-                "This archive contains multiple MIDI files:\n\n{file_list}\n\nThe first file has been loaded automatically: {first_midi}\nTo load another file, open the corresponding MIDI file directly.",
-            )
-        }
         "解压 MIDI 文件失败：{e}\n\n请尝试手动解压后加载。" => Some(
             "Failed to extract the MIDI file: {e}\n\nPlease extract it manually and then load it.",
         ),
@@ -162,6 +157,9 @@ fn lookup_runner_menu_2(zh: &str) -> Option<&'static str> {
         "导出失败：计数器模式缺少字体渲染器（内部错误）" => {
             Some("Export failed: counter mode is missing its font renderer (internal error)")
         }
+        "导出失败：计数器配置与渲染器不一致（内部错误）" => {
+            Some("Export failed: counter configuration and renderer do not match (internal error)")
+        }
         "导出失败：NoteRectangle 模式不应进入 CPU 渲染分支（内部错误）" => {
             Some(
                 "Export failed: NoteRectangle mode must not enter the CPU rendering branch (internal error)",
@@ -187,11 +185,17 @@ fn lookup_runner_menu_3(zh: &str) -> Option<&'static str> {
         "导出失败：数据曲线模式缺少渲染器（内部错误）" => {
             Some("Export failed: data curve mode is missing its renderer (internal error)")
         }
+        "导出失败：数据曲线配置与渲染器不一致（内部错误）" => Some(
+            "Export failed: data curve configuration and renderer do not match (internal error)",
+        ),
         "导出失败：MidiConsole 模式缺少渲染器（内部错误）" => {
             Some("Export failed: MidiConsole mode is missing its renderer (internal error)")
         }
         "导出失败：MidiConsole 模式缺少渲染配置（内部错误）" => Some(
             "Export failed: MidiConsole mode is missing its render configuration (internal error)",
+        ),
+        "导出失败：MidiConsole 配置与渲染器不一致（内部错误）" => Some(
+            "Export failed: MidiConsole configuration and renderer do not match (internal error)",
         ),
 
         "导出失败：帧通道通信错误" => {
@@ -199,6 +203,9 @@ fn lookup_runner_menu_3(zh: &str) -> Option<&'static str> {
         }
         "导出失败：当前渲染模式不应进入此分支（内部错误）" => Some(
             "Export failed: the current render mode must not enter this branch (internal error)",
+        ),
+        "导出失败：当前渲染模式不应进入 CPU 渲染分支（内部错误）" => Some(
+            "Export failed: the current render mode must not enter the CPU rendering branch (internal error)",
         ),
 
         "导出失败：帧数据通道关闭" => Some("Export failed: frame data channel closed"),

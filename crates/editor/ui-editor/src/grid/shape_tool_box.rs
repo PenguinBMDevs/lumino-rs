@@ -13,19 +13,17 @@
 //! 的居中描边——产物是**单侧向外**铺 `N-1` 层，竖直边在粗细 2 时预览比产物宽一倍。
 
 use crate::Editor;
-use crate::grid::confirm_buttons::BUTTON_SIZE;
-use crate::grid::utils::content_bounds;
 use lumino_editor_state::ShapeKind;
 use lumino_editor_state::shape_tool::{ShapeSpec, effective_rect, shape_vertices};
-use lumino_ui_core::geom::{Point, Rectangle, Size};
+use lumino_ui_core::geom::{Point, Rectangle};
 
 mod composed;
 
 use composed::composed_bounds;
 
 /// 填充色块透明度（半透明叠加在网格上，√ 确认后成为实心音符）
-/// 按钮组与图形包围盒的间距
-const BUTTON_SPACING: f32 = 8.0;
+/// 按钮组与图形包围盒的间距（统一定义在 `confirm_buttons`）。
+pub use crate::grid::confirm_buttons::BUTTON_SPACING;
 
 /// 悬浮按钮矩形（画布坐标）
 #[derive(Debug, Clone, Copy)]
@@ -124,27 +122,7 @@ pub fn shape_button_rects(editor: &Editor) -> Option<ShapeButtonRects> {
     }
 
     let (min_x, max_x, min_y, max_y) = bounds?;
-    let content = content_bounds(editor);
-    if content.height < BUTTON_SIZE {
-        return None;
-    }
-    let mid_x = (min_x + max_x) * 0.5;
-    let mid_y = (min_y + max_y) * 0.5;
-
-    let group_w = BUTTON_SIZE * 2.0 + BUTTON_SPACING;
-    let center_y = mid_y.clamp(
-        content.y + BUTTON_SIZE * 0.5,
-        content.y + content.height - BUTTON_SIZE * 0.5,
-    );
-    let x0 = (mid_x + BUTTON_SPACING).min(content.x + content.width - group_w - BUTTON_SPACING);
-    if x0 < content.x + BUTTON_SPACING {
-        return None;
-    }
-    let y0 = center_y - BUTTON_SIZE * 0.5;
-    let confirm = Rectangle::new(Point::new(x0, y0), Size::new(BUTTON_SIZE, BUTTON_SIZE));
-    let cancel = Rectangle::new(
-        Point::new(x0 + BUTTON_SIZE + BUTTON_SPACING, y0),
-        Size::new(BUTTON_SIZE, BUTTON_SIZE),
-    );
+    let (confirm, cancel) =
+        crate::grid::confirm_buttons::confirm_cancel_buttons(editor, min_x, max_x, min_y, max_y)?;
     Some(ShapeButtonRects { confirm, cancel })
 }

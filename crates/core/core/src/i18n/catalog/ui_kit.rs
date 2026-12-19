@@ -167,6 +167,13 @@ fn lookup_ui_kit_3(zh: &str) -> Option<&'static str> {
         "关闭后使用柱状图显示力度值" => {
             Some("When disabled, velocity values are shown as bars")
         }
+        "按力度显示音符亮度" => Some("Show note brightness by velocity"),
+
+        "力度 0-127 映射为亮度 50-100%（保留色相与饱和度，默认开启）" => {
+            Some(
+                "Map velocity 0-127 to brightness 50-100% (preserves hue and saturation, on by default)",
+            )
+        }
         "播放时键盘颜色指示（默认关闭）" => {
             Some("Keyboard color indication during playback (off by default)")
         }

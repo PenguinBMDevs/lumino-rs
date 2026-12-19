@@ -61,13 +61,16 @@ mod tests;
 
 // 紧凑二进制编码：`build_clipboard_binary` 已跨平台开放（基准/外部复用），
 // 编解码实现本身与平台无关。
-use lumino_midi_model::clipboard::{ClipRecord, encode_clipboard};
+use lumino_midi_model::clipboard::{ClipRecord, encode_clipboard, encode_clipboard_note_chunks};
 
 // 编解码导入跨平台：`parse_clipboard_header` / `decode_clipboard_records` 被纯函数
 // `paste_binary_payload` 使用（无平台依赖），非 Windows 下也必须可用。
 // 仅 `domino` 三件套（`decode_domino_clipboard` / `encode_domino_clipboard`）仍限 Windows
 // ——它们只服务于 Windows 原生剪贴板互操作。
-use lumino_midi_model::clipboard::{decode_clipboard_records, parse_clipboard_header};
+use lumino_midi_model::clipboard::{
+    DecodedClipboardNotes, decode_clipboard_note_chunks, decode_clipboard_records,
+    parse_clipboard_header,
+};
 
 #[cfg(windows)]
 use lumino_midi_model::clipboard::{decode_domino_clipboard, encode_domino_clipboard};
@@ -99,6 +102,7 @@ impl Editor {
     /// Lumino 私有 JSON 文本（跨平台正确）。两者都携带 `division`（源 PPQN），
     /// 供粘贴端做 PPQN 一致性重采样，保证「长度与数据完全一致」。
     pub(crate) fn copy_selected_notes_to_clipboard(&mut self) -> bool {
+        crate::profiling::tracy_span!("edit.clipboard.copy");
         if !self.has_selection() {
             return false;
         }
@@ -162,6 +166,7 @@ impl Editor {
     /// **跨视图互通**：走带子格式载荷（`type="arrangement"` / 走带二进制哨兵）在两条
     /// 路径上都会被识别并按 per-note 轨偏移**多轨路由**；卷帘子格式走原单轨快路径。
     pub(crate) fn paste_notes_from_clipboard(&mut self) {
+        crate::profiling::tracy_span!("edit.clipboard.paste");
         #[cfg(windows)]
         {
             if self.try_paste_from_binary() {
@@ -169,7 +174,7 @@ impl Editor {
             }
             // Domino（TAKABO SOFT）互通：开关开启、且剪贴板存在 MidiPortalSequence 时，
             // 按 MIDI 标准音符解析。`&&` 短路保证关闭时**连格式探测都不发生**。
-            if self.domino_clipboard_enabled && self.try_paste_from_domino() {
+            if self.editor_state.domino_clipboard_enabled() && self.try_paste_from_domino() {
                 return;
             }
         }
@@ -207,7 +212,7 @@ pub(crate) fn read_clipboard_text() -> Result<String, lumino_platform::clipboard
 /// Domino 路径整体被裁掉，不得为此留下跨平台分支。
 #[cfg(windows)]
 fn domino_payload(editor: &Editor) -> Option<Vec<u8>> {
-    if editor.domino_clipboard_enabled {
+    if editor.editor_state.domino_clipboard_enabled() {
         editor.build_clipboard_domino()
     } else {
         None

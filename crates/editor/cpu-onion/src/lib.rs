@@ -10,6 +10,11 @@
 //!   真实轨道色与音符宽度，不逐音符扫描；单元超过 2px 时保持 Exact；
 //! - 覆盖层不可用且同屏小节数 ≥30 时才退回蓝色密度热力图；透明背景，当前轨
 //!   仍由 GPU 精确绘制；
+//! - 力度颜色显示（`settings.display.velocity_color_enabled`：力度 0-127 →
+//!   亮度 50-100%，保留色相与饱和度）**未在 CPU 洋葱皮实现**：本 crate 的 `NoteStyle` 只按
+//!   轨道缓存基色，不读取 `NoteEvent::velocity`；该开关开启时 CPU 叠加层仍输出
+//!   轨道基色（主轨由 GPU 着色器渲染、会随开关变化，故 CPU 后端下两者存在
+//!   已知差异，2026-12 确认暂不实现 CPU 侧）；
 //! - 不含 winit / softbuffer / present / screenshot / bench CLI，
 //!   也不绘制键盘栏、标尺、网格、背景与主轨。
 //!
@@ -55,4 +60,5 @@ pub use density::{
 };
 pub use frame::CpuFrame;
 pub use index::{LOOKBACK_TICKS, TrackIndex};
-pub use renderer::{CpuOnionRect, CpuOnionRenderer};
+pub use lumino_extras::PixelRect as CpuOnionRect;
+pub use renderer::CpuOnionRenderer;

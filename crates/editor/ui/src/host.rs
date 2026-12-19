@@ -2,7 +2,7 @@
 //!
 //! 该模块已拆分为以下子模块：
 //! - `types`: 类型定义和工具函数
-//! - `render`: 渲染逻辑（上一代 UI 和 wgpu 音符）
+//! - `render`: 渲染逻辑（egui 外壳和 wgpu 音符）
 //! - `event`: 事件处理（窗口事件、输入）
 //! - `editor_ops`: 编辑器操作（音符、洋葱皮）
 //! - `dialog`: 对话框和协作功能
@@ -16,6 +16,7 @@
 
 use std::time::Instant;
 
+use crate::root::handlers::dispatch;
 use crate::statusbar::performance::CpuMonitor;
 use crate::{message, root, settings};
 
@@ -54,9 +55,30 @@ pub fn host_window(
 
 pub use embedded::EmbeddedDialogOutcome;
 pub use render::egui_shell::ShellActions;
-pub use types::{DialogResult, NoteData, ShapeInsertOptions, TrackNotes};
+pub use types::{
+    DialogResult, NoteData, ShapeInsertOptions, TrackNotes, selection_tracks_to_note_data,
+};
 
-/// UI 宿主 - 管理 上一代 渲染和 wgpu 音符渲染
+/// 构建单音轨完整渲染实例分片（渲染层 `TrackDelta` 与基准共用同一实现）。
+///
+/// 数据源为 `MidiDocument`；大轨按索引区间并行构建后按序分片返回，不拼接第二份
+/// 拷贝。产物仅含 CPU 侧 `NoteInstance` 载荷，不含 GPU 上传。
+pub fn build_track_note_instances(
+    document: &lumino_midi_model::MidiDocument,
+    track_id: usize,
+) -> Vec<Vec<lumino_gfx::NoteInstance>> {
+    render::onion_skin::build_track_note_instances(document, track_id)
+}
+
+/// 构建多条音轨完整渲染实例分片（一次并行调度；返回与 `track_ids` 同序）。
+pub fn build_tracks_note_instances(
+    document: &lumino_midi_model::MidiDocument,
+    track_ids: &[usize],
+) -> Vec<(usize, Vec<Vec<lumino_gfx::NoteInstance>>)> {
+    render::onion_skin::build_tracks_note_instances(document, track_ids)
+}
+
+/// UI 宿主——管理 egui 外壳与 wgpu 音符渲染
 ///
 /// 线程模型：
 /// - UI线程（主线程）：处理事件、更新状态、生成渲染命令
@@ -100,21 +122,18 @@ pub struct Host {
     pub(crate) last_midi_devices_scan: Option<Instant>,
     /// 帧计数器
     pub(crate) frame_count: u32,
-    /// 跳过 上一代 UI 渲染（性能测试用）
+    /// 跳过 egui 外壳渲染（性能测试用）
     pub skip_ui_rendering: bool,
-    /// UI 脏标记
+    /// UI 内容脏标记：egui 树 / 画布内容需要重建，而**不是**「有待处理的重绘请求」。
+    ///
+    /// 与重绘请求分开的原因：`render_ui` 画完会清零 `ui_dirty`，而同帧稍晚到达的
+    /// 状态变更若只置脏、不重新请求重绘，就会停在「状态已变、画面没变」。
+    /// 因此写入本字段前先确认属于哪一类：
+    /// - 同时需要「重建 + 请求重绘」→ 走 [`invalidate`]（`update_root*` 已内置）；
+    /// - 只需重绘、不需重建（远端音符批次等高频率路径）→ `update_root_redraw`；
+    /// - 只置脏、由调用方随后统一请求重绘（`resize` / `mark_dirty` / 帧内动画）→
+    ///   直写本字段，并在注释里说明重绘由谁安排。
     pub(crate) ui_dirty: bool,
-    /// 上一批事件里有控件「捕获」了输入：下一帧必须无条件重建一次。
-    ///
-    /// 为什么需要单独一位（而不是直接 `ui_dirty = true`）：
-    /// 上一代 在基础控件捕获事件后会丢弃当前 overlay 树，新展开的下拉层要**下一次
-    /// build** 才画得出来；而 `render_ui` 画完就把 `ui_dirty` 清零，同一帧里
-    /// 置的脏标记会被立刻消费掉。于是「控件只改自身状态、不发消息」的交互
-    /// （下拉框展开 / 滚动条抓取）可能停在「状态已变、画面没变」——
-    /// 表现为点击后要再动一下鼠标（或等 Tooltip 的 500ms 定时器）才出现。
-    ///
-    /// 语义：捕获过输入 ⇒ 下一帧强制重建一次（一次性，消费即清零，不会自循环）。
-    pub(crate) repaint_after_capture: bool,
     /// CPU 使用率监控器
     pub(crate) cpu_monitor: CpuMonitor,
     /// 上一次 GPU 帧耗时（ms）
@@ -162,11 +181,11 @@ pub struct Host {
     pub(crate) touch_long_press_deadline: Option<Instant>,
     /// 本次触摸是否已经触发过长按右键（抬手时只需释放右键）
     pub(crate) touch_long_press_fired: bool,
-    /// 文本输入法是否处于激活态（焦点在 text_input 时由 上一代 打开）。
+    /// 文本输入法是否处于激活态（由 winit IME 事件置位）。
     ///
     /// 裸字母快捷键必须在此状态下让路，否则用户在输入框里打字会切工具。
     pub(crate) ime_active: bool,
-    /// 上一代 定时重绘调度（Tooltip 延迟等）：待唤醒时刻（保留最早者）
+    /// 定时重绘调度（Tooltip 延迟等）：待唤醒时刻（保留最早者）
     pub(crate) redraw_at: std::sync::Arc<std::sync::Mutex<Option<Instant>>>,
     /// 定时重绘后台线程是否在运行（避免重复起线程）
     pub(crate) redraw_timer_active: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -259,6 +278,8 @@ impl Host {
 
         // 置脏：`render_ui` 在 `ui_dirty == false` 时走「仅 present 缓存帧」的
         // 早退路径（`host/render/ui.rs`），不置脏会出现"视口换了但界面还是旧布局"。
+        // 只置脏、不请求重绘：本函数由 `handle_redraw` 在帧内调用，同一帧随后就会
+        // 走 `redraw_requested`，不需要额外安排。
         self.ui_dirty = true;
 
         // 视口变化时内嵌对话框跟随收缩/夹紧，避免旋转后跑到屏幕外。
@@ -275,7 +296,8 @@ impl Host {
 
     /// 标记 UI 脏，强制下一帧重绘时重建界面（而非使用渲染缓存）。
     ///
-    /// 主要用于内存监控等需要每帧重新捕获快照的对话框，在节流刷新前调用。
+    /// 只置脏、不请求重绘：调用方必须在同一逻辑路径里安排重绘（内存监控等
+    /// 对话框由节流刷新驱动）。需要「置脏 + 重绘」时用 [`invalidate`]。
     pub fn mark_dirty(&mut self) {
         self.ui_dirty = true;
     }
@@ -359,25 +381,64 @@ impl Host {
     /// 路由消息：先检查直接处理，未处理则通过路由器分发
     pub(crate) fn route_message(&mut self, message: message::Message) {
         self.root.poll_midi_input();
-        self.root.poll_pending_i2m();
-        self.root.poll_material_scan();
-        self.root.poll_material_import();
-        self.poll_background_scans();
-        self.root.poll_path_dialogs();
         // 素材拖出跟随：鼠标已释放且未在卷帘内确认放置 → 兜底取消（避免预览残留）
         if !self.window_ctx.is_mouse_pressed {
             self.root.cancel_stale_material_follow();
         }
-        if let message::Message::Batch(messages) = message {
-            for message in messages {
-                self.route_message(message);
-            }
-            return;
-        }
-        if !self.root.try_handle_direct(&message) {
-            self.message_router.route(&mut self.root, message);
-        }
+        // 与 Root::update 共用同一套「展开 Batch → 直接处理 → 路由」分派语义，
+        // 两个字段分别可变借用，复用 Host 常驻的处理器链。
+        dispatch(&mut self.root, &mut self.message_router, message);
     }
+}
+
+/// 执行一次 `Root` 变更，随后置脏并请求重绘。
+///
+/// 对话框窗口与 Runner 过去通过 `Host` 上 52 个同构门面方法改 `Root` 状态，
+/// 每个门面都重复「改 Root + `ui_dirty = true` + `request_redraw`」。门面删除后
+/// 统一走这里：变更归 `Root`，失效归窗口宿主，调用点不再各写一遍两件套。
+pub fn update_root<R>(host: &mut Host, update: impl FnOnce(&mut root::Root) -> R) -> R {
+    let result = update(&mut host.root);
+    invalidate(host);
+    result
+}
+
+/// 同 [`update_root`]，但只有 `update` 返回 `true`（确有变化）时才置脏重绘。
+///
+/// 用于「值没变就不重绘」的注入路径（历史面板、工程设置音符数等），
+/// 与原门面的早退语义一致。
+pub fn update_root_if_changed(
+    host: &mut Host,
+    update: impl FnOnce(&mut root::Root) -> bool,
+) -> bool {
+    if !update(&mut host.root) {
+        return false;
+    }
+    invalidate(host);
+    true
+}
+
+/// 执行一次 `Root` 变更，随后只请求重绘（不置 `ui_dirty`）。
+///
+/// 用于内容变了、但 UI 外壳（egui 树）不必重建的高频路径：远端音符批次、
+/// 远端音轨增删。置脏会强制整棵 egui 树重建，这类路径必须保持「只重绘」。
+pub fn update_root_redraw<R>(host: &mut Host, update: impl FnOnce(&mut root::Root) -> R) -> R {
+    let result = update(&mut host.root);
+    host.window_ctx.window.request_redraw();
+    result
+}
+
+/// 置 UI 脏并请求重绘（不触碰 `Root`）。
+///
+/// 这是 UI 侧「失效」的唯一入口：新增代码若同时需要重建与重绘，调用本函数
+/// （或 `update_root*`），不要手写「`ui_dirty = true` + `request_redraw`」两件套。
+/// 只重绘不重建的路径用 `update_root_redraw`；只置脏、不立即重绘的路径
+/// （`resize` / `mark_dirty` / 帧内动画）必须注释说明重绘由谁安排。
+///
+/// 供「`Root` 已改完、但要按结果决定是否失效」的路径使用，例如形状插入
+/// 失败时不刷新界面。
+pub fn invalidate(host: &mut Host) {
+    host.ui_dirty = true;
+    host.window_ctx.window.request_redraw();
 }
 
 /// 洋葱皮音轨调色板（按音轨索引循环取色）

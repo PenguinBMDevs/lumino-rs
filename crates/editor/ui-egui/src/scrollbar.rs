@@ -6,6 +6,7 @@
 
 use egui::{CursorIcon, Rect, Vec2};
 
+use crate::action_slot;
 use crate::theme;
 
 /// 边缘检测宽度（与 `scrollbar::EDGE_WIDTH_PX` 一致）。
@@ -73,9 +74,8 @@ enum DragState {
         start_scroll: f32,
     },
     DraggingEdge {
-        start_pos: f32,
-        start_zoom: f32,
-        start_thumb: f32,
+        /// 上一次处理后的指针位置（逐帧增量缩放，不保留会与上限钳制打架的累计基线）。
+        last_pos: f32,
         /// `true` = 结束边（`edge_at` 的返回值语义）。
         edge_is_end: bool,
     },
@@ -83,23 +83,18 @@ enum DragState {
 
 /// 记录本帧动作（一帧一条）。
 pub fn push_action(ctx: &egui::Context, vertical: bool, action: ScrollbarAction) {
-    ctx.data_mut(|d| {
-        d.insert_temp(
-            egui::Id::unique(ACTION_ID),
-            Some(DirectedAction { vertical, action }),
-        )
-    });
+    action_slot::Slot::new(egui::Id::unique(ACTION_ID))
+        .push(ctx, DirectedAction { vertical, action });
 }
 
 /// 直接写入带方向的滚动条动作（纵向卷帘的时间轴需要先取反再上报）。
 pub fn push_directed(ctx: &egui::Context, directed: DirectedAction) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(ACTION_ID), Some(directed)));
+    action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push(ctx, directed);
 }
 
 /// 取走本帧动作。
 pub fn take_action(ctx: &egui::Context) -> Option<DirectedAction> {
-    ctx.data_mut(|d| d.remove_temp::<Option<DirectedAction>>(egui::Id::unique(ACTION_ID)))
-        .flatten()
+    action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
 }
 
 impl ScrollbarModel {
@@ -118,10 +113,6 @@ impl ScrollbarModel {
 
     fn actual_max_scroll(&self, track: f32) -> f32 {
         (self.max_scroll - self.effective_viewport(track)).max(0.0)
-    }
-
-    fn content_fits(&self, track: f32) -> bool {
-        self.max_scroll <= self.effective_viewport(track)
     }
 
     /// `(轨道长度, 滑块长度, 滑块矩形)`。
@@ -225,19 +216,18 @@ pub fn show_raw(ui: &egui::Ui, id: &str, model: &ScrollbarModel) -> Option<Scrol
         .is_some_and(|layer| layer.order > ui.layer_id().order);
     let pointer_owned = hit.contains_pointer() && !overlay_above;
 
+    let state_before = state;
+
     if pressed && inside && pointer_owned {
         action = start_drag(model, pos, track, thumb_len, thumb, &mut state);
-        ctx.data_mut(|d| d.insert_temp(state_id, state));
     } else if down {
-        let (next_action, rebased) = continue_drag(model, pos, track, thumb_len, &mut state);
-        action = next_action;
-        if rebased {
-            ctx.data_mut(|d| d.insert_temp(state_id, state));
-        }
+        action = continue_drag(model, pos, track, thumb_len, &mut state);
     }
 
     if released && !matches!(state, DragState::Idle) {
         state = DragState::Idle;
+    }
+    if state != state_before {
         ctx.data_mut(|d| d.insert_temp(state_id, state));
     }
 
@@ -263,9 +253,7 @@ fn start_drag(
     if thumb.contains(pos) {
         if let Some(edge) = model.edge_at(pos, thumb) {
             *state = DragState::DraggingEdge {
-                start_pos,
-                start_zoom: model.zoom,
-                start_thumb: thumb_len,
+                last_pos: start_pos,
                 edge_is_end: edge,
             };
         } else {
@@ -287,14 +275,14 @@ fn start_drag(
     Some(ScrollbarAction::Scroll(target))
 }
 
-/// 按住期间的拖拽推进；第二个返回值表示拖拽基线被重写。
+/// 按住期间的拖拽推进（逐帧增量更新 `state` 基线）。
 fn continue_drag(
     model: &ScrollbarModel,
     pos: egui::Pos2,
     track: f32,
     thumb_len: f32,
     state: &mut DragState,
-) -> (Option<ScrollbarAction>, bool) {
+) -> Option<ScrollbarAction> {
     let current = if model.vertical { pos.y } else { pos.x };
     match *state {
         DragState::Dragging {
@@ -305,43 +293,65 @@ fn continue_drag(
             let scrollable = model.actual_max_scroll(track);
             let ratio = delta / (track - thumb_len).max(1.0);
             let target = (start_scroll + ratio * scrollable).clamp(0.0, scrollable);
-            (Some(ScrollbarAction::Scroll(target)), false)
+            Some(ScrollbarAction::Scroll(target))
         }
         DragState::DraggingEdge {
-            start_pos,
-            start_zoom,
-            start_thumb,
+            last_pos,
             edge_is_end,
         } => {
-            let delta = current - start_pos;
-            // 与 上一代 一致：结束边向右/下拖为放大，起始边反向。
-            let effective = if edge_is_end { delta } else { -delta };
-            let content_fits = model.content_fits(track);
-            if content_fits && effective > 0.0 {
-                // 内容已满屏：阻止继续缩小，基线跟随当前位置避免抽动。
-                *state = DragState::DraggingEdge {
-                    start_pos: current,
-                    start_zoom: model.zoom,
-                    start_thumb,
-                    edge_is_end,
-                };
-                (None, true)
-            } else {
-                let max_delta = (track - start_thumb).max(track * 0.5);
-                let clamped = effective.clamp(-track * 0.9, max_delta);
-                let ratio = (1.0 + clamped / start_thumb.max(1.0)).max(0.05);
-                let zoom = start_zoom / ratio;
-                (
-                    Some(ScrollbarAction::Zoom {
-                        zoom,
-                        fixed_ratio: if edge_is_end { 0.0 } else { 1.0 },
-                    }),
-                    false,
-                )
+            let delta = current - last_pos;
+            if !delta.is_finite() || delta.abs() <= f32::EPSILON {
+                return None;
             }
+            // 先推进本帧增量基线：缩放结果由生产侧钳制最大缩放，下一帧以实际 zoom 为新基准，
+            // 因此到最大后反向拖动会立即响应，不会留下累计死区。
+            *state = DragState::DraggingEdge {
+                last_pos: current,
+                edge_is_end,
+            };
+            // 结束边向左/上拖、起始边向右/下拖为放大，统一成：
+            // effective < 0 放大、effective > 0 缩小。
+            let effective = if edge_is_end { delta } else { -delta };
+            let factor = edge_zoom_factor(thumb_len, track, effective)?;
+            let zoom = model.zoom * factor;
+            if !zoom.is_finite() || zoom <= 0.0 {
+                return None;
+            }
+            Some(ScrollbarAction::Zoom {
+                zoom,
+                fixed_ratio: if edge_is_end { 0.0 } else { 1.0 },
+            })
         }
-        DragState::Idle => (None, false),
+        DragState::Idle => None,
     }
+}
+
+/// 边缘拖拽一帧的缩放因子：`effective < 0` 放大，`effective > 0` 缩小。
+///
+/// 放大方向先按滑块长度线性跟随指针；滑块触到 `THUMB_MIN` 后剩余行程
+/// 以 `THUMB_MIN` 为灵敏度继续指数放大，避免旧 `.max(0.05)` 把单次缩放
+/// 封在 20 倍造成“假最大”。缩小方向也直接给因子，不再用 `content_fits`
+/// 吞掉动作；上下限由生产侧按各自业务钳制（钢琴卷帘最小/最大缩放、
+/// 走带按轨道铺满动态下限与声明上限）。
+fn edge_zoom_factor(thumb_len: f32, track: f32, effective: f32) -> Option<f32> {
+    if !effective.is_finite() || effective.abs() <= f32::EPSILON {
+        return None;
+    }
+    let track = track.max(1.0);
+    let thumb = thumb_len.clamp(1.0, track);
+    if effective > 0.0 {
+        let denominator = thumb + effective.min(1.0e6);
+        return Some(thumb / denominator.max(1.0));
+    }
+    let inward = -effective;
+    let min_thumb = THUMB_MIN.min(track).max(1.0);
+    let linear_span = (thumb - min_thumb).max(0.0);
+    if inward <= linear_span {
+        return Some(thumb / (thumb - inward).max(min_thumb));
+    }
+    let remaining = inward - linear_span;
+    let exponent = (remaining / min_thumb).clamp(0.0, 40.0);
+    Some((thumb / min_thumb) * exponent.exp())
 }
 
 /// 悬停光标：拖拽中或命中边缘为缩放，命中滑块为抓取，其余为默认。

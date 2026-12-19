@@ -62,6 +62,8 @@ impl<'a> Viewport<'a> {
     }
 
     /// 设置水平缩放
+    ///
+    /// 钳制到 `[min_zoom, max_zoom]`；非正 / 非有限的目标值被忽略。
     pub fn set_zoom_x(
         &mut self,
         zoom_x: f32,
@@ -71,9 +73,16 @@ impl<'a> Viewport<'a> {
         min_zoom: f32,
         max_zoom: f32,
     ) {
+        if !zoom_x.is_finite() || zoom_x <= 0.0 {
+            return;
+        }
         let old = self.view.zoom_x;
-        self.view.zoom_x = zoom_x.clamp(min_zoom, max_zoom);
-        let ratio = self.view.zoom_x / old;
+        self.view.zoom_x = clamp_zoom(zoom_x, min_zoom, max_zoom);
+        let ratio = if old.is_finite() && old > 0.0 {
+            self.view.zoom_x / old
+        } else {
+            1.0
+        };
         let viewport_width = (canvas_width - keyboard_width).max(0.0);
         let fixed_point = self.view.scroll_x + viewport_width * fixed_ratio;
         self.view.scroll_x = fixed_point * ratio - viewport_width * fixed_ratio;
@@ -91,6 +100,7 @@ impl<'a> Viewport<'a> {
     ///
     /// `fixed_ratio` 语义：鼠标在**内容区**（canvas 高度减去标尺区）内的锚点比例，
     /// 0.0 贴内容区顶部、1.0 贴底部（与 `set_zoom_x` 的 `width - keyboard_width` 对齐）。
+    /// 钳制到 `[min_zoom, max_zoom]`；非正 / 非有限的目标值被忽略。
     pub fn set_zoom_y(
         &mut self,
         zoom_y: f32,
@@ -99,9 +109,16 @@ impl<'a> Viewport<'a> {
         min_zoom: f32,
         max_zoom: f32,
     ) {
+        if !zoom_y.is_finite() || zoom_y <= 0.0 {
+            return;
+        }
         let old = self.view.zoom_y;
-        self.view.zoom_y = zoom_y.clamp(min_zoom, max_zoom);
-        let ratio = self.view.zoom_y / old;
+        self.view.zoom_y = clamp_zoom(zoom_y, min_zoom, max_zoom);
+        let ratio = if old.is_finite() && old > 0.0 {
+            self.view.zoom_y / old
+        } else {
+            1.0
+        };
         let viewport_height = (canvas_height - self.view.ruler_height).max(0.0);
         let fixed_point = self.view.scroll_y + viewport_height * fixed_ratio;
         self.view.scroll_y = fixed_point * ratio - viewport_height * fixed_ratio;
@@ -130,6 +147,23 @@ impl<'a> Viewport<'a> {
             self.view.scroll_y = max_scroll;
         }
     }
+}
+
+/// 将缩放目标钳制到有效上下限。
+///
+/// 上下限非法时回退到正数域 / 无上界，保证 `clamp` 不会因 `min > max` 或 NaN 失效。
+fn clamp_zoom(value: f32, min_zoom: f32, max_zoom: f32) -> f32 {
+    let min = if min_zoom.is_finite() && min_zoom > 0.0 {
+        min_zoom
+    } else {
+        f32::MIN_POSITIVE
+    };
+    let max = if max_zoom.is_finite() {
+        max_zoom.max(min)
+    } else {
+        f32::INFINITY
+    };
+    value.clamp(min, max)
 }
 
 #[cfg(test)]
@@ -194,6 +228,39 @@ mod tests {
             vp.set_zoom_x(0.5, 0.5, 120.0, 800.0, 0.01, 10.0);
         }
         assert_ne!(max_scroll.0, old_max_x);
+    }
+
+    /// 缩放钳制到有效上下限；非正 / 非有限目标值被忽略。
+    #[test]
+    fn test_set_zoom_clamps_min_and_max() {
+        let (mut view, mut max_scroll) = setup_viewport();
+        view.zoom_x = 1.0;
+        view.zoom_y = 1.0;
+        {
+            let mut vp = Viewport::new(&mut view, &mut max_scroll);
+            vp.set_zoom_x(1.0e-6, 0.5, 120.0, 800.0, 0.001, 10.0);
+            vp.set_zoom_y(1.0e-6, 0.5, 600.0, 0.5, 100.0);
+        }
+        assert_eq!(view.zoom_x, 0.001, "横向应钳到最小缩小下限");
+        assert_eq!(view.zoom_y, 0.5, "纵向应钳到最小缩小下限");
+
+        {
+            let mut vp = Viewport::new(&mut view, &mut max_scroll);
+            vp.set_zoom_x(100.0, 0.5, 120.0, 800.0, 0.001, 10.0);
+            vp.set_zoom_y(250.0, 0.5, 600.0, 0.5, 100.0);
+        }
+        assert_eq!(view.zoom_x, 10.0, "横向应钳到声明上限");
+        assert_eq!(view.zoom_y, 100.0, "纵向应钳到声明上限");
+
+        {
+            let mut vp = Viewport::new(&mut view, &mut max_scroll);
+            vp.set_zoom_x(0.0, 0.5, 120.0, 800.0, 0.001, 10.0);
+            vp.set_zoom_x(f32::NAN, 0.5, 120.0, 800.0, 0.001, 10.0);
+            vp.set_zoom_y(-1.0, 0.5, 600.0, 0.5, 100.0);
+            vp.set_zoom_y(f32::INFINITY, 0.5, 600.0, 0.5, 100.0);
+        }
+        assert_eq!(view.zoom_x, 10.0, "非法横向缩放应保持旧值");
+        assert_eq!(view.zoom_y, 100.0, "非法纵向缩放应保持旧值");
     }
 
     #[test]

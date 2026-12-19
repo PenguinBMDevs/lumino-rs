@@ -79,7 +79,7 @@ impl ToolbarHandler {
         // 谈不上"同屏打架"，但三块窗口内面板本就是"外部一动作即收起"的临时浮层
         // （输入值存于 `state`，收起不丢数据）。给齿轮单开例外只会让"同一动作下三块
         // 面板行为不一致"，得不偿失——统一比省一次点击重要。
-        if root.state.fill_division_dialog.is_open
+        if root.state.dialogs.fill_division_dialog.is_open
             && !matches!(
                 event,
                 crate::toolbar::Event::ToolPanelItemSettingsRequested(
@@ -87,7 +87,7 @@ impl ToolbarHandler {
                 ) | crate::toolbar::Event::ButtonHovered(_)
             )
         {
-            root.state.fill_division_dialog.is_open = false;
+            root.state.dialogs.fill_division_dialog.is_open = false;
         }
     }
 

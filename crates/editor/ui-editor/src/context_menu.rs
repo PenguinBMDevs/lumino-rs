@@ -32,16 +32,6 @@ impl PianoRollContextMenuState {
         self.open = false;
         self.position = None;
     }
-
-    /// 切换菜单状态
-    #[allow(dead_code)]
-    pub fn toggle(&mut self, position: Point, target: ContextMenuTarget) {
-        if self.open {
-            self.close();
-        } else {
-            self.open(position, target);
-        }
-    }
 }
 
 #[cfg(test)]

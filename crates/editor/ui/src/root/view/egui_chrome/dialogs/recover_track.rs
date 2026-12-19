@@ -8,7 +8,7 @@ use crate::Message;
 impl crate::root::Root {
     /// 找回删除音轨模型：标题 / 提示 / 表头 / 条目 / 选中条目 / 按钮。
     pub(super) fn recover_track_model(&self) -> RecoverTrackModel {
-        let state = &self.state.recover_track_dialog;
+        let state = &self.state.dialogs.recover_track_dialog;
         let selected_entry = state.selected_index.and_then(|i| state.entries.get(i));
         RecoverTrackModel {
             titlebar: self.in_app_dialog_titlebar(),

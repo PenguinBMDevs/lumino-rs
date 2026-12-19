@@ -35,6 +35,7 @@ fn marquee_hits(
 impl Editor {
     /// 增量更新框选：缓存旧边界 → rect_subtract → 仅查 delta 区域（非 O(N) 全量）
     pub(crate) fn update_selection(&mut self) {
+        crate::profiling::tracy_span!("edit.selection.update");
         crate::puffin_profiler::update_selection();
         puffin::profile_scope!("diag::update_selection_total");
 
@@ -103,6 +104,7 @@ fn rebuild_full_selection(
     min_key: u16,
     max_key: u16,
 ) {
+    crate::profiling::tracy_span!("edit.selection.rebuild");
     puffin::profile_scope!("diag::selection_full_rebuild");
     rebuild_selected_notes(editor, min_tick, max_tick, min_key, max_key);
 }
@@ -163,6 +165,7 @@ fn apply_selection_delta(
     new_min_k: u16,
     new_max_k: u16,
 ) {
+    crate::profiling::tracy_span!("edit.selection.delta");
     let (old_min_t, old_max_t, old_min_k, old_max_k) = old_bounds;
     let mut delta_rects: Vec<TickKeyRect> = Vec::with_capacity(8);
     let old_rect = TickKeyRect {

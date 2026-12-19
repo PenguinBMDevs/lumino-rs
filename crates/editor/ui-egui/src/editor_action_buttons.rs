@@ -82,15 +82,8 @@ impl EditorButtonsModel {
 
 const ACTION_ID: &str = "lumino.editor-buttons.action";
 
-/// 记录本帧按钮动作（一帧一条）。
-pub fn push_action(ctx: &egui::Context, action: EditorButtonAction) {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).push(ctx, action);
-}
-
-/// 取走本帧按钮动作。
-pub fn take_action(ctx: &egui::Context) -> Option<EditorButtonAction> {
-    crate::action_slot::Slot::new(egui::Id::unique(ACTION_ID)).take(ctx)
-}
+// 记录并取走本帧按钮动作（后写覆盖先写）。
+crate::action_slot::define_action_channel!(EditorButtonAction, ACTION_ID, overwrite);
 
 /// 绘制全部按钮并返回本帧动作。
 pub fn show(

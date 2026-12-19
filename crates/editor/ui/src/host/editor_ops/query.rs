@@ -65,31 +65,9 @@ impl Host {
     ///
     /// 返回 `(track_idx, [(tick, key, length, velocity, channel)])`（仅含选中音符的音轨）。
     pub fn get_selected_notes(&self) -> Vec<(usize, Vec<NoteData>)> {
-        self.root
-            .active_selection()
-            .into_tracks()
-            .into_iter()
-            .map(|(track_idx, notes)| {
-                let converted: Vec<NoteData> = notes
-                    .into_iter()
-                    .map(|n| {
-                        (
-                            n.start_tick as f32,
-                            n.key,
-                            (n.end_tick - n.start_tick) as f32,
-                            n.velocity,
-                            n.channel,
-                        )
-                    })
-                    .collect();
-                (track_idx, converted)
-            })
-            .collect()
-    }
-
-    /// 检查音符数据是否已变化
-    pub fn has_notes_changed(&self) -> bool {
-        self.root.editor.notes_changed()
+        crate::host::types::selection_tracks_to_note_data(
+            self.root.active_selection().into_tracks(),
+        )
     }
 
     /// 获取并清空待处理的音频动作

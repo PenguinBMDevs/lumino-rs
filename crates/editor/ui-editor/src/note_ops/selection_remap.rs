@@ -30,7 +30,7 @@ use super::Editor;
 
 /// 逐音符捕获上限：超过则放弃捕获（防超大选中集内存/耗时失控），
 /// 重映射时保守清空选择（宁可丢选中，不可选错音符）。
-const MAX_CAPTURE_ENTRIES: usize = 1 << 18; // 262_144
+pub(crate) const MAX_CAPTURE_ENTRIES: usize = 1 << 18; // 262_144
 
 /// 结构编辑前捕获的主选择身份快照（见模块文档）
 #[derive(Debug)]

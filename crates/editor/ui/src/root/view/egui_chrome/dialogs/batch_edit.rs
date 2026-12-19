@@ -8,7 +8,7 @@ use crate::Message;
 impl crate::root::Root {
     /// 批量编辑模型：四行输入 + 格式说明 + 按钮。
     pub(super) fn batch_edit_model(&self) -> BatchEditModel {
-        let state = &self.state.batch_edit_dialog;
+        let state = &self.state.dialogs.batch_edit_dialog;
         BatchEditModel {
             titlebar: self.in_app_dialog_titlebar(),
             title: tr!("批量编辑").to_string(),

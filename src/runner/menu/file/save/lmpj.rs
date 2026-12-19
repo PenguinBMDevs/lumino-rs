@@ -94,12 +94,12 @@ impl RunnerInner {
             // 单一权威源：无文档 = 没有可保存的音符。
             let document = data.document.clone()?;
             let shapes = ui.root().editor.shapes_snapshot();
-            let author = ui.get_project_author();
-            let copyright = ui.get_project_copyright();
-            let use10 = ui.get_project_use10();
-            let i2m = ui.get_project_i2m_config();
+            let author = ui.root().get_project_author();
+            let copyright = ui.root().get_project_copyright();
+            let use10 = ui.root().get_project_use10();
+            let i2m = ui.root().get_project_i2m_config();
             let onion_skin_mode = ui.onion_skin_mode().as_str().to_string();
-            let port_soundfonts = ui.get_project_port_soundfonts();
+            let port_soundfonts = ui.root().port_soundfonts().clone();
             (
                 document,
                 shapes,
@@ -134,23 +134,23 @@ impl RunnerInner {
     /// 周期自动保存：快照后后台组包并写入独立文件。
     ///
     /// 不设置 `saving` 标志、不发进度事件、不触碰用户 `.lmpj` 源文件。
-    /// `autosave_in_flight` 在快照前置位，防上轮写入与本轮快照重叠。
+    /// 自动保存在飞标志在快照前置位，防上轮写入与本轮快照重叠。
     pub(crate) fn spawn_autosave_lmpj(&self, path: PathBuf) -> bool {
-        if self.autosave_in_flight.swap(true, Ordering::SeqCst) {
+        if self.autosave.in_flight().swap(true, Ordering::SeqCst) {
             return false;
         }
 
         let Some(snapshot) = self.snapshot_lmpj_project(&path) else {
-            self.autosave_in_flight.store(false, Ordering::SeqCst);
+            self.autosave.in_flight().store(false, Ordering::SeqCst);
             return false;
         };
 
-        let in_flight = Arc::clone(&self.autosave_in_flight);
-        let cleanup_pending = Arc::clone(&self.autosave_cleanup_pending);
-        let failed = Arc::clone(&self.autosave_failed);
+        let in_flight = Arc::clone(self.autosave.in_flight());
+        let cleanup_pending = Arc::clone(self.autosave.cleanup_pending());
+        let failed = Arc::clone(self.autosave.failed());
         // DEBT-12：只有「本会话已确认可信」的 main 才允许轮换覆盖 backup。
         // 损坏的 main 在恢复失败路径已置 false，因此不会污染有效备份。
-        let trusted = Arc::clone(&self.autosave_main_trusted);
+        let trusted = Arc::clone(self.autosave.main_trusted());
         let trusted_for_task = Arc::clone(&trusted);
         let backup_path = crate::runner::menu::file::auto_save::autosave_backup_path();
         let path_for_log = path.clone();
@@ -223,8 +223,8 @@ impl RunnerInner {
         };
 
         // 标记保存进行中（保存期间禁止关闭软件）
-        self.saving.store(true, Ordering::SeqCst);
-        let saving = Arc::clone(&self.saving);
+        self.save_gate.saving().store(true, Ordering::SeqCst);
+        let saving = Arc::clone(self.save_gate.saving());
         let cb = Arc::clone(&self.window_state.progress_cb);
         tokio::spawn(async move {
             cb(tr!("正在保存 LMPJ 文件"), 0.3);

@@ -13,6 +13,12 @@
 /// 64 槽位 ≈ 86 亿实例（>137GB），远超任何设备的 max_buffer_size 实际容量。
 pub(super) const MAX_CHUNKS: usize = 64;
 
+/// cull 范围裁剪 uniform 槽位上限（每槽位 `slot_align` 对齐，常见设备 ≈256KB）。
+///
+/// 每个候选区间一个槽位（同一 chunk 可多次 dispatch）；超限时该帧保守退回
+/// 全量 cull（每 chunk 仅占 1 槽位，恒在容量内）。
+pub(super) const MAX_RANGE_SLOTS: usize = 1024;
+
 /// 分块布局参数（从设备 limits 动态计算，跨硬件自适应）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ChunkLayout {

@@ -147,150 +147,150 @@ impl Root {
             | VideoClipAction::ZoomSet(_)
             | VideoClipAction::PanChanged { .. }
             | VideoClipAction::ZoomAround { .. }
-            | VideoClipAction::ResetView) => self.apply_clip_view_action(action),
+            | VideoClipAction::ResetView) => apply_clip_view_action(self, action),
             action @ (VideoClipAction::TimelineSeek { .. }
             | VideoClipAction::ClipPlayToggled
-            | VideoClipAction::ClipRewound) => self.apply_clip_transport_action(action),
+            | VideoClipAction::ClipRewound) => apply_clip_transport_action(self, action),
             action @ (VideoClipAction::ClipTrackOffsetChanged { .. }
             | VideoClipAction::ClipTrimChanged { .. }
-            | VideoClipAction::PreviewSizeChanged { .. }) => self.apply_clip_band_action(action),
+            | VideoClipAction::PreviewSizeChanged { .. }) => apply_clip_band_action(self, action),
             action @ (VideoClipAction::TimelineScroll { .. }
-            | VideoClipAction::TimelineZoom { .. }) => self.apply_clip_timeline_action(action),
+            | VideoClipAction::TimelineZoom { .. }) => apply_clip_timeline_action(self, action),
         }
     }
+}
 
-    /// 视口动作：缩放 / 平移 / 重置，只改剪辑面板的视图状态。
-    fn apply_clip_view_action(&mut self, action: VideoClipAction) -> bool {
-        match action {
-            VideoClipAction::ZoomChanged(factor) => {
-                self.state.video_clip.apply_zoom(factor);
-                true
-            }
-            VideoClipAction::ZoomSet(zoom) => {
-                self.state.video_clip.set_zoom(zoom);
-                true
-            }
-            VideoClipAction::PanChanged { dx, dy } => {
-                self.state.video_clip.pan_by(dx, dy);
-                true
-            }
-            VideoClipAction::ZoomAround {
-                old_zoom,
-                new_zoom,
-                cursor_x,
-                cursor_y,
-                center_x,
-                center_y,
-            } => {
-                self.state.video_clip.zoom_around(
-                    old_zoom, new_zoom, 0.0, 0.0, center_x, center_y, cursor_x, cursor_y,
-                );
-                self.state.video_clip.set_zoom(new_zoom);
-                true
-            }
-            VideoClipAction::ResetView => {
-                self.state.video_clip.reset_view();
-                true
-            }
-            _ => true,
+/// 视口动作：缩放 / 平移 / 重置，只改剪辑面板的视图状态。
+fn apply_clip_view_action(root: &mut Root, action: VideoClipAction) -> bool {
+    match action {
+        VideoClipAction::ZoomChanged(factor) => {
+            root.state.video_clip.apply_zoom(factor);
+            true
         }
-    }
-
-    /// 传输动作：标尺定位 / 播放暂停 / 回零，只写剪辑面板独立传输时钟。
-    fn apply_clip_transport_action(&mut self, action: VideoClipAction) -> bool {
-        match action {
-            VideoClipAction::TimelineSeek { secs } => {
-                // 标尺定位：写剪辑面板独立传输时钟（与卷帘完全无关）。
-                // 播放头可落在时间轴任意 X 位置，不因素材带区间而受限；
-                // 上限由画布侧的 ruler_click_secs 钳到时间轴内容末尾。
-                self.state.video_clip.set_clip_position(secs);
-                true
-            }
-            VideoClipAction::ClipPlayToggled => {
-                let content_secs = self.clip_timeline_content_secs();
-                let video_clip = &mut self.state.video_clip;
-                video_clip.clip_toggle_play();
-                // 已停在时间轴末尾时按播放 → 从 0 重新走，否则一按就停
-                if video_clip.clip_playing
-                    && video_clip.clip_position_secs >= content_secs - f32::EPSILON
-                {
-                    video_clip.clip_position_secs = 0.0;
-                }
-                true
-            }
-            VideoClipAction::ClipRewound => {
-                // 回零 = 回到时间轴 0：播放头是自由游标，不随素材带头部移动
-                self.state.video_clip.clip_rewind();
-                true
-            }
-            _ => true,
+        VideoClipAction::ZoomSet(zoom) => {
+            root.state.video_clip.set_zoom(zoom);
+            true
         }
-    }
-
-    /// 素材带动作：整体偏移、首尾裁剪、预览尺寸。
-    fn apply_clip_band_action(&mut self, action: VideoClipAction) -> bool {
-        match action {
-            VideoClipAction::ClipTrackOffsetChanged { track, offset_secs } => {
-                self.state
-                    .video_clip
-                    .track_edit_mut(track)
-                    .set_offset(offset_secs);
-                true
-            }
-            VideoClipAction::ClipTrimChanged {
-                track,
-                edge,
-                trim_secs,
-            } => {
-                let source_len = self.clip_real_duration_secs() as f32;
-                let edit = self.state.video_clip.track_edit_mut(track);
-                match edge {
-                    ClipTrimEdge::Start => edit.set_trim_start(trim_secs, source_len),
-                    ClipTrimEdge::End => edit.set_trim_end(trim_secs, source_len),
-                }
-                // 播放头**不动**：素材带右移/裁短后它仍停在原时间轴位置。
-                // 画面是否显示由 clip_preview_tick 按「播放头是否压在带上」决定——
-                // 带不在播放头处就不显示瀑布流，无需搬动指示线。
-                true
-            }
-            VideoClipAction::PreviewSizeChanged { width, height } => {
-                self.state.video_clip.preview_width = width;
-                self.state.video_clip.preview_height = height;
-                true
-            }
-            _ => true,
+        VideoClipAction::PanChanged { dx, dy } => {
+            root.state.video_clip.pan_by(dx, dy);
+            true
         }
+        VideoClipAction::ZoomAround {
+            old_zoom,
+            new_zoom,
+            cursor_x,
+            cursor_y,
+            center_x,
+            center_y,
+        } => {
+            root.state.video_clip.zoom_around(
+                old_zoom, new_zoom, 0.0, 0.0, center_x, center_y, cursor_x, cursor_y,
+            );
+            root.state.video_clip.set_zoom(new_zoom);
+            true
+        }
+        VideoClipAction::ResetView => {
+            root.state.video_clip.reset_view();
+            true
+        }
+        _ => true,
     }
+}
 
-    /// 时间轴动作：滚动条定位与以锚点缩放。
-    fn apply_clip_timeline_action(&mut self, action: VideoClipAction) -> bool {
-        match action {
-            VideoClipAction::TimelineScroll { x, viewport_w } => {
-                let zoom = self.state.video_clip.zoom;
-                let content_w = self.clip_timeline_base_width() * zoom;
-                self.state
-                    .video_clip
-                    .set_timeline_scroll(x, content_w, viewport_w.max(1.0));
-                true
+/// 传输动作：标尺定位 / 播放暂停 / 回零，只写剪辑面板独立传输时钟。
+fn apply_clip_transport_action(root: &mut Root, action: VideoClipAction) -> bool {
+    match action {
+        VideoClipAction::TimelineSeek { secs } => {
+            // 标尺定位：写剪辑面板独立传输时钟（与卷帘完全无关）。
+            // 播放头可落在时间轴任意 X 位置，不因素材带区间而受限；
+            // 上限由画布侧的 ruler_click_secs 钳到时间轴内容末尾。
+            root.state.video_clip.set_clip_position(secs);
+            true
+        }
+        VideoClipAction::ClipPlayToggled => {
+            let content_secs = root.clip_timeline_content_secs();
+            let video_clip = &mut root.state.video_clip;
+            video_clip.clip_toggle_play();
+            // 已停在时间轴末尾时按播放 → 从 0 重新走，否则一按就停
+            if video_clip.clip_playing
+                && video_clip.clip_position_secs >= content_secs - f32::EPSILON
+            {
+                video_clip.clip_position_secs = 0.0;
             }
-            VideoClipAction::TimelineZoom {
+            true
+        }
+        VideoClipAction::ClipRewound => {
+            // 回零 = 回到时间轴 0：播放头是自由游标，不随素材带头部移动
+            root.state.video_clip.clip_rewind();
+            true
+        }
+        _ => true,
+    }
+}
+
+/// 素材带动作：整体偏移、首尾裁剪、预览尺寸。
+fn apply_clip_band_action(root: &mut Root, action: VideoClipAction) -> bool {
+    match action {
+        VideoClipAction::ClipTrackOffsetChanged { track, offset_secs } => {
+            root.state
+                .video_clip
+                .track_edit_mut(track)
+                .set_offset(offset_secs);
+            true
+        }
+        VideoClipAction::ClipTrimChanged {
+            track,
+            edge,
+            trim_secs,
+        } => {
+            let source_len = root.clip_real_duration_secs() as f32;
+            let edit = root.state.video_clip.track_edit_mut(track);
+            match edge {
+                ClipTrimEdge::Start => edit.set_trim_start(trim_secs, source_len),
+                ClipTrimEdge::End => edit.set_trim_end(trim_secs, source_len),
+            }
+            // 播放头**不动**：素材带右移/裁短后它仍停在原时间轴位置。
+            // 画面是否显示由 clip_preview_tick 按「播放头是否压在带上」决定——
+            // 带不在播放头处就不显示瀑布流，无需搬动指示线。
+            true
+        }
+        VideoClipAction::PreviewSizeChanged { width, height } => {
+            root.state.video_clip.preview_width = width;
+            root.state.video_clip.preview_height = height;
+            true
+        }
+        _ => true,
+    }
+}
+
+/// 时间轴动作：滚动条定位与以锚点缩放。
+fn apply_clip_timeline_action(root: &mut Root, action: VideoClipAction) -> bool {
+    match action {
+        VideoClipAction::TimelineScroll { x, viewport_w } => {
+            let zoom = root.state.video_clip.zoom;
+            let content_w = root.clip_timeline_base_width() * zoom;
+            root.state
+                .video_clip
+                .set_timeline_scroll(x, content_w, viewport_w.max(1.0));
+            true
+        }
+        VideoClipAction::TimelineZoom {
+            zoom,
+            fixed_ratio,
+            viewport_w,
+        } => {
+            let old_zoom = root.state.video_clip.zoom;
+            let base_w = root.clip_timeline_base_width();
+            root.state.video_clip.timeline_zoom_around(
                 zoom,
                 fixed_ratio,
-                viewport_w,
-            } => {
-                let old_zoom = self.state.video_clip.zoom;
-                let base_w = self.clip_timeline_base_width();
-                self.state.video_clip.timeline_zoom_around(
-                    zoom,
-                    fixed_ratio,
-                    old_zoom,
-                    base_w,
-                    viewport_w.max(1.0),
-                );
-                true
-            }
-            _ => true,
+                old_zoom,
+                base_w,
+                viewport_w.max(1.0),
+            );
+            true
         }
+        _ => true,
     }
 }
 

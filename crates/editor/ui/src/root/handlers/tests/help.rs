@@ -12,11 +12,11 @@ fn test_help_query_and_selection_update_local_state() {
             "shortcut".into()
         )))
     );
-    assert_eq!(root.state.help_dialog.query, "shortcut");
-    assert_eq!(root.state.help_dialog.selected, 0);
+    assert_eq!(root.state.dialogs.help_dialog.query, "shortcut");
+    assert_eq!(root.state.dialogs.help_dialog.selected, 0);
 
     assert!(root.try_handle_direct(&crate::message::Message::Help(HelpAction::TopicSelected(2))));
-    assert_eq!(root.state.help_dialog.selected, 2);
+    assert_eq!(root.state.dialogs.help_dialog.selected, 2);
 }
 
 #[test]

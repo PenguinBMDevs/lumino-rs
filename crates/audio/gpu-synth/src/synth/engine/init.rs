@@ -390,13 +390,15 @@ impl GpuSynth {
             base_max_voices: max_voices,
             res,
             sf: None,
-            params_dyn_buf: b.params_dyn,
-            params_static_buf: b.params_static,
+            buffers: RenderBuffers {
+                params_dyn_buf: b.params_dyn,
+                params_static_buf: b.params_static,
+                sinc_buf: b.sinc,
+                env_buf: b.env,
+                states_buf: b.states,
+                voice_out_buf: b.voice_out,
+            },
             samples_chunks: b.samples_chunks,
-            sinc_buf: b.sinc,
-            env_buf: b.env,
-            states_buf: b.states,
-            voice_out_buf: b.voice_out,
             out_storage_buf: b.out_storage,
             out_readback: [b.out_readback_a, b.out_readback_b],
             out_readback_cur: 0,
@@ -528,6 +530,9 @@ impl GpuSynth {
         bank: u16,
         preset: u16,
     ) -> Result<(), SynthError> {
+        // REF-LGS-020：加载前做一次粗粒度内存预算，避免 GB 级音源无提示 OOM。
+        let path = path.as_ref();
+        super::load_guard::check_soundfont_memory(path, self.config.sample_rate)?;
         // REF-LGS-014：走进程级缓存——实时/导出/端口重建共用同一份解析结果。
         // 先取到新句柄再替换 `self.sf`：替换前旧核心仍存活，重建路径必命中。
         let t = std::time::Instant::now();

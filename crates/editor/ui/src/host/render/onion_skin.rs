@@ -18,7 +18,8 @@
 //! 区起点 + 全局源索引（`chunk_start + 本地可见索引`），索引即深度序。
 //! LessEqual 保证主音轨始终覆盖洋葱皮；重叠音符（同轨叠音 / 跨轨叠压）由
 //! 稳定的全局索引决定先后，消除 GPU cull 并行重打包顺序随机导致的随机闪烁。
-//! 编码方式：border_width 低 16 位 = 边框像素宽，高 16 位 = track_idx+1。
+//! 编码方式：border_width 低 8 位 = 边框像素宽，bits 8..15 = 力度，
+//! 高 16 位 = track_idx+1。
 //!
 //! # Q3 B：CPU 模式下 GPU 只保留当前轨
 //!
@@ -40,6 +41,7 @@
 //! - `instance_stream`：`Host::stream_onion_skin_instances` 每帧调度
 //! - `tests`：状态机决策测试
 
+mod cull_plan;
 mod decide;
 mod fingerprint;
 mod instance_stream;
@@ -49,20 +51,25 @@ mod stream;
 
 use crate::host::Host;
 
+pub(crate) use cull_plan::{
+    OnionCullCamera, OnionCullVisibility, build_cull_plan_with_visible, build_onion_cull_plan,
+    note_length_upper,
+};
 pub(crate) use decide::OnionSkinAction;
 pub(crate) use fingerprint::OnionSkinFingerprint;
 pub(crate) use fingerprint::mute_fingerprint_of;
 pub(crate) use range::onion_track_range;
 pub(crate) use state::OnionSkinState;
+pub(crate) use stream::{build_track_note_instances, build_tracks_note_instances};
 
 /// 洋葱皮描边宽度（固定 1 像素，与主音轨一致）
 const ONION_SKIN_BORDER_WIDTH: u32 = 1;
 
-/// 编码洋葱皮实例的 border_width：低 16 位 = 边框像素宽，
+/// 编码洋葱皮实例的 border_width：低 8 位 = 边框像素宽，bits 8..15 = 力度，
 /// 高 16 位 = track_idx+1（VS 据此输出稳定深度，解决重叠音符闪烁）。
 #[inline]
-fn onion_border_width(track_idx: usize) -> u32 {
-    ONION_SKIN_BORDER_WIDTH | (((track_idx as u32) + 1) << 16)
+fn onion_border_width(track_idx: usize, velocity: u8) -> u32 {
+    lumino_gfx::encode_border_width(ONION_SKIN_BORDER_WIDTH, (track_idx as u32) + 1, velocity)
 }
 
 impl Host {
@@ -72,7 +79,7 @@ impl Host {
     /// 任何一侧自行读 `Toolbar` 字段都会立刻变成第二真源：
     /// - GPU 实例层：`SetViewState.onion_visible` → shader 只画主音轨（数据不卸载）；
     /// - CPU 光栅层：`update_cpu_onion_frame` 返回 `None`（帧挂起、脏区保留）；
-    /// - hires 贴图层：`RenderParams::onion_visible` 跳过叠加层（贴图不卸载）。
+    /// - hires 贴图层：`RenderParams::onion.visible` 跳过叠加层（贴图不卸载）。
     pub(crate) fn onion_skin_visible(&self) -> bool {
         self.root.toolbar.onion_skin_enabled
     }

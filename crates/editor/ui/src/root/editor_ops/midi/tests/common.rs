@@ -3,6 +3,7 @@ use crate::root::Root;
 use lumino_core::storage::config::UiConfig;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
+use std::time::{Duration, Instant};
 
 /// 模拟 MIDI 输出连接，用于测试 playback 流程
 pub struct MockOutput {
@@ -207,4 +208,21 @@ pub fn add_two_test_notes(root: &mut Root) {
         root.editor.editor_state.data.current_track,
         Note::new(480.0, 64, 480.0),
     );
+}
+
+/// 有界轮询：反复执行 `step`（内部负责泵帧 / 查询状态），直到返回 true 或超时。
+///
+/// 1ms 是轮询节拍，不是固定等待；超时由调用方用带上下文的断言报错。
+pub(crate) fn wait_until(timeout: Duration, mut step: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if step() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        // 1ms 只是轮询节拍：条件满足即提前返回，绝不按固定时长空等。
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }

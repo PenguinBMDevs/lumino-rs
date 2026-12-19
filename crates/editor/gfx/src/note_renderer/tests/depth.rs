@@ -38,9 +38,9 @@ use crate::constants::rendering::DEPTH_FORMAT;
 
 // ═══ 1. 区域化位空间深度：CPU 孪生与精度契约 ════════════════════════════════
 //
-// 下列常量/函数必须与 4 个音符 shader（note / note_vertical / onion_note /
-// onion_note_vertical）中的同名定义逐字对应——`shader_sources_share_depth_contract`
-// 测试守住这份契约。
+// 下列常量/函数必须与 4 个音符 shader 拼装源码（note / note_vertical / onion_note /
+// onion_note_vertical，声明来自 `shaders/common/note_contract.wgsl`）中的同名定义
+// 逐字对应——`shader_sources_share_depth_contract` 测试守住这份契约。
 
 /// 主音轨区起点位模式（2^-126）——对应 shader `MAIN_DEPTH_REGION_BITS`
 const MAIN_DEPTH_REGION_BITS: u32 = 0x0080_0000;

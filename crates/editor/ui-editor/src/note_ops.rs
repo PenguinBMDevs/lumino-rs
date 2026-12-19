@@ -67,6 +67,7 @@ impl Editor {
     /// 容量；边界缓存由一次轨道顺序扫描得出（key 非有序，无法 O(1)）。
     /// 边界扫描与索引插入分两遍（顺序读 + 顺序写分离，实测快于交错单遍）。
     pub fn select_all_notes(&mut self) {
+        crate::profiling::tracy_span!("edit.select_all");
         let data = &self.editor_state.data;
         let note_count = data.current_track_note_count();
 

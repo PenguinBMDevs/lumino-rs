@@ -8,7 +8,7 @@ use crate::Message;
 impl crate::root::Root {
     /// 变速模型：标题 / 倍率行 / 提示 / 按钮。
     pub(super) fn speed_change_model(&self) -> SpeedChangeModel {
-        let state = &self.state.speed_change_dialog;
+        let state = &self.state.dialogs.speed_change_dialog;
         SpeedChangeModel {
             titlebar: self.in_app_dialog_titlebar(),
             title: tr!("变速").to_string(),

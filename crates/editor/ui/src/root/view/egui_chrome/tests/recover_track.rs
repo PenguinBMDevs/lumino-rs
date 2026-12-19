@@ -15,7 +15,7 @@ fn dialog_root() -> Root {
 #[test]
 fn recover_track_model_mirrors_entries_and_selection() {
     let mut root = dialog_root();
-    root.state.recover_track_dialog.entries = vec![
+    root.state.dialogs.recover_track_dialog.entries = vec![
         crate::state::root_state::RecoverTrackEntry {
             path: std::path::PathBuf::from("C:/cache/track3.lmdeltrack"),
             filename: "track3.lmdeltrack".to_owned(),
@@ -39,7 +39,7 @@ fn recover_track_model_mirrors_entries_and_selection() {
             channel: 7,
         },
     ];
-    root.state.recover_track_dialog.selected_index = Some(1);
+    root.state.dialogs.recover_track_dialog.selected_index = Some(1);
 
     let model = root.egui_chrome_model();
     let Some(DialogModel::RecoverTrack(panel)) = model.dialog else {
@@ -64,7 +64,7 @@ fn recover_track_model_mirrors_entries_and_selection() {
     assert!(panel.can_act);
 
     // 未选中：can_act 为 false，selected 为空。
-    root.state.recover_track_dialog.selected_index = None;
+    root.state.dialogs.recover_track_dialog.selected_index = None;
     let model = root.egui_chrome_model();
     let Some(DialogModel::RecoverTrack(panel)) = model.dialog else {
         panic!("找回音轨应由 egui 整窗接管");
