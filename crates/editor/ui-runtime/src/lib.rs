@@ -13,11 +13,15 @@ mod egui_input;
 /// 纯输入映射：探针与单元测试使用；默认构建不进二进制。
 #[cfg(any(feature = "probe", test))]
 mod input_map;
+#[cfg(target_os = "windows")]
+mod platform;
 mod runtime;
 mod window;
 
 #[cfg(feature = "probe")]
 pub use app::{NativeApp, run};
 pub use egui_input::{EguiInput, InputResponse};
+#[cfg(target_os = "windows")]
+pub use platform::windows::setup_resize_border;
 pub use runtime::{RuntimeApp, run_with_event_loop};
-pub use window::NativeWindow;
+pub use window::{NativeWindow, WindowSpec};

@@ -4235,9 +4235,11 @@ dependencies = [
  "lumino-ui-core",
  "lumino-ui-egui",
  "pollster",
+ "raw-window-handle",
  "tracing",
  "tracing-subscriber",
  "wgpu",
+ "winapi",
  "winit",
 ]
 
