@@ -42,6 +42,7 @@ fn test_export_midi_with_pc_and_cc() {
         sys_ex: vec![],
         midi_port: None,
         name: Some(String::from("Test")),
+        ..Default::default()
     };
     let export_data = MidiExportData {
         options: MidiExportOptions {
@@ -107,6 +108,7 @@ fn test_export_midi_format0_with_pc_cc() {
         sys_ex: vec![],
         midi_port: None,
         name: None,
+        ..Default::default()
     };
     let export_data = MidiExportData {
         options: MidiExportOptions {

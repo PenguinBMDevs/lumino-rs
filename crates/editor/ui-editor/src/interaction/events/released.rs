@@ -65,6 +65,7 @@ impl Editor {
 
     /// 完成绘制新音符
     pub(crate) fn finish_drawing(&mut self, start_tick: f32, key: u16, current_tick: f32) {
+        crate::profiling::tracy_span!("edit.finish_drawing");
         let v = &self.editor_state.view;
         // 默认音符长度优先使用上次放置的长度，其次使用精度设置的默认长度
         let effective_default_length = v.last_note_length.unwrap_or(v.default_note_length);

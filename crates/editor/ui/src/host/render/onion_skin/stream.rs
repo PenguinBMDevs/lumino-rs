@@ -18,7 +18,8 @@ use super::{OnionSkinFingerprint, STREAMING_CHUNK_SIZE, onion_border_width};
 
 mod instances;
 
-use instances::build_track_instance_parts;
+use instances::{build_track_instance_parts, build_tracks_instance_parts};
+pub(crate) use instances::{build_track_note_instances, build_tracks_note_instances};
 
 impl Host {
     /// 全量流式会话：分块构建目标音轨的实例并 send。
@@ -170,9 +171,7 @@ impl Host {
         tracks: &[usize],
     ) {
         let data = &self.root.editor.editor_state.data;
-
-        for &track_id in tracks {
-            let parts = build_track_instance_parts(data, track_id);
+        for (track_id, parts) in build_tracks_instance_parts(data, tracks) {
             if !wgpu_thread.send_onion_skin_msg(OnionSkinStreamMsg::TrackDelta { track_id, parts })
             {
                 tracing::warn!("[onion-skin] 事件级增量未送达（降级补发接管）");

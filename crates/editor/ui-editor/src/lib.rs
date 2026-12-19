@@ -50,6 +50,8 @@ mod note_ops;
 mod note_split_glue;
 mod note_transform;
 mod note_transpose;
+/// Tracy 剖析插桩（`tracy` feature，默认零开销）
+mod profiling;
 mod puffin_profiler;
 mod rendering;
 mod scroll;

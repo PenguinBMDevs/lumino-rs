@@ -80,11 +80,13 @@ impl EditorData {
 
     /// 撤销上一步操作（单步，不跨 chain）
     pub fn undo(&mut self) -> bool {
+        crate::profiling::tracy_span!("edit.history.undo");
         self.history_step(HistoryDir::Undo, false)
     }
 
     /// 重做上一步撤销的操作（单步，不跨 chain）
     pub fn redo(&mut self) -> bool {
+        crate::profiling::tracy_span!("edit.history.redo");
         self.history_step(HistoryDir::Redo, false)
     }
 
@@ -93,11 +95,13 @@ impl EditorData {
     /// 适用：用户感知的"撤销刚才那一波放置"——即使分割为多个 group，
     /// 也应一次性回退整个逻辑操作。
     pub fn undo_logical(&mut self) -> bool {
+        crate::profiling::tracy_span!("edit.history.undo_logical");
         self.history_step(HistoryDir::Undo, true)
     }
 
     /// 逻辑重做：跨同 group_id / parent_group_id 链一次性重做
     pub fn redo_logical(&mut self) -> bool {
+        crate::profiling::tracy_span!("edit.history.redo_logical");
         self.history_step(HistoryDir::Redo, true)
     }
 

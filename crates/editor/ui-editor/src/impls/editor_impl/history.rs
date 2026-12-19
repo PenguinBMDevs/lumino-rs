@@ -13,6 +13,7 @@ impl Editor {
     /// 若存在未完成的 pending 批量拖动（异步提交中），先阻塞等待其完成，再执行 undo，
     /// 否则 undo 会操作旧数据并提示"未退出编辑状态"。
     pub fn undo(&mut self) -> bool {
+        crate::profiling::tracy_span!("edit.undo");
         if let Some(result) = undo_guard(self) {
             return result;
         }
@@ -94,6 +95,7 @@ impl Editor {
     /// **拦截策略**：同 `undo()`，编辑中拦截；存在 pending 时先 drain。
     /// **路径历史优先**：先重做最近的路径编辑，无则回退 document 历史。
     pub fn redo(&mut self) -> bool {
+        crate::profiling::tracy_span!("edit.redo");
         if let Some(result) = redo_guard(self) {
             return result;
         }

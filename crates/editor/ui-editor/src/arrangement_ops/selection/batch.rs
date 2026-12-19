@@ -24,15 +24,14 @@ impl Editor {
             return 0;
         }
 
-        let indices_by_track = collect_delete_targets(self);
-
-        if indices_by_track.is_empty() {
+        let targets = collect_delete_targets(self);
+        if targets.is_empty() {
             return 0;
         }
 
         // 精确记录受影响音轨（洋葱皮事件级增量：只重传这些音轨）
         let affected_tracks: std::collections::HashSet<usize> =
-            indices_by_track.keys().copied().collect();
+            targets.iter().map(|(track_idx, _)| *track_idx).collect();
 
         self.push_history();
 
@@ -40,17 +39,24 @@ impl Editor {
         let mut current_track_touched = false;
         let mut deleted_count = 0usize;
 
-        for (track_idx, indices) in indices_by_track {
+        for (track_idx, target) in targets {
             if track_idx == current_track {
                 current_track_touched = true;
             }
-            // 区间归并删除：连续删除段合并为单条事件（当前轨走主轨段内增量，
-            // 非当前轨走 `TrackRemoveRanges` 区间增量），不再逐音符一条事件
-            // （K 次 GPU 尾部搬移 + bind group 重建）。
-            deleted_count += self
-                .editor_state
-                .data
-                .remove_notes_merged(track_idx, &indices);
+            deleted_count += match target {
+                // 整轨全选快速路径：单区间直接丢块，跳过逐音符 contains/索引物化/排序。
+                DeleteTarget::FullTrack(len) => self
+                    .editor_state
+                    .data
+                    .remove_ranges_merged(track_idx, &[(0, len)]),
+                // 区间归并删除：连续删除段合并为单条事件（当前轨走主轨段内增量，
+                // 非当前轨走 `TrackRemoveRanges` 区间增量），不再逐音符一条事件
+                // （K 次 GPU 尾部搬移 + bind group 重建）。
+                DeleteTarget::Indices(indices) => self
+                    .editor_state
+                    .data
+                    .remove_notes_merged(track_idx, &indices),
+            };
         }
 
         if deleted_count == 0 {
@@ -144,26 +150,80 @@ impl Editor {
     }
 }
 
-/// 收集删除操作的目标音轨和索引。
-fn collect_delete_targets(editor: &Editor) -> HashMap<usize, Vec<usize>> {
+/// 单轨删除目标：整轨覆盖走单区间快速路径，其余保留逐音符索引。
+enum DeleteTarget {
+    /// 选区完整覆盖该轨全部音符（长度 = 音符数）。
+    FullTrack(usize),
+    /// 部分命中：升序音符索引列表（交由 `remove_notes_merged` 归并区间）。
+    Indices(Vec<usize>),
+}
+
+/// 收集删除操作的目标音轨与删除计划（按文档轨升序遍历）。
+///
+/// 走带全选等「单矩形完整覆盖整轨」场景直接生成整轨区间，跳过 2000W 级
+/// `contains` 判定与索引 Vec 物化；其余场景保持原有逐音符扫描语义。
+fn collect_delete_targets(editor: &Editor) -> Vec<(usize, DeleteTarget)> {
     let editor_data = &editor.editor_state.data;
     let selection = &editor_data.arrange_selection;
-    let mut indices_by_track: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut targets: Vec<(usize, DeleteTarget)> = Vec::new();
     // 2026-08 单一权威源：从 document 收集（track_notes 缓存已删除）
     let Some(doc) = &editor_data.document else {
-        return indices_by_track;
+        return targets;
     };
     for track_idx in 0..doc.track_count() {
+        let track = editor_data.track_notes(track_idx);
+        if track.is_empty() {
+            continue;
+        }
         let visual_pos = editor_data
             .visual_position_of(track_idx)
-            .unwrap_or(track_idx);
-        for (i, note) in editor_data.track_notes(track_idx).iter().enumerate() {
-            if selection.contains(visual_pos as u16, note.start_tick, note.key) {
-                indices_by_track.entry(track_idx).or_default().push(i);
+            .unwrap_or(track_idx) as u16;
+        if selection_covers_whole_track(
+            selection,
+            visual_pos,
+            track,
+            doc.track_max_end_tick(track_idx),
+        ) {
+            targets.push((track_idx, DeleteTarget::FullTrack(track.len())));
+            continue;
+        }
+        let mut indices = Vec::new();
+        for (i, note) in track.iter().enumerate() {
+            if selection.contains(visual_pos, note.start_tick, note.key) {
+                indices.push(i);
             }
         }
+        if !indices.is_empty() {
+            targets.push((track_idx, DeleteTarget::Indices(indices)));
+        }
     }
-    indices_by_track
+    targets
+}
+
+/// 单个未冻结矩形是否完整覆盖该轨全部音符。
+///
+/// `rect` 需覆盖整条视觉轨、tick 起点 0 且终点不小于该轨最大结束 tick；key 上界
+/// 若不足 255（256 键模式），只扫描 key 字段确认没有越界音符，避免误删选区外音符。
+fn selection_covers_whole_track(
+    selection: &lumino_note_core::ArrangeSelection,
+    visual_pos: u16,
+    track: &lumino_midi_model::ChunkedList<lumino_midi_model::NoteEvent>,
+    max_end_tick: u32,
+) -> bool {
+    if selection.frozen().is_some() {
+        return false;
+    }
+    let max_end = max_end_tick.max(1);
+    let Some(rect) = selection.rects.iter().find(|rect| {
+        rect.track_low <= visual_pos
+            && visual_pos <= rect.track_high
+            && rect.tick_start == 0
+            && rect.tick_end >= max_end
+            && rect.key_low == 0
+    }) else {
+        return false;
+    };
+    rect.key_high == u8::MAX || !track.iter().any(|note| note.key > rect.key_high)
 }
 
 /// 执行变速：按 speed_factor 缩放选中音符的 tick 和 length。

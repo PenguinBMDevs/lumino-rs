@@ -53,7 +53,28 @@ pub fn host_window(
 }
 
 pub use render::egui_shell::ShellActions;
-pub use types::{DialogResult, NoteData, ShapeInsertOptions, TrackNotes};
+pub use types::{
+    DialogResult, NoteData, ShapeInsertOptions, TrackNotes, selection_tracks_to_note_data,
+};
+
+/// 构建单音轨完整渲染实例分片（渲染层 `TrackDelta` 与基准共用同一实现）。
+///
+/// 数据源为 `MidiDocument`；大轨按索引区间并行构建后按序分片返回，不拼接第二份
+/// 拷贝。产物仅含 CPU 侧 `NoteInstance` 载荷，不含 GPU 上传。
+pub fn build_track_note_instances(
+    document: &lumino_midi_model::MidiDocument,
+    track_id: usize,
+) -> Vec<Vec<lumino_gfx::NoteInstance>> {
+    render::onion_skin::build_track_note_instances(document, track_id)
+}
+
+/// 构建多条音轨完整渲染实例分片（一次并行调度；返回与 `track_ids` 同序）。
+pub fn build_tracks_note_instances(
+    document: &lumino_midi_model::MidiDocument,
+    track_ids: &[usize],
+) -> Vec<(usize, Vec<Vec<lumino_gfx::NoteInstance>>)> {
+    render::onion_skin::build_tracks_note_instances(document, track_ids)
+}
 
 /// UI 宿主——管理 egui 外壳与 wgpu 音符渲染
 ///

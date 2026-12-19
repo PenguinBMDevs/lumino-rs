@@ -21,6 +21,7 @@ impl Editor {
         entries: &[ClipboardNoteEntry],
         collect_selection: bool,
     ) -> PasteOutcome {
+        crate::profiling::tracy_span!("edit.clipboard.apply_entries");
         let current_track = self.editor_state.data.current_track;
         let mut current_track_touched = false;
         let mut inserted_count = 0usize;
@@ -263,6 +264,7 @@ impl Editor {
 
     /// 将解析的音符提交到编辑器并选中（O(N+M) 批量归并，按值广播）
     pub(super) fn commit_pasted_notes(&mut self, _anchor: (f32, u16), pasted: Vec<super::Note>) {
+        crate::profiling::tracy_span!("edit.clipboard.commit_paste");
         self.push_history();
         self.selection_clear();
         let pasted_count = pasted.len();

@@ -18,6 +18,7 @@ impl LuminoProject {
     ///
     /// 将 MidiDocument 中的 per-track 事件拆分为各 `.lmtrack` 文件的数据结构。
     pub fn from_midi_document(doc: &MidiDocument) -> Self {
+        crate::profiling::tracy_span!("project.from_document");
         let mut project = Self::new("Untitled");
         project.metadata.audio.division = doc.division;
         project.metadata.audio.total_ticks = doc.total_ticks;
@@ -192,54 +193,20 @@ fn append_control_events(project: &mut LuminoProject, doc: &MidiDocument) {
 
 /// 从 `MidiDocument` 的单轨数据构建 `LmtrackData`
 ///
-/// 空白音轨（无音符）同样生成槽位，以保留名称、可见性、solo 与端口等元数据。
+/// 延迟展开路径：只克隆 `ChunkedList` 的块级 Arc（O(块数)），不展开
+/// `CompactEvent` 也不排序；导出时由快速格式直接消费音符分块。
+/// 空白音轨同样保留槽位，以保留名称、可见性、solo 与端口等元数据。
 fn track_slot_from_document(doc: &MidiDocument, track_id: u16) -> LmtrackData {
+    crate::profiling::tracy_span!("project.track_from_document");
     let track_notes = doc.track_notes(track_id as usize);
-
-    // 从 NoteEvent 构造 CompactEvent 音符事件（空白音轨则为空）
-    let mut track_events: Vec<lumino_midi_model::compact::CompactEvent> =
-        Vec::with_capacity(track_notes.len() * 2);
-    for note in track_notes {
-        let [on, off] = note.to_compact_events(track_id);
-        track_events.push(on);
-        track_events.push(off);
-    }
-    // 稳定排序（保持音符声明顺序）：同 tick 的 NoteOff 必然排在 NoteOn 前
-    // （同一音符的 off 先于后续音符的 on 插入），配合回读端 FIFO 配对，
-    // 保证同 key 相接/重叠音符的 NoteOn/NoteOff 配对一致。
-    // sort_unstable 会打乱同 tick 顺序 → 音符长度偶发错乱。
-    track_events.sort_by_key(|e| e.delta_tick());
-
-    // 将绝对 tick 转换为相对 delta_tick，保证 CompactEvent 语义一致
-    let mut last_tick = 0_u32;
-    for ev in &mut track_events {
-        let abs_tick = ev.delta_tick();
-        ev.set_delta_tick(abs_tick.saturating_sub(last_tick));
-        last_tick = abs_tick;
-    }
-
-    // 推断 channel：优先取首个音符事件的通道；空白音轨（无音符）回退到
-    // document 的 track_channel（含控制事件通道，最终默认 0）
-    let channel = if let Some(ev) = track_events.iter().find(|ev| ev.kind().is_note()) {
-        ev.channel()
-    } else {
-        doc.track_channel(track_id)
-    };
-
-    // 推断 max_tick：最后一对音符的结束 tick（绝对值）
-    let max_tick = track_events
-        .iter()
-        .scan(0_u32, |acc, ev| {
-            *acc = acc.saturating_add(ev.delta_tick());
-            Some(*acc)
-        })
-        .last()
-        .unwrap_or(0);
-
+    let note_count = track_notes.len() as u64;
+    let channel = track_notes
+        .first()
+        .map(|note| note.channel)
+        .unwrap_or_else(|| doc.track_channel(track_id));
+    let last_start = track_notes.last().map(|note| note.start_tick).unwrap_or(0);
+    let max_tick = doc.track_max_end_tick(track_id as usize).max(last_start);
     let name = doc.track_name(track_id as usize).unwrap_or("").to_string();
-
-    // 从 document 音轨视图恢复可见性与 solo（空白音轨通常需要保留
-    // 隐藏/静音状态，否则保存→加载后状态丢失）
     let (visibility, solo) = doc
         .tracks
         .get(track_id)
@@ -262,11 +229,15 @@ fn track_slot_from_document(doc: &MidiDocument, track_id: u16) -> LmtrackData {
         port: doc.track_port(track_id),
         visibility,
         solo,
-        is_drum: channel == 9, // MIDI 通道 10 (0-indexed 9) 为鼓组
+        is_drum: channel == 9,
         max_tick,
     };
-
-    LmtrackData::from_compact_events(meta, &track_events)
+    LmtrackData::from_deferred(
+        meta,
+        track_notes.clone(),
+        note_count.saturating_mul(2),
+        note_count,
+    )
 }
 
 /// 从单轨 `.lmtrack` 数据重建 `NoteEvent`，返回累加后的最大 tick
@@ -278,6 +249,17 @@ fn rebuild_track_notes(
     mut total_ticks: u32,
     notes: &mut lumino_midi_model::ChunkedList<NoteEvent>,
 ) -> Result<u32> {
+    if let Some(deferred) = track_data.note_events() {
+        if notes.is_empty() {
+            *notes = deferred.clone();
+            return Ok(total_ticks.max(track_data.meta.max_tick));
+        }
+        for note in deferred {
+            notes.push_back(*note);
+            total_ticks = total_ticks.max(note.end_tick);
+        }
+        return Ok(total_ticks.max(track_data.meta.max_tick));
+    }
     let compact_events = track_data.compact_events()?;
     // FIFO 配对：同 key 重叠音符按 NoteOn 顺序匹配 NoteOff
     // （HashMap 单槽会互相覆盖，导致重叠音符长度错乱——变短/变长）

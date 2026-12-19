@@ -64,6 +64,9 @@ impl TrackNoteView {
     }
 }
 
+/// 多轨批量插入结果：`(track_id, 实际插入数, 覆盖 tick 区间)`。
+pub type TrackInsertResult = (usize, usize, Option<(u32, u32)>);
+
 /// 解析后的 MIDI 文档（全内存紧凑存放）
 ///
 /// 音符按音轨存放为 `Vec<ChunkedList<NoteEvent>>`，每轨内按 `start_tick` 升序排列，

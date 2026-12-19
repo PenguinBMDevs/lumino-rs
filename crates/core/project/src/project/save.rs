@@ -16,7 +16,7 @@ use crate::{
         LoadedFileMetadataEntry, LoadedMetadata, ProjectMetadata, TrackMetadataEntry,
     },
 };
-use lumino_core::error::Result;
+use lumino_core::error::{CoreError, Result};
 
 use super::atomic;
 
@@ -25,6 +25,7 @@ use super::atomic;
 /// DEBT-01 #118：先在同卷临时目录完整写入，成功后再整体换入目标；
 /// 中途失败（磁盘满 / 被强杀 / 写入错误）绝不破坏原有工程。
 pub fn save_to_folder(project: &LuminoProject, path: impl AsRef<Path>) -> Result<()> {
+    crate::profiling::tracy_span!("project.save_folder");
     let base = path.as_ref().to_path_buf();
     atomic::save_dir_atomic(&base, |tmp| write_folder_contents(project, tmp))
 }
@@ -34,14 +35,72 @@ pub fn save_to_folder(project: &LuminoProject, path: impl AsRef<Path>) -> Result
 /// 由 [`save_to_folder`] 的原子替换流程调用（参数为临时目录）；
 /// 也供需要"直接写入指定目录"的内部场景复用。
 fn write_folder_contents(project: &LuminoProject, base: &Path) -> Result<()> {
-    // 创建目录结构（含空目录 data/image、data/loaded/*）
-    folder::create_folder_structure(base)?;
-    for part in build_parts(project)? {
-        let path = base.join(&part.path);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+    crate::profiling::tracy_span!("project.write_folder");
+    // 仅先建关键目录（.lumino / tracks），其余空目录与部件写入并发补齐。
+    folder::create_write_roots(base)?;
+    let parts = build_parts(project)?;
+    // 各部件（小文件与延迟音轨）并行写入独立文件，摊薄 NTFS 逐文件尾延迟。
+    let results: Vec<Result<()>> = std::thread::scope(|scope| {
+        let base_for_dirs = base.to_path_buf();
+        let dirs_handle = scope.spawn(move || -> Result<()> {
+            std::fs::create_dir_all(base_for_dirs.join(folder::FolderPaths::IMAGE_DIR))?;
+            std::fs::create_dir_all(
+                base_for_dirs
+                    .join(folder::FolderPaths::LOADED_DIR)
+                    .join("mid"),
+            )?;
+            std::fs::create_dir_all(
+                base_for_dirs
+                    .join(folder::FolderPaths::LOADED_DIR)
+                    .join("lmpj"),
+            )?;
+            Ok(())
+        });
+        let mut handles = Vec::with_capacity(parts.len());
+        for part in parts {
+            let path = base.join(&part.path);
+            let project = &*project;
+            handles.push(scope.spawn(move || -> Result<()> {
+                match part.body {
+                    PartBody::Bytes(bytes) => {
+                        std::fs::write(path, bytes)?;
+                    }
+                    PartBody::DeferredTrack { track_idx } => {
+                        let Some(slot) = project.tracks.get(track_idx) else {
+                            return Err(CoreError::FileFormat(format!(
+                                "写入音轨 {track_idx} 失败：音轨槽位不存在"
+                            )));
+                        };
+                        let data = match slot {
+                            TrackSlot::Loaded(data) | TrackSlot::Modified(data) => data,
+                            TrackSlot::Unloaded { .. } => return Ok(()),
+                        };
+                        if !data.write_fast_folder(&path)? {
+                            let bytes = data.encode()?;
+                            std::fs::write(path, bytes)?;
+                        }
+                    }
+                }
+                Ok(())
+            }));
         }
-        std::fs::write(path, &part.bytes)?;
+        let mut results: Vec<Result<()>> = handles
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|_| Err(CoreError::Other("写入工程部件线程异常".into())))
+            })
+            .collect();
+        results.push(
+            dirs_handle
+                .join()
+                .unwrap_or_else(|_| Err(CoreError::Other("创建工程目录线程异常".into()))),
+        );
+        results
+    });
+    for result in results {
+        result?;
     }
     Ok(())
 }
@@ -81,10 +140,16 @@ pub fn encode_archive_with_time(project: &LuminoProject, created_at: u64) -> Res
     archive::build_archive_with_time(&files, created_at)
 }
 
-/// 一个工程部件：相对路径 + 已编码字节 + 归档是否再压缩。
+/// 部件内容：普通已编码字节，或延迟到落盘时才快速编码的音轨。
+enum PartBody {
+    Bytes(Vec<u8>),
+    DeferredTrack { track_idx: usize },
+}
+
+/// 一个工程部件：相对路径 + 内容 + 归档是否再压缩。
 struct Part {
     path: String,
-    bytes: Vec<u8>,
+    body: PartBody,
     /// 归档容器是否对字节再做一层 zstd；文件夹形态忽略此标志。
     compress: bool,
 }
@@ -93,8 +158,16 @@ impl Part {
     fn new(path: impl Into<String>, bytes: Vec<u8>, compress: bool) -> Self {
         Self {
             path: path.into(),
-            bytes,
+            body: PartBody::Bytes(bytes),
             compress,
+        }
+    }
+
+    fn deferred_track(path: impl Into<String>, track_idx: usize) -> Self {
+        Self {
+            path: path.into(),
+            body: PartBody::DeferredTrack { track_idx },
+            compress: true,
         }
     }
 }
@@ -107,6 +180,7 @@ impl Part {
 ///
 /// 顺序即归档文件表顺序（保持历史顺序，避免归档字节无谓变化）。
 fn build_parts(project: &LuminoProject) -> Result<Vec<Part>> {
+    crate::profiling::tracy_span!("project.build_parts");
     let mut parts = Vec::new();
 
     // metadata.toml
@@ -131,7 +205,11 @@ fn build_parts(project: &LuminoProject) -> Result<Vec<Part>> {
             TrackSlot::Unloaded { .. } => continue,
         };
         let path = format!("{}/{:03}.lmtrack", folder::FolderPaths::TRACKS_DIR, idx);
-        parts.push(Part::new(path, data.encode()?, true));
+        if data.note_events().is_some() {
+            parts.push(Part::deferred_track(path, idx));
+        } else {
+            parts.push(Part::new(path, data.encode()?, true));
+        }
     }
 
     push_event_parts(project, &mut parts)?;
@@ -254,10 +332,25 @@ fn push_text_parts(project: &LuminoProject, parts: &mut Vec<Part>) -> Result<()>
 
 /// 归档文件列表（`build_parts` 的容器投影）。
 fn build_archive_files(project: &LuminoProject) -> Result<Vec<(String, Vec<u8>, bool)>> {
-    Ok(build_parts(project)?
-        .into_iter()
-        .map(|part| (part.path, part.bytes, part.compress))
-        .collect())
+    let mut files = Vec::new();
+    for part in build_parts(project)? {
+        let bytes = match part.body {
+            PartBody::Bytes(bytes) => bytes,
+            PartBody::DeferredTrack { track_idx } => {
+                let Some(slot) = project.tracks.get(track_idx) else {
+                    return Err(CoreError::FileFormat(format!(
+                        "归档音轨 {track_idx} 失败：音轨槽位不存在"
+                    )));
+                };
+                match slot {
+                    TrackSlot::Loaded(data) | TrackSlot::Modified(data) => data.encode()?,
+                    TrackSlot::Unloaded { .. } => continue,
+                }
+            }
+        };
+        files.push((part.path, bytes, part.compress));
+    }
+    Ok(files)
 }
 
 /// 形状部件编码；形状为空时返回 `None`（**缺失即空**，老工程不受影响）

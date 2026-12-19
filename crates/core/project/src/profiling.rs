@@ -1,7 +1,7 @@
 //! Tracy 性能剖析插桩（`tracy` feature；未启用时零开销）。
 //!
-//! 与 `lumino-gfx::profiling` 同一套宏语义（模块内无法跨 crate 复用 macro，
-//! 保持 20 行重复优于引入公共 crate）。
+//! 与根 crate / `lumino-gfx` 同一套宏语义（`macro_rules` 无法跨 crate 复用，
+//! 保持小份重复优于引入公共 crate）。
 //!
 //! 使用约定：块级宏不要直接放进 `if` / `while` 条件——未启用 `tracy` feature
 //! 时展开为块表达式，会触发 `clippy::blocks_in_conditions`；先绑定到变量再判断。
@@ -16,6 +16,7 @@ macro_rules! tracy_zone {
     }};
 }
 
+/// 未启用 Tracy：原样执行 `$body`。
 #[cfg(not(feature = "tracy"))]
 macro_rules! tracy_zone {
     ($name:literal, $body:block) => {
@@ -32,6 +33,7 @@ macro_rules! tracy_span {
     };
 }
 
+/// 未启用 Tracy：空语句。
 #[cfg(not(feature = "tracy"))]
 macro_rules! tracy_span {
     ($name:literal) => {};

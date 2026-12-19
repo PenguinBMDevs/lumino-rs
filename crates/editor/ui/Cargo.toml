@@ -12,6 +12,8 @@ workspace = true
 
 [features]
 default = []
+# Tracy 剖析：透传编辑器交互链路插桩（默认零开销）。
+tracy = ["lumino-ui-editor/tracy", "lumino-editor-state/tracy"]
 
 [package.metadata.cargo-machete]
 

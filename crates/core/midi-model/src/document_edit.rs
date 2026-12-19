@@ -29,17 +29,13 @@ impl MidiDocument {
     /// 同 start_tick 的音符插到已存在同 tick 音符之后（稳定插入）。
     /// 音符身份即其音乐内容（按值引用，无全局 ID）。
     pub fn insert_note_with_id(&mut self, track_id: usize, note: NoteEvent) -> Option<u64> {
+        crate::profiling::tracy_span!("midi.doc.insert_note");
         let end_tick = note.end_tick;
         let track_notes = self.notes.get_mut(track_id)?;
         // 分块插入：只移动目标块内元素（O(块内)），满块自动分裂
         track_notes.insert(note);
-        // 增量更新 max 缓存（脏时保持脏，查询时惰性重算）
-        if let Some(cell) = self.track_max_end_ticks.get(track_id)
-            && let Some(cur) = cell.lock().ok().and_then(|g| *g)
-            && end_tick > cur
-        {
-            *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(end_tick);
-        }
+        // 增量更新 max 缓存（空轨首插也写入，避免后续查询全轨扫描）
+        self.update_track_max_end_cache(track_id, end_tick);
         Some(0)
     }
 
@@ -55,26 +51,162 @@ impl MidiDocument {
     /// `notes` 按 `start_tick` 升序归并到目标轨，同 tick 稳定插在已有事件之后。
     /// 单次 `from_sorted_iter` 流式分块构建，峰值仅单块 500k（8MB）。
     /// 返回实际插入数（track 越界为 0）。`notes` 为空直接返回 0。
-    pub fn batch_insert_notes(&mut self, track_id: usize, mut notes: Vec<NoteEvent>) -> usize {
-        if notes.is_empty() {
-            return 0;
-        }
-        if track_id >= self.notes.len() {
-            return 0;
+    pub fn batch_insert_notes(&mut self, track_id: usize, notes: Vec<NoteEvent>) -> usize {
+        self.batch_insert_notes_with_range(track_id, notes).0
+    }
+
+    /// 批量插入无序音符并返回插入数与音符覆盖的 tick 区间。
+    ///
+    /// 与 [`Self::batch_insert_notes`] 行为一致，额外返回实际插入音符的
+    /// `(最小 start_tick, 最大范围结束 tick)`，供编辑器记录 CPU 洋葱皮脏区
+    /// 而无需再次扫描输入。空输入或轨越界返回 `(0, None)`。
+    ///
+    /// 目标轨为空且输入达到 [`crate::note_sort::PARALLEL_SORT_MIN_NOTES`] 时，
+    /// 走并行稳定基数排序并直接写入 `ChunkedList` 分块，避免“排成连续 Vec
+    /// 再拷贝到分块”的二次搬运。
+    pub fn batch_insert_notes_with_range(
+        &mut self,
+        track_id: usize,
+        mut notes: Vec<NoteEvent>,
+    ) -> (usize, Option<(u32, u32)>) {
+        crate::profiling::tracy_span!("midi.doc.batch_insert");
+        if notes.is_empty() || track_id >= self.notes.len() {
+            return (0, None);
         }
         let inserted = notes.len();
-        notes.sort_by_key(|a| a.start_tick);
-        let max_end = notes.iter().map(|n| n.end_tick).max().unwrap_or(0);
-        let Some(track_notes) = self.notes.get_mut(track_id) else {
+        let empty_track = self
+            .notes
+            .get(track_id)
+            .is_some_and(crate::chunked_list::ChunkedList::is_empty);
+        let info = if empty_track && notes.len() >= crate::note_sort::PARALLEL_SORT_MIN_NOTES {
+            let (chunks, info) = crate::note_sort::sort_note_events_into_chunks(notes);
+            let Some(track_notes) = self.notes.get_mut(track_id) else {
+                return (0, None);
+            };
+            *track_notes = crate::chunked_list::ChunkedList::from_sorted_chunks(chunks);
+            info
+        } else {
+            let info = crate::note_sort::sort_note_events_by_start_tick(&mut notes);
+            let Some(track_notes) = self.notes.get_mut(track_id) else {
+                return (0, None);
+            };
+            track_notes.extend_sorted(notes);
+            info
+        };
+        let max_end = info.max_end_tick;
+        self.update_track_max_end_cache(track_id, max_end);
+        (inserted, Some(info.range()))
+    }
+
+    /// 批量插入多轨乱序音符（每项 `(track_id, notes)`，同一 `track_id` 不可重复）。
+    ///
+    /// 多个空轨且输入达到并行排序阈值时，一次统一并行排序并直接接管分块；
+    /// 其余（非空轨/小批量）保持原有单轨归并语义。返回与输入同序的
+    /// `(track_id, 实际插入数, 覆盖 tick 区间)`。
+    pub fn batch_insert_event_tracks(
+        &mut self,
+        batches: Vec<(usize, Vec<NoteEvent>)>,
+    ) -> Vec<crate::TrackInsertResult> {
+        crate::profiling::tracy_span!("midi.doc.batch_insert_tracks");
+        if batches.is_empty() {
+            return Vec::new();
+        }
+        let mut results: Vec<Option<crate::TrackInsertResult>> = vec![None; batches.len()];
+        let mut parallel_jobs: Vec<(usize, usize, Vec<NoteEvent>)> = Vec::new();
+        let mut parallel_track_ids: Vec<usize> = Vec::new();
+        let mut fallback: Vec<(usize, usize, Vec<NoteEvent>)> = Vec::new();
+        for (result_idx, (track_id, notes)) in batches.into_iter().enumerate() {
+            if notes.is_empty() || track_id >= self.notes.len() {
+                results[result_idx] = Some((track_id, 0, None));
+                continue;
+            }
+            let can_parallel = self.notes[track_id].is_empty()
+                && notes.len() >= crate::note_sort::PARALLEL_SORT_MIN_NOTES
+                && !parallel_track_ids.contains(&track_id);
+            if can_parallel {
+                parallel_track_ids.push(track_id);
+                parallel_jobs.push((result_idx, track_id, notes));
+            } else {
+                fallback.push((result_idx, track_id, notes));
+            }
+        }
+        if !parallel_jobs.is_empty() {
+            let job_meta: Vec<(usize, usize)> = parallel_jobs
+                .iter()
+                .map(|(result_idx, track_id, _)| (*result_idx, *track_id))
+                .collect();
+            let track_inputs: Vec<Vec<NoteEvent>> = parallel_jobs
+                .into_iter()
+                .map(|(_, _, notes)| notes)
+                .collect();
+            let sorted = crate::note_sort::sort_note_event_tracks_into_chunks(track_inputs);
+            for ((result_idx, track_id), (chunks, info)) in job_meta.into_iter().zip(sorted) {
+                let inserted: usize = chunks.iter().map(Vec::len).sum();
+                if let Some(track_notes) = self.notes.get_mut(track_id) {
+                    *track_notes = crate::chunked_list::ChunkedList::from_sorted_chunks(chunks);
+                }
+                self.update_track_max_end_cache(track_id, info.max_end_tick);
+                results[result_idx] = Some((track_id, inserted, Some(info.range())));
+            }
+        }
+        for (result_idx, track_id, notes) in fallback {
+            let (inserted, range) = self.batch_insert_notes_with_range(track_id, notes);
+            results[result_idx] = Some((track_id, inserted, range));
+        }
+        results
+            .into_iter()
+            .map(|entry| entry.unwrap_or((0, 0, None)))
+            .collect()
+    }
+
+    /// 批量插入已排序音符分块（每块 ≤ `EVENT_CHUNK_CAPACITY`，块内/块间有序）。
+    ///
+    /// 目标轨为空或所有新音符都晚于轨尾时直接拼接 `Arc` 分块（零音符拷贝）；
+    /// 否则回退为展平后排序归并，保持语义不变。`max_end_tick` 由调用方从
+    /// 解码/扫描元数据提供，避免再次全量扫描。
+    pub fn batch_insert_sorted_note_chunks(
+        &mut self,
+        track_id: usize,
+        chunks: Vec<Vec<NoteEvent>>,
+        max_end_tick: u32,
+    ) -> usize {
+        crate::profiling::tracy_span!("midi.doc.batch_insert_sorted_chunks");
+        if chunks.is_empty() || track_id >= self.notes.len() {
+            return 0;
+        }
+        let inserted: usize = chunks.iter().map(Vec::len).sum();
+        if inserted == 0 {
+            return 0;
+        }
+        let Some(first_tick) = chunks
+            .iter()
+            .find_map(|chunk| chunk.first())
+            .map(|note| note.start_tick)
+        else {
             return 0;
         };
-        track_notes.extend_sorted(notes);
-        if let Some(cell) = self.track_max_end_ticks.get(track_id)
-            && let Some(cur) = cell.lock().ok().and_then(|g| *g)
-            && max_end > cur
-        {
-            *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(max_end);
-        }
+        let can_append = self.notes.get(track_id).is_some_and(|track| {
+            track.is_empty()
+                || track
+                    .last()
+                    .is_some_and(|last| last.start_tick < first_tick)
+        });
+        let max_end = if can_append {
+            let Some(track_notes) = self.notes.get_mut(track_id) else {
+                return 0;
+            };
+            track_notes.append_sorted_chunks(chunks);
+            max_end_tick
+        } else {
+            let mut notes: Vec<NoteEvent> = chunks.into_iter().flatten().collect();
+            let info = crate::note_sort::sort_note_events_by_start_tick(&mut notes);
+            let Some(track_notes) = self.notes.get_mut(track_id) else {
+                return 0;
+            };
+            track_notes.extend_sorted(notes);
+            max_end_tick.max(info.max_end_tick)
+        };
+        self.update_track_max_end_cache(track_id, max_end);
         inserted
     }
 
@@ -115,6 +247,7 @@ impl MidiDocument {
     ///
     /// 前置：`notes` 已按 `start_tick` 升序。适合 I2M 放置等已排序路径。
     pub fn batch_insert_notes_sorted(&mut self, track_id: usize, notes: Vec<NoteEvent>) -> usize {
+        crate::profiling::tracy_span!("midi.doc.batch_insert_sorted");
         if notes.is_empty() {
             return 0;
         }
@@ -127,13 +260,21 @@ impl MidiDocument {
             return 0;
         };
         track_notes.extend_sorted(notes);
-        if let Some(cell) = self.track_max_end_ticks.get(track_id)
-            && let Some(cur) = cell.lock().ok().and_then(|g| *g)
-            && max_end > cur
-        {
-            *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(max_end);
-        }
+        self.update_track_max_end_cache(track_id, max_end);
         inserted
+    }
+
+    /// 更新音轨 max_end_tick 缓存：已有缓存取大；空缓存（新轨/脏）首插写入非零值。
+    fn update_track_max_end_cache(&self, track_id: usize, max_end: u32) {
+        let Some(cell) = self.track_max_end_ticks.get(track_id) else {
+            return;
+        };
+        let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+        match *guard {
+            Some(current) if max_end > current => *guard = Some(max_end),
+            None if max_end > 0 => *guard = Some(max_end),
+            _ => {}
+        }
     }
 
     /// 使指定音轨的 max_end_tick 缓存失效（置脏），下次查询时惰性重算。
@@ -163,6 +304,7 @@ impl MidiDocument {
     /// `ranges` 为 `(起始索引, 数量)`，需按起始索引降序、互不重叠；
     /// track_id 越界返回 0。返回实际删除的事件数。
     pub fn remove_note_ranges(&mut self, track_id: usize, ranges: &[(usize, usize)]) -> usize {
+        crate::profiling::tracy_span!("midi.doc.remove_ranges");
         let removed = match self.notes.get_mut(track_id) {
             Some(track_notes) => track_notes.remove_ranges(ranges),
             None => 0,

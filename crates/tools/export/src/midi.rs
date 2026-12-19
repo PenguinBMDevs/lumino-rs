@@ -9,6 +9,7 @@
 mod encoding;
 mod export;
 mod extract;
+mod fast;
 mod tracks;
 
 pub use encoding::{bpm_to_tempo, tempo_to_bpm};

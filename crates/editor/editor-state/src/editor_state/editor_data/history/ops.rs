@@ -27,6 +27,7 @@ impl EditorData {
     ///
     /// 返回实际处理的音符数。
     pub fn apply_create_ops(&mut self, ops: &[CreateOp], inverse: bool) -> usize {
+        crate::profiling::tracy_span!("edit.history.apply_create");
         if ops.is_empty() {
             return 0;
         }
@@ -95,6 +96,7 @@ impl EditorData {
     /// `max_key` 用于 clamp key 范围（通常传 `visible_key_count - 1`）。
     /// 返回实际处理的音符数（删 + 加计一次移动，按删除份数计）。
     pub fn apply_move_ops(&mut self, ops: &[MoveOp], inverse: bool, max_key: u16) -> usize {
+        crate::profiling::tracy_span!("edit.history.apply_move");
         if ops.is_empty() {
             return 0;
         }

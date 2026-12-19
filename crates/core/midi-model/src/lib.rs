@@ -24,6 +24,9 @@ pub mod parsed_midi;
 pub mod sysex;
 pub mod track;
 
+/// Tracy 剖析插桩（`tracy` feature，默认零开销）
+mod profiling;
+
 pub use chunked_list::{
     ChunkedList, EVENT_CHUNK_CAPACITY, EVENT_CHUNK_SPLIT, EventTick, SortedRestoreRanges,
     TickIndexedEvents, restore_sorted_vec, sorted_locally_in_slice,
@@ -34,7 +37,7 @@ pub use compact::{CompactEvent, EventKind};
 /// `decode_midi_text` 带 Latin-1 兜底（永不失败）；`try_decode_midi_text` 只在
 /// 多编码探测成功时返回 `Some`，供需要自定义回退策略的调用方使用。
 pub use document::scan::{decode_midi_text, try_decode_midi_text};
-pub use document::{MidiDocument, TICK_SEARCH_BUFFER, TrackNoteView};
+pub use document::{MidiDocument, TICK_SEARCH_BUFFER, TrackInsertResult, TrackNoteView};
 pub use eot::{LoadTimingReport, TrimReport};
 pub use error::{LoaderError, LoaderResult};
 pub use info::MidiInfo;

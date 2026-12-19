@@ -194,6 +194,14 @@ pub struct MidiTrackData {
     pub midi_port: Option<u8>,
     /// 轨道名称
     pub name: Option<String>,
+    /// 延迟音符源（与 `notes` 二选一；`Some` 时忽略 `notes`）
+    ///
+    /// 2000 万音符导出避免把 `ChunkedList<NoteEvent>` 展开成 240 MiB 的
+    /// `Vec<MidiNoteEvent>`：这里保存分块快照（O(块数)），写出器直接按块读取
+    /// 并在块边界并行编码。普通调用方留 `None`，继续使用 `notes`。
+    #[doc(hidden)]
+    pub deferred_notes:
+        Option<lumino_midi_model::chunked_list::ChunkedList<lumino_midi_model::NoteEvent>>,
 }
 
 /// MIDI 导出数据
@@ -203,4 +211,26 @@ pub struct MidiExportData {
     pub options: MidiExportOptions,
     /// 轨道列表
     pub tracks: Vec<MidiTrackData>,
+}
+
+impl MidiTrackData {
+    /// 音轨实际参与导出的音符数量（延迟源优先于 `notes`）。
+    pub fn note_count(&self) -> usize {
+        match &self.deferred_notes {
+            Some(deferred) => deferred.len(),
+            None => self.notes.len(),
+        }
+    }
+
+    /// 设置延迟音符源：直接保存文档的有序分块快照，避免逐音符展开。
+    ///
+    /// 设置后 `notes` 被清空，写出器按分块消费 `NoteEvent`（字段映射与
+    /// `MidiNoteEvent` 相同：`tick=start_tick`、`duration=end-start`）。
+    pub fn set_deferred_notes(
+        &mut self,
+        notes: lumino_midi_model::chunked_list::ChunkedList<lumino_midi_model::NoteEvent>,
+    ) {
+        self.notes.clear();
+        self.deferred_notes = Some(notes);
+    }
 }

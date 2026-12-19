@@ -52,6 +52,23 @@ impl Editor {
         true
     }
 
+    /// 批量插入连续索引区间 `[start, start + len)` 为选中，并写入包围盒缓存。
+    ///
+    /// 用于粘贴等已知新音符索引连续的场景，避免逐条 `selection_insert`
+    /// （每次 `get_note_view` + 边界更新）的 O(N) 常数爆炸。
+    pub(crate) fn selection_set_range(
+        &mut self,
+        start: usize,
+        len: usize,
+        bounds: Option<(f32, f32, u16, u16)>,
+    ) {
+        self.editor_state
+            .interaction
+            .selected_notes
+            .insert_range(start, len);
+        self.selection_ui.set_bounds(bounds);
+    }
+
     /// 清空选中集合，并清除选择框边界缓存。
     pub fn selection_clear(&mut self) {
         self.editor_state.interaction.selected_notes.clear();

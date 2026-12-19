@@ -26,6 +26,7 @@ impl<T: EventTick> ChunkedList<T> {
     where
         T: Clone,
     {
+        crate::profiling::tracy_span!("midi.chunk.remove_ranges");
         if ranges.is_empty() || self.total_len == 0 {
             return 0;
         }

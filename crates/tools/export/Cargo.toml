@@ -12,8 +12,8 @@ workspace = true
 
 [features]
 default = []
-# Tracy 剖析：ffmpeg 管道写入 zone（默认零开销）。
-tracy = ["dep:tracy-client"]
+# Tracy 剖析：MIDI/工程导出与 ffmpeg 管道 zone（默认零开销）。
+tracy = ["dep:tracy-client", "lumino-project/tracy"]
 
 [dependencies]
 # 性能剖析（optional，由 `tracy` feature 开启）

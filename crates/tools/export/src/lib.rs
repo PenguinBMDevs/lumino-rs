@@ -26,6 +26,9 @@ pub mod project;
 pub mod video;
 pub mod waterfall_export;
 
+/// Tracy 剖析插桩（`tracy` feature，默认零开销）
+mod profiling;
+
 // ── 测试辅助 ──
 
 #[cfg(test)]

@@ -42,6 +42,50 @@ fn test_set_domino_clipboard_enabled_roundtrip() {
     );
 }
 
+/// 钢琴卷帘二进制粘贴尾部追加快速路径：音符合并、选区为连续新区间、边界缓存同步。
+#[test]
+fn test_binary_paste_tail_append_fast_path_selects_pasted_range() {
+    use crate::note::Note;
+    use crate::tests::test_helpers::seed_notes;
+
+    let mut editor = Editor::default();
+    let original = vec![
+        Note::from_raw(0.0, 60, 10.0, 100, 0),
+        Note::from_raw(20.0, 62, 5.0, 90, 1),
+    ];
+    seed_notes(&mut editor, 1, 0, &original);
+    editor.select_all_notes();
+    let bytes = editor
+        .build_clipboard_binary(0, 480)
+        .expect("全选复制应生成二进制载荷");
+
+    editor.editor_state.view.set_snap_precision(1.0);
+    editor.playback_position = 100.0;
+    let anchor = editor.snap_tick(editor.playback_position);
+    assert_eq!(anchor, 100.0, "测试锚点应精确落在轨尾之后");
+    assert!(editor.paste_binary_payload(&bytes), "二进制粘贴应成功");
+    let notes = editor.editor_state.data.current_track_notes();
+    assert_eq!(notes.len(), 4, "粘贴后音符数应翻倍");
+    let starts: Vec<u32> = notes.iter().map(|n| n.start_tick).collect();
+    assert_eq!(
+        starts,
+        vec![0, 20, anchor as u32, anchor as u32 + 20],
+        "粘贴应追加在轨尾并保持有序"
+    );
+    let selected: Vec<usize> = editor
+        .editor_state
+        .interaction
+        .selected_notes
+        .iter()
+        .collect();
+    assert_eq!(selected, vec![2, 3], "选区应精确冻结为新粘贴的两个音符");
+    assert_eq!(
+        editor.selection_ui.bounds(),
+        Some((anchor, anchor + 25.0, 62, 60)),
+        "选区包围盒缓存应与新粘贴音符一致"
+    );
+}
+
 #[cfg(windows)]
 mod clipboard_io {
     use std::sync::{Mutex, MutexGuard};
