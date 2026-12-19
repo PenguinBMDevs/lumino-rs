@@ -31,6 +31,7 @@ futures = { workspace = true }
 anyhow = { workspace = true }
 crossbeam-channel = { workspace = true }
 lumino-core = { workspace = true }
+lumino-gpu-adapter = { workspace = true }
 lumino-note-core = { workspace = true }
 lumino-midi-loader = { workspace = true }
 lumino-waterfall = { workspace = true }

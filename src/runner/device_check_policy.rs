@@ -79,17 +79,19 @@ pub(crate) fn debug_expire_cache_requested() -> bool {
 /// # 不变量边界（勿扩大解读）
 ///
 /// 命中只保证「**被检测过的那张卡**仍在当前枚举列表中」，**不保证运行时用的
-/// 是同一张卡**——两条路径的选卡方式不同：
+/// 是同一张卡**——两条路径已共用同一选卡函数（`lumino_gpu_adapter::select_adapter`，
+/// `WGPU_ADAPTER_NAME` 指定优先、默认 `PowerPreference::HighPerformance` 独立显卡优先，
+/// 可被 `WGPU_POWER_PREF` 覆盖），但实例的后端集合与 surface 约束仍不同：
 ///
-/// - 检测（`lumino_gfx::device_check`）：`required_backends()` +
-///   `PowerPreference::HighPerformance` + `compatible_surface: None`；
-/// - 运行时（`lumino_gfx::context`）：`Backends::all()` +
-///   `initialize_adapter_from_env_or_default(.., Some(surface))`，还服从
-///   `WGPU_ADAPTER_NAME` / `WGPU_POWER_PREF` 与 surface 兼容性。
+/// - 检测（`lumino_gfx::device_check`）：`required_backends()`（非 macOS 仅 Vulkan，
+///   macOS 仅 Metal）+ `compatible_surface: None`；
+/// - 运行时（`lumino_gfx::context`）：`Backends::all()` + `compatible_surface: Some(surface)`，
+///   还受 surface 兼容性约束（无 Vulkan 时可能回退 DX12）。
 ///
-/// 因此多 GPU 机器上可能出现「检测的是 A 卡、实际跑的是 B 卡」而缓存照样命中。
-/// 收紧口径需要让两条路径共用同一选卡函数，或在 Context 建立后比对实际
-/// adapter 指纹与 `gpu_last_fingerprint` 不一致即失效——**当前未做**。
+/// 因此多 GPU 机器上仍可能出现「检测的是 A 卡、实际跑的是 B 卡」而缓存照样命中
+/// （例如检测只认 Vulkan 而运行时回退到 DX12，或独显不兼容该 surface）。
+/// 彻底收紧需要在 Context 建立后比对实际 adapter 指纹与 `gpu_last_fingerprint`
+/// 不一致即失效——**当前未做**。
 pub(crate) fn cache_hit<P>(
     within_ttl: bool,
     force_fail: bool,

@@ -132,12 +132,13 @@ impl Gpu {
         let surface = instance
             .create_surface(window.clone())
             .map_err(|error| format!("创建 Surface 失败: {error}"))?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
-            apply_limit_buckets: false,
-        }))
+        // 统一选卡入口（lumino-gpu-adapter）：`WGPU_ADAPTER_NAME` > 默认 HighPerformance
+        // （独立显卡优先，可被 `WGPU_POWER_PREF` 覆盖）。
+        let adapter = pollster::block_on(lumino_gpu_adapter::select_adapter(
+            &instance,
+            Some(&surface),
+            "ui-runtime 探针",
+        ))
         .map_err(|error| format!("请求 GPU 适配器失败: {error:?}"))?;
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
