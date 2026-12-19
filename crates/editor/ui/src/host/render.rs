@@ -17,6 +17,7 @@ use wgpu;
 use crate::host::{Host, invalidate};
 
 // 子模块声明
+pub(crate) mod arrangement_cull_plan;
 pub(crate) mod arrangement_geometry;
 pub(crate) mod cpu_onion;
 mod data;

@@ -2,6 +2,8 @@
 
 use crate::{ArrangementNoteInstance, ArrangementNoteUniform, ArrangementUniform};
 
+use super::OnionCullPlan;
+
 /// 走带视图渲染参数：仅在 `active == true` 时其余字段有意义。
 #[derive(Debug, Clone, Default)]
 pub struct ArrangementParams {
@@ -21,4 +23,9 @@ pub struct ArrangementParams {
     pub note_uniform: ArrangementNoteUniform,
     /// 覆盖层 uniform
     pub uniform: ArrangementUniform,
+    /// 走带音符 cull 范围裁剪计划（与洋葱皮共用 `OnionCullPlan` 结构）。
+    ///
+    /// `tracks` 列出本帧可见泳道对应的文档轨候选区间；`None` = 全量 cull
+    /// （默认/兜底/视频导出）。装箱保持 `RenderParams` 体积 < 1KB。
+    pub cull_plan: Option<Box<OnionCullPlan>>,
 }

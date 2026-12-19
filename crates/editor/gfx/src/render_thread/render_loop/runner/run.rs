@@ -24,7 +24,7 @@ mod onion_stream;
 
 use arrangement::prepare_arrangement_note_data;
 use deferred_commands::process_deferred_commands;
-use onion_cull::resolve_onion_cull_ranges;
+use onion_cull::resolve_track_cull_ranges;
 use onion_stream::drain_onion_skin_stream;
 
 /// 运行渲染线程主循环（panic 兜底外层）。
@@ -277,6 +277,21 @@ impl LoopState {
         // 供 prepare_renderers 直接驱动走带音符 GPU 裁剪 + draw_indirect 管线。
         if params.arrangement.active {
             prepare_arrangement_note_data(params);
+            // 走带 cull 区间裁剪：与卷帘洋葱皮共用段表解析与版本栅栏
+            // （`data_seq == applied_mutation_seq`、非流式才启用；否则 None = 全量）。
+            let arrangement_cull_ranges = match params.arrangement.cull_plan.as_deref() {
+                Some(plan) => resolve_track_cull_ranges(
+                    plan,
+                    self.onion.applied_mutation_seq,
+                    self.onion.streaming_in_progress,
+                    &self.onion.segments,
+                    self.renderers.onion_skin.gpu_instance_count(),
+                ),
+                None => None,
+            };
+            self.renderers
+                .arrangement
+                .set_cull_ranges(arrangement_cull_ranges);
         }
 
         // 全屏瀑布流播放器模式：与钢琴卷帘完全隔离，跳过卷帘 3D 场景绘制
@@ -297,7 +312,7 @@ impl LoopState {
             // cull 扫描范围裁剪：仅当 UI 计划的数据序号与渲染线程已消费计数
             // 严格相等（且非流式中/无发送失败）才启用；否则 `None` = 旧全量 cull。
             let cull_ranges = match params.onion.cull_plan.as_deref() {
-                Some(plan) => resolve_onion_cull_ranges(
+                Some(plan) => resolve_track_cull_ranges(
                     plan,
                     self.onion.applied_mutation_seq,
                     self.onion.streaming_in_progress,

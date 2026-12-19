@@ -51,7 +51,8 @@ mod stream;
 use crate::host::Host;
 
 pub(crate) use cull_plan::{
-    OnionCullCamera, OnionCullVisibility, build_onion_cull_plan, note_length_upper,
+    OnionCullCamera, OnionCullVisibility, build_cull_plan_with_visible, build_onion_cull_plan,
+    note_length_upper,
 };
 pub(crate) use decide::OnionSkinAction;
 pub(crate) use fingerprint::OnionSkinFingerprint;

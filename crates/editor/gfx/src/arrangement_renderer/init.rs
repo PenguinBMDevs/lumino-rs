@@ -1,6 +1,7 @@
 use super::{
     ArrangementNoteUniform, ArrangementRenderer, ArrangementUniform, INITIAL_CAPACITY,
-    INITIAL_LANE_CAPACITY, INITIAL_VISIBLE_CAPACITY, NOTE_CULL_SHADER, VERTEX_SHADER,
+    INITIAL_LANE_CAPACITY, INITIAL_VISIBLE_CAPACITY, MAX_CULL_RANGE_SLOTS, NOTE_CULL_SHADER,
+    VERTEX_SHADER,
 };
 use crate::gpu_resource_tracker::{self, TrackedBuffer};
 use crate::pipeline::{ComputePipelineBuilder, RenderPipelineBuilder};
@@ -36,6 +37,7 @@ struct NoteBuffers {
     note_visible_buffer: TrackedBuffer,
     note_indirect_buffer: TrackedBuffer,
     cull_info_buffer: TrackedBuffer,
+    note_range_uniform_buffer: TrackedBuffer,
     placeholder_source: wgpu::Buffer,
 }
 
@@ -58,7 +60,10 @@ impl ArrangementRenderer {
         let overlay = Self::create_overlay_resources(device, format, needs_depth);
         let note_draw = Self::create_note_draw_resources(device, format, needs_depth);
         let note_cull = Self::create_note_cull_resources(device);
-        let buffers = Self::create_note_buffers(device);
+        // 动态 uniform offset 对齐：设备下限与 256 取大，保证每槽位安全寻址
+        let range_slot_align =
+            u64::from(device.limits().min_uniform_buffer_offset_alignment.max(256));
+        let buffers = Self::create_note_buffers(device, range_slot_align);
 
         Self {
             pipeline: overlay.pipeline,
@@ -82,6 +87,10 @@ impl ArrangementRenderer {
             cull_info_buffer: buffers.cull_info_buffer,
             note_source: buffers.placeholder_source,
             note_instance_count: 0,
+            note_range_uniform_buffer: buffers.note_range_uniform_buffer,
+            range_slot_align,
+            cull_ranges: None,
+            cull_dispatches: Vec::new(),
         }
     }
 
@@ -268,12 +277,24 @@ impl ArrangementRenderer {
                 crate::pipeline::storage_entry(3, true),
                 crate::pipeline::storage_entry(4, false),
                 crate::pipeline::storage_entry(5, false),
+                // binding 6：cull 范围裁剪 uniform（动态 offset：每区间一槽位；
+                // 全量兜底 = 一个 (start=0, len=chunk_count) 区间）
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: true,
+                        min_binding_size: wgpu::BufferSize::new(16),
+                    },
+                    count: None,
+                },
             ],
         })
     }
 
     /// 创建音符层全部缓冲（uniform / 泳道映射 / 可见索引 / 间接参数 / 占位源）。
-    fn create_note_buffers(device: &wgpu::Device) -> NoteBuffers {
+    fn create_note_buffers(device: &wgpu::Device, range_slot_align: u64) -> NoteBuffers {
         let note_uniform_buffer = TrackedBuffer::new_init(
             device,
             &wgpu::util::BufferInitDescriptor {
@@ -336,6 +357,16 @@ impl ArrangementRenderer {
             },
         );
 
+        // cull 范围裁剪 uniform（MAX_CULL_RANGE_SLOTS 槽位，动态 offset 每区间一槽位）
+        let note_range_uniform_buffer = TrackedBuffer::new_init(
+            device,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("arrangement_cull_range_uniform"),
+                contents: &vec![0u8; MAX_CULL_RANGE_SLOTS * range_slot_align as usize],
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            },
+        );
+
         let placeholder_source = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("arrangement_note_source_placeholder"),
             size: 16,
@@ -349,6 +380,7 @@ impl ArrangementRenderer {
             note_visible_buffer,
             note_indirect_buffer,
             cull_info_buffer,
+            note_range_uniform_buffer,
             placeholder_source,
         }
     }

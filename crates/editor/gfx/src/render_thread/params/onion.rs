@@ -16,16 +16,16 @@ pub struct OnionTrackCullRange {
     pub hi: u32,
 }
 
-/// 洋葱皮 cull 范围裁剪计划（UI 线程 → 渲染线程，随 [`OnionParams`] 下发）。
+/// GPU 音符层 cull 范围裁剪计划（卷帘洋葱皮 / 走带共用，随渲染参数下发）。
 ///
 /// 语义：
-/// - `enabled == false`（默认）：渲染侧保持旧的全量 chunk cull，行为零变化；
-/// - `enabled == true` 且 `data_seq` 等于渲染线程已应用的洋葱皮数据消息序号：
+/// - `enabled == false`（默认）：渲染侧保持旧的全量 cull，行为零变化；
+/// - `enabled == true` 且 `data_seq` 等于渲染线程已应用的数据消息序号：
 ///   只对 `tracks` 列出的轨道候选区间分发 cull；未列出的轨道视为不可见整轨跳过；
 /// - 序号不匹配 / 流式会话进行中 / 列表与段表不一致：渲染侧保守退回全量 cull。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OnionCullPlan {
-    /// UI 侧洋葱皮数据消息发送序号快照（`WgpuRenderThread::onion_mutation_seq`）。
+    /// UI 侧数据消息发送序号快照（`WgpuRenderThread::onion_mutation_seq`）。
     ///
     /// 渲染线程本地维护已消费消息计数，只有严格相等才启用裁剪计划——保证
     /// 计划中的音符索引与 GPU 缓冲/段表处于同一数据版本。

@@ -123,6 +123,22 @@ impl Default for ArrangementUniform {
     }
 }
 
+/// 走带 cull 单次区间 dispatch 规划（单 chunk：start/len 即全局实例区间）。
+///
+/// `prepare` 按 `cull_ranges` 规划并写入 range uniform 槽位，`run_cull` 直接消费，
+/// 避免每帧重新计算 / 分配。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ArrangementCullDispatch {
+    /// 全局实例起始索引（含）
+    pub start: u32,
+    /// 区间长度（实例数，> 0）
+    pub len: u32,
+    /// range uniform 槽位号（动态 offset = slot × slot_align）
+    pub slot: usize,
+    /// 2D dispatch 的 x 维宽度（= min(workgroup_count, MAX_DISPATCH_X)）
+    pub dispatch_cols: u32,
+}
+
 /// 走带视图音符实例数据 — 32字节
 /// 与 yinhe 的 NoteInstance 兼容
 /// Layout: xywh (vec4 f32) + packed (vec4 u32) = 2 vertex attributes

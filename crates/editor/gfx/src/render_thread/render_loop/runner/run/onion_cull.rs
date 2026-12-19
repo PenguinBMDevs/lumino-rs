@@ -1,8 +1,10 @@
-//! 洋葱皮 cull 范围裁剪计划 → 全局实例区间解析（纯逻辑，可单测）。
+//! 音符层 cull 范围裁剪计划 → 全局实例区间解析（纯逻辑，可单测）。
 //!
-//! UI 侧按文档排序给出每轨候选区间（轨道内音符索引）；渲染线程在这里用
-//! 当前段表（`OnionSegment`）把轨道内区间映射为全局实例区间。任何版本不匹配、
-//! 流式会话进行中、段表与计划不一致都返回 `None`（旧全量 chunk cull 兜底）。
+//! 卷帘洋葱皮与走带共用同一份 `OnionCullPlan` 结构：UI 侧按文档排序给出每轨
+//! 候选区间（轨道内音符索引），只是可见轨集合不同（洋葱皮按开关/范围/静音，
+//! 走带按可见泳道/静音）；渲染线程在这里用当前段表（`OnionSegment`）把轨道内
+//! 区间映射为全局实例区间。任何版本不匹配、流式会话进行中、段表与计划不一致
+//! 都返回 `None`（旧全量 cull 兜底）。
 
 use crate::CullRange;
 use crate::render_thread::params::OnionCullPlan;
@@ -22,7 +24,7 @@ use super::super::onion_segments::OnionSegment;
 /// - 计划中 `hi` 超出段长、段偏移越界、同一轨多个段等异常一律整帧回退全量；
 /// - 计划未列出的轨道视为不可见整轨跳过（与 `track_visible` 同源，见 UI 侧计算）；
 ///   计划列出但段表没有的轨道（如 CPU 单轨模式）直接跳过（GPU 无该轨数据）。
-pub(super) fn resolve_onion_cull_ranges(
+pub(super) fn resolve_track_cull_ranges(
     plan: &OnionCullPlan,
     applied_seq: u64,
     streaming: bool,
@@ -122,15 +124,15 @@ mod tests {
         let segments = [seg(0, 0, 10)];
         let mut p = plan(vec![entry(0, 0, 5)]);
         p.enabled = false;
-        assert!(resolve_onion_cull_ranges(&p, 7, false, &segments, 10).is_none());
+        assert!(resolve_track_cull_ranges(&p, 7, false, &segments, 10).is_none());
 
         let p = plan(vec![entry(0, 0, 5)]);
         assert!(
-            resolve_onion_cull_ranges(&p, 6, false, &segments, 10).is_none(),
+            resolve_track_cull_ranges(&p, 6, false, &segments, 10).is_none(),
             "序号不一致必须退回全量"
         );
         assert!(
-            resolve_onion_cull_ranges(&p, 7, true, &segments, 10).is_none(),
+            resolve_track_cull_ranges(&p, 7, true, &segments, 10).is_none(),
             "流式会话进行中必须退回全量"
         );
     }
@@ -145,7 +147,7 @@ mod tests {
             entry(2, 5, 8),   // global [105,108)
         ]);
         let got =
-            resolve_onion_cull_ranges(&p, 7, false, &segments, 120).expect("版本匹配应启用裁剪");
+            resolve_track_cull_ranges(&p, 7, false, &segments, 120).expect("版本匹配应启用裁剪");
         assert_eq!(
             got,
             vec![
@@ -166,7 +168,7 @@ mod tests {
         let segments = [seg(0, 0, 10)];
         let p = plan(vec![]);
         assert_eq!(
-            resolve_onion_cull_ranges(&p, 7, false, &segments, 10),
+            resolve_track_cull_ranges(&p, 7, false, &segments, 10),
             Some(vec![]),
             "计划启用且无可见候选 → 跳过整趟 cull"
         );
@@ -177,7 +179,7 @@ mod tests {
         // 如 CPU 单轨模式：UI 列出多轨，GPU 段表只有当前轨。
         let segments = [seg(0, 0, 10)];
         let p = plan(vec![entry(0, 2, 4), entry(5, 0, 10)]);
-        let got = resolve_onion_cull_ranges(&p, 7, false, &segments, 10).expect("应启用计划");
+        let got = resolve_track_cull_ranges(&p, 7, false, &segments, 10).expect("应启用计划");
         assert_eq!(got, vec![CullRange { start: 2, end: 4 }]);
     }
 
@@ -186,28 +188,28 @@ mod tests {
         // hi 超出段长
         let segments = [seg(0, 0, 10)];
         let p = plan(vec![entry(0, 0, 11)]);
-        assert!(resolve_onion_cull_ranges(&p, 7, false, &segments, 10).is_none());
+        assert!(resolve_track_cull_ranges(&p, 7, false, &segments, 10).is_none());
 
         // 段偏移+长度越出总实例数
         let segments = [seg(0, 5, 10)];
         let p = plan(vec![entry(0, 0, 5)]);
-        assert!(resolve_onion_cull_ranges(&p, 7, false, &segments, 10).is_none());
+        assert!(resolve_track_cull_ranges(&p, 7, false, &segments, 10).is_none());
 
         // 同轨多段：非规范段表
         let segments = [seg(0, 0, 5), seg(0, 5, 5)];
         let p = plan(vec![entry(0, 0, 5)]);
-        assert!(resolve_onion_cull_ranges(&p, 7, false, &segments, 10).is_none());
+        assert!(resolve_track_cull_ranges(&p, 7, false, &segments, 10).is_none());
 
         // 有数据但段表为空
         let p = plan(vec![entry(0, 0, 5)]);
-        assert!(resolve_onion_cull_ranges(&p, 7, false, &[], 10).is_none());
+        assert!(resolve_track_cull_ranges(&p, 7, false, &[], 10).is_none());
     }
 
     #[test]
     fn empty_range_entries_produce_no_dispatch_and_len_zero_track_ok() {
         let segments = [seg(0, 0, 0), seg(1, 0, 10)];
         let p = plan(vec![entry(0, 0, 0), entry(1, 3, 3), entry(1, 4, 6)]);
-        let got = resolve_onion_cull_ranges(&p, 7, false, &segments, 10).expect("应启用计划");
+        let got = resolve_track_cull_ranges(&p, 7, false, &segments, 10).expect("应启用计划");
         assert_eq!(got, vec![CullRange { start: 4, end: 6 }]);
     }
 
@@ -215,7 +217,7 @@ mod tests {
     fn empty_buffer_with_empty_segments_is_valid_empty_plan() {
         let p = plan(vec![]);
         assert_eq!(
-            resolve_onion_cull_ranges(&p, 7, false, &[], 0),
+            resolve_track_cull_ranges(&p, 7, false, &[], 0),
             Some(vec![])
         );
     }

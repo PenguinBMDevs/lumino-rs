@@ -125,11 +125,6 @@ pub(crate) fn build_onion_cull_plan(
     let Some(doc) = document else {
         return OnionCullPlan::default();
     };
-    let Some((tick_lo, tick_hi)) = visible_tick_bounds(camera) else {
-        return OnionCullPlan::default();
-    };
-    let margin = tick_margin(tick_lo, tick_hi);
-
     // 可见音轨集合（与 cull shader `track_visible` 同口径）：
     // 主轨恒可见（静音也显示）；洋葱皮轨需开关+范围命中且未静音。
     let current_enc = u32::try_from(view.current_track)
@@ -137,18 +132,45 @@ pub(crate) fn build_onion_cull_plan(
         .and_then(|v| v.checked_add(1));
     let muted: std::collections::HashSet<usize> = view.muted_tracks.iter().copied().collect();
 
-    let mut tracks: Vec<OnionTrackCullRange> = Vec::new();
-    for track in 0..doc.track_count() {
-        let enc = match u32::try_from(track).ok().and_then(|v| v.checked_add(1)) {
-            Some(enc) => enc,
-            None => return OnionCullPlan::default(),
-        };
+    build_cull_plan_with_visible(state, Some(doc), camera, data_seq, 0.0, |track| {
+        let enc = track as u32 + 1;
         let is_main = current_enc == Some(enc);
         let in_onion = view.onion_visible
             && enc >= view.onion_range.0
             && enc <= view.onion_range.1
             && !muted.contains(&track);
-        if !is_main && !in_onion {
+        is_main || in_onion
+    })
+}
+
+/// 按调用方给定的可见音轨谓词计算 cull 裁剪计划（洋葱皮 / 走带共用内核）。
+///
+/// `extra_lookback_ticks` 为视口左侧额外回看量（走带 shader 有 1px 最小宽度，
+/// 需回看 `1 / zoom_x` tick；洋葱皮传 0.0）。无文档 / 相机退化 / 轨道数或索引
+/// 溢出时返回默认禁用计划（保守回退全量 cull）。
+pub(crate) fn build_cull_plan_with_visible(
+    state: &mut OnionSkinState,
+    document: Option<&MidiDocument>,
+    camera: &OnionCullCamera,
+    data_seq: u64,
+    extra_lookback_ticks: f64,
+    is_visible_track: impl Fn(usize) -> bool,
+) -> OnionCullPlan {
+    let Some(doc) = document else {
+        return OnionCullPlan::default();
+    };
+    // track_id 编码为 track+1（u32）：轨道数超过上限时整帧回退全量。
+    if doc.track_count() > (u32::MAX as usize).saturating_sub(1) {
+        return OnionCullPlan::default();
+    }
+    let Some((tick_lo, tick_hi)) = visible_tick_bounds(camera) else {
+        return OnionCullPlan::default();
+    };
+    let margin = tick_margin(tick_lo, tick_hi);
+
+    let mut tracks: Vec<OnionTrackCullRange> = Vec::new();
+    for track in 0..doc.track_count() {
+        if !is_visible_track(track) {
             continue;
         }
         let notes = doc.track_notes(track);
@@ -159,7 +181,7 @@ pub(crate) fn build_onion_cull_plan(
         // 最长音长回看：音符按 start_tick 排序，早于视口左界的跨入音符起点
         // 最远是 tick_lo - max_len；只增上界（保守）保证不漏长音。
         let max_len = state.track_max_len(track, notes);
-        let lookback = f64::from(max_len) + 2.0 + margin;
+        let lookback = f64::from(max_len) + 2.0 + margin + extra_lookback_ticks.max(0.0);
         let hi_limit = tick_hi + margin;
         if hi_limit < 0.0 {
             // 视口整体位于 tick 0 左侧：没有任何 start_tick ≥ 0 的候选。
