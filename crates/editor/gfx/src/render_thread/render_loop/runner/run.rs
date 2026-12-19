@@ -19,10 +19,12 @@ use lumino_waterfall::texture_waterfall::{
 
 mod arrangement;
 mod deferred_commands;
+mod onion_cull;
 mod onion_stream;
 
 use arrangement::prepare_arrangement_note_data;
 use deferred_commands::process_deferred_commands;
+use onion_cull::resolve_onion_cull_ranges;
 use onion_stream::drain_onion_skin_stream;
 
 /// 运行渲染线程主循环（panic 兜底外层）。
@@ -67,6 +69,11 @@ struct LoopOnion {
     streaming_in_progress: bool,
     segments: Vec<OnionSegment>,
     current_track_encoded: u32,
+    /// 渲染线程已消费的洋葱皮数据消息/主轨事件累计数
+    ///
+    /// 与 `WgpuRenderThread::onion_mutation_seq`（UI 成功发送计数）严格比对：
+    /// 只有相等才启用 UI 下发的 cull 裁剪计划，防跨帧/跨通道数据版本错位。
+    applied_mutation_seq: u64,
 }
 
 /// 渲染循环持有的全部可变状态（按职责分组，满足 DEBT-10 字段数上限）。
@@ -137,6 +144,7 @@ impl LoopState {
                 streaming_in_progress,
                 segments,
                 current_track_encoded,
+                applied_mutation_seq: 0,
             },
         }
     }
@@ -214,6 +222,7 @@ impl LoopState {
             &mut self.onion.segments,
             &mut self.onion.streaming_in_progress,
             &mut self.onion.current_track_encoded,
+            &mut self.onion.applied_mutation_seq,
             &channels.onion_skin_streaming_rx,
         );
     }
@@ -224,7 +233,7 @@ impl LoopState {
         // GPU 布局 = 全量轨段，事件 index = notes 索引（保序，无需可见列表映射）。
         // 段表定位依赖 SetViewState（切轨消息）先于编辑事件到达（mpsc 顺序保证）。
         if self.onion.current_track_encoded != 0 {
-            let updated = process_main_track_events(
+            let (updated, applied_events) = process_main_track_events(
                 &mut self.renderers,
                 &mut self.onion.segments,
                 self.onion.current_track_encoded,
@@ -232,6 +241,10 @@ impl LoopState {
                 &ctx.device,
                 &ctx.queue,
             );
+            self.onion.applied_mutation_seq = self
+                .onion
+                .applied_mutation_seq
+                .wrapping_add(applied_events as u64);
             if updated {
                 self.renderers
                     .onion_skin
@@ -280,6 +293,20 @@ impl LoopState {
                 current_size: &mut self.current_size,
                 params,
             });
+
+            // cull 扫描范围裁剪：仅当 UI 计划的数据序号与渲染线程已消费计数
+            // 严格相等（且非流式中/无发送失败）才启用；否则 `None` = 旧全量 cull。
+            let cull_ranges = match params.onion.cull_plan.as_deref() {
+                Some(plan) => resolve_onion_cull_ranges(
+                    plan,
+                    self.onion.applied_mutation_seq,
+                    self.onion.streaming_in_progress,
+                    &self.onion.segments,
+                    self.renderers.onion_skin.gpu_instance_count(),
+                ),
+                None => None,
+            };
+            self.renderers.onion_skin.set_cull_ranges(cull_ranges);
 
             render_offscreen_pass(&mut PreviewPassContext {
                 ctx,

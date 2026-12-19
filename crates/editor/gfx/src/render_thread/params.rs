@@ -13,7 +13,7 @@ pub use colors::RenderColors;
 pub use export::{VideoExportParams, VideoExportStyle};
 pub use instances::RenderInstances;
 pub use layout::RollLayout;
-pub use onion::OnionParams;
+pub use onion::{OnionCullPlan, OnionParams, OnionTrackCullRange};
 pub use time_base::TimeBaseParams;
 pub use toggles::RenderToggles;
 pub use viewport::ViewportParams;

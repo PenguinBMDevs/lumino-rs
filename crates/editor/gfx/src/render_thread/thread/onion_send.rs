@@ -84,15 +84,22 @@ impl WgpuRenderThread {
             tracing::warn!("洋葱皮消息丢弃：发送端已释放（已 shutdown）");
             return false;
         };
+        let begins_session = matches!(&msg, crate::OnionSkinStreamMsg::BeginSession);
         match send_with_timeout(sender, msg, ONION_SKIN_SEND_TIMEOUT) {
-            OnionSendOutcome::Sent => true,
+            OnionSendOutcome::Sent => {
+                // 成功进入通道才计数：与渲染线程「消费一条 +1」一一对应。
+                self.onion_clock.mark_sent(begins_session);
+                true
+            }
             OnionSendOutcome::Timeout => {
+                self.onion_clock.mark_failed();
                 self.onion_skin_degraded.store(true, Ordering::SeqCst);
                 // 告警由 UI 侧聚合节流输出（持续卡死时逐条 warn 会刷屏）——此处仅记 debug
                 tracing::debug!("洋葱皮通道发送超时：消息丢弃并置位降级标志（UI 侧节流补发）");
                 false
             }
             OnionSendOutcome::Disconnected => {
+                self.onion_clock.mark_failed();
                 tracing::warn!("洋葱皮消息丢弃：渲染线程通道已断开");
                 false
             }

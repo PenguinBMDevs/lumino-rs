@@ -6,6 +6,36 @@
 use super::DEGRADE_RETRY_INTERVAL;
 use super::fingerprint::OnionSkinFingerprint;
 
+/// 扫描单轨最长音符长度（大轨 rayon 分片，避免开关洋葱皮/加载后 UI 线程阻塞）。
+///
+/// 用 `iter_window` 按索引区间并行，只做只读聚合；阈值下顺序扫描更省调度。
+fn scan_track_max_len(notes: &lumino_midi_model::ChunkedList<lumino_midi_model::NoteEvent>) -> u32 {
+    const PARALLEL_SCAN_MIN: usize = 262_144;
+    let len = notes.len();
+    if len >= PARALLEL_SCAN_MIN && rayon::current_num_threads() > 1 {
+        use rayon::prelude::*;
+        let workers = rayon::current_num_threads();
+        let part = len.div_ceil(workers);
+        return (0..workers)
+            .into_par_iter()
+            .map(|w| {
+                let lo = (w * part).min(len);
+                let hi = ((w + 1) * part).min(len);
+                if lo >= hi {
+                    return 0;
+                }
+                notes
+                    .iter_window(lo, hi)
+                    .map(|(_, note)| note.length())
+                    .max()
+                    .unwrap_or(0)
+            })
+            .max()
+            .unwrap_or(0);
+    }
+    notes.iter().map(|note| note.length()).max().unwrap_or(0)
+}
+
 /// 洋葱皮状态缓存
 ///
 /// 跟踪 track_notes_gen、音轨开关、当前音轨、调色板变化，避免每帧重建全量实例。
@@ -46,6 +76,11 @@ pub(crate) struct OnionSkinState {
     pub(super) degrade_retry_at: Option<std::time::Instant>,
     /// 降级告警节流截止时间（REND-019 PR-A：日志聚合，避免刷屏）
     pub(super) degrade_warn_at: Option<std::time::Instant>,
+    /// 每轨最长音符长度上界（tick；`None` = 待从文档惰性扫描）。
+    ///
+    /// 仅用于 cull tick 窗口向左回看（跨入视口的早开始音符），只增不减（删除后
+    /// 保留旧上界，仅多扫描、不影响正确性）；Full 会话/脏轨刷新时重置或失效。
+    pub(super) track_max_lens: Vec<Option<u32>>,
 }
 
 impl Default for OnionSkinState {
@@ -63,6 +98,7 @@ impl Default for OnionSkinState {
             cpu_current_only: false,
             degrade_retry_at: None,
             degrade_warn_at: None,
+            track_max_lens: Vec::new(),
         }
     }
 }
@@ -119,6 +155,47 @@ impl OnionSkinState {
     /// 上次同步到渲染侧的文档轨数（段表长度）
     pub(crate) fn last_track_count(&self) -> usize {
         self.last_track_count
+    }
+
+    /// 重置全部轨道的 max_len 上界缓存（Full 会话/新文档后惰性重算）。
+    pub(crate) fn reset_track_max_lens(&mut self) {
+        self.track_max_lens.clear();
+    }
+
+    /// 使单轨 max_len 上界失效（该轨数据被替换/未知变化后下次按需重扫）。
+    pub(crate) fn invalidate_track_max_len(&mut self, track: usize) {
+        if let Some(slot) = self.track_max_lens.get_mut(track) {
+            *slot = None;
+        }
+    }
+
+    /// 观察到一个音符长度（上界），只在缓存已初始化时单调抬高。
+    ///
+    /// 缓存为 `None`（尚未扫描）时不写入，避免用局部事件低估整轨最大音长；
+    /// 删除/缩短不降低上界（保守，安全）。
+    pub(crate) fn observe_track_max_len(&mut self, track: usize, len_upper: u32) {
+        if let Some(Some(cur)) = self.track_max_lens.get_mut(track)
+            && len_upper > *cur
+        {
+            *cur = len_upper;
+        }
+    }
+
+    /// 取指定轨最长音符长度上界（tick）；`None` 时惰性扫描整轨一次并缓存。
+    pub(crate) fn track_max_len(
+        &mut self,
+        track: usize,
+        notes: &lumino_midi_model::ChunkedList<lumino_midi_model::NoteEvent>,
+    ) -> u32 {
+        if track >= self.track_max_lens.len() {
+            self.track_max_lens.resize(track + 1, None);
+        }
+        if let Some(max_len) = self.track_max_lens[track] {
+            return max_len;
+        }
+        let max_len = scan_track_max_len(notes);
+        self.track_max_lens[track] = Some(max_len);
+        max_len
     }
 
     /// 标记已构建（在重建后调用）

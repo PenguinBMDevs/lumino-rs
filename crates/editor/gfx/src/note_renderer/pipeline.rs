@@ -73,6 +73,18 @@ impl NoteRenderer {
                 // 非主音轨实例，省下整条渲染链路的 VS 与可见索引写（不只是 VS 里退化）。
                 // 与 render bind group 的 binding 1 是**同一个 buffer**（零额外显存）。
                 crate::pipeline::uniform_entry(5),
+                // binding 6：cull 范围裁剪 uniform（动态 offset：每候选区间一槽位；
+                // 区间为 chunk 内实例子区间，旧全量路径 = 整个 chunk 一个区间）。
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: true,
+                        min_binding_size: wgpu::BufferSize::new(16),
+                    },
+                    count: None,
+                },
             ],
         })
     }

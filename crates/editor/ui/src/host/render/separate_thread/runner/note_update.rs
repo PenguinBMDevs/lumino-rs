@@ -163,11 +163,15 @@ fn apply_main_track_note_delta(root: &mut Host) {
         let color = lumino_extras::palette::current_track_color_f32(current_track);
         let border_width = main_track_border_width(current_track);
         // 合并连续 UpdateRange；遇到 Insert/Remove 时先 flush 当前 UpdateRange
+        let mut max_len_observed = 0u32;
         let mut update_segments: Vec<(usize, Vec<NoteInstance>)> = Vec::new();
         for event in &events {
             match event {
                 lumino_editor_state::NoteDeltaEvent::UpdateRange { start_index, notes } => {
                     for (offset, note) in notes.iter().enumerate() {
+                        max_len_observed = max_len_observed.max(
+                            crate::host::render::onion_skin::note_length_upper(note.length),
+                        );
                         let idx = start_index + offset;
                         let instance = NoteInstance::new(
                             note.tick,
@@ -186,6 +190,9 @@ fn apply_main_track_note_delta(root: &mut Host) {
                     }
                 }
                 lumino_editor_state::NoteDeltaEvent::InsertAt { index, note } => {
+                    max_len_observed = max_len_observed.max(
+                        crate::host::render::onion_skin::note_length_upper(note.length),
+                    );
                     flush_note_update_segments(root, &mut update_segments);
                     let instance = NoteInstance::new(
                         note.tick,
@@ -209,6 +216,11 @@ fn apply_main_track_note_delta(root: &mut Host) {
             }
         }
         flush_note_update_segments(root, &mut update_segments);
+        if max_len_observed > 0 {
+            root.render_ctx
+                .onion_skin_state
+                .observe_track_max_len(current_track, max_len_observed);
+        }
         tracing::trace!(
             "[note-delta] 段内增量：{} 事件（GPU 布局 = 全量轨段）",
             events.len()

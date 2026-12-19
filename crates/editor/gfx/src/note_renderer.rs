@@ -3,8 +3,8 @@ pub mod types;
 use crate::gpu_resource_tracker::TrackedBuffer;
 
 pub use types::{
-    CameraParams, CameraUniform, CullUniform, NoteInstance, PREVIEW_BORDER_SENTINEL, RenderUniform,
-    ViewState, calculate_border_width, pack_key_color, unpack_key_color,
+    CameraParams, CameraUniform, CullRange, CullUniform, NoteInstance, PREVIEW_BORDER_SENTINEL,
+    RenderUniform, ViewState, calculate_border_width, pack_key_color, unpack_key_color,
 };
 
 // 子模块
@@ -61,6 +61,15 @@ pub struct NoteRenderer {
     cull_uniform_buffer: TrackedBuffer,
     /// cull uniform 缓冲区总字节数（绑定 offset 越界断言用）
     cull_uniform_buffer_size: u64,
+    /// cull 范围裁剪 uniform 缓冲区（MAX_RANGE_SLOTS × slot_align；动态 offset 绑定）
+    range_uniform_buffer: TrackedBuffer,
+    /// 本帧已解析的 cull 扫描区间（`None` = 旧全量 chunk cull；`Some(vec![])` = 跳过整帧）
+    ///
+    /// 仅由渲染循环每帧通过 [`Self::set_cull_ranges`] 写入；测试/导出直接调用
+    /// `prepare_pass` 时保持 `None`。
+    cull_ranges: Option<Vec<types::CullRange>>,
+    /// 每帧复用 cull dispatch 规划暂存（避免热路径 Vec 反复分配）
+    cull_dispatch_scratch: Vec<prepare::cull_dispatch::CullDispatch>,
     /// 渲染 Bind groups（每 chunk 一个，storage binding 2GB 上限分块规避）
     render_bind_groups: Vec<wgpu::BindGroup>,
     /// 计算 Bind groups（每 chunk 一个，storage binding 2GB 上限分块规避）
@@ -141,6 +150,16 @@ impl NoteRenderer {
             self.gpu_note_buffer.buffer().clone(),
             self.gpu_instance_count() as u32,
         )
+    }
+
+    /// 设置本帧 cull 扫描区间（渲染循环每帧调用）：
+    /// - `None`：旧全量 chunk cull（默认/兜底）；
+    /// - `Some(ranges)`：只扫描这些全局实例区间（空列表 = 本帧不扫描任何实例）。
+    ///
+    /// 区间须为已排序、互不重叠的半开区间 `[start, end)`；越界区间会被裁剪；
+    /// 区间仅缩小扫描范围，可见性/深度/轨道闸门仍由 cull shader 判定。
+    pub fn set_cull_ranges(&mut self, ranges: Option<Vec<CullRange>>) {
+        self.cull_ranges = ranges;
     }
 
     /// 更新视图状态（当前音轨 + 洋葱皮开关 + 静音位图）

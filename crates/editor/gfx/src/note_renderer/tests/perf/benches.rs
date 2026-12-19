@@ -5,6 +5,63 @@ use super::helpers::*;
 use super::measure::*;
 use super::*;
 
+/// cull 范围裁剪收益 A/B（2026-12-19）：全量 chunk cull vs 仅扫描 1% 候选区间。
+///
+/// 模拟放大编辑：合成数据随机 tick 无序，故直接以「1% 全局索引区间」作为候选
+/// 区间规模代表（生产计划按 tick 窗口 + 每轨最长音长回看，通常 0.3%~3%）。
+/// 只测 cull pass 本身，验证区间裁剪把 O(常驻) 扫描降到 O(候选)。
+#[test]
+#[ignore = "GPU 基准：需显式 --ignored 运行，见模块头注释"]
+fn bench_cull_range_narrowing() {
+    let gpu = BenchGpu::new();
+    let counts = env_counts(&gpu);
+    let iters = env_iters();
+    assert!(!counts.is_empty(), "无可测档位（设备容量过小？）");
+
+    eprintln!(
+        "\n=== cull 区间裁剪 A/B · adapter={} · {iters} 轮中位数（前 2 轮预热丢弃）===",
+        gpu.adapter_info
+    );
+    eprintln!(
+        "{:>12} {:>10} {:>12} {:>12} {:>12} {:>10}",
+        "notes", "range", "full_ms", "range_ms", "saved_ms", "ratio"
+    );
+    for &count in &counts {
+        let notes = synth_notes(count);
+        let mut renderer = NoteRenderer::new_onion_skin(
+            &gpu.device,
+            &gpu.queue,
+            gpu.format,
+            crate::GpuEpoch::INITIAL,
+        );
+        renderer.set_view_state(&gpu.queue, 1, &[], true, (1, u32::MAX));
+        renderer.upload_instances(&notes, &gpu.device, &gpu.queue);
+        let camera = zoomed_camera();
+        let range_end = ((count / 100).max(1)).min(count) as u32;
+
+        renderer.set_cull_ranges(None);
+        let full_ms = ms(median_time(&gpu.device, &gpu.queue, iters, |enc| {
+            renderer.prepare_pass(enc, camera, &gpu.queue);
+        }));
+        renderer.set_cull_ranges(Some(vec![crate::CullRange {
+            start: 0,
+            end: range_end,
+        }]));
+        let range_ms = ms(median_time(&gpu.device, &gpu.queue, iters, |enc| {
+            renderer.prepare_pass(enc, camera, &gpu.queue);
+        }));
+        eprintln!(
+            "{:>12} {:>10} {:>12.3} {:>12.3} {:>12.3} {:>9.1}x",
+            count,
+            "1%",
+            full_ms,
+            range_ms,
+            full_ms - range_ms,
+            full_ms / range_ms.max(f64::EPSILON)
+        );
+    }
+}
+
 /// PREF-005 A/B：混合+compute cull（改动前） vs 不透明+compute cull vs 不透明+VS cull。
 ///
 /// 验收口径即本表的 `direct / blended - 1`：卡内目标是 zoom-out 全曲视图

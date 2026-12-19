@@ -167,6 +167,53 @@ pub(super) fn read_pixels(
     data
 }
 
+/// 回读 renderer 的 indirect buffer 槽位 0 的 `instance_count`（cull 真正放行数）。
+///
+/// 槽位布局 `{ vertex_count, instance_count, first_vertex, first_instance }`
+/// ⇒ `instance_count` 位于字节偏移 4。
+pub(super) fn read_cull_instance_count(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &crate::note_renderer::NoteRenderer,
+) -> u32 {
+    let staging = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("cull_count_staging"),
+        size: 16,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("cull_count_copy"),
+    });
+    encoder.copy_buffer_to_buffer(renderer.indirect_buffer.inner(), 0, &staging, 0, 16);
+    queue.submit(Some(encoder.finish()));
+
+    let slice = staging.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |result| {
+        let _ = tx.send(result);
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let _ = device.poll(wgpu::PollType::Poll);
+        match rx.try_recv() {
+            Ok(Ok(())) => break,
+            Ok(Err(e)) => panic!("cull 计数回读失败: {e:?}"),
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "cull 计数回读 30s 未就绪"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => panic!("cull 计数回调丢失"),
+        }
+    }
+    let data = slice.get_mapped_range().expect("映射范围应有效").to_vec();
+    staging.unmap();
+    u32::from_le_bytes([data[4], data[5], data[6], data[7]])
+}
+
 /// 被音符覆盖（非清屏色）的像素数
 pub(super) fn covered_pixels(pixels: &[u8]) -> usize {
     pixels

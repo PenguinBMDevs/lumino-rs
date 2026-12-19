@@ -30,8 +30,9 @@ pub mod thread;
 pub use crate::video_export::ExportPipeline;
 pub use commands::{ControlCommand, FrameSender, RenderCommand, VideoFrameMessage};
 pub use params::{
-    ArrangementParams, OnionParams, RenderColors, RenderInstances, RenderParams, RenderToggles,
-    RollLayout, TimeBaseParams, VideoExportParams, VideoExportStyle, ViewportParams,
+    ArrangementParams, OnionCullPlan, OnionParams, OnionTrackCullRange, RenderColors,
+    RenderInstances, RenderParams, RenderToggles, RollLayout, TimeBaseParams, VideoExportParams,
+    VideoExportStyle, ViewportParams,
 };
 pub use stats::RenderStats;
 pub use thread::WgpuRenderThread;

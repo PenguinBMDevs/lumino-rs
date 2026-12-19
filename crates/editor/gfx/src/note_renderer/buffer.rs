@@ -200,6 +200,7 @@ impl NoteRenderer {
     /// - binding 4:   indirect buffer 槽位（idx × slot_align，32B DrawIndirectArgs）
     /// - binding 5:   视图状态 uniform（当前音轨 / 洋葱皮开关 / 静音位图；整 buffer，
     ///   与 render bind group 的 binding 1 同源，零额外显存）
+    /// - binding 6:   cull 范围 uniform（整 buffer + 动态 offset；大小 16B）
     ///
     /// 分区基准 = 实例 buffer 与可见索引 buffer 容量的**较小值**（按实例数对齐，
     /// 可见 buffer 字节数 = 容量 × 4）。两者独立扩容，分区必须同步，
@@ -215,6 +216,7 @@ impl NoteRenderer {
         cull_uniform_buffer: &wgpu::Buffer,
         view_state_buffer: &wgpu::Buffer,
         viewport_buffer: &wgpu::Buffer,
+        range_uniform_buffer: &wgpu::Buffer,
         cull_uniform_buffer_size: u64,
         bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Vec<wgpu::BindGroup> {
@@ -237,6 +239,7 @@ impl NoteRenderer {
             cull_uniform: cull_uniform_buffer,
             view_state: view_state_buffer,
             viewport: viewport_buffer,
+            range_uniform: range_uniform_buffer,
         };
 
         let mut bind_groups = Vec::with_capacity(chunk_count);
@@ -268,6 +271,7 @@ struct CullBuffers<'a> {
     cull_uniform: &'a wgpu::Buffer,
     view_state: &'a wgpu::Buffer,
     viewport: &'a wgpu::Buffer,
+    range_uniform: &'a wgpu::Buffer,
 }
 
 /// 单个 chunk 在实例 / 可见索引 / uniform / indirect buffer 中的切片偏移。
@@ -343,7 +347,7 @@ fn resolve_cull_chunk(
     })
 }
 
-/// 为单个 chunk 构建 cull bind group（6 个 binding 的布局见 `create_cull_bind_groups`）。
+/// 为单个 chunk 构建 cull bind group（7 个 binding 的布局见 `create_cull_bind_groups`）。
 fn build_cull_bind_group(
     device: &wgpu::Device,
     bind_group_layout: &wgpu::BindGroupLayout,
@@ -401,6 +405,15 @@ fn build_cull_bind_group(
             wgpu::BindGroupEntry {
                 binding: 5,
                 resource: buffers.view_state.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                // 动态 offset 在每次区间 dispatch 的 set_bind_group 中给出槽位偏移
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: buffers.range_uniform,
+                    offset: 0,
+                    size: Some(uniform_size),
+                }),
             },
         ],
     })

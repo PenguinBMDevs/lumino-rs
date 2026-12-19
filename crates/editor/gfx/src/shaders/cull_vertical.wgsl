@@ -12,13 +12,16 @@
 
 @compute @workgroup_size(256)
 fn main(
-    @builtin(global_invocation_id) global_id: vec3<u32>,
+    @builtin(workgroup_id) workgroup_id: vec3<u32>,
     @builtin(local_invocation_id) local_id: vec3<u32>,
 ) {
-    let MAX_X_THREADS: u32 = 65535u * 256u;
-    let local_index = global_id.x + global_id.y * MAX_X_THREADS;
+    // 区间 dispatch：线性 workgroup → chunk 内实例下标（与横向逐字同式）。
+    let wg_linear = workgroup_id.x + workgroup_id.y * cull_range.dispatch_cols;
+    let within = local_id.x + wg_linear * 256u;
+    let local_index = cull_range.start + within;
     let index = cull_info.chunk_start + local_index;
-    let in_range = local_index < cull_info.chunk_count
+    let in_range = within < cull_range.len
+                && local_index < cull_info.chunk_count
                 && index < cull_info.instance_count;
 
     var is_visible = false;

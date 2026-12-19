@@ -108,6 +108,18 @@ impl Default for CameraUniform {
     }
 }
 
+/// 解析后的 cull 扫描区间：全局实例索引半开区间 `[start, end)`。
+///
+/// 由渲染循环按当前音轨段表把 UI 的轨道内候选区间映射而来；`prepare_pass`
+/// 按 chunk 切分后逐区间分发 compute cull（空列表 = 本帧不扫描任何实例）。
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct CullRange {
+    /// 全局实例索引起点（含）
+    pub start: u32,
+    /// 全局实例索引终点（不含）
+    pub end: u32,
+}
+
 /// 裁剪 uniform 数据（每 chunk 一份，16 bytes）
 ///
 /// storage binding 有 `max_storage_buffer_binding_size`（2GB-1）硬限制，

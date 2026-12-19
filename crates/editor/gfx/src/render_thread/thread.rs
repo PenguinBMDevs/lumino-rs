@@ -23,6 +23,45 @@ mod tests;
 /// 避免拷到尚未被渲染线程处理的旧离屏帧（音符放置后不立即显示的竞态根因）。
 type FrameSync = Arc<(Mutex<u64>, Condvar)>;
 
+/// 洋葱皮通道的发送时钟：成功发送计数 + 「曾发送失败」标记。
+///
+/// UI 侧把 [`seq`](Self::seq) 快照写进 `OnionCullPlan::data_seq`；渲染线程按
+/// 已消费消息计数比对，严格相等才启用 cull 区间裁剪。任何一次发送失败都会
+/// 置 `unclean`（此时 UI 文档与 GPU 缓冲可能分叉，禁用裁剪）；下一次全量会话
+/// 的 `BeginSession` 成功入队即清除（该会话会完整覆盖缓冲，数据重新对齐）。
+#[derive(Default)]
+pub(super) struct OnionMutationClock {
+    seq: AtomicU64,
+    unclean: AtomicBool,
+}
+
+impl OnionMutationClock {
+    /// 一条消息/事件成功入队：序号 +1；全量会话开始则清除先前的失败标记。
+    pub(super) fn mark_sent(&self, begins_session: bool) {
+        self.seq.fetch_add(1, Ordering::SeqCst);
+        if begins_session {
+            self.unclean.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// 发送失败（超时/断开）：标记文档与 GPU 可能分叉（禁用裁剪计划）。
+    pub(super) fn mark_failed(&self) {
+        self.unclean.store(true, Ordering::SeqCst);
+    }
+
+    /// 成功发送的消息/事件累计数。
+    #[must_use]
+    pub(super) fn seq(&self) -> u64 {
+        self.seq.load(Ordering::SeqCst)
+    }
+
+    /// 是否存在未由新全量会话覆盖的发送失败。
+    #[must_use]
+    pub(super) fn is_unclean(&self) -> bool {
+        self.unclean.load(Ordering::SeqCst)
+    }
+}
+
 /// WGPU 渲染线程
 ///
 /// 真正独立的渲染线程，管理所有 GPU 资源和渲染操作
@@ -81,6 +120,8 @@ pub struct WgpuRenderThread {
     /// 洋葱皮通道降级标志（REND-019 PR-A §1.6）：通道满导致消息丢弃时置位，
     /// UI 侧每帧取走并强制下一次全量重建补发（防段表残缺）。
     onion_skin_degraded: Arc<AtomicBool>,
+    /// 洋葱皮数据变异时钟（发送计数 + 失败分叉标记）。
+    onion_clock: OnionMutationClock,
     /// 本渲染线程所属 GPU 代次（REND-019 PR-B）：线程内全部渲染器 / 纹理 /
     /// 导出管线均在该代次下创建；跨代次即整体判废、重建线程（PR-C）。
     epoch: GpuEpoch,
@@ -175,6 +216,7 @@ impl WgpuRenderThread {
             waterfall_progress,
             note_data_pub,
             outgoing_frame: AtomicU64::new(0),
+            onion_clock: OnionMutationClock::default(),
             frame_sync,
             alive,
             onion_skin_degraded,
@@ -264,11 +306,32 @@ impl WgpuRenderThread {
     ///
     /// 若渲染线程已关闭（sender 失效），事件被丢弃并记录警告。
     pub fn send_note_event(&self, event: crate::NoteEvent) {
-        if let Some(ref sender) = self.note_event_sender
-            && let Err(e) = sender.send(event)
-        {
-            tracing::warn!("Failed to send note event (render thread closed?): {}", e);
+        if let Some(ref sender) = self.note_event_sender {
+            match sender.send(event) {
+                Ok(()) => {
+                    self.onion_clock.mark_sent(false);
+                }
+                Err(e) => {
+                    self.onion_clock.mark_failed();
+                    tracing::warn!("Failed to send note event (render thread closed?): {}", e);
+                }
+            }
         }
+    }
+
+    /// 洋葱皮数据变异序号快照（成功发送的消息/事件计数）。
+    ///
+    /// UI 侧构建 [`crate::RenderParams::onion`] 的 cull 计划时写入 `data_seq`；
+    /// 渲染线程只在已消费计数严格相等时启用裁剪。
+    #[must_use]
+    pub fn onion_mutation_seq(&self) -> u64 {
+        self.onion_clock.seq()
+    }
+
+    /// 洋葱皮通道是否处于「发送曾失败」状态（为 true 时禁用 cull 裁剪计划）。
+    #[must_use]
+    pub fn onion_stream_unclean(&self) -> bool {
+        self.onion_clock.is_unclean()
     }
 
     /// 音符事件通道是否存活（sender 仍然存在且未关闭）

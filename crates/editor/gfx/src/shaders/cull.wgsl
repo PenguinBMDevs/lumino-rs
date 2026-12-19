@@ -9,14 +9,17 @@
 
 @compute @workgroup_size(256)
 fn main(
-    @builtin(global_invocation_id) global_id: vec3<u32>,
+    @builtin(workgroup_id) workgroup_id: vec3<u32>,
     @builtin(local_invocation_id) local_id: vec3<u32>,
 ) {
-    let MAX_X_THREADS: u32 = 65535u * 256u;
-    // 本 chunk 内的线性 id → 全局实例索引（chunk_start 偏移）
-    let local_index = global_id.x + global_id.y * MAX_X_THREADS;
+    // 本 workgroup 在区间 dispatch 中的线性编号 → 区间内实例下标（chunk 局部）。
+    // workgroup 数 > 65535 时 dispatch y 分行，x 宽度由 `dispatch_cols` 提供。
+    let wg_linear = workgroup_id.x + workgroup_id.y * cull_range.dispatch_cols;
+    let within = local_id.x + wg_linear * 256u;
+    let local_index = cull_range.start + within;
     let index = cull_info.chunk_start + local_index;
-    let in_range = local_index < cull_info.chunk_count
+    let in_range = within < cull_range.len
+                && local_index < cull_info.chunk_count
                 && index < cull_info.instance_count;
 
     // 可见性判定（不提前 return，所有线程必须到达 barrier）

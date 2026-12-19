@@ -3,10 +3,13 @@
 use crate::RenderParams;
 use crate::host::Host;
 use crate::host::render::data::{GridColors, RenderData};
+use crate::host::render::onion_skin::{
+    OnionCullCamera, OnionCullVisibility, build_onion_cull_plan, onion_track_range,
+};
 use lumino_core::storage::config::OnionSkinBackend;
 use lumino_gfx::{
-    ArrangementParams, ArrangementUniform, OnionParams, RenderColors, RenderInstances,
-    RenderToggles, RollLayout, TimeBaseParams, ViewportParams,
+    ArrangementParams, ArrangementUniform, OnionCullPlan, OnionParams, RenderColors,
+    RenderInstances, RenderToggles, RollLayout, TimeBaseParams, ViewportParams,
 };
 
 /// VS cull 直绘的可见占比阈值（PREF-005）。
@@ -108,6 +111,9 @@ impl Host {
             ppq_f32,
             &self.root.editor.editor_state.data.time_signatures,
         );
+        let vertical = self.root.editor.editor_state.is_vertical_roll;
+        let onion_cull_plan =
+            build_onion_cull_plan_for_frame(self, &data, &view, vertical, base.is_arrangement_mode);
 
         RenderParams {
             viewport: ViewportParams {
@@ -161,7 +167,7 @@ impl Host {
             // 导出面板 / 渲染器入口 / 卷帘关闭时，渲染线程只处理命令与音符缓冲
             // 发布（瀑布流预览依赖），跳过网格/音符/洋葱皮这块最贵的 GPU 工作。
             layout: RollLayout {
-                vertical: self.root.editor.editor_state.is_vertical_roll,
+                vertical,
                 skip_chrome: piano_roll.is_some(),
             },
             toggles: RenderToggles {
@@ -179,10 +185,86 @@ impl Host {
                 // 洋葱皮叠加层——GPU 实例层由 `SetViewState.onion_visible` 走 uniform，
                 // 两条路径都从同一真源取值，关闭即「彻底关闭」。
                 visible: self.onion_skin_visible(),
+                // GPU cull 范围裁剪：按 tick 窗口 + 可见音轨给每轨候选区间；
+                // 版本不匹配/streaming/ghost 拖动等默认关闭（旧全量 cull）。
+                cull_plan: if onion_cull_plan.enabled {
+                    Some(Box::new(onion_cull_plan))
+                } else {
+                    None
+                },
             },
             ..RenderParams::default()
         }
     }
+}
+
+/// 构建本帧洋葱皮 cull 裁剪计划（`RenderParams.onion.cull_plan`）。
+///
+/// 仅在以下条件都满足时启用：
+/// - 非走带模式、渲染线程存在且洋葱皮发送通道干净（无失败分叉）；
+/// - 非 ghost 拖动（拖动期间主轨 GPU 位置是临时值，与文档索引不一致）；
+/// - 相机可反解出有效 tick 窗口（由纯函数 `build_onion_cull_plan` 决定）。
+///
+/// `data_seq` 取 UI 侧成功发送计数快照；渲染线程只在已消费计数相等时采纳。
+fn build_onion_cull_plan_for_frame(
+    root: &mut Host,
+    data: &RenderData,
+    view: &CanvasRect,
+    vertical: bool,
+    is_arrangement_mode: bool,
+) -> OnionCullPlan {
+    if is_arrangement_mode {
+        return OnionCullPlan::default();
+    }
+    let Some(thread) = root.render_ctx.wgpu_render_thread.as_ref() else {
+        return OnionCullPlan::default();
+    };
+    let data_seq = thread.onion_mutation_seq();
+    if thread.onion_stream_unclean() {
+        return OnionCullPlan::default();
+    }
+    if root.root.editor.has_active_ghost_delta_state() {
+        return OnionCullPlan::default();
+    }
+    let onion_visible = root.onion_skin_visible();
+    let onion_mode = root.onion_skin_mode();
+    // CPU 单轨后端：GPU 洋葱皮缓冲只驻留当前轨（其余轨由 CPU 叠加层绘制），
+    // 计划只列当前轨，避免为空缺轨做文档扫描/下发无效区间。
+    let gpu_onion_visible = onion_visible && root.onion_skin_backend != OnionSkinBackend::Cpu;
+    let data_ref = &root.root.editor.editor_state.data;
+    let track_count = data_ref
+        .document
+        .as_ref()
+        .map(|doc| doc.track_count())
+        .unwrap_or(0);
+    let current_track = data_ref.current_track;
+    let onion_range = onion_track_range(onion_mode, current_track, track_count, onion_visible);
+    let muted_tracks: Vec<usize> = root
+        .root
+        .sidebar
+        .tracks
+        .iter()
+        .filter(|t| t.is_muted)
+        .map(|t| t.id)
+        .collect();
+    let camera = OnionCullCamera {
+        scroll: data.scroll,
+        zoom: data.zoom,
+        viewport_size: (data.viewport_size.width, data.viewport_size.height),
+        canvas_offset: view.canvas_offset,
+        canvas_size: view.canvas_size,
+        keyboard_width: view.keyboard_width,
+        vertical,
+    };
+    let visibility = OnionCullVisibility {
+        current_track,
+        muted_tracks: &muted_tracks,
+        onion_visible: gpu_onion_visible,
+        onion_range,
+    };
+    let document = root.root.editor.editor_state.data.document.as_ref();
+    let state = &mut root.render_ctx.onion_skin_state;
+    build_onion_cull_plan(state, document, &camera, &visibility, data_seq)
 }
 
 /// 计算主题颜色与基础几何量（原函数首批计算，顺序不变）。

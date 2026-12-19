@@ -24,8 +24,8 @@ impl NoteRenderer {
 
     /// 创建计算 bind groups（分块切片）。
     ///
-    /// binding 5 = 视图状态 uniform（轨道闸门用），与 render bind group 的
-    /// binding 1 是同一个 buffer（见 `cull.wgsl::track_visible`）。
+    /// binding 5 = 视图状态 uniform（轨道闸门用），binding 6 = cull 范围 uniform
+    /// （动态 offset，见 `cull.wgsl` 区间 dispatch）。
     #[allow(clippy::too_many_arguments)]
     pub(super) fn build_cull_bind_groups(
         device: &wgpu::Device,
@@ -37,6 +37,7 @@ impl NoteRenderer {
         cull_uniform_buffer_size: &u64,
         viewport_buffer: &wgpu::Buffer,
         view_state_buffer: &wgpu::Buffer,
+        range_uniform_buffer: &wgpu::Buffer,
         cull_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Vec<wgpu::BindGroup> {
         Self::create_cull_bind_groups(
@@ -48,6 +49,7 @@ impl NoteRenderer {
             cull_uniform_buffer,
             view_state_buffer,
             viewport_buffer,
+            range_uniform_buffer,
             *cull_uniform_buffer_size,
             cull_bind_group_layout,
         )
