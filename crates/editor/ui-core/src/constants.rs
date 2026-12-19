@@ -33,10 +33,15 @@ pub mod editor {
     /// 预览音符透明度
     pub const PREVIEW_NOTE_OPACITY: f32 = 0.5;
 
-    /// 缩放限制：只设最大缩放；不设最小缩放，允许持续缩小
+    /// 缩放限制：钢琴卷帘保留声明的最小/最大缩放；
+    /// 走带仅声明最大缩放，纵向缩小上限按轨道数量动态铺满钳正。
     pub mod zoom {
+        /// X轴最小缩放（钢琴卷帘横向缩小上限）
+        pub const MIN_ZOOM_X: f32 = 0.001;
         /// X轴最大缩放
         pub const MAX_ZOOM_X: f32 = 10.0;
+        /// Y轴最小缩放（钢琴卷帘纵向/音高轴缩小下限）
+        pub const MIN_ZOOM_Y: f32 = 0.5;
         /// Y轴最大缩放
         pub const MAX_ZOOM_Y: f32 = 100.0;
         /// 纵向卷帘「音高轴」最大缩放（专用上限）

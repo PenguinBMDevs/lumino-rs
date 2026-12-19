@@ -1,5 +1,5 @@
 use lumino_editor_state::editor_state::viewport::Viewport;
-use lumino_ui_core::constants::editor::zoom::{MAX_ZOOM_X, MAX_ZOOM_Y};
+use lumino_ui_core::constants::editor::zoom::{MAX_ZOOM_X, MAX_ZOOM_Y, MIN_ZOOM_X, MIN_ZOOM_Y};
 
 impl super::Editor {
     // 滚动控制 — 直接通过 viewport 模块操作
@@ -104,7 +104,7 @@ impl super::Editor {
 
     /// 设置水平缩放倍率（以固定比例锚定缩放并刷新标尺缓存）。
     ///
-    /// 仅钳制最大缩放；不设最小缩放，允许持续缩小。
+    /// 钳制到声明的 `[MIN_ZOOM_X, MAX_ZOOM_X]` 缩放上下限。
     ///
     /// # 参数
     /// * `zoom_x` — 目标水平缩放倍率
@@ -121,24 +121,40 @@ impl super::Editor {
             fixed_ratio,
             keyboard_width,
             canvas_width,
+            MIN_ZOOM_X,
             MAX_ZOOM_X,
         );
     }
 
     /// 设置垂直缩放倍率（以固定比例锚定缩放并刷新键盘缓存）。
     ///
-    /// 仅钳制最大缩放；不设最小缩放，允许持续缩小。
+    /// 缩小方向按「可见键填满视口高度」动态钳正（不低于 [MIN_ZOOM_Y]），
+    /// 放大方向钳到 [MAX_ZOOM_Y]。
     ///
     /// # 参数
     /// * `zoom_y` — 目标垂直缩放倍率
     /// * `fixed_ratio` — 缩放锚点在视口中的固定比例
     pub fn set_zoom_y(&mut self, zoom_y: f32, fixed_ratio: f32) {
         let canvas_height = self.editor_state.canvas.size_y;
+        let visible_key_count = self.editor_state.view.visible_key_count;
+        let ruler_height = self.editor_state.view.ruler_height;
+        let vh = (canvas_height - ruler_height).max(0.0);
+        let dynamic_min_zoom = if visible_key_count > 0 && vh > 0.0 {
+            (vh / visible_key_count as f32).clamp(MIN_ZOOM_Y, MAX_ZOOM_Y)
+        } else {
+            MIN_ZOOM_Y
+        };
         Viewport::new(
             &mut self.editor_state.view,
             &mut self.editor_state.max_scroll,
         )
-        .set_zoom_y(zoom_y, fixed_ratio, canvas_height, MAX_ZOOM_Y);
+        .set_zoom_y(
+            zoom_y,
+            fixed_ratio,
+            canvas_height,
+            dynamic_min_zoom,
+            MAX_ZOOM_Y,
+        );
     }
 
     /// 设置纵向卷帘「音高轴」滚动位置（键盘 X 向平移）。
@@ -164,7 +180,8 @@ impl super::Editor {
 
     /// 设置纵向键盘缩放（仅纵向卷帘，视口为画布宽度，锚点为水平比例）。
     ///
-    /// 仅钳制最大缩放；不设最小缩放（不再按“填满视口”抬升下限）。
+    /// 缩小方向按「可见键填满视口宽度」动态钳正（不低于 [MIN_ZOOM_Y]），
+    /// 放大方向钳到 [MAX_ZOOM_Y]。
     pub fn set_vertical_keyboard_zoom(&mut self, zoom_y: f32, fixed_ratio: f32) {
         let canvas_width = self.editor_state.canvas.size_x;
         let visible_key_count = self.editor_state.view.visible_key_count;
@@ -173,7 +190,12 @@ impl super::Editor {
         if !zoom_y.is_finite() || zoom_y <= 0.0 {
             return;
         }
-        let new_zoom = zoom_y.min(MAX_ZOOM_Y);
+        let dynamic_min_zoom = if visible_key_count > 0 && canvas_width > 0.0 {
+            (canvas_width / visible_key_count as f32).clamp(MIN_ZOOM_Y, MAX_ZOOM_Y)
+        } else {
+            MIN_ZOOM_Y
+        };
+        let new_zoom = zoom_y.clamp(dynamic_min_zoom, MAX_ZOOM_Y);
         if (new_zoom - old).abs() < f32::EPSILON {
             return;
         }
@@ -203,7 +225,7 @@ impl super::Editor {
         if visible <= 0.0 {
             return;
         }
-        let target_zoom = (canvas_width / visible).min(MAX_ZOOM_Y);
+        let target_zoom = (canvas_width / visible).clamp(MIN_ZOOM_Y, MAX_ZOOM_Y);
         self.editor_state.view.zoom_y = target_zoom;
         self.editor_state.max_scroll.1 = visible * target_zoom;
         self.editor_state.view.scroll_y = 0.0;
@@ -232,7 +254,7 @@ impl super::Editor {
         if !zoom_x.is_finite() || zoom_x <= 0.0 {
             return;
         }
-        let new_zoom = zoom_x.min(MAX_ZOOM_X);
+        let new_zoom = zoom_x.clamp(MIN_ZOOM_X, MAX_ZOOM_X);
         if (new_zoom - old).abs() < f32::EPSILON || grid_h <= 0.0 {
             return;
         }

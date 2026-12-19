@@ -63,10 +63,10 @@ fn test_zoom_x_stops_active_scroll_animation() {
     );
 }
 
-/// 纵向卷帘音高轴：最大缩放恢复声明上限，且不再受“填满视口”动态下限钳制。
+/// 纵向卷帘音高轴：缩小方向恢复“填满视口”动态下限，放大方向钳到声明上限。
 #[test]
-fn test_vertical_keyboard_zoom_clamps_max_and_allows_shrink() {
-    use lumino_ui_core::constants::editor::zoom::{MAX_ZOOM_X, MAX_ZOOM_Y};
+fn test_vertical_keyboard_zoom_clamps_min_and_max() {
+    use lumino_ui_core::constants::editor::zoom::{MAX_ZOOM_X, MAX_ZOOM_Y, MIN_ZOOM_X, MIN_ZOOM_Y};
 
     let mut editor = Editor::new();
     editor.editor_state.canvas.size_x = 600.0;
@@ -80,15 +80,26 @@ fn test_vertical_keyboard_zoom_clamps_max_and_allows_shrink() {
         "纵向卷帘音高轴应钳到最大缩放 {MAX_ZOOM_Y}，实际 {actual}"
     );
 
-    // 旧动态最小缩放为 600/128 ≈ 4.69；取消最小缩放后应允许缩到远低于该值。
+    // 动态最小缩放 = 600/128 ≈ 4.69，缩小不得低于该铺满值。
+    let expected_min =
+        (600.0 / editor.editor_state.view.visible_key_count as f32).clamp(MIN_ZOOM_Y, MAX_ZOOM_Y);
     editor.set_vertical_keyboard_zoom(0.01, 0.5);
     let shrunk = editor.editor_state.view.zoom_y;
     assert!(
-        (shrunk - 0.01).abs() < 1e-6,
-        "纵向卷帘音高轴应允许缩到 0.01，实际 {shrunk}"
+        (shrunk - expected_min).abs() < 1e-4,
+        "纵向卷帘音高轴应钳到铺满宽度下限 {expected_min}，实际 {shrunk}"
     );
 
-    // 纵向时间轴（Y 向）同样只钳最大、不设最小。
+    // 画布极窄时动态下限回落到 MIN_ZOOM_Y。
+    editor.editor_state.canvas.size_x = 32.0;
+    editor.set_vertical_keyboard_zoom(0.01, 0.5);
+    let floor = editor.editor_state.view.zoom_y;
+    assert!(
+        (floor - MIN_ZOOM_Y).abs() < 1e-6,
+        "极窄画布应钳到全局最小缩放 {MIN_ZOOM_Y}，实际 {floor}"
+    );
+
+    // 纵向时间轴（Y 向）恢复 MIN_ZOOM_X / MAX_ZOOM_X 钳制。
     editor.set_vertical_time_zoom(1000.0, 0.5);
     let zoom_x = editor.editor_state.view.zoom_x;
     assert!(
@@ -98,8 +109,33 @@ fn test_vertical_keyboard_zoom_clamps_max_and_allows_shrink() {
     editor.set_vertical_time_zoom(0.00001, 0.5);
     let zoom_x = editor.editor_state.view.zoom_x;
     assert!(
-        (zoom_x - 0.00001).abs() < 1e-10,
-        "纵向时间轴应允许缩到 0.00001，实际 {zoom_x}"
+        (zoom_x - MIN_ZOOM_X).abs() < 1e-12,
+        "纵向时间轴应钳到最小缩放 {MIN_ZOOM_X}，实际 {zoom_x}"
+    );
+}
+
+/// 纵向键盘一键铺满：同样受 MIN_ZOOM_Y / MAX_ZOOM_Y 钳制。
+#[test]
+fn test_fit_vertical_keyboard_clamps_declared_bounds() {
+    use lumino_ui_core::constants::editor::zoom::{MAX_ZOOM_Y, MIN_ZOOM_Y};
+
+    let mut editor = Editor::new();
+    editor.editor_state.view.visible_key_count = 128;
+
+    editor.editor_state.canvas.size_x = 32.0;
+    editor.fit_vertical_keyboard_to_viewport();
+    assert!(
+        (editor.editor_state.view.zoom_y - MIN_ZOOM_Y).abs() < 1e-6,
+        "窄视口铺满不得低于 MIN_ZOOM_Y {MIN_ZOOM_Y}，实际 {}",
+        editor.editor_state.view.zoom_y
+    );
+
+    editor.editor_state.canvas.size_x = 20_000.0;
+    editor.fit_vertical_keyboard_to_viewport();
+    assert!(
+        (editor.editor_state.view.zoom_y - MAX_ZOOM_Y).abs() < 1e-4,
+        "宽视口铺满不得高于 MAX_ZOOM_Y {MAX_ZOOM_Y}，实际 {}",
+        editor.editor_state.view.zoom_y
     );
 }
 

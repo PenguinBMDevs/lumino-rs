@@ -28,10 +28,11 @@ fn test_playhead_actions_do_not_change_notes() {
     );
 }
 
-/// UI 消息链路：最大缩放恢复声明上限，且不再存在任何最小缩放钳制。
+/// UI 消息链路：钢琴卷帘恢复缩小下限（横向声明下限、纵向铺满动态下限），
+/// 放大仍钳到声明最大上限。
 #[test]
-fn test_piano_roll_zoom_messages_clamp_max_and_allow_shrink() {
-    use crate::constants::editor::zoom::{MAX_ZOOM_X, MAX_ZOOM_Y};
+fn test_piano_roll_zoom_messages_clamp_min_and_max() {
+    use crate::constants::editor::zoom::{MAX_ZOOM_X, MAX_ZOOM_Y, MIN_ZOOM_X, MIN_ZOOM_Y};
 
     let mut root = create_root();
     root.editor.editor_state.canvas.size_x = 800.0;
@@ -57,30 +58,83 @@ fn test_piano_roll_zoom_messages_clamp_max_and_allow_shrink() {
         "UI 层横向缩放应钳到最大 {MAX_ZOOM_X}，实际 {zoom_x}"
     );
 
-    // 低于旧最小缩放（X 0.001 / Y 0.5）以及旧“填满视口”动态下限都必须原样保留。
+    // 纵向缩小按“可见键填满视口高度”动态钳正。
+    let state = &root.editor.editor_state;
+    let vh = state.canvas.size_y - state.view.ruler_height;
+    let expected_min_y = (vh / state.view.visible_key_count as f32).clamp(MIN_ZOOM_Y, MAX_ZOOM_Y);
     root.update(Message::ZoomYChanged {
         zoom: 0.0001,
         fixed_ratio: 0.5,
     });
     let zoom_y = root.editor.editor_state.view.zoom_y;
     assert!(
-        (zoom_y - 0.0001).abs() < 1e-9,
-        "UI 层竖向缩放不应再有最小下限，实际 {zoom_y}"
+        (zoom_y - expected_min_y).abs() < 1e-4,
+        "UI 层竖向缩放应钳到铺满视口下限 {expected_min_y}，实际 {zoom_y}"
     );
 
+    // 横向缩小钳到 MIN_ZOOM_X。
     root.update(Message::ZoomXChanged {
         zoom: 0.00001,
         fixed_ratio: 0.5,
     });
     let zoom_x = root.editor.editor_state.view.zoom_x;
     assert!(
-        (zoom_x - 0.00001).abs() < 1e-10,
-        "UI 层横向缩放不应再有最小下限，实际 {zoom_x}"
+        (zoom_x - MIN_ZOOM_X).abs() < 1e-12,
+        "UI 层横向缩放应钳到最小 {MIN_ZOOM_X}，实际 {zoom_x}"
+    );
+}
+
+/// 画布尺寸变化后，未填满视口的钢琴卷帘自动抬到铺满下限，避免 resize 后露白。
+#[test]
+fn test_piano_roll_canvas_bounds_restores_fill_min_zoom() {
+    use crate::constants::editor::zoom::{MAX_ZOOM_Y, MIN_ZOOM_Y};
+
+    let mut root = create_root();
+    root.editor.editor_state.view.zoom_y = 1.0;
+    root.update(Message::CanvasBoundsChanged {
+        offset: crate::message::Point2::new(0.0, 0.0),
+        size: crate::message::Size2::new(800.0, 600.0),
+    });
+    let state = &root.editor.editor_state;
+    let expected = ((state.canvas.size_y - state.view.ruler_height)
+        / state.view.visible_key_count as f32)
+        .clamp(MIN_ZOOM_Y, MAX_ZOOM_Y);
+    assert!(
+        (state.view.zoom_y - expected).abs() < 1e-4,
+        "横向卷帘视口变化后应铺满到 {expected}，实际 {}",
+        state.view.zoom_y
+    );
+
+    // 已经放大到铺满值以上的视图不得被拉回。
+    root.editor.editor_state.view.zoom_y = MAX_ZOOM_Y;
+    root.update(Message::CanvasBoundsChanged {
+        offset: crate::message::Point2::new(0.0, 0.0),
+        size: crate::message::Size2::new(800.0, 600.0),
+    });
+    assert!(
+        (root.editor.editor_state.view.zoom_y - MAX_ZOOM_Y).abs() < 1e-4,
+        "已放大的视图不应因视口同步被缩小"
+    );
+
+    // 纵向卷帘：键盘按画布宽度铺满。
+    root.editor.editor_state.is_vertical_roll = true;
+    root.editor.editor_state.view.zoom_y = 1.0;
+    root.update(Message::CanvasBoundsChanged {
+        offset: crate::message::Point2::new(0.0, 0.0),
+        size: crate::message::Size2::new(600.0, 800.0),
+    });
+    let state = &root.editor.editor_state;
+    let expected =
+        (state.canvas.size_x / state.view.visible_key_count as f32).clamp(MIN_ZOOM_Y, MAX_ZOOM_Y);
+    assert!(
+        (state.view.zoom_y - expected).abs() < 1e-4,
+        "纵向卷帘视口变化后应按宽度铺满到 {expected}，实际 {}",
+        state.view.zoom_y
     );
 }
 
 /// 真正的 UI 层闭环：从卷帘骨架滚动条发出动作 → 消息 → 编辑器，
-/// 放大能到声明最大缩放，缩小不设下限。
+/// 放大能到声明最大缩放（缩小下限由编辑器与画布同步钳正）。
 #[test]
 fn test_piano_roll_scrollbar_drag_clamps_to_declared_max() {
     let mut root = create_root();

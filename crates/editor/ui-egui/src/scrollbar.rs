@@ -331,7 +331,8 @@ fn continue_drag(
 /// 放大方向先按滑块长度线性跟随指针；滑块触到 `THUMB_MIN` 后剩余行程
 /// 以 `THUMB_MIN` 为灵敏度继续指数放大，避免旧 `.max(0.05)` 把单次缩放
 /// 封在 20 倍造成“假最大”。缩小方向也直接给因子，不再用 `content_fits`
-/// 吞掉动作（内容短于视口时仍允许回缩；生产侧已取消最小缩放，仅拒非正值）。
+/// 吞掉动作；上下限由生产侧按各自业务钳制（钢琴卷帘最小/最大缩放、
+/// 走带按轨道铺满动态下限与声明上限）。
 fn edge_zoom_factor(thumb_len: f32, track: f32, effective: f32) -> Option<f32> {
     if !effective.is_finite() || effective.abs() <= f32::EPSILON {
         return None;
