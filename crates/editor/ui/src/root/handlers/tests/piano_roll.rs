@@ -28,6 +28,200 @@ fn test_playhead_actions_do_not_change_notes() {
     );
 }
 
+/// UI 消息链路：最大缩放恢复声明上限，且不再存在任何最小缩放钳制。
+#[test]
+fn test_piano_roll_zoom_messages_clamp_max_and_allow_shrink() {
+    use crate::constants::editor::zoom::{MAX_ZOOM_X, MAX_ZOOM_Y};
+
+    let mut root = create_root();
+    root.editor.editor_state.canvas.size_x = 800.0;
+    root.editor.editor_state.canvas.size_y = 600.0;
+
+    root.update(Message::ZoomYChanged {
+        zoom: MAX_ZOOM_Y * 4.0,
+        fixed_ratio: 0.5,
+    });
+    let zoom_y = root.editor.editor_state.view.zoom_y;
+    assert!(
+        (zoom_y - MAX_ZOOM_Y).abs() < 1e-4,
+        "UI 层竖向缩放应钳到最大 {MAX_ZOOM_Y}，实际 {zoom_y}"
+    );
+
+    root.update(Message::ZoomXChanged {
+        zoom: MAX_ZOOM_X * 4.0,
+        fixed_ratio: 0.5,
+    });
+    let zoom_x = root.editor.editor_state.view.zoom_x;
+    assert!(
+        (zoom_x - MAX_ZOOM_X).abs() < 1e-6,
+        "UI 层横向缩放应钳到最大 {MAX_ZOOM_X}，实际 {zoom_x}"
+    );
+
+    // 低于旧最小缩放（X 0.001 / Y 0.5）以及旧“填满视口”动态下限都必须原样保留。
+    root.update(Message::ZoomYChanged {
+        zoom: 0.0001,
+        fixed_ratio: 0.5,
+    });
+    let zoom_y = root.editor.editor_state.view.zoom_y;
+    assert!(
+        (zoom_y - 0.0001).abs() < 1e-9,
+        "UI 层竖向缩放不应再有最小下限，实际 {zoom_y}"
+    );
+
+    root.update(Message::ZoomXChanged {
+        zoom: 0.00001,
+        fixed_ratio: 0.5,
+    });
+    let zoom_x = root.editor.editor_state.view.zoom_x;
+    assert!(
+        (zoom_x - 0.00001).abs() < 1e-10,
+        "UI 层横向缩放不应再有最小下限，实际 {zoom_x}"
+    );
+}
+
+/// 真正的 UI 层闭环：从卷帘骨架滚动条发出动作 → 消息 → 编辑器，
+/// 放大能到声明最大缩放，缩小不设下限。
+#[test]
+fn test_piano_roll_scrollbar_drag_clamps_to_declared_max() {
+    let mut root = create_root();
+    root.editor.editor_state.canvas.size_x = 800.0;
+    root.editor.editor_state.canvas.size_y = 600.0;
+    let ctx = egui::Context::default();
+    let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0));
+
+    let send = |ctx: &egui::Context,
+                root: &mut Root,
+                events: Vec<egui::Event>,
+                window: egui::Rect| {
+        let view = root.egui_piano_roll_view().expect("默认卷帘骨架模型");
+        let area = view.area(window);
+        let raw = egui::RawInput {
+            screen_rect: Some(window),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(raw, |ui| {
+            let child = ui.new_child(egui::UiBuilder::new().max_rect(area));
+            lumino_ui_egui::chrome::piano_roll::draw_chrome(&child, &view);
+        });
+        // 测试不接管渲染后端，纹理增量主动丢弃，避免 Drop 断言。
+        output.textures_delta.clear();
+        if let Some(directed) = lumino_ui_egui::scrollbar::take_action(ctx) {
+            let msg = match (directed.vertical, directed.action) {
+                (true, lumino_ui_egui::scrollbar::ScrollbarAction::Scroll(y)) => {
+                    Message::ScrollbarScrolledY(y)
+                }
+                (false, lumino_ui_egui::scrollbar::ScrollbarAction::Scroll(x)) => {
+                    Message::ScrollbarScrolled(x)
+                }
+                (true, lumino_ui_egui::scrollbar::ScrollbarAction::Zoom { zoom, fixed_ratio }) => {
+                    Message::ZoomYChanged { zoom, fixed_ratio }
+                }
+                (false, lumino_ui_egui::scrollbar::ScrollbarAction::Zoom { zoom, fixed_ratio }) => {
+                    Message::ZoomXChanged { zoom, fixed_ratio }
+                }
+            };
+            root.update(msg);
+        }
+    };
+
+    // 预热两帧，让 egui 完成首帧布局与字体表。
+    send(&ctx, &mut root, Vec::new(), window);
+    send(&ctx, &mut root, Vec::new(), window);
+
+    // 竖向：按滚动条滑块下缘（时间轴纵向/普通卷帘右侧），向上拖到窗口外。
+    let view = root.egui_piano_roll_view().expect("卷帘模型");
+    let area = view.area(window);
+    let canvas_h = (area.height() - 20.0).max(0.0);
+    let track_h = (canvas_h - 4.0).max(0.0);
+    let thumb_h = (track_h * view.thumb_y_ratio).clamp(20.0, track_h.max(20.0));
+    let end_y = (area.top() + 2.0 + thumb_h - 2.0).min(area.bottom() - 20.0);
+    let x = area.right() - 10.0;
+    send(
+        &ctx,
+        &mut root,
+        vec![
+            egui::Event::PointerMoved(egui::pos2(x, end_y)),
+            egui::Event::PointerButton {
+                pos: egui::pos2(x, end_y),
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::default(),
+            },
+        ],
+        window,
+    );
+    send(
+        &ctx,
+        &mut root,
+        vec![egui::Event::PointerMoved(egui::pos2(x, 0.0))],
+        window,
+    );
+    let zoom_y = root.editor.editor_state.view.zoom_y;
+    assert!(
+        (zoom_y - crate::constants::editor::zoom::MAX_ZOOM_Y).abs() < 1e-3,
+        "UI 竖向滚动条拖拽应钳到最大缩放 {}，实际 {zoom_y}",
+        crate::constants::editor::zoom::MAX_ZOOM_Y
+    );
+    send(
+        &ctx,
+        &mut root,
+        vec![egui::Event::PointerButton {
+            pos: egui::pos2(x, 0.0),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::default(),
+        }],
+        window,
+    );
+
+    // 横向：按水平滚动条滑块右缘，向左拖到窗口外。
+    let view = root.egui_piano_roll_view().expect("卷帘模型");
+    let area = view.area(window);
+    let canvas_w = (area.width() - 20.0).max(0.0);
+    let track_w = (canvas_w - 4.0).max(0.0);
+    let thumb_w = (track_w * view.thumb_x_ratio).clamp(20.0, track_w.max(20.0));
+    let end_x = (area.left() + 2.0 + thumb_w - 2.0).min(area.right() - 20.0);
+    let y = area.bottom() - 10.0;
+    send(
+        &ctx,
+        &mut root,
+        vec![
+            egui::Event::PointerMoved(egui::pos2(end_x, y)),
+            egui::Event::PointerButton {
+                pos: egui::pos2(end_x, y),
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::default(),
+            },
+        ],
+        window,
+    );
+    send(
+        &ctx,
+        &mut root,
+        vec![egui::Event::PointerMoved(egui::pos2(0.0, y))],
+        window,
+    );
+    let zoom_x = root.editor.editor_state.view.zoom_x;
+    assert!(
+        (zoom_x - crate::constants::editor::zoom::MAX_ZOOM_X).abs() < 1e-3,
+        "UI 横向滚动条拖拽应钳到最大缩放 {}，实际 {zoom_x}",
+        crate::constants::editor::zoom::MAX_ZOOM_X
+    );
+    send(
+        &ctx,
+        &mut root,
+        vec![egui::Event::PointerButton {
+            pos: egui::pos2(0.0, y),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::default(),
+        }],
+        window,
+    );
+}
+
 #[test]
 fn test_piano_roll_context_menu_open_close() {
     let mut root = create_root();

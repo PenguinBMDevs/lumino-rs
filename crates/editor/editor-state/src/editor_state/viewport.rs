@@ -62,18 +62,30 @@ impl<'a> Viewport<'a> {
     }
 
     /// 设置水平缩放
+    ///
+    /// 仅钳制最大缩放；不设最小缩放，只拦截非正 / 非有限的目标值。
     pub fn set_zoom_x(
         &mut self,
         zoom_x: f32,
         fixed_ratio: f32,
         keyboard_width: f32,
         canvas_width: f32,
-        min_zoom: f32,
         max_zoom: f32,
     ) {
+        if !zoom_x.is_finite() || zoom_x <= 0.0 {
+            return;
+        }
         let old = self.view.zoom_x;
-        self.view.zoom_x = zoom_x.clamp(min_zoom, max_zoom);
-        let ratio = self.view.zoom_x / old;
+        self.view.zoom_x = if max_zoom.is_finite() {
+            zoom_x.min(max_zoom)
+        } else {
+            zoom_x
+        };
+        let ratio = if old.is_finite() && old > 0.0 {
+            self.view.zoom_x / old
+        } else {
+            1.0
+        };
         let viewport_width = (canvas_width - keyboard_width).max(0.0);
         let fixed_point = self.view.scroll_x + viewport_width * fixed_ratio;
         self.view.scroll_x = fixed_point * ratio - viewport_width * fixed_ratio;
@@ -91,17 +103,22 @@ impl<'a> Viewport<'a> {
     ///
     /// `fixed_ratio` 语义：鼠标在**内容区**（canvas 高度减去标尺区）内的锚点比例，
     /// 0.0 贴内容区顶部、1.0 贴底部（与 `set_zoom_x` 的 `width - keyboard_width` 对齐）。
-    pub fn set_zoom_y(
-        &mut self,
-        zoom_y: f32,
-        fixed_ratio: f32,
-        canvas_height: f32,
-        min_zoom: f32,
-        max_zoom: f32,
-    ) {
+    /// 仅钳制最大缩放；不设最小缩放，只拦截非正 / 非有限的目标值。
+    pub fn set_zoom_y(&mut self, zoom_y: f32, fixed_ratio: f32, canvas_height: f32, max_zoom: f32) {
+        if !zoom_y.is_finite() || zoom_y <= 0.0 {
+            return;
+        }
         let old = self.view.zoom_y;
-        self.view.zoom_y = zoom_y.clamp(min_zoom, max_zoom);
-        let ratio = self.view.zoom_y / old;
+        self.view.zoom_y = if max_zoom.is_finite() {
+            zoom_y.min(max_zoom)
+        } else {
+            zoom_y
+        };
+        let ratio = if old.is_finite() && old > 0.0 {
+            self.view.zoom_y / old
+        } else {
+            1.0
+        };
         let viewport_height = (canvas_height - self.view.ruler_height).max(0.0);
         let fixed_point = self.view.scroll_y + viewport_height * fixed_ratio;
         self.view.scroll_y = fixed_point * ratio - viewport_height * fixed_ratio;
@@ -191,9 +208,50 @@ mod tests {
         let old_max_x = max_scroll.0;
         {
             let mut vp = Viewport::new(&mut view, &mut max_scroll);
-            vp.set_zoom_x(0.5, 0.5, 120.0, 800.0, 0.01, 10.0);
+            vp.set_zoom_x(0.5, 0.5, 120.0, 800.0, 10.0);
         }
         assert_ne!(max_scroll.0, old_max_x);
+    }
+
+    /// 缩放只钳最大上限；不设最小下限，非正 / 非有限目标值被忽略。
+    #[test]
+    fn test_set_zoom_has_no_min_and_caps_max() {
+        let (mut view, mut max_scroll) = setup_viewport();
+        view.zoom_x = 1.0;
+        view.zoom_y = 1.0;
+        {
+            let mut vp = Viewport::new(&mut view, &mut max_scroll);
+            vp.set_zoom_x(1.0e-6, 0.5, 120.0, 800.0, 10.0);
+            vp.set_zoom_y(1.0e-6, 0.5, 600.0, 100.0);
+        }
+        assert!(
+            (view.zoom_x - 1.0e-6).abs() < 1e-12,
+            "横向不应有最小缩放下限，实际 {}",
+            view.zoom_x
+        );
+        assert!(
+            (view.zoom_y - 1.0e-6).abs() < 1e-12,
+            "纵向不应有最小缩放下限，实际 {}",
+            view.zoom_y
+        );
+
+        {
+            let mut vp = Viewport::new(&mut view, &mut max_scroll);
+            vp.set_zoom_x(100.0, 0.5, 120.0, 800.0, 10.0);
+            vp.set_zoom_y(250.0, 0.5, 600.0, 100.0);
+        }
+        assert_eq!(view.zoom_x, 10.0, "横向应钳到声明上限");
+        assert_eq!(view.zoom_y, 100.0, "纵向应钳到声明上限");
+
+        {
+            let mut vp = Viewport::new(&mut view, &mut max_scroll);
+            vp.set_zoom_x(0.0, 0.5, 120.0, 800.0, 10.0);
+            vp.set_zoom_x(f32::NAN, 0.5, 120.0, 800.0, 10.0);
+            vp.set_zoom_y(-1.0, 0.5, 600.0, 100.0);
+            vp.set_zoom_y(f32::INFINITY, 0.5, 600.0, 100.0);
+        }
+        assert_eq!(view.zoom_x, 10.0, "非法横向缩放应保持旧值");
+        assert_eq!(view.zoom_y, 100.0, "非法纵向缩放应保持旧值");
     }
 
     #[test]
@@ -225,7 +283,7 @@ mod tests {
             let total_ticks = view.total_ticks;
             let mut vp = Viewport::new(&mut view, &mut max_scroll);
             vp.update_max_scroll(total_ticks);
-            vp.set_zoom_x(zoom_before * 1.5, 0.4, kbw, canvas_w, 0.001, 10.0);
+            vp.set_zoom_x(zoom_before * 1.5, 0.4, kbw, canvas_w, 10.0);
         }
         let tick_after = view.x_to_tick(pointer_x);
         assert!(
@@ -255,7 +313,7 @@ mod tests {
             let total_ticks = view.total_ticks;
             let mut vp = Viewport::new(&mut view, &mut max_scroll);
             vp.update_max_scroll(total_ticks);
-            vp.set_zoom_y(zoom_before * 0.7, 0.6, canvas_h, 0.5, 100.0);
+            vp.set_zoom_y(zoom_before * 0.7, 0.6, canvas_h, 100.0);
         }
         let key_after = view.y_to_key(pointer_y);
         assert!(

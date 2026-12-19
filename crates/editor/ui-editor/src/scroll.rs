@@ -1,5 +1,5 @@
 use lumino_editor_state::editor_state::viewport::Viewport;
-use lumino_ui_core::constants::editor::zoom::{MAX_ZOOM_X, MAX_ZOOM_Y, MIN_ZOOM_X, MIN_ZOOM_Y};
+use lumino_ui_core::constants::editor::zoom::{MAX_ZOOM_X, MAX_ZOOM_Y};
 
 impl super::Editor {
     // 滚动控制 — 直接通过 viewport 模块操作
@@ -104,6 +104,8 @@ impl super::Editor {
 
     /// 设置水平缩放倍率（以固定比例锚定缩放并刷新标尺缓存）。
     ///
+    /// 仅钳制最大缩放；不设最小缩放，允许持续缩小。
+    ///
     /// # 参数
     /// * `zoom_x` — 目标水平缩放倍率
     /// * `fixed_ratio` — 缩放锚点在视口中的固定比例
@@ -119,55 +121,24 @@ impl super::Editor {
             fixed_ratio,
             keyboard_width,
             canvas_width,
-            MIN_ZOOM_X,
             MAX_ZOOM_X,
         );
     }
 
     /// 设置垂直缩放倍率（以固定比例锚定缩放并刷新键盘缓存）。
     ///
-    /// 根据可视键数动态限制最小/最大缩放，防止键盘过度缩放出界。
+    /// 仅钳制最大缩放；不设最小缩放，允许持续缩小。
     ///
     /// # 参数
     /// * `zoom_y` — 目标垂直缩放倍率
     /// * `fixed_ratio` — 缩放锚点在视口中的固定比例
     pub fn set_zoom_y(&mut self, zoom_y: f32, fixed_ratio: f32) {
         let canvas_height = self.editor_state.canvas.size_y;
-        let visible_key_count = self.editor_state.view.visible_key_count;
-
-        // 动态最小缩放：确保内容填满视口，防止键盘无限缩小超出渲染范围
-        // 与 CanvasBoundsChanged 处理器的空区填充逻辑保持一致
-        let ruler_height = self.editor_state.view.ruler_height;
-        let vh = (canvas_height - ruler_height).max(0.0);
-        let dynamic_min_zoom = if visible_key_count > 0 && vh > 0.0 {
-            (vh / visible_key_count as f32).clamp(MIN_ZOOM_Y, MAX_ZOOM_Y)
-        } else {
-            MIN_ZOOM_Y
-        };
-
-        // 动态最大缩放：防止键盘键高超过视口可接受范围
-        // 限制总内容高度不超过视口高度的 MAX_SCROLLABLE_PAGES 倍，
-        // 128/256 键模式自动适配：键数越多，最大缩放越小
-        const MAX_SCROLLABLE_PAGES: f32 = 16.0;
-        let dynamic_max_zoom = if visible_key_count > 0 && canvas_height > 0.0 {
-            MAX_ZOOM_Y
-                .min(canvas_height * MAX_SCROLLABLE_PAGES / visible_key_count as f32)
-                .max(MIN_ZOOM_Y)
-        } else {
-            MAX_ZOOM_Y
-        };
-
         Viewport::new(
             &mut self.editor_state.view,
             &mut self.editor_state.max_scroll,
         )
-        .set_zoom_y(
-            zoom_y,
-            fixed_ratio,
-            canvas_height,
-            dynamic_min_zoom,
-            dynamic_max_zoom,
-        );
+        .set_zoom_y(zoom_y, fixed_ratio, canvas_height, MAX_ZOOM_Y);
     }
 
     /// 设置纵向卷帘「音高轴」滚动位置（键盘 X 向平移）。
@@ -191,39 +162,33 @@ impl super::Editor {
         self.editor_state.view.smooth_scroll.active = false;
     }
 
-    /// 设置纵向键盘缩放（仅纵向卷帘，视口为画布宽度，锚点为水平比例）
+    /// 设置纵向键盘缩放（仅纵向卷帘，视口为画布宽度，锚点为水平比例）。
+    ///
+    /// 仅钳制最大缩放；不设最小缩放（不再按“填满视口”抬升下限）。
     pub fn set_vertical_keyboard_zoom(&mut self, zoom_y: f32, fixed_ratio: f32) {
         let canvas_width = self.editor_state.canvas.size_x;
         let visible_key_count = self.editor_state.view.visible_key_count;
         let old = self.editor_state.view.zoom_y;
 
-        let dynamic_min_zoom = if visible_key_count > 0 && canvas_width > 0.0 {
-            (canvas_width / visible_key_count as f32).clamp(MIN_ZOOM_Y, MAX_ZOOM_Y)
-        } else {
-            MIN_ZOOM_Y
-        };
-
-        const MAX_SCROLLABLE_PAGES: f32 = 16.0;
-        let dynamic_max_zoom = if visible_key_count > 0 && canvas_width > 0.0 {
-            MAX_ZOOM_Y
-                .min(canvas_width * MAX_SCROLLABLE_PAGES / visible_key_count as f32)
-                .max(MIN_ZOOM_Y)
-        } else {
-            MAX_ZOOM_Y
-        };
-
-        let new_zoom = zoom_y.clamp(dynamic_min_zoom, dynamic_max_zoom);
+        if !zoom_y.is_finite() || zoom_y <= 0.0 {
+            return;
+        }
+        let new_zoom = zoom_y.min(MAX_ZOOM_Y);
         if (new_zoom - old).abs() < f32::EPSILON {
             return;
         }
-        let ratio = new_zoom / old.max(f32::EPSILON);
+        let ratio = if old.is_finite() && old > 0.0 {
+            new_zoom / old
+        } else {
+            1.0
+        };
         let viewport = canvas_width.max(0.0);
         let fixed_point = self.editor_state.view.scroll_y + viewport * fixed_ratio;
-        self.editor_state.view.scroll_y = fixed_point * ratio - viewport * fixed_ratio;
+        let raw_scroll = fixed_point * ratio - viewport * fixed_ratio;
         self.editor_state.view.zoom_y = new_zoom;
         self.editor_state.max_scroll.1 = visible_key_count as f32 * new_zoom;
         let max_scroll = (self.editor_state.max_scroll.1 - viewport).max(0.0);
-        self.editor_state.view.scroll_y = self.editor_state.view.scroll_y.clamp(0.0, max_scroll);
+        self.editor_state.view.scroll_y = raw_scroll.max(0.0).min(max_scroll);
         self.editor_state.view.smooth_scroll.target_y = self.editor_state.view.scroll_y;
         self.editor_state.view.smooth_scroll.active = false;
     }
@@ -238,7 +203,7 @@ impl super::Editor {
         if visible <= 0.0 {
             return;
         }
-        let target_zoom = (canvas_width / visible).clamp(MIN_ZOOM_Y, MAX_ZOOM_Y);
+        let target_zoom = (canvas_width / visible).min(MAX_ZOOM_Y);
         self.editor_state.view.zoom_y = target_zoom;
         self.editor_state.max_scroll.1 = visible * target_zoom;
         self.editor_state.view.scroll_y = 0.0;
@@ -264,11 +229,18 @@ impl super::Editor {
         let keyboard_h = self.editor_state.view.keyboard_width;
         let grid_h = (canvas_height - keyboard_h).max(0.0);
         let old = self.editor_state.view.zoom_x;
-        let new_zoom = zoom_x.clamp(MIN_ZOOM_X, MAX_ZOOM_X);
+        if !zoom_x.is_finite() || zoom_x <= 0.0 {
+            return;
+        }
+        let new_zoom = zoom_x.min(MAX_ZOOM_X);
         if (new_zoom - old).abs() < f32::EPSILON || grid_h <= 0.0 {
             return;
         }
-        let ratio = new_zoom / old.max(f32::EPSILON);
+        let ratio = if old.is_finite() && old > 0.0 {
+            new_zoom / old
+        } else {
+            1.0
+        };
         // fixed_ratio 0 在键盘顶部（grid_bottom），1 在顶部标尺（grid_top），即距底部距离 = grid_h * fixed_ratio
         // 推导：tick = (grid_bottom - pointer_y + scroll)/zoom = (dist_from_bottom + scroll)/zoom
         // 保持 tick 不变：(dist + new_scroll)/new_zoom = (dist + old_scroll)/old_zoom

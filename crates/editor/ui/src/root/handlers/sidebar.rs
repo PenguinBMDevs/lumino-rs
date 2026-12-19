@@ -301,10 +301,8 @@ fn sync_roll_orientation(root: &mut Root) {
             // 视口尚未初始化（首次进入），按典型宽度估算保证 128 键大致铺满
             let visible = root.editor.editor_state.view.visible_key_count as f32;
             let typical_vw = 1200.0;
-            let target_zoom = (typical_vw / visible).clamp(
-                crate::constants::editor::zoom::MIN_ZOOM_Y,
-                crate::constants::editor::zoom::MAX_ZOOM_Y,
-            );
+            let target_zoom =
+                (typical_vw / visible).min(crate::constants::editor::zoom::MAX_ZOOM_Y);
             root.editor.editor_state.view.zoom_y = target_zoom;
             root.editor.editor_state.max_scroll.1 = visible * target_zoom;
             root.editor.editor_state.view.scroll_y = 0.0;
