@@ -10,9 +10,21 @@
 
 use std::thread;
 
-use super::{RADIX, RADIX_BITS, RADIX_MASK};
+use super::{RADIX, RADIX_MASK};
 use crate::chunked_list::EVENT_CHUNK_CAPACITY;
 use crate::note_event::NoteEvent;
+
+/// 桶计数自增（`digit` 必为 `RADIX_MASK` 掩码结果；热循环免逐项边界检查）。
+#[inline(always)]
+fn bump_count(counts: &mut [usize; RADIX], digit: usize) {
+    // SAFETY: 调用方传入 digit = (tick >> shift) & RADIX_MASK，恒 < RADIX。
+    unsafe {
+        *counts.get_unchecked_mut(digit) += 1;
+    }
+}
+
+mod chunks;
+use chunks::sort_note_events_into_chunks_with_workers;
 
 /// 大输入启用并行扫描 / 直接分块排序的最小音符数。
 pub(crate) const PARALLEL_SORT_MIN_NOTES: usize = 1_000_000;
@@ -114,9 +126,9 @@ impl SegmentScan {
             self.range_end = range_end;
             return;
         }
-        if start < self.last_start {
-            self.sorted = false;
-        }
+        // 逐音符排序稳定性检查避免随机输入下的不可预测分支：按位与等价于条件分支，
+        // 却可编译为无分支比较/清零，首趟扫描同时计数时不再被 50% 误预测拖慢。
+        self.sorted &= start >= self.last_start;
         self.last_start = start;
         self.min_start = self.min_start.min(start);
         self.max_start = self.max_start.max(start);
@@ -246,39 +258,10 @@ struct PassPlan {
     counts: Vec<[usize; RADIX]>,
 }
 
-/// 统计桶计数（不扫描范围元数据）。
-fn prepare_pass(data: &[NoteEvent], shift: u32, workers: usize) -> PassPlan {
-    let n = data.len();
-    let chunk_len = n.div_ceil(workers.max(1)).max(1);
-    let actual_workers = n.div_ceil(chunk_len).max(1);
-    let mut all_counts = vec![[0usize; RADIX]; actual_workers];
-    if actual_workers == 1 {
-        let counts = &mut all_counts[0];
-        for note in data {
-            counts[((note.start_tick >> shift) & RADIX_MASK) as usize] += 1;
-        }
-    } else {
-        thread::scope(|scope| {
-            for (t, counts) in all_counts.iter_mut().enumerate() {
-                let start = t * chunk_len;
-                let end = ((t + 1) * chunk_len).min(n);
-                let segment = &data[start..end];
-                scope.spawn(move || {
-                    let counts = &mut *counts;
-                    for note in segment {
-                        counts[((note.start_tick >> shift) & RADIX_MASK) as usize] += 1;
-                    }
-                });
-            }
-        });
-    }
-    let counts = finalize_counts(all_counts, n);
-    PassPlan { chunk_len, counts }
-}
-
-/// 第一趟：一次读入同时完成低 11 位桶计数与排序/范围元数据扫描。
+/// 第一趟：一次读入同时完成低 10 位桶计数与排序/范围元数据扫描。
 ///
-/// 这样 20M 插入无需在基数排序前再额外扫一遍全量音符。
+/// 这样 20M 插入无需在基数排序前再额外扫一遍全量音符；调用线程承担首段，
+/// 只派生 `workers-1` 个辅助线程，减少多轨场景的线程创建与上下文切换。
 fn prepare_first_pass(data: &[NoteEvent], workers: usize) -> (PassPlan, NoteEventSortInfo) {
     let n = data.len();
     let chunk_len = n.div_ceil(workers.max(1)).max(1);
@@ -289,24 +272,37 @@ fn prepare_first_pass(data: &[NoteEvent], workers: usize) -> (PassPlan, NoteEven
         let counts = &mut all_counts[0];
         let scan = &mut scans[0];
         for note in data {
-            counts[(note.start_tick & RADIX_MASK) as usize] += 1;
+            bump_count(counts, (note.start_tick & RADIX_MASK) as usize);
             scan.record(note);
         }
     } else {
+        let (main_counts_slice, rest_counts) = all_counts.split_at_mut(1);
+        let (main_scans_slice, rest_scans) = scans.split_at_mut(1);
+        let main_counts = &mut main_counts_slice[0];
+        let main_scan = &mut main_scans_slice[0];
         thread::scope(|scope| {
-            for (t, (counts, scan_out)) in all_counts.iter_mut().zip(scans.iter_mut()).enumerate() {
+            for (offset, (counts, scan_out)) in rest_counts
+                .iter_mut()
+                .zip(rest_scans.iter_mut())
+                .enumerate()
+            {
+                let t = offset + 1;
                 let start = t * chunk_len;
                 let end = ((t + 1) * chunk_len).min(n);
                 let segment = &data[start..end];
                 scope.spawn(move || {
-                    let counts = &mut *counts;
                     let mut scan = SegmentScan::empty();
                     for note in segment {
-                        counts[(note.start_tick & RADIX_MASK) as usize] += 1;
+                        bump_count(counts, (note.start_tick & RADIX_MASK) as usize);
                         scan.record(note);
                     }
                     *scan_out = scan;
                 });
+            }
+            let end = chunk_len.min(n);
+            for note in &data[..end] {
+                bump_count(main_counts, (note.start_tick & RADIX_MASK) as usize);
+                main_scan.record(note);
             }
         });
     }
@@ -315,55 +311,143 @@ fn prepare_first_pass(data: &[NoteEvent], workers: usize) -> (PassPlan, NoteEven
     (PassPlan { chunk_len, counts }, info)
 }
 
+/// 统计桶计数（不扫描范围元数据）；调用线程承担首段，只派生辅助线程。
+fn prepare_pass(data: &[NoteEvent], shift: u32, workers: usize) -> PassPlan {
+    let n = data.len();
+    let chunk_len = n.div_ceil(workers.max(1)).max(1);
+    let actual_workers = n.div_ceil(chunk_len).max(1);
+    let mut all_counts = vec![[0usize; RADIX]; actual_workers];
+    if actual_workers == 1 {
+        let counts = &mut all_counts[0];
+        for note in data {
+            bump_count(counts, ((note.start_tick >> shift) & RADIX_MASK) as usize);
+        }
+    } else {
+        let (main_slice, rest_counts) = all_counts.split_at_mut(1);
+        let main_counts = &mut main_slice[0];
+        thread::scope(|scope| {
+            for (offset, counts) in rest_counts.iter_mut().enumerate() {
+                let t = offset + 1;
+                let start = t * chunk_len;
+                let end = ((t + 1) * chunk_len).min(n);
+                let segment = &data[start..end];
+                scope.spawn(move || {
+                    for note in segment {
+                        bump_count(counts, ((note.start_tick >> shift) & RADIX_MASK) as usize);
+                    }
+                });
+            }
+            let end = chunk_len.min(n);
+            for note in &data[..end] {
+                bump_count(
+                    main_counts,
+                    ((note.start_tick >> shift) & RADIX_MASK) as usize,
+                );
+            }
+        });
+    }
+    let counts = finalize_counts(all_counts, n);
+    PassPlan { chunk_len, counts }
+}
+
+/// 单段稳定基数分布（连续缓冲）。
+#[inline(always)]
+fn scatter_segment_contig(
+    segment: &[NoteEvent],
+    counts: &mut [usize; RADIX],
+    out: &WritePtr,
+    shift: u32,
+) {
+    for note in segment {
+        let digit = ((note.start_tick >> shift) & RADIX_MASK) as usize;
+        // SAFETY: digit 为掩码结果 < RADIX；每线程在各桶拥有互不重叠的递增必须区间。
+        let slot = unsafe { counts.get_unchecked_mut(digit) };
+        let pos = *slot;
+        *slot = pos + 1;
+        // SAFETY: 每线程在各桶拥有互不重叠的递增写出区间，
+        // 所有桶合计恰好覆盖 0..n。
+        unsafe { out.write(pos, *note) };
+    }
+}
+
 /// 使用已准备好的桶偏移执行一趟稳定基数分布（输出到连续缓冲）。
 fn scatter_contig_plan(data: &[NoteEvent], out: &WritePtr, plan: PassPlan, shift: u32) {
     let n = data.len();
     let chunk_len = plan.chunk_len;
-    thread::scope(|scope| {
-        for (t, counts) in plan.counts.into_iter().enumerate() {
-            let start = t * chunk_len;
-            let end = ((t + 1) * chunk_len).min(n);
-            let segment = &data[start..end];
-            scope.spawn(move || {
-                let mut counts = counts;
-                for note in segment {
-                    let digit = ((note.start_tick >> shift) & RADIX_MASK) as usize;
-                    let pos = counts[digit];
-                    counts[digit] = pos + 1;
-                    // SAFETY: 每线程在各桶拥有互不重叠的递增写出区间，
-                    // 所有桶合计恰好覆盖 0..n。
-                    unsafe { out.write(pos, *note) };
-                }
-            });
-        }
-    });
+    let mut counts = plan.counts;
+    let workers = counts.len();
+    if workers == 1 {
+        let end = chunk_len.min(n);
+        scatter_segment_contig(&data[..end], &mut counts[0], out, shift);
+    } else if workers > 1 {
+        let (main_counts_slice, rest_counts) = counts.split_at_mut(1);
+        let main_counts = &mut main_counts_slice[0];
+        thread::scope(|scope| {
+            for (offset, counts) in rest_counts.iter_mut().enumerate() {
+                let t = offset + 1;
+                let start = t * chunk_len;
+                let end = ((t + 1) * chunk_len).min(n);
+                let segment = &data[start..end];
+                scope.spawn(move || {
+                    scatter_segment_contig(segment, counts, out, shift);
+                });
+            }
+            let end = chunk_len.min(n);
+            scatter_segment_contig(&data[..end], main_counts, out, shift);
+        });
+    }
 }
 
-/// 使用已准备好的桶偏移执行一趟稳定基数分布（输出直接写入分块缓冲）。
+/// 单段稳定基数分布（直接写入 50 万分块输出）。
+#[inline(always)]
+fn scatter_segment_chunks(
+    segment: &[NoteEvent],
+    chunks: &[WritePtr],
+    counts: &mut [usize; RADIX],
+    shift: u32,
+) {
+    let chunk_capacity = EVENT_CHUNK_CAPACITY;
+    for note in segment {
+        let digit = ((note.start_tick >> shift) & RADIX_MASK) as usize;
+        // SAFETY: digit 为掩码结果 < RADIX。
+        let slot = unsafe { counts.get_unchecked_mut(digit) };
+        let pos = *slot;
+        *slot = pos + 1;
+        let chunk_index = pos / chunk_capacity;
+        let local_index = pos - chunk_index * chunk_capacity;
+        // SAFETY: 全局输出位置 pos 唯一且 < n，chunk_index 必在 chunks 长度内；
+        // 按分块容量映射到对应分块范围内，各线程写入位置互不重叠。
+        let chunk = unsafe { chunks.get_unchecked(chunk_index) };
+        unsafe { chunk.write(local_index, *note) };
+    }
+}
+
+/// 使用已准备好的桶偏移执行最后一趟稳定基数分布（输出直接写入分块缓冲）。
 fn scatter_chunks_plan(data: &[NoteEvent], chunks: &[WritePtr], plan: PassPlan, shift: u32) {
     let n = data.len();
     let chunk_len = plan.chunk_len;
-    let chunk_capacity = EVENT_CHUNK_CAPACITY;
-    thread::scope(|scope| {
-        for (t, counts) in plan.counts.into_iter().enumerate() {
-            let start = t * chunk_len;
-            let end = ((t + 1) * chunk_len).min(n);
-            let segment = &data[start..end];
-            scope.spawn(move || {
-                let mut counts = counts;
-                for note in segment {
-                    let digit = ((note.start_tick >> shift) & RADIX_MASK) as usize;
-                    let pos = counts[digit];
-                    counts[digit] = pos + 1;
-                    let chunk_index = pos / chunk_capacity;
-                    let local_index = pos - chunk_index * chunk_capacity;
-                    // SAFETY: 全局输出位置 pos 唯一且按分块容量映射到对应
-                    // 分块容量范围内，各线程写入位置互不重叠。
-                    unsafe { chunks[chunk_index].write(local_index, *note) };
-                }
-            });
-        }
-    });
+    let mut counts = plan.counts;
+    let workers = counts.len();
+    if workers == 1 {
+        let end = chunk_len.min(n);
+        scatter_segment_chunks(&data[..end], chunks, &mut counts[0], shift);
+    } else if workers > 1 {
+        let (main_counts_slice, rest_counts) = counts.split_at_mut(1);
+        let main_counts = &mut main_counts_slice[0];
+        thread::scope(|scope| {
+            for (offset, counts) in rest_counts.iter_mut().enumerate() {
+                let t = offset + 1;
+                let start = t * chunk_len;
+                let end = ((t + 1) * chunk_len).min(n);
+                let segment = &data[start..end];
+                scope.spawn(move || {
+                    scatter_segment_chunks(segment, chunks, counts, shift);
+                });
+            }
+            let end = chunk_len.min(n);
+            scatter_segment_chunks(&data[..end], chunks, main_counts, shift);
+        });
+    }
 }
 
 /// 把乱序音符并行稳定排序并直接写入按 50 万切分的分块缓冲。
@@ -382,80 +466,42 @@ pub(crate) fn sort_note_events_into_chunks(
     sort_note_events_into_chunks_with_workers(notes, workers)
 }
 
-fn sort_note_events_into_chunks_with_workers(
-    mut notes: Vec<NoteEvent>,
-    workers: usize,
-) -> (Vec<Vec<NoteEvent>>, NoteEventSortInfo) {
-    let n = notes.len();
-    if n == 0 {
-        return (Vec::new(), NoteEventSortInfo::empty());
+/// 多轨一次性并行排序：每条轨独立稳定升序并直接写入分块。
+///
+/// 将总工作线程预算按非空轨分摊，在同一外层线程域内并行处理各轨，避免多轨
+/// 批量插入时逐轨重复创建线程作用域；单轨直接复用 [`sort_note_events_into_chunks`]。
+pub(crate) fn sort_note_event_tracks_into_chunks(
+    tracks: Vec<Vec<NoteEvent>>,
+) -> Vec<(Vec<Vec<NoteEvent>>, NoteEventSortInfo)> {
+    let active_tracks = tracks.iter().filter(|notes| !notes.is_empty()).count();
+    if tracks.len() <= 1 || active_tracks <= 1 {
+        return tracks
+            .into_iter()
+            .map(sort_note_events_into_chunks)
+            .collect();
     }
-    let workers = workers.max(1);
-    // 第一趟一次读入同时完成低 11 位桶计数与元数据扫描，避免排序前额外全量扫描。
-    let (first_plan, info) = prepare_first_pass(&notes, workers);
-    let chunk_count = n.div_ceil(EVENT_CHUNK_CAPACITY);
-    let mut chunks: Vec<Vec<NoteEvent>> = (0..chunk_count)
-        .map(|i| {
-            Vec::with_capacity(EVENT_CHUNK_CAPACITY.min(n.saturating_sub(i * EVENT_CHUNK_CAPACITY)))
-        })
-        .collect();
-
-    if info.sorted {
-        for (i, chunk) in chunks.iter_mut().enumerate() {
-            let start = i * EVENT_CHUNK_CAPACITY;
-            let end = (start + EVENT_CHUNK_CAPACITY).min(n);
-            chunk.extend_from_slice(&notes[start..end]);
-        }
-        return (chunks, info);
-    }
-
-    let chunk_ptrs: Vec<WritePtr> = chunks
-        .iter_mut()
-        .map(|chunk| WritePtr {
-            ptr: chunk.as_mut_ptr(),
-        })
-        .collect();
-    let bits = 32 - info.max_start_tick.leading_zeros() as usize;
-    let passes = bits.div_ceil(RADIX_BITS as usize).max(1);
-
-    if passes == 1 {
-        scatter_chunks_plan(&notes, &chunk_ptrs, first_plan, 0);
-    } else {
-        // 前 passes-1 趟在输入缓冲与 scratch 之间乒乓，最后一趟直接写分块。
-        let mut scratch = Vec::<NoteEvent>::with_capacity(n);
-        let mut dst = WritePtr {
-            ptr: scratch.as_mut_ptr(),
-        };
-        let mut other = WritePtr {
-            ptr: notes.as_mut_ptr(),
-        };
-        scatter_contig_plan(&notes, &dst, first_plan, 0);
-        // SAFETY: pass 0 的 scatter_contig_plan 恰好写入 0..n 每个位置一次；
-        // 若线程 panic，作用域会向上传播且不会执行到这里（scratch 长度为 0，
-        // 析构时不会读取未初始化元素）。
-        unsafe { scratch.set_len(n) };
-        std::mem::swap(&mut dst.ptr, &mut other.ptr);
-        for pass_idx in 1..passes {
-            let shift = pass_idx as u32 * RADIX_BITS;
-            let src: &[NoteEvent] = if pass_idx % 2 == 1 { &scratch } else { &notes };
-            let plan = prepare_pass(src, shift, workers);
-            if pass_idx == passes - 1 {
-                scatter_chunks_plan(src, &chunk_ptrs, plan, shift);
-            } else {
-                scatter_contig_plan(src, &dst, plan, shift);
-                std::mem::swap(&mut dst.ptr, &mut other.ptr);
-            }
-        }
-    }
-    drop(chunk_ptrs);
-
-    for (i, chunk) in chunks.iter_mut().enumerate() {
-        let len = EVENT_CHUNK_CAPACITY.min(n.saturating_sub(i * EVENT_CHUNK_CAPACITY));
-        // SAFETY: 最后一趟 scatter_chunks 已把每个全局输出位置 0..n 全部写入，
-        // 对应分块前缀 0..len 均已初始化；若线程 panic，不会执行到此处。
-        unsafe { chunk.set_len(len) };
-    }
-    (chunks, info)
+    let total_notes: usize = tracks.iter().map(Vec::len).sum();
+    let per_track_workers = (worker_count(total_notes) / active_tracks).max(1);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = tracks
+            .into_iter()
+            .map(|notes| {
+                let workers = if notes.len() < PARALLEL_SORT_MIN_NOTES {
+                    1
+                } else {
+                    per_track_workers
+                };
+                scope.spawn(move || sort_note_events_into_chunks_with_workers(notes, workers))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| match handle.join() {
+                Ok(result) => result,
+                Err(payload) => std::panic::resume_unwind(payload),
+            })
+            .collect()
+    })
 }
 
 #[cfg(test)]

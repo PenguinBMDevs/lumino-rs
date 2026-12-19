@@ -54,6 +54,7 @@ pub(crate) use fingerprint::OnionSkinFingerprint;
 pub(crate) use fingerprint::mute_fingerprint_of;
 pub(crate) use range::onion_track_range;
 pub(crate) use state::OnionSkinState;
+pub(crate) use stream::{build_track_note_instances, build_tracks_note_instances};
 
 /// 洋葱皮描边宽度（固定 1 像素，与主音轨一致）
 const ONION_SKIN_BORDER_WIDTH: u32 = 1;

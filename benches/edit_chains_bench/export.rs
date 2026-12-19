@@ -1,9 +1,12 @@
 //! 导出链路基准：MIDI 导出（20M 音符）与工程文件夹导出（含瀑布流贴图）。
 //!
-//! MIDI 导出覆盖 `MidiExportData` 构建 + `export_midi`（SMF 构建/排序/写盘）；
-//! 工程导出覆盖 `LuminoProject::from_midi_document` + `save_project_to_folder_with_entry`
+//! MIDI 导出覆盖 `MidiExportData` 延迟快照构建 + `export_midi`（流式 SMF 编码/写盘）；
+//! 工程导出覆盖 `LuminoProject` 延迟快照构建 + `save_project_to_folder_with_entry`
 //! （文件夹核心数据 + 贴图瀑布流缓存 + `.lmpj` 入口）。
 //! 每轮使用独立临时子目录，避免瀑布流缓存命中导致后续轮次失真。
+//!
+//! 两行子指标之外另记「完整链路」= 构建 + 编码写盘 + 释放临时对象，避免延迟快照
+//! 口径下只看构建阶段产生「构建 0ms」的误读。
 
 use std::time::Instant;
 
@@ -33,7 +36,7 @@ pub fn run_export(stats: &mut BenchStats, notes: &[NoteEvent], total_ticks: u32,
     let _ = std::fs::remove_dir_all(&temp_root);
 }
 
-/// 构建导出数据并写出 MIDI 文件。
+/// 构建延迟快照并写出 MIDI 文件（子阶段 + 完整链路）。
 fn run_midi_export(
     stats: &mut BenchStats,
     notes: &[NoteEvent],
@@ -44,7 +47,7 @@ fn run_midi_export(
     let export_data = build_midi_export_data(doc);
     let build_ms = elapsed_ms(t0);
     stats.record_detail(
-        "MIDI 导出：构建 MidiExportData",
+        "MIDI 导出：构建 MidiExportData（延迟快照）",
         build_ms,
         format!("{} 条音符", notes.len()),
     );
@@ -57,22 +60,31 @@ fn run_midi_export(
         .map(|m| m.len() as f64 / (1024.0 * 1024.0))
         .unwrap_or(0.0);
     stats.record_detail(
-        "MIDI 导出：export_midi（SMF+写盘）",
+        "MIDI 导出：export_midi（SMF 编码+写盘）",
         export_ms,
         format!("文件 {file_mb:.1} MB"),
     );
+
+    let t2 = Instant::now();
     drop(export_data);
+    let drop_ms = elapsed_ms(t2);
+    stats.record_detail(
+        "MIDI 导出：完整链路（构建+SMF+写盘）",
+        build_ms + export_ms + drop_ms,
+        format!("文件 {file_mb:.1} MB | 快照释放 {drop_ms:.2} ms"),
+    );
 }
 
-/// 构建 LuminoProject 并导出为文件夹工程（含入口与瀑布流缓存）。
+/// 构建延迟工程快照并导出为文件夹工程（子阶段 + 完整链路）。
 fn run_project_export(stats: &mut BenchStats, doc: &MidiDocument, dir: &std::path::Path) {
     let t0 = Instant::now();
     let project = lumino_export::LuminoProject::from_midi_document(doc);
     let build_ms = elapsed_ms(t0);
+    let track_count = project.tracks.len();
     stats.record_detail(
-        "工程导出：构建 LuminoProject",
+        "工程导出：构建 LuminoProject（延迟快照）",
         build_ms,
-        format!("{} 轨", project.tracks.len()),
+        format!("{track_count} 轨"),
     );
 
     let entry_path = dir.join("project.lmpj");
@@ -86,7 +98,15 @@ fn run_project_export(stats: &mut BenchStats, doc: &MidiDocument, dir: &std::pat
         export_ms,
         format!("入口 {}", entry_path.display()),
     );
+
+    let t2 = Instant::now();
     drop(project);
+    let drop_ms = elapsed_ms(t2);
+    stats.record_detail(
+        "工程导出：完整链路（构建+文件夹+入口）",
+        build_ms + export_ms + drop_ms,
+        format!("{track_count} 轨 | 项目释放 {drop_ms:.2} ms"),
+    );
 }
 
 /// 从文档构建 `MidiExportData`（与导出测试夹具同口径，含首轨 tempo/拍号）。

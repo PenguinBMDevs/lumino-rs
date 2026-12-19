@@ -80,6 +80,37 @@ impl<T: EventTick> ChunkedList<T> {
         }
     }
 
+    /// 对全局索引窗口 `[lo, hi)` 内的每段连续块切片执行 `f`（零拷贝）。
+    ///
+    /// 与 [`Self::iter_window`] 语义一致，但不产生逐元素 `(index, &T)` 包装与
+    /// 每项终止判断；供大规模 `NoteInstance` 并行构建按切片连续写入。
+    pub fn for_each_window_slice(&self, lo: usize, hi: usize, mut f: impl FnMut(&[T])) {
+        let hi = hi.min(self.total_len);
+        let lo = lo.min(hi);
+        if lo >= hi || self.chunks.is_empty() {
+            return;
+        }
+        let mut ci = self
+            .chunk_offsets
+            .partition_point(|&offset| offset <= lo)
+            .saturating_sub(1);
+        let mut local = lo.saturating_sub(self.chunk_offsets[ci]);
+        let mut remaining = hi - lo;
+        while remaining > 0 && ci < self.chunks.len() {
+            let chunk = &self.chunks[ci];
+            if local >= chunk.len() {
+                ci += 1;
+                local = 0;
+                continue;
+            }
+            let take = remaining.min(chunk.len() - local);
+            f(&chunk[local..local + take]);
+            remaining -= take;
+            ci += 1;
+            local = 0;
+        }
+    }
+
     /// 按值查找事件全局索引（O(log 块数 + 同 tick 事件数)）
     ///
     /// 定位目标 tick 所在块后，从块内首段顺序扫描精确匹配（`PartialEq` 全字段）。

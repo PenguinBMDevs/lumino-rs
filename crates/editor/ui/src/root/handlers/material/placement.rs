@@ -6,6 +6,11 @@
 use crate::root::Root;
 use crate::sidebar;
 
+/// 素材放置待写轨：(目标轨号, 归一化音符列表)。
+type PlacementPendingTrack = (usize, Vec<(f32, u16, f32)>);
+/// 素材放置批量载荷：(目标轨号, 事件列表)。
+type PlacementEventBatch = (usize, Vec<lumino_midi_model::NoteEvent>);
+
 impl Root {
     /// 确认放置生成（I2M / 素材共用）：按逐轨写入/自动建轨策略写入 document
     ///
@@ -113,6 +118,10 @@ fn write_placement_tracks(
     let mut affected = std::collections::HashSet::new();
     // 预分配：主轨增量脏标记需单独处理
     let mut main_track_needs_dirty = false;
+
+    // 先收集全部音轨的批量载荷，再一次性文档层并行排序/插入（多轨大素材）。
+    let mut pending: Vec<PlacementPendingTrack> = Vec::new();
+    let mut batches: Vec<PlacementEventBatch> = Vec::new();
     for (color_idx, notes) in tracks_data.iter().enumerate() {
         if notes.is_empty() {
             continue;
@@ -141,35 +150,41 @@ fn write_placement_tracks(
             let note = lumino_note_core::note::Note::new(tick, key, length);
             track_events.push(lumino_editor_state::note_to_event(note));
         }
-        // 关键优化：单次批量归并（内部自动排序），峰值仅单块 8MB，替代 N 次 COW。
-        // 批量插入（按值，去 ID），据此回填 CreateOp（按值，删加语义）。
-        let ids = root
-            .editor
-            .editor_state
-            .data
-            .document
-            .as_mut()
-            .map(|doc| doc.batch_insert_notes_with_ids(target_track, track_events))
-            .unwrap_or_default();
-        if !ids.is_empty() {
-            // 历史：按值回填 CreateOp（redo 按值重插，undo 按值删除）
-            let create_ops_for_track: Vec<lumino_note_core::history::CreateOp> = normalized
-                .iter()
-                .map(|&(tick, key, length)| {
-                    let note = lumino_note_core::note::Note::new(tick, key, length);
-                    lumino_note_core::history::CreateOp {
-                        track_id: target_track as u32,
-                        note: lumino_editor_state::note_to_event(note),
-                    }
-                })
-                .collect();
-            create_ops.extend(create_ops_for_track);
-            affected.insert(target_track);
-            if target_track == current_track {
-                main_track_needs_dirty = true;
-            }
-            // 同步维护 max_end 缓存（batch 已处理）无需额外置脏
+        pending.push((target_track, normalized));
+        batches.push((target_track, track_events));
+    }
+
+    let results = root
+        .editor
+        .editor_state
+        .data
+        .document
+        .as_mut()
+        .map(|doc| doc.batch_insert_event_tracks(batches))
+        .unwrap_or_default();
+    for ((target_track, normalized), (track_id, inserted, _range)) in
+        pending.into_iter().zip(results)
+    {
+        if inserted == 0 || target_track != track_id {
+            continue;
         }
+        // 历史：按值回填 CreateOp（redo 按值重插，undo 按值删除）
+        let create_ops_for_track: Vec<lumino_note_core::history::CreateOp> = normalized
+            .iter()
+            .map(|&(tick, key, length)| {
+                let note = lumino_note_core::note::Note::new(tick, key, length);
+                lumino_note_core::history::CreateOp {
+                    track_id: target_track as u32,
+                    note: lumino_editor_state::note_to_event(note),
+                }
+            })
+            .collect();
+        create_ops.extend(create_ops_for_track);
+        affected.insert(target_track);
+        if target_track == current_track {
+            main_track_needs_dirty = true;
+        }
+        // 同步维护 max_end 缓存（batch 已处理）无需额外置脏
     }
     (create_ops, affected, main_track_needs_dirty)
 }

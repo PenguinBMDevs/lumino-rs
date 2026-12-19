@@ -98,6 +98,67 @@ impl MidiDocument {
         (inserted, Some(info.range()))
     }
 
+    /// 批量插入多轨乱序音符（每项 `(track_id, notes)`，同一 `track_id` 不可重复）。
+    ///
+    /// 多个空轨且输入达到并行排序阈值时，一次统一并行排序并直接接管分块；
+    /// 其余（非空轨/小批量）保持原有单轨归并语义。返回与输入同序的
+    /// `(track_id, 实际插入数, 覆盖 tick 区间)`。
+    pub fn batch_insert_event_tracks(
+        &mut self,
+        batches: Vec<(usize, Vec<NoteEvent>)>,
+    ) -> Vec<crate::TrackInsertResult> {
+        crate::profiling::tracy_span!("midi.doc.batch_insert_tracks");
+        if batches.is_empty() {
+            return Vec::new();
+        }
+        let mut results: Vec<Option<crate::TrackInsertResult>> = vec![None; batches.len()];
+        let mut parallel_jobs: Vec<(usize, usize, Vec<NoteEvent>)> = Vec::new();
+        let mut parallel_track_ids: Vec<usize> = Vec::new();
+        let mut fallback: Vec<(usize, usize, Vec<NoteEvent>)> = Vec::new();
+        for (result_idx, (track_id, notes)) in batches.into_iter().enumerate() {
+            if notes.is_empty() || track_id >= self.notes.len() {
+                results[result_idx] = Some((track_id, 0, None));
+                continue;
+            }
+            let can_parallel = self.notes[track_id].is_empty()
+                && notes.len() >= crate::note_sort::PARALLEL_SORT_MIN_NOTES
+                && !parallel_track_ids.contains(&track_id);
+            if can_parallel {
+                parallel_track_ids.push(track_id);
+                parallel_jobs.push((result_idx, track_id, notes));
+            } else {
+                fallback.push((result_idx, track_id, notes));
+            }
+        }
+        if !parallel_jobs.is_empty() {
+            let job_meta: Vec<(usize, usize)> = parallel_jobs
+                .iter()
+                .map(|(result_idx, track_id, _)| (*result_idx, *track_id))
+                .collect();
+            let track_inputs: Vec<Vec<NoteEvent>> = parallel_jobs
+                .into_iter()
+                .map(|(_, _, notes)| notes)
+                .collect();
+            let sorted = crate::note_sort::sort_note_event_tracks_into_chunks(track_inputs);
+            for ((result_idx, track_id), (chunks, info)) in job_meta.into_iter().zip(sorted) {
+                let inserted: usize = chunks.iter().map(Vec::len).sum();
+                if let Some(track_notes) = self.notes.get_mut(track_id) {
+                    *track_notes = crate::chunked_list::ChunkedList::from_sorted_chunks(chunks);
+                }
+                self.update_track_max_end_cache(track_id, info.max_end_tick);
+                results[result_idx] = Some((track_id, inserted, Some(info.range())));
+            }
+        }
+        for (result_idx, track_id, notes) in fallback {
+            let (inserted, range) = self.batch_insert_notes_with_range(track_id, notes);
+            results[result_idx] = Some((track_id, inserted, range));
+        }
+        results
+            .into_iter()
+            .map(|entry| entry.unwrap_or((0, 0, None)))
+            .collect()
+    }
+
     /// 批量插入已排序音符分块（每块 ≤ `EVENT_CHUNK_CAPACITY`，块内/块间有序）。
     ///
     /// 目标轨为空或所有新音符都晚于轨尾时直接拼接 `Arc` 分块（零音符拷贝）；

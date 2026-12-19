@@ -116,6 +116,42 @@ impl EditorData {
         inserted
     }
 
+    /// 多轨批量插入乱序 `NoteEvent`（一次并行排序/分块；每轨等价
+    /// [`Self::batch_insert_events_to_track`]）。
+    ///
+    /// 返回与输入同序的 `(track_id, 实际插入数, 覆盖 tick 区间)`。
+    pub fn batch_insert_events_to_tracks(
+        &mut self,
+        batches: Vec<(usize, Vec<lumino_midi_model::NoteEvent>)>,
+    ) -> Vec<lumino_midi_model::TrackInsertResult> {
+        crate::profiling::tracy_span!("edit.state.batch_insert_events_to_tracks");
+        if batches.is_empty() {
+            return Vec::new();
+        }
+        let Some(doc) = self.document.as_mut() else {
+            return batches
+                .into_iter()
+                .map(|(track_id, _)| (track_id, 0, None))
+                .collect();
+        };
+        let results = doc.batch_insert_event_tracks(batches);
+        for &(track_id, inserted, range) in &results {
+            if inserted == 0 {
+                continue;
+            }
+            if let Some((lo, hi)) = range {
+                self.record_cpu_onion_range(lo, hi);
+            } else {
+                self.record_cpu_onion_full();
+            }
+            if track_id == self.current_track {
+                self.mark_main_track_struct_changed();
+                self.mark_current_track_changed();
+            }
+        }
+        results
+    }
+
     /// 批量插入 **NoteEvent**（须按 `start_tick` 升序）到指定音轨（按值，兼容签名）。
     ///
     /// 粘贴热路径专用：解码端直接产出升序 `NoteEvent`（免 `Note` 中间层与二次转换），

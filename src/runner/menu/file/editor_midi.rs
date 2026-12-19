@@ -24,8 +24,8 @@ type ControlChangeMap = HashMap<u16, Vec<lumino_export::midi::MidiControlChangeE
 // `EditorData.document`——无文档时必然为空 → 恒返回 `None`，属死路径。
 // 唯一调用方 `save.rs` 已改为直接返回 `None`。
 
-/// 编辑器音符表示
-pub(super) type EditorNotes = Vec<(usize, Vec<(f32, u8, f32, u8, u8)>)>;
+// 2026-12-19：素材构建下沉到 `lumino_project::project::material`，选区音符类型
+// 改用 `MaterialSelection`；原 `EditorNotes` 本地别名随实现一并删除。
 
 /// 从当前已加载文档提取 PC/CC 事件（经 UI 只读借用，零拷贝）
 fn extract_current_pc_cc(runner: &RunnerInner) -> Option<(ProgramChangeMap, ControlChangeMap)> {

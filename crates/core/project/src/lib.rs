@@ -21,7 +21,9 @@ pub use project::{
     },
     folder::FolderPaths,
     load::load_project,
-    material::{is_material_path, save_material},
+    material::{
+        MaterialSelection, build_material_project_from_selection, is_material_path, save_material,
+    },
     metadata::{ProjectMetadata, SettingsMetadata},
     save::{encode_archive, encode_archive_with_time, save_to_archive, save_to_folder},
     track::{LmtrackData, LmtrackHeader, TrackMeta},

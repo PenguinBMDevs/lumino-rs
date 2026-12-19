@@ -11,7 +11,8 @@
 //! - 音符数 < [`RADIX_MIN_NOTES`]：标准库稳定排序。小数组在缓存内比较更快，
 //!   且标准库对「已排序 / 长 run」自适应（Pi 最大轨已排序时仅 0.17ms）。
 //! - 巨轨：先一次线性扫描（已排序则直接跳过 / 取 max tick），再按实际位宽
-//!   做 2–3 趟 11 位基数排序。已排序的大轨（真实单乐器轨常见）因此几乎零成本。
+//!   做 2–3 趟 10 位基数排序（1024 桶；11 位在 6C/12T 上散写桶数过多反而降速）。
+//!   已排序的大轨（真实单乐器轨常见）因此几乎零成本。
 
 use midly::loader::PackedNote;
 
@@ -20,11 +21,12 @@ use crate::note_event::NoteEvent;
 mod parallel;
 
 pub(crate) use parallel::{
-    NoteEventSortInfo, PARALLEL_SORT_MIN_NOTES, sort_note_events_into_chunks,
+    NoteEventSortInfo, PARALLEL_SORT_MIN_NOTES, sort_note_event_tracks_into_chunks,
+    sort_note_events_into_chunks,
 };
 
 /// 基数排序的位数（每趟 2^11 个桶）。
-const RADIX_BITS: u32 = 11;
+const RADIX_BITS: u32 = 10;
 const RADIX: usize = 1 << RADIX_BITS;
 const RADIX_MASK: u32 = (RADIX as u32) - 1;
 

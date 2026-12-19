@@ -37,7 +37,7 @@ pub use compact::{CompactEvent, EventKind};
 /// `decode_midi_text` 带 Latin-1 兜底（永不失败）；`try_decode_midi_text` 只在
 /// 多编码探测成功时返回 `Some`，供需要自定义回退策略的调用方使用。
 pub use document::scan::{decode_midi_text, try_decode_midi_text};
-pub use document::{MidiDocument, TICK_SEARCH_BUFFER, TrackNoteView};
+pub use document::{MidiDocument, TICK_SEARCH_BUFFER, TrackInsertResult, TrackNoteView};
 pub use eot::{LoadTimingReport, TrimReport};
 pub use error::{LoaderError, LoaderResult};
 pub use info::MidiInfo;

@@ -44,6 +44,9 @@ impl BenchStats {
     pub fn report(&self) {
         println!();
         println!("── 链路耗时汇总（ms；多轮取中位）──");
+        println!(
+            "口径：提交=文档数据层；消费=下一帧 UI 线程（生产实例重建，不含渲染线程 GPU）；完整=提交+消费"
+        );
         for row in &self.rows {
             if row.times_ms.is_empty() {
                 continue;

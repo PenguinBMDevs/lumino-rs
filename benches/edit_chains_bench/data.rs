@@ -1,8 +1,9 @@
 //! 编辑链路基准的数据集：确定性随机的 2000W 音符与编辑器装配。
 //!
 //! 随机字段：start_tick（在 `TICK_BASE..TICK_BASE+TICK_SPAN` 内均匀分布后排序）、
-//! 长度（1..=1920）、key（0..127）、velocity（0..127）、release_velocity（0..127）、
-//! channel（0..15）。所有链路共享同一份确定性种子数据，便于 A/B 对比。
+//! 长度（1..=1920）、key（0..127）、velocity（1..=127，NoteOn 力度 0 按 MIDI 语义
+//! 等同 NoteOff，故随机音符不产生 0）、release_velocity（0..127）、channel（0..15）。
+//! 所有链路共享同一份确定性种子数据，便于 A/B 对比。
 
 use lumino_midi_model::{MidiDocument, NoteEvent};
 use lumino_ui::editor::Editor;
@@ -77,7 +78,7 @@ pub fn generate_random_notes(count: usize, seed: u64) -> Dataset {
         let end = start.saturating_add(length);
         max_end = max_end.max(end);
         let key = (rng.next_u32() % 128) as u8;
-        let velocity = (rng.next_u32() % 128) as u8;
+        let velocity = (1 + rng.next_u32() % 127) as u8;
         let release_velocity = (rng.next_u32() % 128) as u8;
         let channel = (rng.next_u32() % 16) as u8;
         notes.push(NoteEvent::new_with_release(
@@ -104,6 +105,80 @@ pub fn build_document(notes: &[NoteEvent], total_ticks: u32) -> MidiDocument {
     doc.total_ticks = total_ticks;
     doc.batch_insert_sorted_notes_with_ids(TRACK, notes.to_vec());
     doc
+}
+
+/// 把已排序音符按轮转分摊到 `track_count` 条音轨（消费输入，不复制整批数据）。
+///
+/// 轮转分配保证每条轨道仍按 `start_tick` 升序（输入已排序），且各轨都覆盖
+/// 完整的 tick 区间；总音符数不变（多轨 2000W 测试数据）。
+pub fn split_notes_into_tracks(notes: Vec<NoteEvent>, track_count: usize) -> Vec<Vec<NoteEvent>> {
+    let track_count = track_count.max(1);
+    let total = notes.len();
+    let mut tracks: Vec<Vec<NoteEvent>> = (0..track_count)
+        .map(|idx| Vec::with_capacity((total + track_count - 1 - idx) / track_count))
+        .collect();
+    for (idx, note) in notes.into_iter().enumerate() {
+        tracks[idx % track_count].push(note);
+    }
+    tracks
+}
+
+/// 把已排序音符按轮转分摊到 `track_count` 条音轨（克隆输入版本，供不消费原数据的链路使用）。
+pub fn split_notes_round_robin(notes: &[NoteEvent], track_count: usize) -> Vec<Vec<NoteEvent>> {
+    split_notes_into_tracks(notes.to_vec(), track_count)
+}
+
+/// 从各轨已排序音符构建多轨文档（轨道 0 为空白 Conductor，音符落在 1..=N）。
+pub fn build_multi_track_document(tracks: Vec<Vec<NoteEvent>>, total_ticks: u32) -> MidiDocument {
+    debug_assert!(!tracks.is_empty(), "多轨文档至少需要一条音符轨");
+    let mut doc = MidiDocument::empty_with_tracks((tracks.len() + 1) as u16, PPQ);
+    doc.total_ticks = total_ticks;
+    for (idx, notes) in tracks.into_iter().enumerate() {
+        let track_id = idx + 1;
+        doc.batch_insert_notes_sorted(track_id, notes);
+    }
+    doc
+}
+
+/// 用给定文档装配编辑器（当前轨、视图与关闭协作同步；与生产未连接协作一致）。
+pub fn editor_with_document(document: MidiDocument, current_track: usize) -> Editor {
+    let mut editor = Editor::new();
+    editor.editor_state.data.document = Some(document);
+    editor.editor_state.data.current_track = current_track;
+    editor.editor_state.data.set_collab_sync_enabled(false);
+    editor
+}
+
+/// 装配多轨文档编辑器：轨道 0 为 Conductor，1..=N 为音符轨，当前轨落在首条音符轨。
+pub fn build_multi_track_editor_from_tracks(
+    tracks: Vec<Vec<NoteEvent>>,
+    total_ticks: u32,
+) -> Editor {
+    let doc = build_multi_track_document(tracks, total_ticks);
+    let mut editor = editor_with_document(doc, 1);
+    configure_editor_view(&mut editor, total_ticks);
+    editor
+}
+
+/// 装配空的多轨编辑器（多轨批量插入基准的初始状态）。
+pub fn build_empty_multi_track_editor(track_count: usize, total_ticks: u32) -> Editor {
+    let track_count = track_count.max(1);
+    let mut doc = MidiDocument::empty_with_tracks((track_count + 1) as u16, PPQ);
+    doc.total_ticks = total_ticks;
+    let mut editor = editor_with_document(doc, 1);
+    configure_editor_view(&mut editor, total_ticks);
+    editor
+}
+
+/// 文档内全部音轨的音符总数。
+pub fn total_note_count(editor: &Editor) -> usize {
+    editor
+        .editor_state
+        .data
+        .document
+        .as_ref()
+        .map(|doc| doc.notes.iter().map(|track| track.len()).sum())
+        .unwrap_or(0)
 }
 
 /// 装配编辑器：文档、当前轨、视图参数与本地编辑开关。

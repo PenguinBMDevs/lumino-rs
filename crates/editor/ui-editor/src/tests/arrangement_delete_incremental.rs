@@ -124,3 +124,31 @@ fn arrange_delete_no_selection_is_noop() {
     );
     assert!(editor.editor_state.data.note_delta_events.is_empty());
 }
+
+#[test]
+fn arrange_delete_full_cover_fast_path_respects_key_bounds() {
+    let mut editor = Editor::default();
+    // 同轨混合低 key 与 256 键模式高 key：整轨矩形 key 上界 127 不得误删 key=200。
+    let notes = vec![
+        Note::from_raw(0.0, 60, 5.0, 100, 0),
+        Note::from_raw(10.0, 200, 5.0, 100, 0),
+    ];
+    test_helpers::seed_notes(&mut editor, 1, 0, &notes);
+    editor.editor_state.data.note_delta_events.clear();
+    editor
+        .editor_state
+        .data
+        .arrange_selection
+        .add_rect_track(0, 1000, 0, 127, 0, 0);
+
+    let deleted = editor.arrange_delete_selected_notes();
+    assert_eq!(deleted, 1, "key 越界音符不得被整轨快速路径误删");
+    let remaining_keys: Vec<u8> = editor
+        .editor_state
+        .data
+        .track_notes(0)
+        .iter()
+        .map(|note| note.key)
+        .collect();
+    assert_eq!(remaining_keys, vec![200], "未命中的 key=200 音符必须保留");
+}

@@ -11,9 +11,13 @@ use std::path::Path;
 
 use lumino_core::error::Result;
 
+mod build;
+
 use crate::project::LuminoProject;
 use crate::project::metadata::MaterialMetadata;
 use crate::project::save::save_to_archive;
+
+pub use build::{MaterialSelection, build_material_project_from_selection};
 
 /// 保存为素材文件（.lmmaterial）
 ///

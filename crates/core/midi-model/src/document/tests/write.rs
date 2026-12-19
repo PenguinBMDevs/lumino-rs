@@ -399,6 +399,35 @@ fn test_batch_insert_with_ids_aligned_and_unique() {
 }
 
 #[test]
+fn batch_insert_event_tracks_sorts_tracks_and_preserves_result_order() {
+    let mut doc = make_doc(vec![make_track(&[]), make_track(&[]), make_track(&[])]);
+    let track1 = vec![
+        NoteEvent::new(300, 400, 60, 100, 0),
+        NoteEvent::new(100, 200, 61, 100, 0),
+    ];
+    let track2 = vec![
+        NoteEvent::new(50, 90, 40, 80, 1),
+        NoteEvent::new(30, 60, 41, 80, 1),
+        NoteEvent::new(70, 120, 42, 80, 1),
+    ];
+    let results = doc.batch_insert_event_tracks(vec![
+        (1, track1),
+        (99, vec![NoteEvent::new(0, 10, 60, 100, 0)]),
+        (2, track2),
+    ]);
+    assert_eq!(results.len(), 3);
+    assert_eq!(results[0], (1, 2, Some((100, 400))));
+    assert_eq!(results[1], (99, 0, None));
+    assert_eq!(results[2], (2, 3, Some((30, 120))));
+    let starts1: Vec<u32> = doc.notes[1].iter().map(|n| n.start_tick).collect();
+    assert_eq!(starts1, vec![100, 300]);
+    let starts2: Vec<u32> = doc.notes[2].iter().map(|n| n.start_tick).collect();
+    assert_eq!(starts2, vec![30, 50, 70]);
+    assert_eq!(doc.track_max_end_tick(1), 400);
+    assert_eq!(doc.track_max_end_tick(2), 120);
+}
+
+#[test]
 fn test_batch_insert_with_range_returns_sorted_span_and_max_end() {
     let mut doc = make_doc(vec![make_track(&[]), make_track(&[])]);
     let input = vec![
@@ -416,4 +445,69 @@ fn test_batch_insert_with_range_returns_sorted_span_and_max_end() {
         vec![100, 300, 500],
         "插入后轨内应按 start_tick 有序"
     );
+}
+
+/// 多轨批量并行插入（每轨 ≥ 并行排序阈值）必须逐元素保持稳定顺序与全字段一致。
+#[test]
+fn batch_insert_event_tracks_parallel_preserves_stable_order_and_fields() {
+    use crate::note_sort::PARALLEL_SORT_MIN_NOTES;
+
+    let per_track = PARALLEL_SORT_MIN_NOTES + 2_345;
+    fn sample(len: usize, seed: u64) -> Vec<NoteEvent> {
+        let mut state = seed;
+        let mut out = Vec::with_capacity(len);
+        for i in 0..len {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            // 控制 tick 范围制造大量重复 start_tick，验证稳定性。
+            let start = ((state >> 33) % 20_000) as u32;
+            let len_tick = 1 + (i % 97) as u32;
+            out.push(NoteEvent::new_with_release(
+                start,
+                start + len_tick,
+                (state & 0x7F) as u8,
+                ((state >> 7) & 0x7F) as u8,
+                ((state >> 14) & 0x7F) as u8,
+                ((state >> 21) & 0x0F) as u8,
+            ));
+        }
+        out
+    }
+    let track1 = sample(per_track, 0x1111_2222_3333_4444);
+    let track2 = sample(per_track, 0x5555_6666_7777_8888);
+    let mut expected1 = track1.clone();
+    expected1.sort_by_key(|n| n.start_tick);
+    let mut expected2 = track2.clone();
+    expected2.sort_by_key(|n| n.start_tick);
+    let range1 = (
+        expected1.iter().map(|n| n.start_tick).min().unwrap_or(0),
+        expected1
+            .iter()
+            .map(|n| n.end_tick.max(n.start_tick.saturating_add(1)))
+            .max()
+            .unwrap_or(0),
+    );
+    let range2 = (
+        expected2.iter().map(|n| n.start_tick).min().unwrap_or(0),
+        expected2
+            .iter()
+            .map(|n| n.end_tick.max(n.start_tick.saturating_add(1)))
+            .max()
+            .unwrap_or(0),
+    );
+
+    let mut doc = MidiDocument::empty_with_tracks(3, 480);
+    let results = doc.batch_insert_event_tracks(vec![(1, track1), (2, track2)]);
+    assert_eq!(results.len(), 2, "结果应与输入批次一一对应");
+    assert_eq!(results[0], (1, per_track, Some(range1)));
+    assert_eq!(results[1], (2, per_track, Some(range2)));
+
+    let got1: Vec<NoteEvent> = doc.track_notes(1).iter().copied().collect();
+    let got2: Vec<NoteEvent> = doc.track_notes(2).iter().copied().collect();
+    assert_eq!(got1, expected1, "轨 1 必须与稳定排序逐字段一致");
+    assert_eq!(got2, expected2, "轨 2 必须与稳定排序逐字段一致");
+    assert_eq!(doc.track_notes(0).len(), 0, "未请求轨应保持为空");
+    assert_eq!(doc.track_max_end_tick(1), range1.1);
+    assert_eq!(doc.track_max_end_tick(2), range2.1);
 }

@@ -7,6 +7,33 @@ pub type NoteData = (f32, u8, f32, u8, u8);
 /// 音轨音符数据: (track_idx, notes)
 pub type TrackNotes = (usize, Vec<NoteData>);
 
+/// 将按轨选区 `NoteEvent` 转为编辑器元组格式。
+///
+/// 生产 `Host::get_selected_notes` 与性能基准共用本映射，避免两处各写一份
+/// `NoteEvent → NoteData` 转换导致口径漂移。
+pub fn selection_tracks_to_note_data(
+    tracks: impl IntoIterator<Item = (usize, Vec<lumino_midi_model::NoteEvent>)>,
+) -> Vec<TrackNotes> {
+    tracks
+        .into_iter()
+        .map(|(track_idx, notes)| {
+            let converted: Vec<NoteData> = notes
+                .into_iter()
+                .map(|n| {
+                    (
+                        n.start_tick as f32,
+                        n.key,
+                        (n.end_tick - n.start_tick) as f32,
+                        n.velocity,
+                        n.channel,
+                    )
+                })
+                .collect();
+            (track_idx, converted)
+        })
+        .collect()
+}
+
 /// 形状抽屉插入参数（随 DialogResult 跨窗口传递）
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShapeInsertOptions {
