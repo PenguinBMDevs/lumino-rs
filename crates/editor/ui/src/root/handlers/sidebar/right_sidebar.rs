@@ -1,10 +1,12 @@
 //! 右侧栏动作处理器
 //!
-//! 处理 `Message::RightSidebar`（图片转 MIDI / 素材库）相关动作。
+//! 处理 `Message::RightSidebar`（图片转 MIDI / 素材库 / 事件列表）相关动作。
 
 use lumino_core::tr;
 
 use crate::root::Root;
+
+mod event_list;
 
 /// 处理右侧栏动作
 impl Root {
@@ -28,6 +30,15 @@ impl Root {
             I2mSelectionChanged { field, index } => on_i2m_selection_changed(self, field, index),
             MaterialLibraryClicked => on_material_library_clicked(self),
             PianoWaterfallClicked => on_piano_waterfall_clicked(self),
+            EventListClicked => event_list::on_event_list_clicked(self),
+            EventListScopeChanged(scope) => event_list::on_event_list_scope_changed(self, scope),
+            EventListFilterChanged { field, enabled } => {
+                event_list::on_event_list_filter_changed(self, field, enabled)
+            }
+            EventListPageMoved(delta) => event_list::on_event_list_page_moved(self, delta),
+            EventListJump { tick, track, note } => {
+                event_list::on_event_list_jump(self, tick, track, note)
+            }
             MaterialAddClicked => on_material_add_clicked(self),
             MaterialDownloadFromWeb => on_material_download_from_web(self),
             MaterialImportFromLocal => on_material_import_from_local(self),

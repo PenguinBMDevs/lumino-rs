@@ -18,6 +18,24 @@ impl EditorData {
         self.mark_track_notes_changed_for(None);
     }
 
+    /// 标记非音符事件数据已变化（递增事件数据修订号）
+    ///
+    /// 文档装载、自动化/速度/拍号/控制事件写入以及 undo/redo 恢复后调用，
+    /// 供事件列表等只读派生缓存据此失效重建。
+    #[inline]
+    pub fn bump_event_data_gen(&mut self) {
+        self.event_data_gen = self.event_data_gen.wrapping_add(1);
+    }
+
+    /// 标记 Program Change / 控制事件结构已变化（递增 PC 索引修订号）
+    ///
+    /// 文档装载、通道改写等会改变 PC 集合/通道的路径调用；
+    /// CC/PB 内容编辑不改变该结构，不调用本方法。
+    #[inline]
+    pub fn bump_pc_index_gen(&mut self) {
+        self.pc_index_gen = self.pc_index_gen.wrapping_add(1);
+    }
+
     /// 标记工程存在未保存的更改（供关闭/打开/退出前的保存确认对话框使用）
     ///
     /// 所有直接修改音符/工程数据的入口都应调用本方法（见 `mark_track_notes_changed_for`、

@@ -106,6 +106,10 @@ impl EditorData {
             lane.recompute_auto_handles();
             self.automation_lanes.push(Arc::new(lane));
         }
+        // 导入会整体重建自动化 lane（控制事件内容变化），需使事件列表缓存失效；
+        // 同时 PC/通道集合随文档装载可能变化，递增 PC 索引修订号。
+        self.bump_event_data_gen();
+        self.bump_pc_index_gen();
     }
 
     /// 应用单个自动化编辑操作到数据模型（编辑态 → 唯一权威同步见下）。
@@ -125,8 +129,13 @@ impl EditorData {
     pub fn apply_automation_edit(&mut self, edit: AutomationEdit) -> bool {
         let touches_document = super::automation_sync::edit_affects_document(&edit);
         let changed = self.apply_automation_edit_inner(edit);
-        if changed && touches_document {
-            self.sync_automation_to_document();
+        if changed {
+            // 自动化 lane 内容实际改动：事件数据修订号递增；
+            // 注意 CC/PB 内容编辑不改变 PC 集合/通道结构，故不递增 pc_index_gen。
+            self.bump_event_data_gen();
+            if touches_document {
+                self.sync_automation_to_document();
+            }
         }
         changed
     }

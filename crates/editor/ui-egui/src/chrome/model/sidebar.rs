@@ -323,6 +323,8 @@ pub enum RightSidebarPanelKind {
     Materials,
     /// 钢琴瀑布流。
     PianoWaterfall,
+    /// 事件列表。
+    EventList,
 }
 
 /// 右侧栏图标列单项（顺序即自上而下）。
@@ -343,7 +345,7 @@ pub struct RightSidebarModel {
     pub panel_visible: bool,
     /// 面板宽度（含 6px 拖拽手柄）。
     pub panel_width: f32,
-    /// 点亮的图标（`None` = 三个按钮均未点亮）。
+    /// 点亮的图标（`None` = 四个按钮均未点亮）。
     pub active: Option<RightSidebarPanelKind>,
     /// 图标列顶边（标题栏 + 工具栏高度）。
     pub top_inset: f32,
@@ -351,7 +353,7 @@ pub struct RightSidebarModel {
     pub resizing: bool,
     /// 已接管的右侧栏内容；`None` = 面板隐藏 / 侧栏不可见（叠加层不绘制内容区）。
     pub content: Option<RightSidebarPanelModel>,
-    /// 图标列按钮（自上而下）。为空时回退到内置的三项顺序（仅为测试便利）。
+    /// 图标列按钮（自上而下）。为空时回退到内置的四项顺序（仅为测试便利）。
     pub rail: Vec<RightSidebarRailItem>,
 }
 

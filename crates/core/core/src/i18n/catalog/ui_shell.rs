@@ -414,6 +414,30 @@ fn lookup_shell_5(zh: &str) -> Option<&'static str> {
             Some("Return failed: select a pending shape inserted from the drawer")
         }
         "角度柔化" => Some("Round corners"),
+
+        // 既有缺失：内嵌进度浮层标题（i18n 覆盖测试暴露，补登记）
+        "正在处理..." => Some("Processing..."),
+
+        // EVENT-LIST：事件列表面板文案
+        "事件列表" => Some("Event List"),
+        "全局" => Some("Global"),
+        "筛选" => Some("Filter"),
+        "音符" => Some("Notes"),
+        "自动化" => Some("Automation"),
+        "音色切换" => Some("Program Change"),
+        "文本" => Some("Text"),
+        "调号" => Some("Key Signature"),
+        "标记" => Some("Marker"),
+        "位置" => Some("Position"),
+        "类型" => Some("Type"),
+        "详情" => Some("Detail"),
+        "上一页" => Some("Previous"),
+        "下一页" => Some("Next"),
+        "请先打开工程" => Some("Open a project first"),
+        "暂无事件" => Some("No events"),
+        "请勾选筛选类别" => Some("Select event types to display"),
+        "共 {n} 条" => Some("{n} events"),
+        "第 {page}/{pages} 页" => Some("Page {page}/{pages}"),
         _ => None,
     }
 }

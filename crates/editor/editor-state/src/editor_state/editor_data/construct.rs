@@ -20,6 +20,8 @@ impl EditorData {
         Self {
             current_track: 0,
             track_notes_gen: 0,
+            event_data_gen: 0,
+            pc_index_gen: 0,
             edited_tracks: HashSet::new(),
             onion_dirty_tracks: None,
             // CPU 洋葱皮脏区默认关闭：默认后端是 GPU，零开销优先（Host 切 CPU 时开启）

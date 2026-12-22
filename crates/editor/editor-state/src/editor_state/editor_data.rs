@@ -47,6 +47,16 @@ pub struct EditorData {
     /// 递增版本号，音符数据每次变化时 bump。
     /// 用于 NoteWorker 快照的 Arc 缓存失效检测，避免每帧全量克隆 HashMap。
     pub track_notes_gen: u64,
+    /// 非音符事件数据修订号（事件列表等只读派生缓存失效用）。
+    ///
+    /// 文档装载、自动化/速度/拍号/控制事件写入及 undo/redo 恢复时递增；
+    /// 音符编辑由 [`Self::track_notes_gen`] 覆盖，不走本字段。
+    pub event_data_gen: u64,
+    /// Program Change / 控制事件结构修订号。
+    ///
+    /// 文档装载、通道改写等会改变 PC 集合/通道的路径递增；
+    /// CC/PB 内容编辑不改变该结构，不递增。
+    pub pc_index_gen: u64,
     /// 被编辑过的音轨集合（用于协作同步，记录需要广播变更的所有音轨）
     pub edited_tracks: HashSet<usize>,
     /// 最近一次 `track_notes_gen` 变化明确影响的音轨集合（洋葱皮增量判断用）

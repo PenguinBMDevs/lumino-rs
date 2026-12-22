@@ -189,6 +189,7 @@ translations! {
         project_cancel => "取消",
         material_library => "素材库",
         piano_waterfall => "钢琴瀑布流",
+        event_list => "事件列表",
         material_add => "添加素材",
         material_download_web => "从云导入",
         material_import_local => "从本地选取",

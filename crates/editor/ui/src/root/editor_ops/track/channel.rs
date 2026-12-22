@@ -72,6 +72,9 @@ impl Root {
         }
 
         self.editor.editor_state.data.modified = true;
+        // 通道改写会改变控制事件/PC 的通道归属，并刷新事件列表展示，两个修订号均递增。
+        self.editor.editor_state.data.bump_event_data_gen();
+        self.editor.editor_state.data.bump_pc_index_gen();
         // 通道改变排序键（(port, channel, id)），视觉顺序映射必须同步。
         self.sync_track_visual_order();
         // 音符/控制事件/lane 均已变更：重建当前轨队列与混音路由。

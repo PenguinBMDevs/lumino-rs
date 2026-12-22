@@ -4,6 +4,7 @@
 //! band、左右侧栏、设置页、导出面板与叠层模型。
 
 mod audio_export;
+mod event_list;
 mod right_panel;
 mod settings_audio;
 mod settings_cloud;
@@ -18,6 +19,7 @@ mod video_preview;
 mod video_row_id;
 
 pub use audio_export::*;
+pub use event_list::*;
 pub use right_panel::*;
 pub use settings_audio::*;
 pub use settings_cloud::*;

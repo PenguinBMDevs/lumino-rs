@@ -475,5 +475,7 @@ impl EditorData {
             // 经统一入口恢复，保证 document.tempo_changes 同步（保存链路读到最新）
             self.set_tempo_points(v);
         }
+        // undo/redo 恢复快照：自动化/速度/拍号等非音符事件一并回放，递增事件数据修订号。
+        self.bump_event_data_gen();
     }
 }

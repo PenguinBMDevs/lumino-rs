@@ -1,4 +1,4 @@
-//! 右侧栏面板内容（图片转 MIDI / 素材库）+ 动作通道。
+//! 右侧栏面板内容（图片转 MIDI / 素材库 / 钢琴瀑布流 / 事件列表）与动作通道。
 //!
 //! 面板几何与生产一致：总宽 `panel_width` = 左侧 6px 拖拽手柄 + 内容区
 //! `panel_width - 6`，右侧是固定 48px 图标列。内容区整块进入占用列表
@@ -11,9 +11,12 @@
 
 use egui::{Id, Rect};
 
-use super::model::RightSidebarPanelModel;
+use super::model::{
+    EventListFilterKind, EventListNoteRef, EventListScopeModel, RightSidebarPanelModel,
+};
 use crate::icons::IconCache;
 
+mod event_list;
 mod hits;
 mod i2m;
 mod materials;
@@ -82,6 +85,26 @@ pub enum RightSidebarAction {
     MaterialRenameInput(String),
     /// 确认素材重命名（回车）。
     MaterialRenameConfirmed,
+    /// 事件列表作用范围切换。
+    EventListScopeChanged(EventListScopeModel),
+    /// 事件列表筛选项切换（`enabled` 为目标勾选状态）。
+    EventListFilterToggled {
+        /// 筛选项类型。
+        kind: EventListFilterKind,
+        /// 目标勾选状态（当前勾选值的取反）。
+        enabled: bool,
+    },
+    /// 事件列表翻页（−1 = 上一页，+1 = 下一页）。
+    EventListPageMoved(i32),
+    /// 点击事件列表行（跳转到目标 tick / 音轨，并可按值选中音符）。
+    EventListRowClicked {
+        /// 目标 tick。
+        tick: u32,
+        /// 目标音轨。
+        track: Option<u16>,
+        /// 关联音符摘要。
+        note: Option<EventListNoteRef>,
+    },
 }
 
 // 记录 / 取走本帧要回传给生产的动作（一帧只保留第一个）。
@@ -137,6 +160,7 @@ pub fn show(ui: &mut egui::Ui, rect: Rect, panel: &RightSidebarPanelModel, icons
         RightSidebarPanelModel::ImageToMidi(model) => i2m::show(ui, rect, model),
         RightSidebarPanelModel::Materials(model) => materials::show(ui, rect, model, icons),
         RightSidebarPanelModel::PianoWaterfall(model) => waterfall::show(ui, rect, model),
+        RightSidebarPanelModel::EventList(model) => event_list::show(ui, rect, model),
     }
     // 内容区整块占用：点击 / 滚轮只给 egui。拖拽手柄（内容区左侧 6px）由
     // `show_handle` 单独占用并发信号，不在本矩形内。

@@ -122,7 +122,8 @@ impl ToolbarHandler {
     ///
     /// 管理器尚未创建时只写 `playback_position`——首次播放会经
     /// `init_playback_manager` 的 REND-018 路径 seek 到该位置。
-    fn do_seek(root: &mut Root, tick: f32) {
+    /// 走带按钮与事件列表跳转共用本入口。
+    pub(crate) fn do_seek(root: &mut Root, tick: f32) {
         let tick = tick.max(0.0);
         root.editor.playback_position = tick;
         if let Some(manager) = &mut root.playback.manager {
