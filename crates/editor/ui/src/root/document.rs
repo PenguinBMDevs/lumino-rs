@@ -48,5 +48,9 @@ impl Root {
         // 内容——播放键色索引此前靠文档内存地址兜底，而地址在旧文档 drop 后
         // 可能被新文档复用（见审计 §五）。把不变量放在「文档进入编辑器」这一处。
         self.editor.editor_state.data.mark_track_notes_changed();
+        // 装载新文档 = 非音符事件（速度/拍号/自动化/控制事件/PC）整体替换：
+        // 两个修订号都递增，事件列表与 PC 索引的只读派生缓存据此失效重建。
+        self.editor.editor_state.data.bump_event_data_gen();
+        self.editor.editor_state.data.bump_pc_index_gen();
     }
 }

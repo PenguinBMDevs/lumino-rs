@@ -35,5 +35,9 @@ impl EditorData {
         // 重置 = 干净状态（无未保存更改）。注意：上方 `mark_track_notes_changed`
         // 与 `set_tempo_points` 会置位 `modified`，此处必须最后复位。
         self.modified = false;
+        // 重置会清空文档与自动化/速度/拍号/控制事件结构，
+        // 递增两个修订号使事件列表与 PC 索引缓存失效重建。
+        self.bump_event_data_gen();
+        self.bump_pc_index_gen();
     }
 }

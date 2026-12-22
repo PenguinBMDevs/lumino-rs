@@ -115,6 +115,7 @@ define_icons! {
     (ImageToMidi, "../../../../resources/icons/toolbar/image-to-midi-converter.svg"),
     (MaterialLibrary, "../../../../resources/icons/toolbar/material-library.svg"),
     (PianoWaterfall, "../../../../resources/icons/sidebar/piano-waterfall.svg"),
+    (EventList, "../../../../resources/icons/sidebar/event-browser-panel.svg"),
     (PencilOutline, "../../../../resources/icons/titlebar/editor-mode.svg"),
     (Keys, "../../../../resources/icons/titlebar/piano-roll.svg"),
     (VideoCamera, "../../../../resources/icons/sidebar/video-export.svg"),

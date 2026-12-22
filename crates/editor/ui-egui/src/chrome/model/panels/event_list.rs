@@ -1,0 +1,136 @@
+//! 右侧栏「事件列表」面板的只读模型。
+//!
+//! 全部显示文案（作用范围选项、筛选标题、列标题、分页 / 计数标签与空态提示）
+//! 以及当前页的事件行由生产侧按当前语言与分页结果预计算，`lumino-ui-egui`
+//! 只负责绘制并把用户操作回传为 `RightSidebarAction` 动作。
+
+/// 事件筛选项类型（顺序即生产筛选菜单的展示顺序）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventListFilterKind {
+    /// 音符。
+    Notes,
+    /// 自动化。
+    Automation,
+    /// ProgramChange（音色切换）。
+    ProgramChange,
+    /// 文本事件。
+    Text,
+    /// 速度（Tempo）。
+    Tempo,
+    /// 拍号。
+    TimeSignature,
+    /// 调号。
+    KeySignature,
+    /// 标记。
+    Markers,
+}
+
+/// 筛选弹层中的一行。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventListFilterItemModel {
+    /// 筛选项类型（点击回传动作使用）。
+    pub kind: EventListFilterKind,
+    /// 显示标签（已按当前语言翻译）。
+    pub label: String,
+    /// 是否已勾选。
+    pub checked: bool,
+    /// 该行上方是否绘制分隔线（把筛选分组）。
+    pub separator_before: bool,
+}
+
+/// 事件列表作用范围。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventListScopeModel {
+    /// 全局（所有音轨 + Conductor 的全部事件）。
+    Global,
+    /// Conductor 轨道（元事件与 conductor 轨自身事件）。
+    Conductor,
+    /// 指定普通音轨（生产音轨 ID）。
+    Track(u16),
+}
+
+/// 作用范围下拉中的一项。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventListScopeChoiceModel {
+    /// 该项对应的作用范围。
+    pub scope: EventListScopeModel,
+    /// 显示标签（已截断前的完整文案，绘制时按控件宽度截断）。
+    pub label: String,
+}
+
+/// 事件行关联的音符摘要（点击行后供生产侧按值选中目标音符）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EventListNoteRef {
+    /// 音符起始 tick。
+    pub start_tick: u32,
+    /// 音符结束 tick。
+    pub end_tick: u32,
+    /// MIDI key。
+    pub key: u8,
+    /// 按下力度。
+    pub velocity: u8,
+    /// 释放力度。
+    pub release_velocity: u8,
+    /// MIDI 通道。
+    pub channel: u8,
+}
+
+/// 事件列表中的一行。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventListRowModel {
+    /// 位置列（如小节:拍:tick 或时间文本）。
+    pub position: String,
+    /// 类型列（如「音符」「速度」）。
+    pub kind: String,
+    /// 详情列（如音高 / 力度 / 文本内容）。
+    pub detail: String,
+    /// 目标 tick（点击跳转）。
+    pub tick: u32,
+    /// 目标音轨（`None` = 全局事件 / 无音轨）。
+    pub track: Option<u16>,
+    /// 关联音符（非音符事件为 `None`）。
+    pub note: Option<EventListNoteRef>,
+}
+
+/// 右侧栏「事件列表」面板模型。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventListPanelModel {
+    /// 当前选中的作用范围。
+    pub scope: EventListScopeModel,
+    /// 作用范围下拉选项（按生产顺序；可含全部音轨，数量可达 25k）。
+    pub scope_choices: Vec<EventListScopeChoiceModel>,
+    /// 筛选弹层选项（最多 8 项，含分组分隔线标记）。
+    pub filter_items: Vec<EventListFilterItemModel>,
+    /// 是否有筛选条件生效（决定筛选按钮是否用强调色）。
+    pub filter_active: bool,
+    /// 筛选按钮文字。
+    pub filter_title: String,
+    /// 位置列表头。
+    pub column_position: String,
+    /// 类型列表头。
+    pub column_kind: String,
+    /// 详情列表头。
+    pub column_detail: String,
+    /// 当前页事件行（已按当前页截取）。
+    pub rows: Vec<EventListRowModel>,
+    /// 空态提示（无行时居中绘制）。
+    pub empty_hint: Option<String>,
+    /// 当前页号（生产侧计算，模型只读）。
+    pub page: usize,
+    /// 总页数。
+    pub total_pages: usize,
+    /// 总行数。
+    pub total_rows: usize,
+    /// 页码标签（如「第 1 / 3 页」）。
+    pub page_label: String,
+    /// 计数标签（如「共 120 条」）。
+    pub count_label: String,
+    /// 上一页按钮文字。
+    pub prev_label: String,
+    /// 下一页按钮文字。
+    pub next_label: String,
+    /// 是否有上一页（`false` 时按钮置灰且不动作）。
+    pub has_prev: bool,
+    /// 是否有下一页（`false` 时按钮置灰且不动作）。
+    pub has_next: bool,
+}

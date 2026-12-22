@@ -19,6 +19,7 @@ impl EditorData {
         if let Some(doc) = self.document.as_mut() {
             doc.time_signatures = self.time_signatures.clone();
         }
+        self.bump_event_data_gen();
     }
 
     // ── 音符写入（document 唯一权威） ─────────────────────────

@@ -1,10 +1,12 @@
-//! 右侧栏面板内容模型（图片转 MIDI / 素材库 / 钢琴瀑布流）。
+//! 右侧栏面板内容模型（图片转 MIDI / 素材库 / 钢琴瀑布流 / 事件列表）。
 //!
 //! 面板几何与生产一致：总宽 `panel_width` = 左侧 6px 拖拽手柄 + 内容区
 //! `panel_width - 6`，右侧是固定 48px 图标列。拖拽手柄**不**进入占用列表，
 //! 缩放拖拽由 egui 手柄发信号、宿主跟宽度；内容区整块占用，点击不会再落到画布。
 //!
 //! 全部文案、工具提示行与配置文本由生产侧预计算，`lumino-ui-egui` 不做 i18n。
+
+use super::event_list::EventListPanelModel;
 
 /// 右侧栏内容面板（互斥，同一时刻只有一个）。
 #[derive(Debug, Clone, PartialEq)]
@@ -15,6 +17,8 @@ pub enum RightSidebarPanelModel {
     Materials(MaterialsPanelModel),
     /// 钢琴瀑布流预览（内容是外部离屏纹理）。
     PianoWaterfall(WaterfallPanelModel),
+    /// 事件列表（模型整体以 `Arc` 传递，避免每帧克隆全部选项与当前页行）。
+    EventList(std::sync::Arc<EventListPanelModel>),
 }
 
 /// 钢琴瀑布流离屏纹理在桥接层的 egui 纹理 ID。

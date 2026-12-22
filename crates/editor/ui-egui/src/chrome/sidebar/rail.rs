@@ -24,7 +24,7 @@ pub fn show_right_model(
     let rect = ui.max_rect();
     ui.painter().rect_filled(rect, 0, theme::route_bar_bg());
     let left = rect.left();
-    // 生产侧总会给出三项（含 i18n 文案）；测试构造的模型可能为空，回退到内置顺序。
+    // 生产侧总会给出四项（含 i18n 文案）；测试构造的模型可能为空，回退到内置顺序。
     let fallback = [
         (RightSidebarPanelKind::ImageToMidi, Icon::ImageToMidi, ""),
         (RightSidebarPanelKind::Materials, Icon::MaterialLibrary, ""),
@@ -33,6 +33,7 @@ pub fn show_right_model(
             Icon::PianoWaterfall,
             "",
         ),
+        (RightSidebarPanelKind::EventList, Icon::EventList, ""),
     ];
     let items: Vec<(RightSidebarPanelKind, Icon, &str)> = if model.rail.is_empty() {
         fallback
@@ -48,6 +49,7 @@ pub fn show_right_model(
                     RightSidebarPanelKind::ImageToMidi => Icon::ImageToMidi,
                     RightSidebarPanelKind::Materials => Icon::MaterialLibrary,
                     RightSidebarPanelKind::PianoWaterfall => Icon::PianoWaterfall,
+                    RightSidebarPanelKind::EventList => Icon::EventList,
                 };
                 (item.kind, icon, item.label.as_str())
             })
@@ -84,6 +86,7 @@ fn right_button(
                 Some(RightSidebarPanelKind::PianoWaterfall),
                 Icon::PianoWaterfall
             )
+            | (Some(RightSidebarPanelKind::EventList), Icon::EventList)
     );
     if let Some((kind, label)) = route {
         let response = ui.interact(

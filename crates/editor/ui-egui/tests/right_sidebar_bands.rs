@@ -1,18 +1,21 @@
-//! 右侧栏「图片转 MIDI」面板的无头交互测试。
+//! 右侧栏面板的无头交互测试（图片转 MIDI / 钢琴瀑布流 / 事件列表）。
 //!
-//! 验证 band 几何（面板宽 + 48 图标列、内容区扣掉 6px 手柄）与四类动作：
-//! 选择图片 / 配置文本 / 调色板下拉 / 转换按钮。
+//! 验证 band 几何（面板宽 + 48 图标列、内容区扣掉 6px 手柄）与各类动作：
+//! 选择图片 / 配置文本 / 调色板下拉 / 转换按钮，以及事件列表的行点击、翻页、筛选、
+//! 作用范围与第 4 个图标。
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use lumino_ui_egui::chrome::right_panel::RightSidebarAction;
 use lumino_ui_egui::chrome::{
-    self, ChromeModel, I2mControlModel, I2mConvertModel, I2mField, I2mPanelModel, I2mRowModel,
-    RightSidebarModel, RightSidebarPanelKind, RightSidebarPanelModel, StatusbarModel,
-    WaterfallPanelModel,
+    self, ChromeModel, EventListFilterItemModel, EventListFilterKind, EventListNoteRef,
+    EventListPanelModel, EventListRowModel, EventListScopeChoiceModel, EventListScopeModel,
+    I2mControlModel, I2mConvertModel, I2mField, I2mPanelModel, I2mRowModel, RightSidebarModel,
+    RightSidebarPanelKind, RightSidebarPanelModel, StatusbarModel, WaterfallPanelModel,
 };
 
 fn statusbar() -> StatusbarModel {
@@ -289,4 +292,273 @@ fn waterfall_panel_accepts_external_texture() {
     assert!(actions.borrow().is_empty(), "瀑布流面板没有可回传动作");
     let blocked = chrome::menu::take_blocked(&harness.ctx);
     assert!(blocked.contains(&rect));
+}
+
+// ── 事件列表面板 ───────────────────────────────────────────────────────
+
+fn event_list_filter_items() -> Vec<EventListFilterItemModel> {
+    vec![
+        EventListFilterItemModel {
+            kind: EventListFilterKind::Notes,
+            label: "音符".to_owned(),
+            checked: false,
+            separator_before: false,
+        },
+        EventListFilterItemModel {
+            kind: EventListFilterKind::Automation,
+            label: "自动化".to_owned(),
+            checked: false,
+            separator_before: false,
+        },
+        EventListFilterItemModel {
+            kind: EventListFilterKind::ProgramChange,
+            label: "音色切换".to_owned(),
+            checked: false,
+            separator_before: true,
+        },
+        EventListFilterItemModel {
+            kind: EventListFilterKind::Text,
+            label: "文本".to_owned(),
+            checked: false,
+            separator_before: false,
+        },
+        EventListFilterItemModel {
+            kind: EventListFilterKind::Tempo,
+            label: "速度".to_owned(),
+            checked: false,
+            separator_before: true,
+        },
+        EventListFilterItemModel {
+            kind: EventListFilterKind::TimeSignature,
+            label: "拍号".to_owned(),
+            checked: false,
+            separator_before: false,
+        },
+        EventListFilterItemModel {
+            kind: EventListFilterKind::KeySignature,
+            label: "调号".to_owned(),
+            checked: false,
+            separator_before: false,
+        },
+        EventListFilterItemModel {
+            kind: EventListFilterKind::Markers,
+            label: "标记".to_owned(),
+            checked: false,
+            separator_before: true,
+        },
+    ]
+}
+
+fn event_list_model() -> EventListPanelModel {
+    EventListPanelModel {
+        scope: EventListScopeModel::Global,
+        scope_choices: vec![
+            EventListScopeChoiceModel {
+                scope: EventListScopeModel::Global,
+                label: "全局".to_owned(),
+            },
+            EventListScopeChoiceModel {
+                scope: EventListScopeModel::Conductor,
+                label: "Conductor".to_owned(),
+            },
+            EventListScopeChoiceModel {
+                scope: EventListScopeModel::Track(1),
+                label: "音轨 1".to_owned(),
+            },
+        ],
+        filter_items: event_list_filter_items(),
+        filter_active: false,
+        filter_title: "筛选".to_owned(),
+        column_position: "位置".to_owned(),
+        column_kind: "类型".to_owned(),
+        column_detail: "详情".to_owned(),
+        rows: vec![
+            EventListRowModel {
+                position: "1:1:1".to_owned(),
+                kind: "音符".to_owned(),
+                detail: "C4 力度 100".to_owned(),
+                tick: 384,
+                track: Some(1),
+                note: Some(EventListNoteRef {
+                    start_tick: 384,
+                    end_tick: 768,
+                    key: 60,
+                    velocity: 100,
+                    release_velocity: 64,
+                    channel: 0,
+                }),
+            },
+            EventListRowModel {
+                position: "2:1:1".to_owned(),
+                kind: "速度".to_owned(),
+                detail: "120 BPM".to_owned(),
+                tick: 1536,
+                track: None,
+                note: None,
+            },
+        ],
+        empty_hint: Some("没有符合筛选条件的事件".to_owned()),
+        page: 1,
+        total_pages: 3,
+        total_rows: 120,
+        page_label: "第 1 / 3 页".to_owned(),
+        count_label: "共 120 条".to_owned(),
+        prev_label: "上一页".to_owned(),
+        next_label: "下一页".to_owned(),
+        has_prev: false,
+        has_next: true,
+    }
+}
+
+fn event_list_chrome(model: EventListPanelModel) -> ChromeModel {
+    ChromeModel {
+        right_sidebar: Some(RightSidebarModel {
+            panel_visible: true,
+            panel_width: 200.0,
+            active: Some(RightSidebarPanelKind::EventList),
+            top_inset: 102.0,
+            resizing: false,
+            content: Some(RightSidebarPanelModel::EventList(Arc::new(model))),
+            rail: Vec::new(),
+        }),
+        statusbar: statusbar(),
+        ..ChromeModel::default()
+    }
+}
+
+/// 事件列表面板几何与占用：内容区宽约 194、top 102，整块与 6px 手柄均进入占用列表。
+#[test]
+fn event_list_panel_geometry_blocks_content() {
+    let (harness, actions) = harness(event_list_chrome(event_list_model()));
+    let rect = lumino_ui_egui::chrome::right_panel::panel_rect(&harness.ctx)
+        .expect("应记录事件列表面板矩形");
+    assert!((rect.width() - 194.0).abs() < 0.5, "内容宽度 {rect:?}");
+    assert!((rect.top() - 102.0).abs() < 0.5, "顶边 {rect:?}");
+    let blocked = chrome::menu::take_blocked(&harness.ctx);
+    assert!(blocked.contains(&rect), "事件列表内容区必须进入占用列表");
+    let handle = egui::pos2(rect.left() - 3.0, rect.center().y);
+    assert!(
+        blocked.iter().any(|block| block.contains(handle)),
+        "6px 拖拽手柄必须由 egui 占用"
+    );
+    assert!(actions.borrow().is_empty(), "初始帧不应产生动作");
+}
+
+/// 点击第 0 行：回传 `EventListRowClicked`，tick / track / note 与模型一致。
+#[test]
+fn event_list_row_click_dispatches_note_ref() {
+    let model = event_list_model();
+    let expected_tick = model.rows[0].tick;
+    let expected_track = model.rows[0].track;
+    let expected_note = model.rows[0].note;
+    let (mut harness, actions) = harness(event_list_chrome(model));
+    let row = lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:row:0")
+        .expect("应记录事件列表第 0 行");
+    click(&mut harness, row.center());
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&RightSidebarAction::EventListRowClicked {
+            tick: expected_tick,
+            track: expected_track,
+            note: expected_note,
+        })
+    );
+}
+
+/// 下一页按钮回传 `EventListPageMoved(1)`；`has_next = false` 时置灰且不发。
+#[test]
+fn event_list_page_buttons_dispatch_and_disable() {
+    let (mut enabled_harness, actions) = harness(event_list_chrome(event_list_model()));
+    let next = lumino_ui_egui::chrome::right_panel::rect(&enabled_harness.ctx, "event-list:next")
+        .expect("应记录下一页按钮");
+    click(&mut enabled_harness, next.center());
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&RightSidebarAction::EventListPageMoved(1))
+    );
+
+    let mut disabled_model = event_list_model();
+    disabled_model.has_next = false;
+    let (mut disabled, disabled_actions) = harness(event_list_chrome(disabled_model));
+    let next = lumino_ui_egui::chrome::right_panel::rect(&disabled.ctx, "event-list:next")
+        .expect("禁用状态也应记录下一页按钮");
+    click(&mut disabled, next.center());
+    assert!(
+        disabled_actions.borrow().is_empty(),
+        "下一页禁用时不得回传动作"
+    );
+}
+
+/// 筛选弹层：点击筛选按钮展开后点击 Notes 项，回传取反后的勾选状态。
+#[test]
+fn event_list_filter_popup_toggles_item() {
+    let (mut harness, actions) = harness(event_list_chrome(event_list_model()));
+    let filter = lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:filter")
+        .expect("应记录筛选按钮");
+    click(&mut harness, filter.center());
+    harness.run();
+    let item = lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:filter:Notes")
+        .expect("筛选弹层应记录 Notes 选项");
+    click(&mut harness, item.center());
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&RightSidebarAction::EventListFilterToggled {
+            kind: EventListFilterKind::Notes,
+            enabled: true,
+        })
+    );
+}
+
+/// 作用范围弹层：点击 scope 控件展开后选择 Conductor 项。
+#[test]
+fn event_list_scope_popup_selects_conductor_scope() {
+    let (mut harness, actions) = harness(event_list_chrome(event_list_model()));
+    let scope = lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:scope")
+        .expect("应记录 scope 控件");
+    click(&mut harness, scope.center());
+    harness.run();
+    let choice =
+        lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:scope-choice:1")
+            .expect("scope 弹层应记录第 2 个选项");
+    click(&mut harness, choice.center());
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&RightSidebarAction::EventListScopeChanged(
+            EventListScopeModel::Conductor
+        ))
+    );
+}
+
+/// 作用范围弹层：点击 scope 控件展开后选择第 3 项（`Track(1)`）。
+#[test]
+fn event_list_scope_popup_selects_track_scope() {
+    let (mut harness, actions) = harness(event_list_chrome(event_list_model()));
+    let scope = lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:scope")
+        .expect("应记录 scope 控件");
+    click(&mut harness, scope.center());
+    harness.run();
+    let choice =
+        lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:scope-choice:2")
+            .expect("scope 弹层应记录第 3 个选项");
+    click(&mut harness, choice.center());
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&RightSidebarAction::EventListScopeChanged(
+            EventListScopeModel::Track(1)
+        ))
+    );
+}
+
+/// 图标列回退为四项：最下方第 4 个图标点击回传 `RailClicked(EventList)`。
+#[test]
+fn event_list_rail_fallback_clicks_fourth_icon() {
+    let (mut harness, actions) = harness(event_list_chrome(event_list_model()));
+    let pos = egui::pos2(1600.0 - 24.0, 102.0 + 3.0 * (48.0 + 2.0) + 24.0);
+    click(&mut harness, pos);
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&RightSidebarAction::RailClicked(
+            RightSidebarPanelKind::EventList
+        ))
+    );
 }

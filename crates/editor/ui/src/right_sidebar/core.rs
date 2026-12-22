@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use crate::right_sidebar::event_list;
 use crate::right_sidebar::i2m_cache::I2mCacheEntry;
 use crate::right_sidebar::i2m_config::I2mConfig;
 use crate::right_sidebar::material::MaterialLibrary;
@@ -28,6 +29,8 @@ pub enum RightSidebarPanel {
     Materials,
     /// 钢琴瀑布流预览面板
     PianoWaterfall,
+    /// 事件列表面板
+    EventList,
 }
 
 /// 右侧栏状态
@@ -35,7 +38,7 @@ pub enum RightSidebarPanel {
 pub struct RightSidebar {
     /// 面板是否可见
     pub panel_visible: bool,
-    /// 当前激活的面板（I2M / 素材库，互斥切换）
+    /// 当前激活的面板（I2M / 素材库 / 瀑布流 / 事件列表，互斥切换）
     pub active_panel: RightSidebarPanel,
     /// 卷帘方向（由左侧栏底部「卷帘方向」按钮镜像，用于显隐面板入口）
     ///
@@ -64,6 +67,8 @@ pub struct RightSidebar {
     pub materials: MaterialLibrary,
     /// 钢琴瀑布流预览面板状态（含离屏 wgpu 键盘渲染产物）
     pub piano_waterfall: PianoWaterfallState,
+    /// 事件列表面板状态
+    pub event_list: event_list::EventListState,
 }
 
 /// 钢琴瀑布流预览面板状态
@@ -101,6 +106,7 @@ impl RightSidebar {
             i2m_cache: None,
             materials: MaterialLibrary::default(),
             piano_waterfall: PianoWaterfallState::default(),
+            event_list: event_list::EventListState::new(),
         }
     }
 

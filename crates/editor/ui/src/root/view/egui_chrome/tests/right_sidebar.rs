@@ -1,11 +1,12 @@
 //! 右侧栏面板：模型镜像与动作翻译。
 
 use super::*;
-use lumino_message::RightSidebarAction as SidebarAction;
+use lumino_message::{EventListScopeTarget, RightSidebarAction as SidebarAction};
 use lumino_ui_egui::chrome::right_panel::RightSidebarAction as PanelAction;
 use lumino_ui_egui::chrome::{
-    I2mControlModel, I2mField, I2mSelectField, MaterialContextMenuItem, MaterialMenuKind,
-    MaterialsPanelModel, RightSidebarPanelKind, RightSidebarPanelModel,
+    EventListFilterKind, EventListNoteRef, EventListScopeModel, I2mControlModel, I2mField,
+    I2mSelectField, MaterialContextMenuItem, MaterialMenuKind, MaterialsPanelModel,
+    RightSidebarPanelKind, RightSidebarPanelModel,
 };
 
 use crate::Message;
@@ -339,8 +340,9 @@ fn rail_items_are_filled_in_legacy_order() {
             RightSidebarPanelKind::ImageToMidi,
             RightSidebarPanelKind::Materials,
             RightSidebarPanelKind::PianoWaterfall,
+            RightSidebarPanelKind::EventList,
         ],
-        "图标列顺序必须与设计基线一致（图片转 MIDI / 素材库 / 瀑布流）"
+        "图标列顺序必须与设计基线一致（图片转 MIDI / 素材库 / 瀑布流，事件列表追加在末尾）"
     );
     assert!(
         right.rail.iter().all(|item| !item.label.is_empty()),
@@ -368,6 +370,12 @@ fn rail_clicks_map_to_panel_toggles() {
             RightSidebarPanelKind::PianoWaterfall
         )),
         Some(Message::RightSidebar(SidebarAction::PianoWaterfallClicked))
+    ));
+    assert!(matches!(
+        root.right_sidebar_action_message(&PanelAction::RailClicked(
+            RightSidebarPanelKind::EventList
+        )),
+        Some(Message::RightSidebar(SidebarAction::EventListClicked))
     ));
 }
 
@@ -406,4 +414,131 @@ fn waterfall_panel_model_carries_title_and_texture_state() {
         panel.texture.is_none(),
         "无头测试没有 gfx 纹理，模型不得凭空携带纹理 ID"
     );
+}
+
+#[test]
+fn event_list_panel_model_is_assembled_from_state() {
+    let mut root = root();
+    root.right_sidebar.panel_visible = true;
+    root.right_sidebar.active_panel = RightSidebarPanel::EventList;
+
+    let model = root.egui_chrome_model();
+    let right = model.right_sidebar.expect("右侧栏应可见");
+    assert_eq!(
+        right.active,
+        Some(RightSidebarPanelKind::EventList),
+        "激活图标应指向事件列表"
+    );
+    let Some(RightSidebarPanelModel::EventList(panel)) = right.content else {
+        panic!("事件列表面板应由 egui 接管（模型以 Arc 整体传递）");
+    };
+    assert_eq!(
+        panel.empty_hint.as_deref(),
+        Some("请先打开工程"),
+        "无文档时提示先打开工程"
+    );
+    assert_eq!(panel.filter_items.len(), 8, "筛选项覆盖 8 类事件");
+    assert!(
+        panel.filter_items.iter().all(|item| !item.checked),
+        "默认筛选应全部不勾选"
+    );
+    assert!(!panel.filter_active, "默认未勾选筛选时按钮不高亮");
+    assert!(
+        matches!(&panel.scope_choices[0].scope, EventListScopeModel::Global),
+        "作用范围首项应为全局"
+    );
+    assert!(
+        matches!(
+            &panel.scope_choices[1].scope,
+            EventListScopeModel::Conductor
+        ) && panel.scope_choices[1].label == "Conductor",
+        "作用范围次项应为 Conductor 且不重复拼接标签"
+    );
+}
+
+#[test]
+fn event_list_scope_actions_map_to_scope_targets() {
+    let root = root();
+    assert!(matches!(
+        root.right_sidebar_action_message(&PanelAction::EventListScopeChanged(
+            EventListScopeModel::Global
+        )),
+        Some(Message::RightSidebar(SidebarAction::EventListScopeChanged(
+            EventListScopeTarget::Global
+        )))
+    ));
+    assert!(matches!(
+        root.right_sidebar_action_message(&PanelAction::EventListScopeChanged(
+            EventListScopeModel::Conductor
+        )),
+        Some(Message::RightSidebar(SidebarAction::EventListScopeChanged(
+            EventListScopeTarget::Conductor
+        )))
+    ));
+    assert!(matches!(
+        root.right_sidebar_action_message(&PanelAction::EventListScopeChanged(
+            EventListScopeModel::Track(2)
+        )),
+        Some(Message::RightSidebar(SidebarAction::EventListScopeChanged(
+            EventListScopeTarget::Track(2)
+        )))
+    ));
+}
+
+#[test]
+fn event_list_filter_and_page_actions_map_to_messages() {
+    let root = root();
+    assert!(matches!(
+        root.right_sidebar_action_message(&PanelAction::EventListFilterToggled {
+            kind: EventListFilterKind::Notes,
+            enabled: true,
+        }),
+        Some(Message::RightSidebar(
+            SidebarAction::EventListFilterChanged {
+                field: lumino_message::EventListFilterField::Notes,
+                enabled: true,
+            }
+        ))
+    ));
+    assert!(matches!(
+        root.right_sidebar_action_message(&PanelAction::EventListPageMoved(-1)),
+        Some(Message::RightSidebar(SidebarAction::EventListPageMoved(-1)))
+    ));
+}
+
+#[test]
+fn event_list_row_click_actions_map_to_jump_messages() {
+    let root = root();
+    assert!(matches!(
+        root.right_sidebar_action_message(&PanelAction::EventListRowClicked {
+            tick: 480,
+            track: Some(1),
+            note: Some(EventListNoteRef {
+                start_tick: 480,
+                end_tick: 960,
+                key: 72,
+                velocity: 90,
+                release_velocity: 5,
+                channel: 2,
+            }),
+        }),
+        Some(Message::RightSidebar(SidebarAction::EventListJump {
+            tick: 480,
+            track: Some(1),
+            note: Some(note),
+        })) if note
+            == lumino_midi_model::NoteEvent::new_with_release(480, 960, 72, 90, 5, 2)
+    ));
+    assert!(matches!(
+        root.right_sidebar_action_message(&PanelAction::EventListRowClicked {
+            tick: 0,
+            track: None,
+            note: None,
+        }),
+        Some(Message::RightSidebar(SidebarAction::EventListJump {
+            tick: 0,
+            track: None,
+            note: None,
+        }))
+    ));
 }

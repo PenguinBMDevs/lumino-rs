@@ -1,24 +1,27 @@
 //! 右侧栏面板内容：模型镜像与动作翻译。
 //!
-//! 当前接管「图片转 MIDI」「素材库」「钢琴瀑布流」：参数文本缓冲与调色板下标
-//! 全部来自生产 `RightSidebar.config`，动作原样回传 `Message::RightSidebar(...)`。
-//! 钢琴瀑布流的内容是 `lumino-gfx` 离屏纹理，宿主注册成 egui 外部纹理后由
-//! `RightSidebarPanelModel::PianoWaterfall` 引用。
+//! 当前接管「图片转 MIDI」「素材库」「钢琴瀑布流」「事件列表」：参数文本缓冲与
+//! 调色板下标全部来自生产 `RightSidebar.config`，动作原样回传
+//! `Message::RightSidebar(...)`。钢琴瀑布流的内容是 `lumino-gfx` 离屏纹理，
+//! 宿主注册成 egui 外部纹理后由 `RightSidebarPanelModel::PianoWaterfall` 引用；
+//! 事件列表模型整体以 `Arc` 传递，由生产 `EventListState` 装配。
 
 use lumino_core::i18n::main_translations;
 use lumino_core::{tr, trf};
 use lumino_message::{
-    I2mConfigField, I2mSelectField as MessageSelectField, RightSidebarAction as SidebarAction,
+    EventListFilterField as MessageFilterField, EventListScopeTarget, I2mConfigField,
+    I2mSelectField as MessageSelectField, RightSidebarAction as SidebarAction,
 };
 use lumino_ui_egui::chrome::right_panel::RightSidebarAction as PanelAction;
 use lumino_ui_egui::chrome::{
-    I2mControlModel, I2mConvertModel, I2mField, I2mPanelModel, I2mRowModel, I2mSelectField,
-    RightSidebarModel, RightSidebarPanelKind, RightSidebarPanelModel, RightSidebarRailItem,
-    WATERFALL_TEXTURE_ID, WaterfallPanelModel,
+    EventListFilterKind, EventListScopeModel, I2mControlModel, I2mConvertModel, I2mField,
+    I2mPanelModel, I2mRowModel, I2mSelectField, RightSidebarModel, RightSidebarPanelKind,
+    RightSidebarPanelModel, RightSidebarRailItem, WATERFALL_TEXTURE_ID, WaterfallPanelModel,
 };
 use lumino_ui_egui::layout;
 
 use crate::Message;
+use crate::right_sidebar::event_list::EventListModelInput;
 use crate::right_sidebar::{
     RightSidebarPanel, blend_modes, color_id_methods, key_modes, note_length_modes,
     palette_algorithms, resize_algorithms,
@@ -40,6 +43,7 @@ pub(super) fn model(
         RightSidebarPanel::ImageToMidi => RightSidebarPanelKind::ImageToMidi,
         RightSidebarPanel::Materials => RightSidebarPanelKind::Materials,
         RightSidebarPanel::PianoWaterfall => RightSidebarPanelKind::PianoWaterfall,
+        RightSidebarPanel::EventList => RightSidebarPanelKind::EventList,
     };
     Some(RightSidebarModel {
         panel_visible: root.right_sidebar.panel_visible,
@@ -67,7 +71,7 @@ impl Root {
     }
 }
 
-/// 图标列三项（文案取 i18n，顺序与 上一代 `view.rs` 一致）。
+/// 图标列四项（文案取 i18n，前 3 项与 上一代 `view.rs` 一致，事件列表追加在末尾）。
 fn rail_items(language: lumino_core::i18n::Language) -> Vec<RightSidebarRailItem> {
     let translations = main_translations(language);
     vec![
@@ -82,6 +86,10 @@ fn rail_items(language: lumino_core::i18n::Language) -> Vec<RightSidebarRailItem
         RightSidebarRailItem {
             kind: RightSidebarPanelKind::PianoWaterfall,
             label: translations.piano_waterfall.to_string(),
+        },
+        RightSidebarRailItem {
+            kind: RightSidebarPanelKind::EventList,
+            label: translations.event_list.to_string(),
         },
     ]
 }
@@ -99,6 +107,18 @@ pub(super) fn content(root: &Root) -> Option<RightSidebarPanelModel> {
         }
         RightSidebarPanel::PianoWaterfall => Some(RightSidebarPanelModel::PianoWaterfall(
             waterfall_model(root),
+        )),
+        RightSidebarPanel::EventList => Some(RightSidebarPanelModel::EventList(
+            root.right_sidebar
+                .event_list
+                .panel_model(EventListModelInput {
+                    data: &root.editor.editor_state.data,
+                    tracks: root.sidebar.tracks.as_slice(),
+                    tracks_revision: root.sidebar.tracks.revision(),
+                    language: root.settings.display.language,
+                    ppq: root.editor.editor_state.view.ppq,
+                    current_track: root.editor.current_track(),
+                }),
         )),
     }
 }
@@ -311,6 +331,7 @@ pub(super) fn action_message(action: &PanelAction) -> Option<Message> {
             RightSidebarPanelKind::ImageToMidi => SidebarAction::ImageToMidiClicked,
             RightSidebarPanelKind::Materials => SidebarAction::MaterialLibraryClicked,
             RightSidebarPanelKind::PianoWaterfall => SidebarAction::PianoWaterfallClicked,
+            RightSidebarPanelKind::EventList => SidebarAction::EventListClicked,
         }),
         PanelAction::SelectImageFile => Message::RightSidebar(SidebarAction::SelectImageFile),
         PanelAction::I2mConfigTextChanged { field, text } => {
@@ -326,8 +347,54 @@ pub(super) fn action_message(action: &PanelAction) -> Option<Message> {
             })
         }
         PanelAction::ConvertClicked => Message::RightSidebar(SidebarAction::ConvertClicked),
+        PanelAction::EventListScopeChanged(scope) => {
+            Message::RightSidebar(SidebarAction::EventListScopeChanged(match scope {
+                EventListScopeModel::Global => EventListScopeTarget::Global,
+                EventListScopeModel::Conductor => EventListScopeTarget::Conductor,
+                EventListScopeModel::Track(track_id) => EventListScopeTarget::Track(*track_id),
+            }))
+        }
+        PanelAction::EventListFilterToggled { kind, enabled } => {
+            Message::RightSidebar(SidebarAction::EventListFilterChanged {
+                field: map_filter_kind(*kind),
+                enabled: *enabled,
+            })
+        }
+        PanelAction::EventListPageMoved(delta) => {
+            Message::RightSidebar(SidebarAction::EventListPageMoved(*delta))
+        }
+        PanelAction::EventListRowClicked { tick, track, note } => {
+            Message::RightSidebar(SidebarAction::EventListJump {
+                tick: *tick,
+                track: *track,
+                note: note.as_ref().map(|note_ref| {
+                    lumino_midi_model::NoteEvent::new_with_release(
+                        note_ref.start_tick,
+                        note_ref.end_tick,
+                        note_ref.key,
+                        note_ref.velocity,
+                        note_ref.release_velocity,
+                        note_ref.channel,
+                    )
+                }),
+            })
+        }
         _ => return None,
     })
+}
+
+/// 事件列表筛选项：egui 侧枚举 → 生产消息枚举（逐项一一对应）。
+fn map_filter_kind(kind: EventListFilterKind) -> MessageFilterField {
+    match kind {
+        EventListFilterKind::Notes => MessageFilterField::Notes,
+        EventListFilterKind::Automation => MessageFilterField::Automation,
+        EventListFilterKind::ProgramChange => MessageFilterField::ProgramChange,
+        EventListFilterKind::Text => MessageFilterField::Text,
+        EventListFilterKind::Tempo => MessageFilterField::Tempo,
+        EventListFilterKind::TimeSignature => MessageFilterField::TimeSignature,
+        EventListFilterKind::KeySignature => MessageFilterField::KeySignature,
+        EventListFilterKind::Markers => MessageFilterField::Markers,
+    }
 }
 
 fn config_field(field: I2mField) -> I2mConfigField {

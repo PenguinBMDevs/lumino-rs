@@ -17,6 +17,7 @@ impl EditorData {
         self.tempo_points = points;
         self.modified = true;
         self.sync_tempo_to_document();
+        self.bump_event_data_gen();
     }
 
     /// 修改单个 tempo 点 BPM 并同步到 document（速度面板拖拽热路径）
@@ -27,6 +28,7 @@ impl EditorData {
         point.bpm = bpm;
         self.modified = true;
         self.sync_tempo_to_document();
+        self.bump_event_data_gen();
         true
     }
 
@@ -39,6 +41,7 @@ impl EditorData {
             .dedup_by(|a, b| (a.tick - b.tick).abs() < f32::EPSILON);
         self.modified = true;
         self.sync_tempo_to_document();
+        self.bump_event_data_gen();
     }
 
     /// 删除指定索引 tempo 点并同步到 document
@@ -47,6 +50,7 @@ impl EditorData {
             self.tempo_points.remove(index);
             self.modified = true;
             self.sync_tempo_to_document();
+            self.bump_event_data_gen();
             true
         } else {
             false
@@ -75,6 +79,7 @@ impl EditorData {
         let time_signatures = doc.time_signatures.clone();
         self.tempo_points = tempo_points;
         self.time_signatures = time_signatures;
+        self.bump_event_data_gen();
     }
 
     /// 将 tempo_points 同步到 document.tempo_changes（document 为权威镜像）

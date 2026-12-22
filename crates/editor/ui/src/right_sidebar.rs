@@ -4,6 +4,7 @@
 
 pub mod convert;
 pub(crate) mod core;
+pub mod event_list;
 pub(crate) mod i2m_cache;
 pub(crate) mod i2m_config;
 pub(crate) mod i2m_tables;

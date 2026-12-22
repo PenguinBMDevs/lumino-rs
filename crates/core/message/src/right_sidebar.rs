@@ -1,5 +1,7 @@
 //! 右侧栏动作
 
+use lumino_midi_model::NoteEvent;
+
 use crate::context_menu::MaterialContextMenuItem;
 
 /// 右侧栏动作
@@ -39,6 +41,28 @@ pub enum RightSidebarAction {
     MaterialLibraryClicked,
     /// 点击钢琴瀑布流预览按钮（展开/收起面板并亮灯）
     PianoWaterfallClicked,
+    /// 点击事件列表按钮（互斥切换/收起面板并亮灯）
+    EventListClicked,
+    /// 切换事件列表作用范围（全局 / Conductor / 指定文档音轨）
+    EventListScopeChanged(EventListScopeTarget),
+    /// 切换事件列表筛选项
+    EventListFilterChanged {
+        /// 筛选项字段
+        field: EventListFilterField,
+        /// 是否启用该筛选项
+        enabled: bool,
+    },
+    /// 事件列表翻页（增量页数）
+    EventListPageMoved(i32),
+    /// 点击事件列表行：跳转到目标位置并选中目标音符
+    EventListJump {
+        /// 目标 tick
+        tick: u32,
+        /// 目标文档音轨索引（None = 保持当前轨）
+        track: Option<u16>,
+        /// 目标音符（None = 非音符事件）
+        note: Option<NoteEvent>,
+    },
     /// 面板内点击"添加素材"按钮（展开/收起下拉菜单）
     MaterialAddClicked,
     /// 下拉菜单："从 web 下载"（占位实现，仅记录日志）
@@ -67,6 +91,38 @@ pub enum RightSidebarAction {
     MaterialDeleteConfirmed(usize),
     /// 取消删除素材确认
     MaterialDeleteCancelled,
+}
+
+/// 事件列表作用范围目标
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventListScopeTarget {
+    /// 全局：所有音轨 + Conductor 的全部事件
+    Global,
+    /// Conductor 轨道
+    Conductor,
+    /// 文档音轨索引
+    Track(u16),
+}
+
+/// 事件列表筛选项（顺序与 UI 模型一致）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventListFilterField {
+    /// 音符
+    Notes,
+    /// 自动化
+    Automation,
+    /// 音色切换
+    ProgramChange,
+    /// 文本
+    Text,
+    /// 速度
+    Tempo,
+    /// 拍号
+    TimeSignature,
+    /// 调号
+    KeySignature,
+    /// 标记
+    Markers,
 }
 
 /// i2m 转换配置中的数字编辑字段
