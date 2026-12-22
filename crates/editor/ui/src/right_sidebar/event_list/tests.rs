@@ -310,19 +310,25 @@ fn test_merge_notes_automation_and_program_change_with_filters() {
 }
 
 #[test]
-fn test_default_filter_is_all_unchecked() {
+fn test_default_filter_checks_only_notes() {
     let mut document = make_document(1);
     document.notes[0] = ChunkedList::from_sorted(vec![NoteEvent::new(0, 240, 60, 100, 0)]);
-    document.tempo_changes = vec![(0, 120.0)];
+    document.control_events =
+        ChunkedList::from_sorted(vec![PackedControlEvent::program_change(50, 0, 0, 5)]);
     let data = data_with_document(document);
     let tracks = [make_track(0, "Piano", "A01")];
     let state = EventListState::new();
     let model = state.panel_model(make_input(&data, &tracks, 0));
-    assert_eq!(model.total_rows, 0, "默认不勾选任何类别时不显示事件");
-    assert!(model.rows.is_empty());
-    assert!(model.filter_items.iter().all(|item| !item.checked));
-    assert!(!model.filter_active);
-    assert_eq!(model.empty_hint.as_deref(), Some("请勾选筛选类别"));
+    assert_eq!(model.total_rows, 1, "默认仅显示音符");
+    assert_eq!(model.rows[0].kind, "音符");
+    assert_eq!(model.filter_items[0].kind, EventListFilterKind::Notes);
+    assert!(model.filter_items[0].checked, "默认应勾选音符");
+    assert!(
+        model.filter_items[1..].iter().all(|item| !item.checked),
+        "默认不应勾选其他类别"
+    );
+    assert!(model.filter_active, "默认勾选音符时筛选按钮应高亮");
+    assert!(model.empty_hint.is_none());
 }
 
 #[test]
@@ -333,7 +339,6 @@ fn test_unchecking_all_filters_hides_rows_and_clears_active() {
     let data = data_with_document(document);
     let tracks = [make_track(0, "Piano", "A01")];
     let mut state = EventListState::new();
-    state.set_filter_field(EventListFilterField::Notes, true);
     let notes_only = state.panel_model(make_input(&data, &tracks, 0));
     assert_eq!(notes_only.total_rows, 1);
     assert_eq!(notes_only.rows[0].kind, "音符");
@@ -357,6 +362,7 @@ fn test_checked_category_filters_out_other_kinds() {
     let tracks = [make_conductor(0), make_track(1, "Piano", "A01")];
     let mut state = EventListState::new();
     state.set_scope(EventListScope::Global);
+    state.set_filter_field(EventListFilterField::Notes, false);
     state.set_filter_field(EventListFilterField::Tempo, true);
     let only_tempo = state.panel_model(make_input(&data, &tracks, 1));
     assert_eq!(only_tempo.total_rows, 1);
@@ -547,11 +553,14 @@ fn test_empty_hints_for_missing_and_empty_document() {
 
     let empty_data = data_with_document(make_document(1));
     let default_empty = state.panel_model(make_input(&empty_data, &tracks, 0));
-    assert_eq!(default_empty.empty_hint.as_deref(), Some("请勾选筛选类别"));
-    state.set_filter_field(EventListFilterField::Notes, true);
-    let empty_doc = state.panel_model(make_input(&empty_data, &tracks, 0));
-    assert_eq!(empty_doc.total_rows, 0);
-    assert_eq!(empty_doc.empty_hint.as_deref(), Some("暂无事件"));
+    assert_eq!(default_empty.total_rows, 0);
+    assert_eq!(default_empty.empty_hint.as_deref(), Some("暂无事件"));
+    state.set_filter_field(EventListFilterField::Notes, false);
+    let no_filter_empty = state.panel_model(make_input(&empty_data, &tracks, 0));
+    assert_eq!(
+        no_filter_empty.empty_hint.as_deref(),
+        Some("请勾选筛选类别")
+    );
 }
 
 #[test]
@@ -564,12 +573,6 @@ fn test_en_us_labels_switch_to_english() {
     input.language = Language::EnUs;
     let mut state = EventListState::new();
 
-    let empty = state.panel_model(input);
-    assert_eq!(
-        empty.empty_hint.as_deref(),
-        Some("Select event types to display")
-    );
-    state.set_filter_field(EventListFilterField::Notes, true);
     let model = state.panel_model(input);
     assert_eq!(model.filter_items[0].kind, EventListFilterKind::Notes);
     assert_eq!(model.filter_items[0].label, "Notes");
@@ -583,6 +586,12 @@ fn test_en_us_labels_switch_to_english() {
     assert_eq!(model.page_label, "Page 1/1");
     assert_eq!(model.count_label, "1 events");
     assert_eq!(model.rows[0].kind, "Notes");
+    state.set_filter_field(EventListFilterField::Notes, false);
+    let empty = state.panel_model(input);
+    assert_eq!(
+        empty.empty_hint.as_deref(),
+        Some("Select event types to display")
+    );
 }
 
 #[test]

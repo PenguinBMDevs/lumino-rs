@@ -438,11 +438,13 @@ fn event_list_panel_model_is_assembled_from_state() {
         "无文档时提示先打开工程"
     );
     assert_eq!(panel.filter_items.len(), 8, "筛选项覆盖 8 类事件");
+    assert_eq!(panel.filter_items[0].kind, EventListFilterKind::Notes);
+    assert!(panel.filter_items[0].checked, "默认应勾选音符");
     assert!(
-        panel.filter_items.iter().all(|item| !item.checked),
-        "默认筛选应全部不勾选"
+        panel.filter_items[1..].iter().all(|item| !item.checked),
+        "默认不应勾选其他类别"
     );
-    assert!(!panel.filter_active, "默认未勾选筛选时按钮不高亮");
+    assert!(panel.filter_active, "默认勾选音符时筛选按钮高亮");
     assert!(
         matches!(&panel.scope_choices[0].scope, EventListScopeModel::Global),
         "作用范围首项应为全局"

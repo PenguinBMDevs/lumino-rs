@@ -197,10 +197,10 @@ pub struct EventListFilter {
 }
 
 impl Default for EventListFilter {
-    /// 默认全部关闭：勾选哪个类别就只显示哪个类别。
+    /// 默认仅勾选音符：勾选哪个类别就只显示哪个类别。
     fn default() -> Self {
         Self {
-            notes: false,
+            notes: true,
             automation: false,
             program_change: false,
             text: false,
@@ -303,7 +303,7 @@ pub struct EventListState {
 
 impl EventListState {
     /// 创建默认状态：自动跟随当前音轨（当前轨为 conductor 时解析为 `Conductor`）、
-    /// 过滤全关、从第 0 页开始。
+    /// 默认仅勾选音符、从第 0 页开始。
     pub fn new() -> Self {
         Self {
             scope: EventListScope::Global,

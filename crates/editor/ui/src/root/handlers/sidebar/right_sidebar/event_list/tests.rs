@@ -140,10 +140,8 @@ fn test_event_list_scope_actions_map_to_state() {
 #[test]
 fn test_event_list_filter_actions_toggle_and_reset_page() {
     let mut root = create_root();
-    assert!(
-        !root.right_sidebar.event_list.filter().any_enabled(),
-        "默认筛选应全部关闭"
-    );
+    let initial = root.right_sidebar.event_list.filter();
+    assert_eq!(initial.bits(), 1, "默认仅勾选音符");
     let fields = [
         EventListFilterField::Notes,
         EventListFilterField::Automation,
