@@ -1,34 +1,14 @@
 //! 内嵌弹窗像素测试：确认 egui::Modal 面板真的画进主帧，而不是只在
 //! layer 栈里注册。用 SaveConfirm 做最小模型，避免依赖真实 Host。
 
+mod common;
+
+use common::press_then_release_click as click;
 use egui_kittest::Harness;
 use lumino_ui_egui::chrome::{
     self, ChromeModel, DialogModel, DialogPalette, PopupTitlebarModel, SaveConfirmModel,
 };
 use lumino_ui_egui::icons::IconCache;
-
-fn click(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerMoved(pos));
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
-
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
-}
 
 #[test]
 fn embedded_dialog_content_receives_clicks_above_backdrop() {
@@ -124,9 +104,13 @@ fn embedded_dialog_panel_is_visible_inside_rect() {
     harness.run();
     harness.run_steps(2);
     let image = harness.render().expect("内嵌弹窗像素测试需要可用渲染器");
-    image
-        .save("C:\\Users\\Administrator\\AppData\\Local\\Temp\\embedded_test.png")
-        .expect("保存测试截图失败");
+    // 调试图写入工作区 target/，避免依赖本机用户目录（CI Windows runner 没有 Administrator 目录）。
+    let debug_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(3)
+        .expect("测试目录必须有工作区根")
+        .join("target/embedded-dialog-debug.png");
+    image.save(&debug_path).expect("保存测试截图失败");
 
     let red = image.get_pixel(8, 8).0;
     assert_eq!(

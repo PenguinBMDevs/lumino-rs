@@ -3,11 +3,14 @@
 //! 几何与 上一代 一致：面板内容宽 = panel_width − 6，菜单右对齐 −8（音轨）/ −4（面板），
 //! 按钮 40、间距 4、内边距 8 → 菜单宽 56。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::{Event, PointerButton, Pos2, RawInput};
+use common::raw_input_click as click;
+use egui::{Event, Pos2, RawInput};
 use egui_kittest::Harness;
 use lumino_ui_egui::chrome::sidebar::{self, SidebarMenuAction};
 use lumino_ui_egui::chrome::{
@@ -77,25 +80,6 @@ fn harness(model: SidebarModel) -> (Harness<'static>, Rc<RefCell<Vec<SidebarMenu
         });
     harness.run();
     (harness, actions)
-}
-
-fn click(harness: &mut Harness<'static>, pos: Pos2) {
-    let mut input = RawInput::default();
-    input.events.push(Event::PointerMoved(pos));
-    input.events.push(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Default::default(),
-    });
-    input.events.push(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Default::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
 }
 
 /// 菜单左边界：面板内容右缘 − 8 − 56。

@@ -2,10 +2,13 @@
 //!
 //! 无头 kittest：不依赖 上一代 布局，`title_row` 由模型直接给出（生产里来自探针）。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Event, PointerButton, Pos2, RawInput, Rect};
+use common::raw_input_click as click;
+use egui::{Pos2, Rect};
 use egui_kittest::Harness;
 use lumino_ui_egui::video_clip_timeline::{
     ClipEdit, VideoTimelineAction, VideoTimelineModel, show_title_row,
@@ -48,25 +51,6 @@ fn harness(model: VideoTimelineModel) -> (Harness<'static>, Rc<RefCell<Vec<Video
         });
     harness.run();
     (harness, actions)
-}
-
-fn click(harness: &mut Harness<'static>, pos: Pos2) {
-    let mut input = RawInput::default();
-    input.events.push(Event::PointerMoved(pos));
-    input.events.push(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Default::default(),
-    });
-    input.events.push(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Default::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
 }
 
 #[test]

@@ -1,5 +1,9 @@
 //! 力度面板骨架（egui）：模式按钮动作与工具栏占用。
 
+mod common;
+
+use common::raw_input_click as click;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -59,25 +63,6 @@ fn harness(
         });
     harness.run();
     (harness, actions)
-}
-
-fn click(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerMoved(pos));
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    });
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
 }
 
 #[test]

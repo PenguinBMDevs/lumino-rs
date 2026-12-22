@@ -267,6 +267,92 @@ pub fn raw_input_click(harness: &mut egui_kittest::Harness<'static>, pos: egui::
     harness.run();
 }
 
+/// 先单独一帧移动指针，再在下一帧内「移动 + 按下 + 抬起」（形状画布 / 精度下拉用）。
+///
+/// 与 [`raw_input_click`] 的区别：先让 egui 看到悬停帧，命中/悬浮态稳定后再点击。
+pub fn move_then_click(harness: &mut egui_kittest::Harness<'static>, pos: egui::Pos2) {
+    let mut move_only = egui::RawInput::default();
+    move_only.events.push(egui::Event::PointerMoved(pos));
+    *harness.input_mut() = move_only;
+    harness.run();
+
+    let mut click = egui::RawInput::default();
+    click.events.push(egui::Event::PointerMoved(pos));
+    click.events.push(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::default(),
+    });
+    click.events.push(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::default(),
+    });
+    *harness.input_mut() = click;
+    harness.run();
+}
+
+/// 跨两帧完成一次点击：第一帧「移动 + 按下」，第二帧「抬起」（内嵌弹窗 / 走带用）。
+pub fn press_then_release_click(harness: &mut egui_kittest::Harness<'static>, pos: egui::Pos2) {
+    let mut input = egui::RawInput::default();
+    input.events.push(egui::Event::PointerMoved(pos));
+    input.events.push(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::default(),
+    });
+    *harness.input_mut() = input;
+    harness.run();
+
+    let mut input = egui::RawInput::default();
+    input.events.push(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::default(),
+    });
+    *harness.input_mut() = input;
+    harness.run();
+}
+
+/// 指针按下并保持（拖拽起手）：重建整份 `RawInput` 注入 `PointerMoved` + 主键按下。
+pub fn press(harness: &mut egui_kittest::Harness<'static>, pos: egui::Pos2) {
+    let mut input = egui::RawInput::default();
+    input.events.push(egui::Event::PointerMoved(pos));
+    input.events.push(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::default(),
+    });
+    *harness.input_mut() = input;
+    harness.run();
+}
+
+/// 拖拽过程中移动指针：重建整份 `RawInput` 注入 `PointerMoved`。
+pub fn move_to(harness: &mut egui_kittest::Harness<'static>, pos: egui::Pos2) {
+    let mut input = egui::RawInput::default();
+    input.events.push(egui::Event::PointerMoved(pos));
+    *harness.input_mut() = input;
+    harness.run();
+}
+
+/// 释放主键：重建整份 `RawInput` 注入主键抬起。
+pub fn release(harness: &mut egui_kittest::Harness<'static>, pos: egui::Pos2) {
+    let mut input = egui::RawInput::default();
+    input.events.push(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::default(),
+    });
+    *harness.input_mut() = input;
+    harness.run();
+}
+
 /// 侧栏音轨行模型：字段取值一致，只由调用方决定 `selected`（两处原 `track()` 的差异点）。
 pub fn sidebar_track(
     id: usize,

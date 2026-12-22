@@ -1,8 +1,11 @@
 //! 走带：滚动条拖拽、轨道列 M/S 命中与「添加音轨」按钮（egui 接管）。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use common::{move_to, press, press_then_release_click as click, release};
 use egui_kittest::Harness;
 use lumino_ui_egui::chrome::arrangement::{self, ArrangementAction};
 use lumino_ui_egui::chrome::{
@@ -52,60 +55,6 @@ fn harness(model: ArrangementModel) -> (Harness<'static>, Rc<RefCell<Vec<Arrange
         });
     harness.run();
     (harness, actions)
-}
-
-fn click(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerMoved(pos));
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
-}
-
-fn press(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerMoved(pos));
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
-}
-
-fn move_to(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerMoved(pos));
-    *harness.input_mut() = input;
-    harness.run();
-}
-
-fn release(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
 }
 
 /// 底部「+」按钮：按下并松开 → `AddTrack`。

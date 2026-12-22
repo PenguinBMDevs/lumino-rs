@@ -3,6 +3,10 @@
 //! 复现路径：CC 弹层向下展开时被 `Area` 约束上移，正好压住卷帘的水平滚动条。
 //! 滚动条用原始指针状态驱动，若不判定图层归属，弹层上的按压会同时拖动下层滚动条。
 
+mod common;
+
+use common::raw_input_click as click;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -99,25 +103,6 @@ fn harness() -> (
         });
     harness.run();
     (harness, actions)
-}
-
-fn click(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerMoved(pos));
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    });
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
 }
 
 fn press(harness: &mut Harness<'static>, pos: egui::Pos2) {

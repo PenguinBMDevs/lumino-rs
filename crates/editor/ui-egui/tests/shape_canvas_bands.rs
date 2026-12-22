@@ -1,8 +1,11 @@
 //! 形状抽屉画布（egui）无头测试：工具栏点击 / 画布点击与拖动 / 分割线。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use common::move_then_click as click;
 use egui::{Event, PointerButton, Pos2, RawInput};
 use egui_kittest::Harness;
 use lumino_ui_egui::shape_canvas::{
@@ -57,30 +60,6 @@ fn make_harness() -> (Harness<'static>, Rc<RefCell<Vec<ShapeCanvasAction>>>) {
         });
     harness.run();
     (harness, actions)
-}
-
-fn click(harness: &mut Harness<'static>, pos: Pos2) {
-    let mut move_only = RawInput::default();
-    move_only.events.push(Event::PointerMoved(pos));
-    *harness.input_mut() = move_only;
-    harness.run();
-
-    let mut click = RawInput::default();
-    click.events.push(Event::PointerMoved(pos));
-    click.events.push(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Default::default(),
-    });
-    click.events.push(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Default::default(),
-    });
-    *harness.input_mut() = click;
-    harness.run();
 }
 
 #[test]

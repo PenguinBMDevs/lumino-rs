@@ -1,5 +1,9 @@
 //! 文字工具覆盖层（egui）：输入 / 按钮动作 / 画布占用。
 
+mod common;
+
+use common::raw_input_click as click;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -58,25 +62,6 @@ fn harness(model: TextToolModel) -> (Harness<'static>, Rc<RefCell<Vec<TextToolAc
         });
     harness.run();
     (harness, actions)
-}
-
-fn click(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerMoved(pos));
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    });
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
 }
 
 #[test]

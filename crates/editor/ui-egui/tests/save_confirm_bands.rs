@@ -2,9 +2,12 @@
 //!
 //! 像素基线由 `dialog_bands` 负责；这里只验证「点击 → SaveConfirmAction」。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use common::click;
 use egui_kittest::Harness;
 use lumino_ui_egui::chrome::{self, ChromeModel, DialogModel, DialogPalette, SaveConfirmModel};
 use lumino_ui_egui::dialog::{self, SaveConfirmAction};
@@ -39,26 +42,6 @@ fn harness(model: SaveConfirmModel) -> (Harness<'static>, Rc<RefCell<Vec<SaveCon
         });
     harness.run();
     (harness, actions)
-}
-
-fn click(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    harness
-        .input_mut()
-        .events
-        .push(egui::Event::PointerMoved(pos));
-    harness.input_mut().events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    });
-    harness.input_mut().events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    harness.run();
 }
 
 fn center(harness: &Harness<'static>, key: &str) -> egui::Pos2 {

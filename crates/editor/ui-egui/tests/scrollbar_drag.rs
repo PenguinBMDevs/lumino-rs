@@ -1,8 +1,11 @@
 //! 滚动条（egui）：拖拽滑块滚动、点击轨道跳转、边缘拖拽缩放。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use common::{move_to, press, release};
 use egui_kittest::Harness;
 use lumino_ui_egui::scrollbar::{self, ScrollbarAction, ScrollbarModel};
 
@@ -42,38 +45,6 @@ fn harness(
         });
     harness.run();
     (harness, actions)
-}
-
-fn press(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerMoved(pos));
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
-}
-
-fn move_to(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerMoved(pos));
-    *harness.input_mut() = input;
-    harness.run();
-}
-
-fn release(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
 }
 
 fn last_scroll(actions: &Rc<RefCell<Vec<scrollbar::DirectedAction>>>) -> Option<(bool, f32)> {

@@ -4,10 +4,13 @@
 //! 选择图片 / 配置文本 / 调色板下拉 / 转换按钮，以及事件列表的行点击、翻页、筛选、
 //! 作用范围与第 4 个图标。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use common::click;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use lumino_ui_egui::chrome::right_panel::RightSidebarAction;
@@ -118,26 +121,6 @@ fn harness(model: ChromeModel) -> (Harness<'static>, Rc<RefCell<Vec<RightSidebar
         });
     harness.run();
     (harness, actions)
-}
-
-fn click(harness: &mut Harness<'static>, pos: egui::Pos2) {
-    harness
-        .input_mut()
-        .events
-        .push(egui::Event::PointerMoved(pos));
-    harness.input_mut().events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::default(),
-    });
-    harness.input_mut().events.push(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::default(),
-    });
-    harness.run();
 }
 
 /// 面板几何：内容区 = 面板宽 200 − 6 手柄，右边缘贴住 48px 图标列。

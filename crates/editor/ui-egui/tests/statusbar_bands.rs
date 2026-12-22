@@ -2,10 +2,13 @@
 //!
 //! 无头 kittest：只验证模型语义与命中，不依赖真实 GPU 后端。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Event, PointerButton, Pos2, RawInput};
+use common::raw_input_click as click;
+use egui::Pos2;
 use egui_kittest::Harness;
 use lumino_ui_egui::chrome::statusbar::{self, StatusbarAction};
 use lumino_ui_egui::chrome::{GpuMetricsModel, StatusbarModel};
@@ -51,25 +54,6 @@ fn harness(model: StatusbarModel) -> (Harness<'static>, Rc<RefCell<Vec<Statusbar
         });
     harness.run();
     (harness, actions)
-}
-
-fn click(harness: &mut Harness<'static>, pos: Pos2) {
-    let mut input = RawInput::default();
-    input.events.push(Event::PointerMoved(pos));
-    input.events.push(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Default::default(),
-    });
-    input.events.push(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Default::default(),
-    });
-    *harness.input_mut() = input;
-    harness.run();
 }
 
 #[test]

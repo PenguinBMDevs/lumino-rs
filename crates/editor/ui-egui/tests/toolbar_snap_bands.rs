@@ -3,10 +3,13 @@
 //! 真实窗口里曾出现「点精度框没反应」：这里用无头 harness 把「几何 + 命中」
 //! 固定下来，任何布局/裁剪回归都会先在这里失败。
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Event, PointerButton, Pos2, RawInput};
+use common::move_then_click as click;
+use egui::Pos2;
 use egui_kittest::Harness;
 use lumino_ui_egui::chrome::{self, ChromeModel, StatusbarModel, ToolbarAction, ToolbarModel};
 use lumino_ui_egui::icons::IconCache;
@@ -48,31 +51,6 @@ fn make_harness() -> (Harness<'static>, Rc<RefCell<Vec<ToolbarAction>>>) {
         });
     harness.run();
     (harness, actions)
-}
-
-/// 一次完整的「移动 → 按下 → 抬起」。
-fn click(harness: &mut Harness<'static>, pos: Pos2) {
-    let mut move_only = RawInput::default();
-    move_only.events.push(Event::PointerMoved(pos));
-    *harness.input_mut() = move_only;
-    harness.run();
-
-    let mut click = RawInput::default();
-    click.events.push(Event::PointerMoved(pos));
-    click.events.push(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Default::default(),
-    });
-    click.events.push(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Default::default(),
-    });
-    *harness.input_mut() = click;
-    harness.run();
 }
 
 #[test]
