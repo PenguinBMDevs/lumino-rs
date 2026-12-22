@@ -12,8 +12,14 @@ workspace = true
 
 [features]
 default = []
-# Tracy 剖析：透传编辑器交互链路插桩（默认零开销）。
-tracy = ["lumino-ui-editor/tracy", "lumino-editor-state/tracy"]
+# Tracy 剖析：透传编辑器交互链路 + CPU 洋葱皮光栅链路插桩（默认零开销）。
+tracy = [
+    "dep:tracy-client",
+    "lumino-cpu-onion/tracy",
+    "lumino-ui-egui/tracy",
+    "lumino-ui-editor/tracy",
+    "lumino-editor-state/tracy",
+]
 
 [package.metadata.cargo-machete]
 
@@ -54,6 +60,8 @@ puffin = { workspace = true }
 winit = { workspace = true }
 rayon = { workspace = true }
 i2m-rs = { workspace = true }
+# Tracy 客户端（optional，由 `tracy` feature 开启；与工作区同一版本）
+tracy-client = { workspace = true, optional = true }
 
 [dev-dependencies]
 wgpu = { workspace = true }

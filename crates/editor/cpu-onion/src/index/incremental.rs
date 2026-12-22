@@ -24,6 +24,7 @@ impl TrackIndex {
     /// [`Self::with_changes_fast`]。
     #[must_use]
     pub fn with_changes(&self, track: usize, removed: &[NoteEvent], added: &[NoteEvent]) -> Self {
+        crate::profiling::tracy_span!("cpu_onion.index.with_changes");
         let mut next = self.apply_changes(track, removed, added);
         if track < self.max_len.len() {
             next.recompute_densest();
@@ -44,6 +45,7 @@ impl TrackIndex {
         removed: &[NoteEvent],
         added: &[NoteEvent],
     ) -> Self {
+        crate::profiling::tracy_span!("cpu_onion.index.with_changes_fast");
         self.apply_changes(track, removed, added)
     }
 
@@ -58,6 +60,7 @@ impl TrackIndex {
     /// 旧值即可（准确度不影响像素输出）。`densest` 同理保持旧值。
     #[must_use]
     pub fn rebuild_track_geometry(&self, document: &MidiDocument, track: usize) -> Self {
+        crate::profiling::tracy_span!("cpu_onion.index.rebuild_track_geometry");
         let mut next = self.clone();
         if track >= document.notes.len() {
             return next;

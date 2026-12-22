@@ -235,6 +235,53 @@ fn sidebar_model_carries_active_reorder() {
 }
 
 #[test]
+fn sidebar_track_models_cache_reuses_and_invalidates() {
+    // 同内容连续两帧：复用同一份 Arc 快照（P1：25k 轨不重复克隆）。
+    let mut sidebar = Sidebar::new();
+    let first = sidebar_model(&sidebar).expect("默认状态应可接管");
+    let second = sidebar_model(&sidebar).expect("默认状态应可接管");
+    assert!(
+        std::sync::Arc::ptr_eq(&first.tracks, &second.tracks),
+        "内容未变时音轨模型必须复用缓存 Arc"
+    );
+
+    // 选中轨变化 → 缓存失效并重建（selected 位随之更新）。
+    sidebar.selected_track = 1;
+    let selected = sidebar_model(&sidebar).expect("默认状态应可接管");
+    assert!(
+        !std::sync::Arc::ptr_eq(&first.tracks, &selected.tracks),
+        "selected_track 变化必须使缓存失效"
+    );
+    assert!(selected.tracks[1].selected && !selected.tracks[0].selected);
+
+    // 音轨名称变化 → 重建。
+    sidebar.tracks[1].name = "Renamed".to_owned();
+    let renamed = sidebar_model(&sidebar).expect("默认状态应可接管");
+    assert_eq!(renamed.tracks[1].name, "Renamed");
+    assert!(
+        !std::sync::Arc::ptr_eq(&selected.tracks, &renamed.tracks),
+        "音轨名称变化必须使缓存失效"
+    );
+
+    // 重命名态变化 → 重建（renaming + rename_buffer 同步）。
+    sidebar.renaming_track = Some((1, "草稿".to_owned()));
+    let renaming = sidebar_model(&sidebar).expect("重命名仍由 egui 接管");
+    assert!(
+        renaming.tracks[1].renaming && renaming.tracks[1].rename_buffer == "草稿",
+        "renaming_track 变化必须使缓存失效"
+    );
+
+    // 独奏 / 颜色变化 → 重建。
+    sidebar.tracks[1].is_soloed = true;
+    let soloed = sidebar_model(&sidebar).expect("默认状态应可接管");
+    assert!(soloed.tracks[1].soloed, "独奏位变化必须使缓存失效");
+
+    sidebar.tracks[1].color = Some(lumino_ui_core::geom::Color::WHITE);
+    let colored = sidebar_model(&sidebar).expect("默认状态应可接管");
+    assert!(colored.tracks[1].color.is_some(), "颜色变化必须使缓存失效");
+}
+
+#[test]
 fn right_sidebar_model_follows_visibility_and_active_panel() {
     let mut root = Root::new(&lumino_core::storage::config::UiConfig::default());
 

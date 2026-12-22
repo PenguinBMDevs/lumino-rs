@@ -50,6 +50,7 @@ mod band;
 mod buffer;
 mod compose;
 mod notes;
+mod profiling;
 pub mod simd;
 mod slot;
 

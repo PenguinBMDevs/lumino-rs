@@ -27,6 +27,7 @@ pub(super) fn count_base(
     keys: usize,
     workers: usize,
 ) -> (Vec<u16>, u32, u32) {
+    crate::profiling::tracy_span!("cpu_onion.density.count_base");
     let stride = bins.saturating_mul(keys);
     let mut base = vec![0u16; stride];
     let track_count = document.notes.len();
@@ -35,6 +36,8 @@ pub(super) fn count_base(
     }
     let workers = workers.max(1).min(track_count);
     let chunk = track_count.div_ceil(workers).max(1);
+    crate::profiling::tracy_plot!("cpu_onion.density.count_base_stride", stride);
+    crate::profiling::tracy_plot!("cpu_onion.density.count_base_workers", workers);
     let mut max_start = 0u32;
     let mut max_end = 0u32;
     thread::scope(|scope| {
@@ -46,6 +49,7 @@ pub(super) fn count_base(
                 continue;
             }
             handles.push(scope.spawn(move || {
+                crate::profiling::tracy_span!("cpu_onion.density.count_base_worker");
                 let mut local = vec![0u16; stride];
                 let mut local_max_start = 0u32;
                 let mut local_max_end = 0u32;

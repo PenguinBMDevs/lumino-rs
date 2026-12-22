@@ -11,6 +11,7 @@ use super::{DensityLevel, DensityPyramid, LEVELS as COVERAGE_LEVELS, MAX_BASE_BI
 ///
 /// 返回 `false` 表示已经无法再降采样（极端总 tick），调用方必须整建。
 pub(super) fn ensure_layout(pyramid: &mut DensityPyramid, start_tick: u32, end_tick: u32) -> bool {
+    crate::profiling::tracy_span!("cpu_onion.density.ensure_layout");
     let keys = pyramid.key_count.max(1) as usize;
     loop {
         let Some(first) = pyramid.levels.first() else {
@@ -58,6 +59,7 @@ pub(super) fn grow_keys(
     index: &crate::index::TrackIndex,
     new_key_count: u16,
 ) -> bool {
+    crate::profiling::tracy_span!("cpu_onion.density.grow_keys");
     let old_keys = pyramid.key_count.max(1) as usize;
     let new_keys = new_key_count.max(1) as usize;
     if new_keys <= old_keys {

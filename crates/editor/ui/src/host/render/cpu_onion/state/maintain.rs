@@ -27,6 +27,7 @@ impl CpuOnionState {
         overflow: bool,
         direct_bbox: Option<(usize, usize, usize)>,
     ) -> Option<CpuOnionDirty> {
+        crate::profiling::tracy_span!("ui.cpu_onion.merge_direct_edits");
         if (direct_edits.is_empty() && !overflow)
             || dirty.as_ref().is_some_and(|dirty| {
                 dirty.full || !dirty.changes.is_empty() || !dirty.ranges.is_empty()
@@ -115,9 +116,11 @@ impl CpuOnionState {
         current_track: usize,
         new_gen: u64,
     ) {
+        crate::profiling::tracy_span!("ui.cpu_onion.maintain_index");
         match action {
             CpuOnionIndex::Keep => {}
             CpuOnionIndex::Rebuild => {
+                crate::profiling::tracy_span!("ui.cpu_onion.index_rebuild");
                 let snapshot = Arc::new(document.clone());
                 self.index = Some(Arc::new(TrackIndex::build(snapshot.as_ref())));
                 self.document = Some(snapshot);
@@ -126,6 +129,7 @@ impl CpuOnionState {
                 self.density.reset();
             }
             CpuOnionIndex::Incremental => {
+                crate::profiling::tracy_span!("ui.cpu_onion.index_incremental");
                 self.document = Some(Arc::new(document.clone()));
                 if let Some(dirty) = dirty.filter(|dirty| dirty.has_changes()) {
                     if dirty.ranges.is_empty() {
@@ -146,6 +150,7 @@ impl CpuOnionState {
     /// 当前轨的过期几何**保留**（CPU 不画它，热路径不为它付 O(该轨音符数)），
     /// 等切轨那一刻再补。
     fn apply_incremental(&mut self, dirty: Option<&CpuOnionDirty>, current_track: usize) {
+        crate::profiling::tracy_span!("ui.cpu_onion.apply_incremental");
         let Some(snapshot) = self.document.clone() else {
             return;
         };
@@ -163,7 +168,9 @@ impl CpuOnionState {
             .filter(|track| *track != current_track)
             .collect();
         for track in &repaired {
-            index = Arc::new(index.rebuild_track_geometry(snapshot.as_ref(), *track));
+            crate::profiling::tracy_zone!("ui.cpu_onion.rebuild_track_geometry", {
+                index = Arc::new(index.rebuild_track_geometry(snapshot.as_ref(), *track));
+            });
             self.stale_tracks.remove(track);
         }
         if let Some(dirty) = dirty.filter(|dirty| dirty.has_changes()) {
@@ -172,7 +179,9 @@ impl CpuOnionState {
                     // 该轨已按最新文档整轨重算，再叠 changes 会重复计数
                     continue;
                 }
-                index = Arc::new(index.with_changes_fast(track, &removed, &added));
+                crate::profiling::tracy_zone!("ui.cpu_onion.with_changes_fast", {
+                    index = Arc::new(index.with_changes_fast(track, &removed, &added));
+                });
             }
         }
         self.index = Some(index);

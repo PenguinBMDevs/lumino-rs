@@ -47,6 +47,7 @@ impl Host {
         _gfx: &lumino_gfx::Context,
         egui_input: egui::RawInput,
     ) -> Option<egui::PlatformOutput> {
+        crate::profiling::tracy_span!("ui.redraw_requested");
         // 通知 puffin 新的一帧开始 - 必须在 profile_function 之前调用
         puffin::GlobalProfiler::lock().new_frame();
 
@@ -58,12 +59,16 @@ impl Host {
         self.maintain_settings_device_scan();
 
         // 帧准备：更新 FPS 和播放状态
-        self.process_frame_preparation();
+        crate::profiling::tracy_zone!("ui.process_frame_preparation", {
+            self.process_frame_preparation();
+        });
 
         // 更新光标位置（用于音符预览）
         {
             puffin::profile_scope!("update_cursor_for_preview");
-            self.update_cursor_for_preview();
+            crate::profiling::tracy_zone!("ui.update_cursor_for_preview", {
+                self.update_cursor_for_preview();
+            });
         }
 
         // 钢琴瀑布流面板键盘：在 GPU 上下文持有者处离屏渲染并缓存（按需）
@@ -71,7 +76,9 @@ impl Host {
         // 用于区分卡顿是否来自瀑布流键盘离屏渲染（render_scene）本身。
         {
             puffin::profile_scope!("ensure_piano_waterfall_keyboard");
-            self.ensure_piano_waterfall_keyboard();
+            crate::profiling::tracy_zone!("ui.ensure_piano_waterfall_keyboard", {
+                self.ensure_piano_waterfall_keyboard();
+            });
         }
 
         if self.render_ctx.wgpu_render_thread.is_some() {

@@ -33,6 +33,8 @@ impl CpuOnionRenderer {
         x0: u32,
         x1: u32,
     ) -> &CpuFrame {
+        crate::profiling::tracy_span!("cpu_onion.render_strip");
+        crate::profiling::tracy_plot!("cpu_onion.strip.width", x1.saturating_sub(x0));
         self.ensure_frame_size();
         self.ensure_output_current();
         self.visible_notes = 0;
@@ -61,14 +63,16 @@ impl CpuOnionRenderer {
 
         let mut buffer = take_buffer(&self.strip_slot);
         let stats = render_band(&job, &mut buffer);
-        compose::compose_band(
-            &mut self.frame,
-            self.width as usize,
-            self.height as usize,
-            x0,
-            x1,
-            &buffer,
-        );
+        crate::profiling::tracy_zone!("cpu_onion.strip.compose", {
+            compose::compose_band(
+                &mut self.frame,
+                self.width as usize,
+                self.height as usize,
+                x0,
+                x1,
+                &buffer,
+            );
+        });
         compose::write_output(
             &self.frame,
             self.width as usize,

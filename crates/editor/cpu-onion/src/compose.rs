@@ -19,6 +19,7 @@ pub(crate) fn compose_band(
     x1: u32,
     buffer: &BandBuffer,
 ) {
+    crate::profiling::tracy_span!("cpu_onion.compose_band");
     let band_width = x1.saturating_sub(x0) as usize;
     if band_width == 0
         || buffer.width != band_width
@@ -72,6 +73,7 @@ pub(crate) fn write_output_region(
     y1: u32,
     simd: SimdLevel,
 ) {
+    crate::profiling::tracy_span!("cpu_onion.write_output");
     let x0 = (x0 as usize).min(width);
     let x1 = (x1 as usize).min(width);
     let y0 = (y0 as usize).min(height);
@@ -88,6 +90,16 @@ pub(crate) fn write_output_region(
         return;
     }
     let span = x1 - x0;
+    // P2 诊断：上一帧像素仍被持有（如 `CpuOnionState.frame` 或渲染线程在途帧）时
+    // `Arc::make_mut` 会整帧克隆 5MB 输出缓冲——用 plot 量化是否仍在发生。
+    crate::profiling::tracy_plot!(
+        "cpu_onion.write_output.cow_clone",
+        if std::sync::Arc::strong_count(&output.pixels) > 1 {
+            1.0
+        } else {
+            0.0
+        }
+    );
     let pixels = std::sync::Arc::make_mut(&mut output.pixels);
     for y in y0..y1 {
         let src_start = y * width + x0;
@@ -117,6 +129,7 @@ pub(crate) fn blit_region(
     local_height: usize,
     local: &[u32],
 ) {
+    crate::profiling::tracy_span!("cpu_onion.blit_region");
     if local.len() != local_width.saturating_mul(local_height)
         || local_width == 0
         || local_height == 0
@@ -145,6 +158,7 @@ pub(crate) fn blit_region(
 ///
 /// `dx > 0` 表示视口向右滚动（内容左移）；`|dx| >= width` 时整帧清空。
 pub(crate) fn shift(frame: &mut [u32], output: &mut CpuFrame, width: u32, height: u32, dx: i32) {
+    crate::profiling::tracy_span!("cpu_onion.shift");
     if dx == 0 {
         return;
     }

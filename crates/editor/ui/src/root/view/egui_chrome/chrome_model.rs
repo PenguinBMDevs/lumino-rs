@@ -32,6 +32,7 @@ struct WindowChrome {
 impl Root {
     /// 按真实视口宽度构造 egui 外壳快照。
     pub(crate) fn egui_chrome_model_for(&self, viewport_width: f32) -> ChromeModel {
+        crate::profiling::tracy_span!("ui.chrome_model");
         // 非主窗口：独立对话框 / 进度窗 / 设备警告窗都不画主窗口外壳。
         // 对话框若已支持整窗渲染则返回 `dialog`，否则返回空模型（整块交回 上一代），
         // 绝不能把标题栏/工具栏/侧栏 band 画到对话框上。

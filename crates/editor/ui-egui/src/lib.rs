@@ -49,6 +49,8 @@ pub mod overlay_window;
 pub mod piano_roll_context_menu;
 pub mod port_soundfonts;
 pub mod port_soundfonts_unsupported;
+/// Tracy 性能剖析插桩（`tracy` feature，默认零开销）
+mod profiling;
 pub mod project_settings;
 pub mod recover_track;
 pub mod remote_cursors;

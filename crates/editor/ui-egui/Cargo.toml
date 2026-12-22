@@ -12,6 +12,8 @@ workspace = true
 
 [features]
 default = []
+# Tracy 性能剖析：egui 外壳 / band / 侧栏音轨列表插桩（默认零开销）。
+tracy = ["dep:tracy-client"]
 # 无头截图（`egui_kittest`）。测试框架不进默认依赖树：默认构建不再带
 # `egui_kittest`，也就不会引入第二份 `pollster`（1.x）。
 # 需要截图/校验时显式加 `--features capture`；`capture_egui` 由
@@ -39,6 +41,8 @@ clap = { workspace = true }
 image = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# Tracy 客户端（optional，由 `tracy` feature 开启；与工作区同一版本）
+tracy-client = { workspace = true, optional = true }
 
 [[bin]]
 name = "capture_egui"

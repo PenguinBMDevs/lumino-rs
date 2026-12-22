@@ -275,10 +275,19 @@ fn save_screenshot(
     Ok(())
 }
 
-/// 构建全曲密度金字塔并打印内存占用。
-fn build_density(document: &MidiDocument, workers: usize) -> render::density::DensityPyramid {
+/// 构建全曲密度金字塔并打印内存占用（复用已建索引，避免重复扫描）。
+fn build_density(
+    document: &MidiDocument,
+    index: &model::TrackIndex,
+    workers: usize,
+) -> render::density::DensityPyramid {
     let density_start = Instant::now();
-    let density = render::density::DensityPyramid::build(document, workers, camera::KEY_COUNT);
+    let density = render::density::DensityPyramid::build_with_index(
+        document,
+        index,
+        workers,
+        camera::KEY_COUNT,
+    );
     println!(
         "[density] coverage+heat pyramid built in {} ms, {:.1} MiB",
         density_start.elapsed().as_millis(),
@@ -360,7 +369,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    let density = build_density(&document, workers);
+    let density = build_density(&document, &index, workers);
     let config = app::AppConfig {
         document,
         index,

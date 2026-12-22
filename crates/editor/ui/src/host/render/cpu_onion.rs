@@ -117,6 +117,7 @@ impl Host {
     /// 「只更新快照/索引」的帧都不置位，否则纯滚动/当前轨拖动会退化成每帧等待
     /// 渲染线程，present 节奏崩掉。
     pub(crate) fn update_cpu_onion_frame(&mut self, render_scroll_x: f32) -> Option<CpuOnionFrame> {
+        crate::profiling::tracy_span!("ui.cpu_onion.update_frame");
         match cpu_onion_frame_gate(self.onion_skin_backend, self.onion_skin_visible()) {
             // 默认后端是 GPU：本步完全不参与，零行为变化
             CpuOnionFrameGate::Deactivate => {
@@ -132,6 +133,11 @@ impl Host {
             CpuOnionFrameGate::Draw => {}
         }
         let output = build_cpu_onion_output(self, render_scroll_x);
+        if self.cpu_onion_state.has_pending_build() {
+            // P3：大文档索引/密度在后台构建，持续请求重绘轮询结果；
+            // 完成后下一帧 `poll_pending_build` 安装并直接渲染。
+            self.window_ctx.window.request_redraw();
+        }
         // 区域重绘时把脏区打出来（trace）：gfx 侧按它做局部上传，出问题时这是
         // 唯一能对齐「CPU 认为变了哪块」与「GPU 写了哪块」的现场
         if let Some(rect) = output.dirty {
@@ -144,8 +150,15 @@ impl Host {
             );
         }
         if output.rebuilt {
+            crate::profiling::tracy_plot!("ui.cpu_onion.rebuilt", 1.0);
             self.render_ctx.mark_render_content_dirty();
+        } else {
+            crate::profiling::tracy_plot!("ui.cpu_onion.rebuilt", 0.0);
         }
+        crate::profiling::tracy_plot!(
+            "ui.cpu_onion.has_dirty_rect",
+            if output.dirty.is_some() { 1.0 } else { 0.0 }
+        );
         output.frame
     }
 }
@@ -214,6 +227,7 @@ pub(crate) fn cpu_onion_frame_gate(
 /// `collect_render_data` 计算，GPU 网格/当前轨共用同一值），保证 CPU 帧
 /// 与网格逐像素对齐；纵向滚动仍用 `es.view.scroll_y`。
 fn build_cpu_onion_output(root: &mut Host, render_scroll_x: f32) -> CpuOnionOutput {
+    crate::profiling::tracy_span!("ui.cpu_onion.build_output");
     // 走带模式：渲染通道在 arrangement 分支提前返回，CPU 叠加层结构上不会绘制；
     // 纵向卷帘：本步坐标未转置（Step 4 禁用 CPU 后端），跳过以免错位。
     //
@@ -247,20 +261,23 @@ fn build_cpu_onion_output(root: &mut Host, render_scroll_x: f32) -> CpuOnionOutp
         return empty_cpu_onion_output();
     }
 
-    let (muted, mut muted_ids) = collect_muted_tracks(&root.root.sidebar.tracks, track_count);
+    let (muted, mut muted_ids) = crate::profiling::tracy_zone!("ui.cpu_onion.collect_muted", {
+        collect_muted_tracks(&root.root.sidebar.tracks, track_count)
+    });
     // 每帧消费一次脏区；`onion_dirty_tracks` 是「变化来源」的独立真源
     // （GPU 洋葱皮也在用，不能 take，只 clone）。
-    let (dirty, direct_edits, direct_overflow, direct_bbox, dirty_tracks) = {
-        let data = &mut root.root.editor.editor_state.data;
-        let (direct, overflow, bbox) = data.take_cpu_onion_direct_edits();
-        (
-            data.take_cpu_onion_dirty(),
-            direct,
-            overflow,
-            bbox,
-            data.onion_dirty_tracks.clone(),
-        )
-    };
+    let (dirty, direct_edits, direct_overflow, direct_bbox, dirty_tracks) =
+        crate::profiling::tracy_zone!("ui.cpu_onion.take_dirty", {
+            let data = &mut root.root.editor.editor_state.data;
+            let (direct, overflow, bbox) = data.take_cpu_onion_direct_edits();
+            (
+                data.take_cpu_onion_dirty(),
+                direct,
+                overflow,
+                bbox,
+                data.onion_dirty_tracks.clone(),
+            )
+        });
     let es = &root.root.editor.editor_state;
     let Some(document) = es.data.document.as_ref() else {
         root.cpu_onion_state.clear_frame();
@@ -276,7 +293,9 @@ fn build_cpu_onion_output(root: &mut Host, render_scroll_x: f32) -> CpuOnionOutp
     let key = CpuOnionFrameKey {
         track_notes_gen: es.data.track_notes_gen,
         current_track: es.data.current_track,
-        mute_fingerprint: mute_fingerprint_of(&mut muted_ids),
+        mute_fingerprint: crate::profiling::tracy_zone!("ui.cpu_onion.mute_fingerprint", {
+            mute_fingerprint_of(&mut muted_ids)
+        }),
         palette_idx: lumino_extras::palette::current_palette_idx(),
         geometry,
     };

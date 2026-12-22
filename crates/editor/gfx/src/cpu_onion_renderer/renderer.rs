@@ -101,40 +101,61 @@ impl CpuOnionRenderer {
     /// 「帧变 `None`」不会经过这里；此时纹理与上传状态原样保留，恢复绘制时靠
     /// `version` 变化（CPU 侧版本严格单调）走全量上传，不会误判复用。
     pub fn prepare(&mut self, queue: &wgpu::Queue, frame: &CpuOnionFrame) {
-        let plan = self.upload.plan(frame);
+        crate::profiling::tracy_span!("gfx.cpu_onion.prepare");
+        let plan = crate::profiling::tracy_zone!("gfx.cpu_onion.plan", { self.upload.plan(frame) });
+        crate::profiling::tracy_plot!("gfx.cpu_onion.plan_code", plan_code(plan));
         if matches!(plan, UploadPlan::Skip) {
             return;
         }
 
         match plan {
             UploadPlan::RecreateAndUpload => {
-                let texture = CpuOnionTexture::create(
-                    &self.device,
-                    &self.bind_group_layout,
-                    &self.sampler,
-                    self.uniform_buffer.inner(),
-                    frame.width,
-                    frame.height,
+                crate::profiling::tracy_plot!(
+                    "gfx.cpu_onion.upload_bytes",
+                    (frame.width as f64) * (frame.height as f64) * 4.0
                 );
-                texture.upload(queue, frame);
-                self.texture = Some(texture);
+                crate::profiling::tracy_zone!("gfx.cpu_onion.recreate_texture", {
+                    let texture = CpuOnionTexture::create(
+                        &self.device,
+                        &self.bind_group_layout,
+                        &self.sampler,
+                        self.uniform_buffer.inner(),
+                        frame.width,
+                        frame.height,
+                    );
+                    texture.upload(queue, frame);
+                    self.texture = Some(texture);
+                });
                 self.upload.record(frame);
             }
             UploadPlan::Upload => {
+                crate::profiling::tracy_plot!(
+                    "gfx.cpu_onion.upload_bytes",
+                    (frame.width as f64) * (frame.height as f64) * 4.0
+                );
                 let Some(texture) = self.texture.as_ref() else {
                     // 状态自相矛盾（记录有尺寸但资源缺失）：复位，等下一帧重建
                     self.upload.reset();
                     return;
                 };
-                texture.upload(queue, frame);
+                crate::profiling::tracy_zone!("gfx.cpu_onion.upload_full", {
+                    texture.upload(queue, frame);
+                });
                 self.upload.record(frame);
             }
             UploadPlan::PartialUpload(rect) => {
+                crate::profiling::tracy_plot!(
+                    "gfx.cpu_onion.upload_bytes",
+                    (rect.width as f64) * (rect.height as f64) * 4.0
+                );
                 let Some(texture) = self.texture.as_ref() else {
                     self.upload.reset();
                     return;
                 };
-                if !texture.upload_region(queue, frame, rect) {
+                let uploaded = crate::profiling::tracy_zone!("gfx.cpu_onion.upload_partial", {
+                    texture.upload_region(queue, frame, rect)
+                });
+                if !uploaded {
                     // 局部写入被拒：状态复位 → 下一帧全量重建。本帧不写 uniform、
                     // 不推进版本，`draw` 因版本不一致跳过（宁可少画一帧，不画错帧）
                     self.upload.reset();
@@ -154,6 +175,7 @@ impl CpuOnionRenderer {
     /// 视口为 0、帧无效、驻留纹理缺失、纹理尺寸或内容版本与当前帧不一致
     ///（即 `prepare` 未成功执行）。
     pub fn draw(&self, render_pass: &mut wgpu::RenderPass, frame: &CpuOnionFrame) {
+        crate::profiling::tracy_span!("gfx.cpu_onion.draw");
         if self.viewport.0 == 0 || self.viewport.1 == 0 {
             return;
         }
@@ -182,11 +204,23 @@ impl CpuOnionRenderer {
 
     /// 写入 uniform（内容未变化时跳过）。
     fn write_uniform(&mut self, queue: &wgpu::Queue, frame: &CpuOnionFrame) {
+        crate::profiling::tracy_span!("gfx.cpu_onion.write_uniform");
         let uniform = CpuOnionUniform::new(self.viewport, frame);
         if self.uniform == Some(uniform) {
             return;
         }
         queue.write_buffer(self.uniform_buffer.inner(), 0, bytemuck::bytes_of(&uniform));
         self.uniform = Some(uniform);
+    }
+}
+
+/// 上传动作编码（Tracy Plot 用）：0 Skip / 1 重建+全量 / 2 全量 / 3 局部 / 4 复用。
+fn plan_code(plan: UploadPlan) -> f64 {
+    match plan {
+        UploadPlan::Skip => 0.0,
+        UploadPlan::RecreateAndUpload => 1.0,
+        UploadPlan::Upload => 2.0,
+        UploadPlan::PartialUpload(_) => 3.0,
+        UploadPlan::Reuse => 4.0,
     }
 }

@@ -35,6 +35,7 @@ impl Host {
         background: Option<Color>,
         egui_input: egui::RawInput,
     ) -> egui::PlatformOutput {
+        crate::profiling::tracy_span!("ui.render_ui");
         puffin::profile_function!();
 
         let clear = match background {

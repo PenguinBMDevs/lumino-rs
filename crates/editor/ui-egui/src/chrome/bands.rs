@@ -20,13 +20,20 @@ use super::{
 
 /// 绘制主窗口全部 band 与覆盖层。
 pub fn show_bands(ui: &mut egui::Ui, model: &ChromeModel, icons: &mut IconCache) {
+    crate::profiling::tracy_span!("egui.bands");
     let mut root = prepare_root(ui);
-    show_background_layers(&mut root, model, icons);
+    crate::profiling::tracy_zone!("egui.bands.background", {
+        show_background_layers(&mut root, model, icons);
+    });
     if dialog_layer::show(&mut root, model, icons) {
         return;
     }
-    show_panel_bands(&mut root, model, icons);
-    overlays::show(ui, &mut root, model, icons);
+    crate::profiling::tracy_zone!("egui.bands.panels", {
+        show_panel_bands(&mut root, model, icons);
+    });
+    crate::profiling::tracy_zone!("egui.bands.overlays", {
+        overlays::show(ui, &mut root, model, icons);
+    });
 }
 
 /// 重建铺满视口的根 Ui，并装好主题、字体与零间距。
@@ -179,13 +186,28 @@ fn show_video_timeline(root: &mut egui::Ui, icons: &mut IconCache) {
 
 /// 六条面板带与状态栏，顺序即生产布局。
 fn show_panel_bands(root: &mut egui::Ui, model: &ChromeModel, icons: &mut IconCache) {
-    show_titlebar_band(root, model, icons);
-    show_toolbar_band(root, model, icons);
-    show_left_sidebar_band(root, model, icons);
-    show_right_sidebar_band(root, model, icons);
-    show_piano_roll_band(root, model);
-    show_velocity_band(root);
-    show_statusbar_band(root, model);
+    crate::profiling::tracy_span!("egui.bands.panel_bands");
+    crate::profiling::tracy_zone!("egui.band.titlebar", {
+        show_titlebar_band(root, model, icons);
+    });
+    crate::profiling::tracy_zone!("egui.band.toolbar", {
+        show_toolbar_band(root, model, icons);
+    });
+    crate::profiling::tracy_zone!("egui.band.left_sidebar", {
+        show_left_sidebar_band(root, model, icons);
+    });
+    crate::profiling::tracy_zone!("egui.band.right_sidebar", {
+        show_right_sidebar_band(root, model, icons);
+    });
+    crate::profiling::tracy_zone!("egui.band.piano_roll", {
+        show_piano_roll_band(root, model);
+    });
+    crate::profiling::tracy_zone!("egui.band.velocity", {
+        show_velocity_band(root);
+    });
+    crate::profiling::tracy_zone!("egui.band.statusbar", {
+        show_statusbar_band(root, model);
+    });
 }
 
 fn show_titlebar_band(root: &mut egui::Ui, model: &ChromeModel, icons: &mut IconCache) {

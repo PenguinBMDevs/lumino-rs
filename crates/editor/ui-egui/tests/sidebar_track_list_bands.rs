@@ -6,6 +6,8 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use egui::{Event, PointerButton, Pos2, RawInput};
 use egui_kittest::Harness;
 use lumino_ui_egui::chrome::sidebar::{self, SidebarPanelAction};
@@ -20,11 +22,11 @@ fn model() -> SidebarModel {
         file_active: true,
         panel: SidebarPanel::Tracks,
         // ID 故意不是 0..n，验证回传的是音轨 ID 而不是下标。
-        tracks: vec![
+        tracks: Arc::new(vec![
             common::sidebar_track(7, "A01", "Setup", false),
             common::sidebar_track(3, "A02", "Piano", true),
             common::sidebar_track(11, "A03", "Strings", false),
-        ],
+        ]),
         track_list_title: "音轨列表".to_owned(),
         add_track_label: "添加音轨".to_owned(),
         ..SidebarModel::default()

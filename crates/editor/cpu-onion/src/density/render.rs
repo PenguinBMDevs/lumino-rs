@@ -28,6 +28,7 @@ impl DensityPyramid {
         camera: &CanvasCamera,
         scratch: &mut OverviewScratch,
     ) {
+        crate::profiling::tracy_span!("cpu_onion.density.render_overview");
         let width = width as usize;
         let height = height as usize;
         if width == 0
@@ -47,65 +48,74 @@ impl DensityPyramid {
         let keys = self.key_count as usize;
         let max_count = self.max_count(level);
         let total_ticks = f64::from(self.total_ticks);
+        crate::profiling::tracy_plot!("cpu_onion.density.overview_level", level);
 
-        scratch.bin_for_x.clear();
-        scratch.bin_for_x.resize(width, usize::MAX);
-        for (x, slot) in scratch.bin_for_x.iter_mut().enumerate() {
-            let tick = camera.x_to_tick(x as f32 + 0.5);
-            if !tick.is_finite() || tick < 0.0 || f64::from(tick) > total_ticks {
-                continue;
+        crate::profiling::tracy_zone!("cpu_onion.density.overview_bin_for_x", {
+            scratch.bin_for_x.clear();
+            scratch.bin_for_x.resize(width, usize::MAX);
+            for (x, slot) in scratch.bin_for_x.iter_mut().enumerate() {
+                let tick = camera.x_to_tick(x as f32 + 0.5);
+                if !tick.is_finite() || tick < 0.0 || f64::from(tick) > total_ticks {
+                    continue;
+                }
+                let bin = (tick as u64 / bin_ticks) as usize;
+                *slot = bin.min(bins - 1);
             }
-            let bin = (tick as u64 / bin_ticks) as usize;
-            *slot = bin.min(bins - 1);
-        }
+        });
 
         // 每个 key 的整行颜色只算一次：overview 缩放下同一 key 覆盖多行，
         // 逐像素算 LUT 会把 128×width 放大成 height×width。
         // 密度可能只建到 128 key，256-key 视口不能越界读取下一 bin。
         let row_keys = (camera.key_count as usize).min(keys);
         let row_len = row_keys.saturating_mul(width);
-        scratch.key_rows.clear();
-        scratch.key_rows.resize(row_len, 0);
-        for key in 0..row_keys {
-            let Some(row) = scratch.key_rows.get_mut(key * width..(key + 1) * width) else {
-                continue;
-            };
-            for (x, pixel) in row.iter_mut().enumerate() {
-                let bin = scratch.bin_for_x[x];
+        crate::profiling::tracy_plot!("cpu_onion.density.overview_row_keys", row_keys);
+        crate::profiling::tracy_zone!("cpu_onion.density.overview_key_rows", {
+            scratch.key_rows.clear();
+            scratch.key_rows.resize(row_len, 0);
+            // 列优先（x 外层 / key 内层）：与覆盖光栅同口径，连续读取
+            // `bin*keys + key` 并复用 key_rows 的行缓存。
+            for (x, &bin) in scratch.bin_for_x.iter().enumerate() {
                 if bin == usize::MAX {
                     continue;
                 }
-                let count = level_ref
-                    .cells
-                    .get(bin.saturating_mul(keys).saturating_add(key))
-                    .copied()
-                    .unwrap_or(0);
-                if count > 0 {
-                    *pixel = heat_argb(count, max_count);
+                let Some(base) = bin.checked_mul(keys) else {
+                    continue;
+                };
+                let Some(cells) = level_ref.cells.get(base..base.saturating_add(row_keys)) else {
+                    continue;
+                };
+                for (key, &count) in cells.iter().enumerate() {
+                    if count > 0
+                        && let Some(pixel) = scratch.key_rows.get_mut(key * width + x)
+                    {
+                        *pixel = heat_argb(count, max_count);
+                    }
                 }
             }
-        }
+        });
 
         let max_key = camera.max_key() as f32;
-        for y in 0..height {
-            // 行中心 → key 必须用 `ceil`：行 k 覆盖 [key_to_y(k), +zoom_y)，
-            // 与网格行边界同口径；`round/floor` 会在行底差一行。
-            let key = camera.y_to_key_f32(y as f32 + 0.5).ceil();
-            let in_range = key.is_finite() && key >= 0.0 && key <= max_key;
-            let key = key as usize;
-            let Some(destination) = frame.get_mut(y * width..(y + 1) * width) else {
-                continue;
-            };
-            if !in_range {
-                // 视口上下边缘的半行（不在任何 key 内）保持透明。
-                destination.fill(0);
-                continue;
+        crate::profiling::tracy_zone!("cpu_onion.density.overview_copy_rows", {
+            for y in 0..height {
+                // 行中心 → key 必须用 `ceil`：行 k 覆盖 [key_to_y(k), +zoom_y)，
+                // 与网格行边界同口径；`round/floor` 会在行底差一行。
+                let key = camera.y_to_key_f32(y as f32 + 0.5).ceil();
+                let in_range = key.is_finite() && key >= 0.0 && key <= max_key;
+                let key = key as usize;
+                let Some(destination) = frame.get_mut(y * width..(y + 1) * width) else {
+                    continue;
+                };
+                if !in_range {
+                    // 视口上下边缘的半行（不在任何 key 内）保持透明。
+                    destination.fill(0);
+                    continue;
+                }
+                let Some(source) = scratch.key_rows.get(key * width..(key + 1) * width) else {
+                    destination.fill(0);
+                    continue;
+                };
+                destination.copy_from_slice(source);
             }
-            let Some(source) = scratch.key_rows.get(key * width..(key + 1) * width) else {
-                destination.fill(0);
-                continue;
-            };
-            destination.copy_from_slice(source);
-        }
+        });
     }
 }

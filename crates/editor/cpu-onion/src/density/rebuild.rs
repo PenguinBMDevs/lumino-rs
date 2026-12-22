@@ -16,6 +16,7 @@ pub(super) fn rebuild_dirty_ranges(
     index: &TrackIndex,
     ranges: &[(u32, u32)],
 ) -> bool {
+    crate::profiling::tracy_span!("cpu_onion.density.rebuild_ranges");
     let ranges = merge_ranges(ranges);
     if ranges.is_empty() || pyramid.levels.is_empty() {
         return false;
@@ -50,6 +51,7 @@ fn rebuild_counts(
     ranges: &[(u32, u32)],
     keys: usize,
 ) {
+    crate::profiling::tracy_span!("cpu_onion.density.rebuild_counts");
     let base_bin = pyramid.levels[0].bin_ticks.max(1);
     {
         let base = &mut pyramid.levels[0];
@@ -139,6 +141,7 @@ fn rebuild_coverage(
     ranges: &[(u32, u32)],
     keys: usize,
 ) {
+    crate::profiling::tracy_span!("cpu_onion.density.rebuild_ranges_coverage");
     let Some(base) = pyramid.coverage.first() else {
         return;
     };

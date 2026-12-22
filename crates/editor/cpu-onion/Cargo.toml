@@ -7,6 +7,11 @@ license.workspace = true
 description = "纯 CPU 洋葱皮渲染核心（onion-only，透明背景 RGBA8 帧）"
 edition.workspace = true
 
+[features]
+# Tracy 性能剖析：CPU 洋葱皮光栅/索引/密度链路发射 zone（默认构建零开销）。
+# 由根 crate 的 `tracy` feature 经 lumino-ui 透传：cargo build --profile fast-release --features tracy
+tracy = ["dep:tracy-client"]
+
 [lints]
 workspace = true
 
@@ -14,6 +19,8 @@ workspace = true
 lumino-midi-model = { workspace = true }
 lumino-extras = { workspace = true }
 tokio = { workspace = true }
+# Tracy 客户端（optional，由 `tracy` feature 开启；与工作区同一版本）
+tracy-client = { workspace = true, optional = true }
 
 [dev-dependencies]
 lumino-midi-loader = { workspace = true }

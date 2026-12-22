@@ -74,13 +74,19 @@ pub(crate) struct BandStats {
 
 /// 渲染一条 band 到透明 band 缓冲。
 pub(crate) fn render_band(job: &BandJob, buffer: &mut BandBuffer) -> BandStats {
+    crate::profiling::tracy_span!("cpu_onion.band.render");
     let width = (job.x1 - job.x0) as usize;
     let height = job.camera.height as usize;
-    buffer.ensure(width, height);
-    buffer.clear();
+    crate::profiling::tracy_zone!("cpu_onion.band.buffer", {
+        buffer.ensure(width, height);
+        buffer.clear();
+    });
 
     let mut stats = BandStats::default();
+    crate::profiling::tracy_plot!("cpu_onion.band.width", width);
+    crate::profiling::tracy_plot!("cpu_onion.band.height", height);
     if width == 0 || height == 0 {
+        crate::profiling::tracy_plot!("cpu_onion.band.visible_notes", 0);
         return stats;
     }
 
@@ -96,10 +102,11 @@ pub(crate) fn render_band(job: &BandJob, buffer: &mut BandBuffer) -> BandStats {
     } else {
         0
     };
-    let active_keys =
+    let active_keys = crate::profiling::tracy_zone!("cpu_onion.band.active_keys", {
         job.index
             .active_keys(job.tick_lo, job.tick_hi, job.current_track, &job.muted)
-            & visible_key_mask;
+            & visible_key_mask
+    });
     let active_rows = if job.index.key_masks.is_empty() {
         height
     } else {
@@ -113,39 +120,53 @@ pub(crate) fn render_band(job: &BandJob, buffer: &mut BandBuffer) -> BandStats {
         usize::MAX
     };
     stats.coverage_target = coverage_target;
+    crate::profiling::tracy_plot!("cpu_onion.band.coverage_target", coverage_target as f64);
     if coverage_target == 0 {
+        crate::profiling::tracy_plot!("cpu_onion.band.visible_notes", 0);
         return stats;
     }
 
     let mut covered = 0usize;
-    for track in 0..job.document.notes.len() {
-        if track == job.current_track {
-            continue;
+    let mut tracks_scanned = 0u64;
+    let mut tracks_drawn = 0u64;
+    crate::profiling::tracy_zone!("cpu_onion.band.tracks", {
+        for track in 0..job.document.notes.len() {
+            if track == job.current_track {
+                continue;
+            }
+            if job.muted.get(track).copied().unwrap_or(false) {
+                continue;
+            }
+            let notes = job.document.track_notes(track);
+            if notes.is_empty() {
+                continue;
+            }
+            tracks_scanned = tracks_scanned.saturating_add(1);
+            if draw_track(
+                job,
+                buffer,
+                track,
+                notes,
+                &mut stats,
+                &mut covered,
+                coverage_target,
+            ) {
+                tracks_drawn = tracks_drawn.saturating_add(1);
+            }
+            if covered >= coverage_target {
+                break;
+            }
         }
-        if job.muted.get(track).copied().unwrap_or(false) {
-            continue;
-        }
-        let notes = job.document.track_notes(track);
-        if notes.is_empty() {
-            continue;
-        }
-        draw_track(
-            job,
-            buffer,
-            track,
-            notes,
-            &mut stats,
-            &mut covered,
-            coverage_target,
-        );
-        if covered >= coverage_target {
-            break;
-        }
-    }
+    });
     stats.covered = covered;
+    crate::profiling::tracy_plot!("cpu_onion.band.tracks_scanned", tracks_scanned);
+    crate::profiling::tracy_plot!("cpu_onion.band.tracks_drawn", tracks_drawn);
+    crate::profiling::tracy_plot!("cpu_onion.band.visible_notes", stats.visible_notes);
+    crate::profiling::tracy_plot!("cpu_onion.band.covered", stats.covered);
     stats
 }
 
+/// 渲染单条轨道；返回 `false` 表示该轨在窗口内没有任何候选音符（未开 zone）。
 fn draw_track(
     job: &BandJob,
     buffer: &mut BandBuffer,
@@ -154,7 +175,7 @@ fn draw_track(
     stats: &mut BandStats,
     covered: &mut usize,
     coverage_target: usize,
-) {
+) -> bool {
     let (tick_lo, tick_hi) = (job.tick_lo, job.tick_hi);
     let lookback = job.index.lookback(track);
     let (lo, hi) = notes.window_range(tick_lo, tick_hi.saturating_add(1), lookback);
@@ -175,6 +196,10 @@ fn draw_track(
             (note.length() <= LOOKBACK_TICKS && note.end_tick >= tick_lo).then_some(note)
         })
         .peekable();
+    if long_iter.peek().is_none() && window_iter.peek().is_none() {
+        return false;
+    }
+    crate::profiling::tracy_span!("cpu_onion.track.draw");
 
     loop {
         // 两条流都在同一个 `start_tick` 上：谁先画不能靠「长音先 / 短音先」猜，
@@ -197,7 +222,7 @@ fn draw_track(
                 coverage_target.saturating_sub(*covered),
             );
             if *covered >= coverage_target {
-                return;
+                return true;
             }
             // 两个流都必须跳过该 tick：组查询已经把其中所有可见音符画完了。
             while long_iter.peek().is_some_and(|note| note.start_tick == tick) {
@@ -228,9 +253,10 @@ fn draw_track(
         };
         *covered += draw_one(job, buffer, track, note, stats);
         if *covered >= coverage_target {
-            return;
+            return true;
         }
     }
+    true
 }
 
 /// 取同一 `start_tick` 的音符组，按文档**全局源索引**顺序绘制。
@@ -252,6 +278,7 @@ fn draw_tick_group(
     stats: &mut BandStats,
     budget: usize,
 ) -> usize {
+    crate::profiling::tracy_span!("cpu_onion.track.tick_group");
     let (lo, hi) = notes.window_range(tick, tick.saturating_add(1), 0);
     let hi = if tick == u32::MAX { notes.len() } else { hi };
     let mut covered = 0usize;

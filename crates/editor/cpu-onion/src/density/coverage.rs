@@ -107,12 +107,15 @@ impl CoverageLevel {
     }
 }
 
-/// 构建彩色覆盖金字塔（单线程按轨道顺序，保证 first-wins 稳定序）。
+/// 构建彩色覆盖金字塔（按 tick 区间并行，单元内 first-wins 与轨序一致）。
 pub(crate) fn build_coverage(
     document: &MidiDocument,
+    index: &TrackIndex,
     total_ticks: u32,
     key_count: u16,
+    workers: usize,
 ) -> Vec<CoverageLevel> {
+    crate::profiling::tracy_span!("cpu_onion.density.build_coverage");
     let keys = key_count.max(1) as usize;
     let mut bin_ticks = BASE_BIN_TICKS;
     while (u64::from(total_ticks) / u64::from(bin_ticks))
@@ -126,35 +129,14 @@ pub(crate) fn build_coverage(
         }
     }
     let bins = ((u64::from(total_ticks) / u64::from(bin_ticks)) as usize).saturating_add(2);
+    crate::profiling::tracy_plot!("cpu_onion.density.coverage_bins", bins);
+    crate::profiling::tracy_plot!("cpu_onion.density.coverage_bin_ticks", bin_ticks);
+    crate::profiling::tracy_plot!("cpu_onion.density.coverage_keys", keys);
     let mut cells = vec![CoverageCell::EMPTY; bins.saturating_mul(keys)];
 
-    for track in 0..document.notes.len() {
-        let track = u16::try_from(track).unwrap_or(EMPTY_TRACK);
-        if track == EMPTY_TRACK {
-            continue;
-        }
-        for note in document.track_notes(track as usize).iter() {
-            if note.end_tick <= note.start_tick {
-                continue;
-            }
-            let key = note.key as usize;
-            if key >= keys {
-                continue;
-            }
-            let first = (note.start_tick / bin_ticks) as usize;
-            let last = (note.end_tick.saturating_sub(1) / bin_ticks) as usize;
-            let last = last.min(bins.saturating_sub(1));
-            if first >= bins || first > last {
-                continue;
-            }
-            for bin in first..=last {
-                let index = bin.saturating_mul(keys).saturating_add(key);
-                if let Some(cell) = cells.get_mut(index) {
-                    cell.add(track);
-                }
-            }
-        }
-    }
+    crate::profiling::tracy_zone!("cpu_onion.density.coverage_scan", {
+        scan_coverage_parallel(document, index, &mut cells, bin_ticks, bins, keys, workers);
+    });
 
     build_levels_from_base(
         CoverageLevel {
@@ -166,8 +148,141 @@ pub(crate) fn build_coverage(
     )
 }
 
+/// 按 bin 区间把覆盖层扫描分给多个线程（各写互不重叠的 `cells` 切片）。
+///
+/// 正确性：每个区间内部仍按「轨下标升序 → 轨内 start_tick 升序」写入，
+/// `CoverageCell::add` 只保留最先生效的两条轨道，因此与单线程逐 bin 扫描
+/// 结果逐位一致；区间之间写不同 bin，无数据竞争。
+fn scan_coverage_parallel(
+    document: &MidiDocument,
+    index: &TrackIndex,
+    cells: &mut [CoverageCell],
+    bin_ticks: u32,
+    bins: usize,
+    keys: usize,
+    workers: usize,
+) {
+    let workers = workers.max(1).min(bins.max(1));
+    if workers <= 1 || bins <= 1 {
+        scan_bins(document, index, cells, 0, bins, bin_ticks, keys);
+        return;
+    }
+    // 黑乐谱各 tick 区间的音符密度差异极大：固定 workers 等分时最慢分片
+    // 可达均值 2.5×（实测 12 分片 461ms 均值 / 1167ms 最大）。大文档切成
+    // workers×4 个小区间，让操作系统调度自然负载均衡（仍是安全切片、无锁）。
+    let chunks = if bins >= 1024 {
+        workers.saturating_mul(4).min(bins)
+    } else {
+        workers.min(bins)
+    };
+    let bins_per_chunk = bins.div_ceil(chunks).max(1);
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(chunks);
+        let mut rest = cells;
+        let mut first_bin = 0usize;
+        while first_bin < bins && !rest.is_empty() {
+            let end_bin = (first_bin + bins_per_chunk).min(bins);
+            let count = (end_bin - first_bin).saturating_mul(keys).min(rest.len());
+            let (chunk, tail) = rest.split_at_mut(count);
+            rest = tail;
+            let start_bin = first_bin;
+            handles.push(scope.spawn(move || {
+                crate::profiling::tracy_span!("cpu_onion.density.coverage_scan_worker");
+                scan_bins(document, index, chunk, start_bin, end_bin, bin_ticks, keys);
+            }));
+            first_bin = end_bin;
+        }
+        for handle in handles {
+            let _ = handle.join();
+        }
+    });
+}
+
+/// 扫描一个 bin 区间 `[start_bin, end_bin)` 内的音符，写入 `chunk`（局部起点 start_bin）。
+///
+/// 短音符用 `window_range(tick_lo, tick_hi, lookback)` 前扩窗口，保证从区间左侧
+/// 跨入的长于 lookback 但 ≤ [`LOOKBACK_TICKS`] 的音符被计入；更长的音符来自
+/// `index.long_notes(track)`（按 start_tick 升序，越过右界即 break）。
+fn scan_bins(
+    document: &MidiDocument,
+    index: &TrackIndex,
+    chunk: &mut [CoverageCell],
+    start_bin: usize,
+    end_bin: usize,
+    bin_ticks: u32,
+    keys: usize,
+) {
+    if start_bin >= end_bin {
+        return;
+    }
+    let tick_lo_u64 = u64::from(bin_ticks) * start_bin as u64;
+    if tick_lo_u64 > u64::from(u32::MAX) {
+        return;
+    }
+    let tick_lo = tick_lo_u64 as u32;
+    let tick_hi_u64 = u64::from(bin_ticks) * end_bin as u64;
+    let hi_u32 = u32::try_from(tick_hi_u64).ok();
+    for track in 0..document.notes.len() {
+        let Ok(track_id) = u16::try_from(track) else {
+            continue;
+        };
+        let notes = document.track_notes(track);
+        let (lo, hi) = match hi_u32 {
+            Some(tick_hi) => notes.window_range(tick_lo, tick_hi, index.lookback(track)),
+            // 右界超出 u32（文档接近 u32::MAX tick）：直接取到末尾，由
+            // `add_note_cells_range` 按 bin 区间裁剪。
+            None => (notes.partition_point(tick_lo), notes.len()),
+        };
+        for (_, note) in notes.iter_window(lo, hi) {
+            add_note_cells_range(chunk, track_id, note, bin_ticks, keys, start_bin, end_bin);
+        }
+        for note in index.long_notes(track) {
+            if u64::from(note.start_tick) >= tick_hi_u64 {
+                break;
+            }
+            if note.end_tick <= tick_lo {
+                continue;
+            }
+            add_note_cells_range(chunk, track_id, note, bin_ticks, keys, start_bin, end_bin);
+        }
+    }
+}
+
+/// 把一条音符写入 `[start_bin, end_bin)` 内的覆盖单元（局部切片 `chunk`）。
+fn add_note_cells_range(
+    chunk: &mut [CoverageCell],
+    track: u16,
+    note: &NoteEvent,
+    bin_ticks: u32,
+    keys: usize,
+    start_bin: usize,
+    end_bin: usize,
+) {
+    if note.end_tick <= note.start_tick {
+        return;
+    }
+    let key = note.key as usize;
+    if key >= keys {
+        return;
+    }
+    let first = (note.start_tick / bin_ticks) as usize;
+    let last = (note.end_tick.saturating_sub(1) / bin_ticks) as usize;
+    let first = first.max(start_bin);
+    let last = last.min(end_bin.saturating_sub(1));
+    if first > last {
+        return;
+    }
+    for bin in first..=last {
+        let index = (bin - start_bin).saturating_mul(keys).saturating_add(key);
+        if let Some(cell) = chunk.get_mut(index) {
+            cell.add(track);
+        }
+    }
+}
+
 /// 从基础层重建 2:1 金字塔（构建与脏区局部重建共用）。
 fn build_levels_from_base(base: CoverageLevel, keys: usize) -> Vec<CoverageLevel> {
+    crate::profiling::tracy_span!("cpu_onion.density.coverage_levels");
     let mut levels = Vec::with_capacity(LEVELS);
     levels.push(base);
     while levels.len() < LEVELS {
@@ -209,6 +324,7 @@ pub(crate) fn rebuild_dirty_coverage(
     document: &MidiDocument,
     index: &TrackIndex,
 ) -> bool {
+    crate::profiling::tracy_span!("cpu_onion.density.rebuild_coverage");
     let Some((lo, hi)) = pyramid.coverage_dirty else {
         return false;
     };
@@ -223,6 +339,7 @@ pub(crate) fn rebuild_dirty_coverage(
 
     // 只清空基础层脏 bin，然后扫描这些 tick 的候选音符。
     {
+        crate::profiling::tracy_span!("cpu_onion.density.rebuild_coverage_scan");
         let base = &mut pyramid.coverage[0];
         for bin in first_bin..=last_bin {
             let start = bin.saturating_mul(keys);
@@ -254,28 +371,31 @@ pub(crate) fn rebuild_dirty_coverage(
     }
 
     // 只重算受脏 bin 影响的上一层 cell，再逐层向上；不再重建整张基础层。
-    for level in 1..pyramid.coverage.len() {
-        let first = first_bin >> level;
-        let last = last_bin >> level;
-        let (before, after) = pyramid.coverage.split_at_mut(level);
-        let previous = &before[level - 1];
-        let current = &mut after[0];
-        let last = last.min(current.bins.saturating_sub(1));
-        for bin in first.min(last)..=last {
-            for key in 0..keys {
-                let cell =
-                    previous
-                        .get(bin * 2, key, keys)
-                        .merge(previous.get(bin * 2 + 1, key, keys));
-                if let Some(slot) = current
-                    .cells
-                    .get_mut(bin.saturating_mul(keys).saturating_add(key))
-                {
-                    *slot = cell;
+    crate::profiling::tracy_zone!("cpu_onion.density.rebuild_coverage_merge", {
+        for level in 1..pyramid.coverage.len() {
+            let first = first_bin >> level;
+            let last = last_bin >> level;
+            let (before, after) = pyramid.coverage.split_at_mut(level);
+            let previous = &before[level - 1];
+            let current = &mut after[0];
+            let last = last.min(current.bins.saturating_sub(1));
+            for bin in first.min(last)..=last {
+                for key in 0..keys {
+                    let cell = previous.get(bin * 2, key, keys).merge(previous.get(
+                        bin * 2 + 1,
+                        key,
+                        keys,
+                    ));
+                    if let Some(slot) = current
+                        .cells
+                        .get_mut(bin.saturating_mul(keys).saturating_add(key))
+                    {
+                        *slot = cell;
+                    }
                 }
             }
         }
-    }
+    });
 
     pyramid.coverage_valid = true;
     pyramid.coverage_dirty = None;

@@ -18,6 +18,7 @@ impl Host {
         clear: wgpu::Color,
         egui_input: egui::RawInput,
     ) -> egui::PlatformOutput {
+        crate::profiling::tracy_span!("ui.egui_shell");
         let format = frame.texture.format();
         let size = self.render_ctx.viewport.physical_size();
         let pixels_per_point = self.render_ctx.viewport.scale_factor();
@@ -220,6 +221,7 @@ fn present_shell_frame(
     frame: ShellFrame<'_>,
     logical_width: f32,
 ) -> egui::PlatformOutput {
+    crate::profiling::tracy_span!("ui.egui_shell.present");
     let egui_ctx = root.egui_ctx.clone();
     let overlay = root
         .render_ctx
@@ -246,6 +248,7 @@ fn shell_geometry(
     logical_width: f32,
     logical_height: f32,
 ) -> (ChromeModel, egui::Rect, egui::Rect) {
+    crate::profiling::tracy_span!("ui.egui_shell.shell_geometry");
     let model = root.root.egui_chrome_model_for(logical_width);
     // 主内容区（标题栏下、状态栏上）：渲染器入口面板 / 时间轴 / 预览共用一份几何。
     let window_area = egui::Rect::from_min_size(

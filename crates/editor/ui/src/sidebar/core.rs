@@ -111,6 +111,8 @@ pub struct Sidebar {
     pub roll_bar_active: Option<RollBarButton>,
     /// 混音台状态（每条音轨的增益/声像，键为音轨 ID）
     pub mixer: MixerState,
+    /// 左侧栏 egui 音轨模型缓存（P1：按内容指纹复用 Arc 快照，避免每帧克隆 25k 行）
+    pub(crate) egui_tracks_cache: std::cell::RefCell<types::EguiTracksCache>,
 }
 
 impl Sidebar {
@@ -177,6 +179,7 @@ impl Sidebar {
             // 默认进入横向卷帘（与用户「默认横向三条杠按钮」要求一致）
             roll_bar_active: Some(RollBarButton::Horizontal),
             mixer: MixerState::default(),
+            egui_tracks_cache: std::cell::RefCell::new(types::EguiTracksCache::default()),
         }
     }
 

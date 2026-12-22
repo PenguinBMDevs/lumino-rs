@@ -13,6 +13,58 @@ fn document() -> MidiDocument {
     document
 }
 
+/// 并行分片构建必须与单线程逐字一致（多轨 / 长音符 / 多小节 / key 掩码）。
+#[test]
+fn parallel_build_matches_sequential() {
+    let mut document = MidiDocument::empty_with_tracks(40, 480);
+    for track in 0..40usize {
+        for index in 0..64usize {
+            let start = (index as u32 * 137 + track as u32 * 53) % 20_000;
+            let len = if index % 11 == 0 {
+                800 + track as u32 * 7
+            } else {
+                1 + (index as u32 * 13 + track as u32) % 400
+            };
+            let key = (36 + (track + index) % 60) as u8;
+            document.insert_note(track, NoteEvent::new(start, len, key, 100, 0));
+        }
+    }
+    let parallel = TrackIndex::build(&document);
+    let sequential = super::finalize_index(super::build_sequential(&document));
+    assert_eq!(parallel.max_len, sequential.max_len);
+    assert_eq!(parallel.short_note_ticks, sequential.short_note_ticks);
+    assert_eq!(parallel.long_notes, sequential.long_notes);
+    assert_eq!(parallel.long_note_count, sequential.long_note_count);
+    assert_eq!(parallel.measure_counts, sequential.measure_counts);
+    assert_eq!(parallel.measure_ticks, sequential.measure_ticks);
+    assert_eq!(parallel.densest_measure, sequential.densest_measure);
+    assert_eq!(
+        parallel.densest_measure_notes,
+        sequential.densest_measure_notes
+    );
+    assert_eq!(parallel.total_notes, sequential.total_notes);
+    assert_eq!(parallel.track_note_counts, sequential.track_note_counts);
+    assert_eq!(parallel.track_max_keys, sequential.track_max_keys);
+    assert_eq!(parallel.key_masks, sequential.key_masks);
+    assert_eq!(parallel.key_mask_measures, sequential.key_mask_measures);
+}
+
+/// 稀疏大跳小节下并行与单线程仍须逐字一致（尾部零桶长度已对齐）。
+#[test]
+fn parallel_build_matches_sequential_with_sparse_measures() {
+    let mut document = MidiDocument::empty_with_tracks(32, 480);
+    document.insert_note(0, NoteEvent::new(0, 10, 60, 100, 0));
+    document.insert_note(31, NoteEvent::new(200_000, 10, 61, 100, 0));
+    document.insert_note(16, NoteEvent::new(50_000, 10, 62, 100, 0));
+    let parallel = TrackIndex::build(&document);
+    let sequential = super::finalize_index(super::build_sequential(&document));
+    assert_eq!(parallel.measure_counts, sequential.measure_counts);
+    assert_eq!(
+        parallel.estimate_visible(0, 300_000),
+        sequential.estimate_visible(0, 300_000)
+    );
+}
+
 #[test]
 fn build_aggregates_without_copying_notes() {
     let index = TrackIndex::build(&document());

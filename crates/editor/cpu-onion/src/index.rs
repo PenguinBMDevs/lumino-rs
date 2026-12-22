@@ -22,6 +22,7 @@
 use lumino_midi_model::{MidiDocument, NoteEvent};
 
 mod incremental;
+mod parallel;
 
 /// 正常窗口的 lookback 上限（tick）。
 ///
@@ -80,34 +81,56 @@ pub struct TrackIndex {
 
 impl TrackIndex {
     /// 从文档构建聚合索引（O(总音符数)，只读遍历，不复制数据）。
+    ///
+    /// 轨道数 ≥ 2 时按轨分片并行（最多 12 线程）；极小文档与线程 panic
+    /// 兜底退回单线程路径，结果与单线程逐字一致。
     #[must_use]
     pub fn build(document: &MidiDocument) -> Self {
-        let measure_ticks = u32::from(document.division()).saturating_mul(4).max(1);
+        crate::profiling::tracy_span!("cpu_onion.index.build");
         let track_count = document.notes.len();
-        let mut max_len = vec![0u32; track_count];
-        let mut long_notes: Vec<Vec<NoteEvent>> = (0..track_count).map(|_| Vec::new()).collect();
-        let mut measure_counts = vec![0u32; 1];
-        let mut track_note_counts = vec![0u64; track_count];
-        let mut track_max_keys = vec![0u16; track_count];
-        let mut long_note_count = 0u64;
-        let mut total_notes = 0u64;
-        let mut length_histogram = vec![0u64; SHORT_HISTOGRAM_TICKS + 1];
-        let estimated_measures =
-            (document.total_ticks() as usize / measure_ticks as usize).saturating_add(2);
-        let mut key_mask_measures = if estimated_measures
-            .saturating_mul(track_count)
-            .le(&MAX_KEY_MASK_CELLS)
+        let workers = std::thread::available_parallelism()
+            .map(|parallelism| parallelism.get())
+            .unwrap_or(1)
+            .min(track_count.max(1))
+            .clamp(1, 12);
+        if workers > 1
+            && let Some(index) = parallel::build_parallel(document, workers)
         {
-            estimated_measures
-        } else {
-            0
-        };
-        let mut key_masks = if key_mask_measures > 0 {
-            vec![vec![0u128; key_mask_measures]; track_count]
-        } else {
-            Vec::new()
-        };
+            return finalize_index(index);
+        }
+        finalize_index(build_sequential(document))
+    }
+}
 
+/// 单线程构建路径（小文档 / 并行失败兜底）。
+fn build_sequential(document: &MidiDocument) -> TrackIndex {
+    let measure_ticks = u32::from(document.division()).saturating_mul(4).max(1);
+    let track_count = document.notes.len();
+    let mut max_len = vec![0u32; track_count];
+    let mut long_notes: Vec<Vec<NoteEvent>> = (0..track_count).map(|_| Vec::new()).collect();
+    let mut measure_counts = vec![0u32; 1];
+    let mut track_note_counts = vec![0u64; track_count];
+    let mut track_max_keys = vec![0u16; track_count];
+    let mut long_note_count = 0u64;
+    let mut total_notes = 0u64;
+    let mut length_histogram = vec![0u64; SHORT_HISTOGRAM_TICKS + 1];
+    let estimated_measures =
+        (document.total_ticks() as usize / measure_ticks as usize).saturating_add(2);
+    let mut key_mask_measures = if estimated_measures
+        .saturating_mul(track_count)
+        .le(&MAX_KEY_MASK_CELLS)
+    {
+        estimated_measures
+    } else {
+        0
+    };
+    let mut key_masks = if key_mask_measures > 0 {
+        vec![vec![0u128; key_mask_measures]; track_count]
+    } else {
+        Vec::new()
+    };
+
+    crate::profiling::tracy_zone!("cpu_onion.index.build_scan", {
         for (track_idx, notes) in document.notes.iter().enumerate() {
             let mut track_max = 0u32;
             let mut track_max_key = 0u16;
@@ -156,29 +179,47 @@ impl TrackIndex {
                 *slot = track_max_key;
             }
         }
+    });
 
-        let mut index = Self {
-            max_len,
-            short_note_ticks: short_percentile(&length_histogram, total_notes),
-            long_notes,
-            long_note_count,
-            measure_counts,
-            measure_ticks,
-            densest_measure: 0,
-            densest_measure_notes: 0,
-            total_notes,
-            track_note_counts,
-            track_max_keys,
-            key_masks,
-            key_mask_measures,
-        };
-        index.recompute_densest();
-        index
+    TrackIndex {
+        max_len,
+        short_note_ticks: short_percentile(&length_histogram, total_notes),
+        long_notes,
+        long_note_count,
+        measure_counts,
+        measure_ticks,
+        densest_measure: 0,
+        densest_measure_notes: 0,
+        total_notes,
+        track_note_counts,
+        track_max_keys,
+        key_masks,
+        key_mask_measures,
     }
+}
 
+/// 收尾：裁剪 `measure_counts` 尾零、重算 densest 并打点规模 plot（单线程 / 并行共用）。
+///
+/// 并行分片各自按轨序跳跃扩容，合并后的尾部补零长度可能大于单线程路径
+/// （实际计数完全相同）；统一裁掉尾部零桶（至少保留 1 个）保证两条路径
+/// 逐字一致，`estimate_visible` 对尾部零桶求和为 0，语义不变。
+fn finalize_index(mut index: TrackIndex) -> TrackIndex {
+    while index.measure_counts.len() > 1 && index.measure_counts.last() == Some(&0) {
+        index.measure_counts.pop();
+    }
+    index.recompute_densest();
+    crate::profiling::tracy_plot!("cpu_onion.index.total_notes", index.total_notes);
+    crate::profiling::tracy_plot!("cpu_onion.index.track_count", index.max_len.len());
+    crate::profiling::tracy_plot!("cpu_onion.index.long_note_count", index.long_note_count);
+    crate::profiling::tracy_plot!("cpu_onion.index.measure_count", index.measure_counts.len());
+    index
+}
+
+impl TrackIndex {
     /// 追加空轨（`ensure_track`）：只扩每轨数组，不重扫任何音符。
     #[must_use]
     pub fn with_track_count(&self, track_count: usize) -> Self {
+        crate::profiling::tracy_span!("cpu_onion.index.with_track_count");
         let mut next = self.clone();
         if next.max_len.len() >= track_count {
             return next;
@@ -235,6 +276,7 @@ impl TrackIndex {
         current_track: usize,
         muted: &[bool],
     ) -> u128 {
+        crate::profiling::tracy_span!("cpu_onion.index.active_keys");
         if self.key_masks.is_empty() || self.key_mask_measures == 0 {
             return u128::MAX;
         }
@@ -306,6 +348,7 @@ impl TrackIndex {
     /// 超出 `measure_counts` 保护上限的 tick 返回已覆盖部分的估算值。
     #[must_use]
     pub fn estimate_visible(&self, tick_start: u32, tick_end: u32) -> u64 {
+        crate::profiling::tracy_span!("cpu_onion.index.estimate_visible");
         if tick_end < tick_start || self.measure_counts.is_empty() {
             return 0;
         }
@@ -331,6 +374,7 @@ impl TrackIndex {
     /// 路径 [`TrackIndex::with_changes_fast`] 刻意跳过它，避免每次单笔编辑都
     /// 扫一遍上百万吨的小节桶。
     pub(super) fn recompute_densest(&mut self) {
+        crate::profiling::tracy_span!("cpu_onion.index.recompute_densest");
         let mut densest_measure = 0usize;
         let mut densest_notes = 0u32;
         for (measure, count) in self.measure_counts.iter().enumerate() {

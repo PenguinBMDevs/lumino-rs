@@ -35,8 +35,24 @@ pub(crate) struct DensityCache {
 }
 
 impl DensityCache {
+    /// 安装后台线程构建好的密度金字塔（P3 首帧异步构建用）。
+    pub(crate) fn install(&mut self, track_gen: u64, key_count: u16, pyramid: DensityPyramid) {
+        crate::profiling::tracy_span!("ui.cpu_onion.density.install");
+        self.pyramid = Some(pyramid);
+        self.built_gen = Some(track_gen);
+        self.built_keys = key_count;
+        self.pending_ranges.clear();
+    }
+
+    /// 测试诊断：当前是否持有密度金字塔。
+    #[cfg(test)]
+    pub(crate) fn has_pyramid(&self) -> bool {
+        self.pyramid.is_some()
+    }
+
     /// 索引整建时丢弃（数 MiB～数十 MiB，不能长期留着过期数据）。
     pub(crate) fn reset(&mut self) {
+        crate::profiling::tracy_span!("ui.cpu_onion.density.reset");
         self.pyramid = None;
         self.built_gen = None;
         self.built_keys = 0;
@@ -50,6 +66,7 @@ impl DensityCache {
         new_gen: u64,
         ranges: &[(u32, u32)],
     ) {
+        crate::profiling::tracy_span!("ui.cpu_onion.density.apply_ranges");
         if ranges.is_empty() || self.built_gen != old_gen || self.pyramid.is_none() {
             return;
         }
@@ -70,6 +87,7 @@ impl DensityCache {
         new_gen: u64,
         changes: &[CpuOnionChange],
     ) {
+        crate::profiling::tracy_span!("ui.cpu_onion.density.apply_changes");
         let Some(built_gen) = self.built_gen else {
             return;
         };
@@ -118,16 +136,26 @@ impl DensityCache {
         key_count: u16,
         workers: usize,
     ) -> Option<&DensityPyramid> {
+        crate::profiling::tracy_span!("ui.cpu_onion.density.ensure");
         let coverage_stale = self
             .pyramid
             .as_ref()
             .is_some_and(|pyramid| !pyramid.coverage_valid());
         let mut shape_changed = self.pyramid.is_none() || self.built_gen != Some(new_gen);
+        crate::profiling::tracy_plot!(
+            "ui.cpu_onion.density.shape_changed",
+            if shape_changed { 1.0 } else { 0.0 }
+        );
+        crate::profiling::tracy_plot!(
+            "ui.cpu_onion.density.coverage_stale",
+            if coverage_stale { 1.0 } else { 0.0 }
+        );
         if !shape_changed && key_count > self.built_keys && index.max_key() >= self.built_keys {
-            let grown = self
-                .pyramid
-                .as_mut()
-                .is_some_and(|pyramid| pyramid.grow_keys(document, index, key_count));
+            let grown = crate::profiling::tracy_zone!("ui.cpu_onion.density.grow_keys", {
+                self.pyramid
+                    .as_mut()
+                    .is_some_and(|pyramid| pyramid.grow_keys(document, index, key_count))
+            });
             if grown {
                 self.built_keys = key_count;
             } else {
@@ -140,7 +168,10 @@ impl DensityCache {
                 self.full_builds = self.full_builds.saturating_add(1);
             }
             let started = std::time::Instant::now();
-            self.pyramid = Some(DensityPyramid::build(document, workers, key_count));
+            self.pyramid = Some(crate::profiling::tracy_zone!(
+                "ui.cpu_onion.density.full_build",
+                { DensityPyramid::build_with_index(document, index, workers, key_count) }
+            ));
             self.built_gen = Some(new_gen);
             self.built_keys = key_count;
             self.pending_ranges.clear();
@@ -157,12 +188,16 @@ impl DensityCache {
             }
             let started = std::time::Instant::now();
             let ranges = std::mem::take(&mut self.pending_ranges);
-            let rebuilt = self
-                .pyramid
-                .as_mut()
-                .is_some_and(|pyramid| pyramid.rebuild_dirty_ranges(document, index, &ranges));
+            let rebuilt = crate::profiling::tracy_zone!("ui.cpu_onion.density.rebuild_ranges", {
+                self.pyramid
+                    .as_mut()
+                    .is_some_and(|pyramid| pyramid.rebuild_dirty_ranges(document, index, &ranges))
+            });
             if !rebuilt {
-                self.pyramid = Some(DensityPyramid::build(document, workers, key_count));
+                self.pyramid = Some(crate::profiling::tracy_zone!(
+                    "ui.cpu_onion.density.full_build",
+                    { DensityPyramid::build_with_index(document, index, workers, key_count) }
+                ));
             }
             self.built_gen = Some(new_gen);
             tracing::debug!(
@@ -174,12 +209,17 @@ impl DensityCache {
             );
         } else if coverage_stale {
             let started = std::time::Instant::now();
-            let dirty_rebuilt = self
-                .pyramid
-                .as_mut()
-                .is_some_and(|pyramid| pyramid.rebuild_dirty_coverage(document, index));
+            let dirty_rebuilt =
+                crate::profiling::tracy_zone!("ui.cpu_onion.density.rebuild_coverage", {
+                    self.pyramid
+                        .as_mut()
+                        .is_some_and(|pyramid| pyramid.rebuild_dirty_coverage(document, index))
+                });
             if !dirty_rebuilt {
-                self.pyramid = Some(DensityPyramid::build(document, workers, key_count));
+                self.pyramid = Some(crate::profiling::tracy_zone!(
+                    "ui.cpu_onion.density.full_build",
+                    { DensityPyramid::build_with_index(document, index, workers, key_count) }
+                ));
             }
             self.built_gen = Some(new_gen);
             tracing::debug!(
@@ -188,6 +228,12 @@ impl DensityCache {
                 dirty = dirty_rebuilt,
                 ms = started.elapsed().as_millis(),
                 "[cpu-onion] 局部重建覆盖金字塔"
+            );
+        }
+        if let Some(pyramid) = self.pyramid.as_ref() {
+            crate::profiling::tracy_plot!(
+                "ui.cpu_onion.density.memory_bytes",
+                pyramid.memory_bytes()
             );
         }
         self.pyramid.as_ref()

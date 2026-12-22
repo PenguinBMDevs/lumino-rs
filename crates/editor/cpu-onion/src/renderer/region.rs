@@ -49,6 +49,11 @@ impl CpuOnionRenderer {
         muted: &[bool],
         rect: CpuOnionRect,
     ) -> &CpuFrame {
+        crate::profiling::tracy_span!("cpu_onion.render_region");
+        crate::profiling::tracy_plot!("cpu_onion.region.x", rect.x);
+        crate::profiling::tracy_plot!("cpu_onion.region.y", rect.y);
+        crate::profiling::tracy_plot!("cpu_onion.region.width", rect.width);
+        crate::profiling::tracy_plot!("cpu_onion.region.height", rect.height);
         self.ensure_frame_size();
         self.ensure_output_current();
         self.visible_notes = 0;
@@ -74,29 +79,37 @@ impl CpuOnionRenderer {
 
         let local_width = rect.width as usize;
         let local_height = rect.height as usize;
-        self.prepare_region_frame(local_width, local_height);
+        crate::profiling::tracy_zone!("cpu_onion.region.prepare_frame", {
+            self.prepare_region_frame(local_width, local_height);
+        });
 
-        let (ranges, jobs) = self.build_band_jobs(
-            rect.width,
-            &sub_camera,
-            current_track,
-            muted,
-            &index,
-            &document,
-        );
+        let (ranges, jobs) = crate::profiling::tracy_zone!("cpu_onion.region.build_jobs", {
+            self.build_band_jobs(
+                rect.width,
+                &sub_camera,
+                current_track,
+                muted,
+                &index,
+                &document,
+            )
+        });
         let results = self.run_band_jobs(jobs);
-        let visible = self.compose_region_bands(results, &ranges, local_width, local_height);
+        let visible = crate::profiling::tracy_zone!("cpu_onion.region.compose_bands", {
+            self.compose_region_bands(results, &ranges, local_width, local_height)
+        });
 
-        compose::blit_region(
-            &mut self.frame,
-            width as usize,
-            height as usize,
-            rect.x,
-            rect.y,
-            local_width,
-            local_height,
-            &self.region_frame,
-        );
+        crate::profiling::tracy_zone!("cpu_onion.region.blit", {
+            compose::blit_region(
+                &mut self.frame,
+                width as usize,
+                height as usize,
+                rect.x,
+                rect.y,
+                local_width,
+                local_height,
+                &self.region_frame,
+            );
+        });
         compose::write_output_region(
             &self.frame,
             width as usize,

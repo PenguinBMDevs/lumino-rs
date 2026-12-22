@@ -9,6 +9,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use egui::{Event, Key, PointerButton, Pos2, RawInput};
 use egui_kittest::Harness;
@@ -41,11 +42,11 @@ fn model() -> SidebarModel {
         active_group: Some(SidebarGroup::PianoRoll),
         file_active: true,
         panel: SidebarPanel::Tracks,
-        tracks: vec![
+        tracks: Arc::new(vec![
             track(7, "A01", "Setup", false),
             track(RENAMING, "A02", "Piano", true),
             track(11, "A03", "Strings", false),
-        ],
+        ]),
         track_list_title: "音轨列表".to_owned(),
         add_track_label: "添加音轨".to_owned(),
         ..SidebarModel::default()
@@ -60,7 +61,7 @@ fn renaming_model() -> SidebarModel {
 /// 指定下标进入重命名态（用于普通轨 / 指挥轨两组几何）。
 fn renaming_model_at(index: usize) -> SidebarModel {
     let mut model = model();
-    let track = &mut model.tracks[index];
+    let track = &mut Arc::make_mut(&mut model.tracks)[index];
     track.renaming = true;
     track.rename_buffer = track.name.clone();
     model
@@ -95,7 +96,9 @@ fn harness(initial: SidebarModel) -> RenameHarness {
             if let Some(action) = sidebar::take_action(ui.ctx()) {
                 if let SidebarPanelAction::RenameChanged { track_id, value } = &action {
                     let mut model = model_ui.borrow_mut();
-                    if let Some(track) = model.tracks.iter_mut().find(|track| track.id == *track_id)
+                    if let Some(track) = Arc::make_mut(&mut model.tracks)
+                        .iter_mut()
+                        .find(|track| track.id == *track_id)
                     {
                         track.rename_buffer = value.clone();
                     }
@@ -210,7 +213,7 @@ fn rename_input_and_text_are_vertically_centered_on_the_row() {
     // 普通轨（名称列起点 36）与指挥轨（起点 24）都要对齐。
     for (index, conductor) in [(0usize, true), (1usize, false)] {
         let mut model = renaming_model_at(index);
-        model.tracks[index].conductor = conductor;
+        Arc::make_mut(&mut model.tracks)[index].conductor = conductor;
         let name = model.tracks[index].name.clone();
         let label = model.tracks[index].label.clone();
         let id = model.tracks[index].id;

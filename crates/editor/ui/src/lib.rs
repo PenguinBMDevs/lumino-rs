@@ -25,6 +25,8 @@ pub mod font;
 pub mod host;
 pub use lumino_ui_core::message;
 pub mod playback;
+/// Tracy 性能剖析插桩（`tracy` feature，默认零开销）
+mod profiling;
 pub(crate) use lumino_ui_core::resources;
 pub mod root;
 pub mod shape_drawer;

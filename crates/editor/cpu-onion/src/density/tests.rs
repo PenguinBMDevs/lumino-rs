@@ -34,6 +34,38 @@ fn key_row(camera: &CanvasCamera, key: u16) -> u32 {
     (camera.key_to_y(key) + camera.zoom_y * 0.5) as u32
 }
 
+/// 覆盖层按 tick 区间并行构建必须与单线程逐位一致
+/// （跨 bin / 跨分片长音符 / 多轨 first-wins）。
+#[test]
+fn parallel_coverage_matches_single_thread() {
+    let mut document = MidiDocument::empty_with_tracks(16, 480);
+    for track in 0..16usize {
+        for index in 0..48usize {
+            let start = (index as u32 * 211 + track as u32 * 71) % 30_000;
+            let len = if index % 9 == 0 {
+                1500 + track as u32 * 31
+            } else {
+                8 + (index as u32 * 17 + track as u32) % 300
+            };
+            let key = (30 + (track * 3 + index) % 80) as u8;
+            document.insert_note(track, NoteEvent::new(start, len, key, 100, 0));
+        }
+    }
+    let index = TrackIndex::build(&document);
+    let single = DensityPyramid::build_with_index(&document, &index, 1, 128);
+    let parallel = DensityPyramid::build_with_index(&document, &index, 8, 128);
+    assert_eq!(single.coverage.len(), parallel.coverage.len());
+    for (a, b) in single.coverage.iter().zip(parallel.coverage.iter()) {
+        assert_eq!(a.bin_ticks, b.bin_ticks);
+        assert_eq!(a.bins, b.bins);
+        assert_eq!(a.cells, b.cells, "并行覆盖层必须与单线程逐位一致");
+    }
+    assert_eq!(single.levels.len(), parallel.levels.len());
+    for (a, b) in single.levels.iter().zip(parallel.levels.iter()) {
+        assert_eq!(a.cells, b.cells);
+    }
+}
+
 #[test]
 fn build_bins_onsets_by_tick_and_key() {
     let pyramid = DensityPyramid::build(&sample_document(), 2, 128);

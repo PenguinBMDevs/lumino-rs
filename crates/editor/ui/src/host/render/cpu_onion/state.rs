@@ -52,6 +52,7 @@ use super::output::CpuOnionOutput;
 use super::plan::{CpuOnionIndex, CpuOnionRedraw, PlanInput, overview_redraw, plan_update};
 
 mod bands;
+mod build;
 mod maintain;
 mod scroll;
 
@@ -117,6 +118,8 @@ pub(crate) struct CpuOnionState {
     /// 跨档必须整帧：退出简化层时哪怕本帧只是「本来不重绘」的当前轨编辑，也必须
     /// 换回 Exact 音符；简化层不能留下过期像素。
     simplified_active: bool,
+    /// 在飞的后台构建任务（P3：大文档首帧索引 + 密度异步构建）。
+    pending_build: Option<build::PendingBuild>,
 }
 
 impl CpuOnionState {
@@ -185,6 +188,17 @@ impl CpuOnionState {
         dirty: Option<CpuOnionDirty>,
         dirty_tracks: Option<&HashSet<usize>>,
     ) -> CpuOnionOutput {
+        crate::profiling::tracy_span!("ui.cpu_onion.state.update");
+        // P3：先收后台构建结果；在飞期间本帧返回空输出，由 Host 继续请求重绘轮询。
+        self.poll_pending_build(key.track_notes_gen);
+        if self.pending_build.is_some() {
+            crate::profiling::tracy_plot!("ui.cpu_onion.redraw_kind", 4.0);
+            return CpuOnionOutput {
+                frame: None,
+                rebuilt: false,
+                dirty: None,
+            };
+        }
         let layout_changed = self.frozen.is_none_or(|frozen| !frozen.layout_eq(&key));
         let gen_changed = self.index_gen != Some(key.track_notes_gen);
         // 「代次变了但没有任何原子变更记录」= 来源只能是直接 `track_notes_mut`
@@ -198,21 +212,45 @@ impl CpuOnionState {
             .stale_tracks
             .iter()
             .any(|track| *track != key.current_track);
-        let scroll_dx = self.scroll_dx(&key);
-        let plan = plan_update(PlanInput {
-            frame_ready: self.frame.is_some(),
-            index_ready: self.index.is_some() && self.document.is_some(),
-            layout_changed,
-            scroll_dx,
-            gen_changed,
-            stale_needs_repair,
-            dirty: dirty.as_ref(),
-            dirty_tracks,
-            current_track: key.current_track,
-            muted,
-            camera: &key.geometry.camera,
-            frame_size: (key.geometry.width, key.geometry.height),
+        let plan = crate::profiling::tracy_zone!("ui.cpu_onion.plan", {
+            let scroll_dx = self.scroll_dx(&key);
+            plan_update(PlanInput {
+                frame_ready: self.frame.is_some(),
+                index_ready: self.index.is_some() && self.document.is_some(),
+                layout_changed,
+                scroll_dx,
+                gen_changed,
+                stale_needs_repair,
+                dirty: dirty.as_ref(),
+                dirty_tracks,
+                current_track: key.current_track,
+                muted,
+                camera: &key.geometry.camera,
+                frame_size: (key.geometry.width, key.geometry.height),
+            })
         });
+        crate::profiling::tracy_plot!(
+            "ui.cpu_onion.index_action",
+            match plan.index {
+                CpuOnionIndex::Keep => 0.0,
+                CpuOnionIndex::Incremental => 1.0,
+                CpuOnionIndex::Rebuild => 2.0,
+            }
+        );
+
+        // P3：大文档整建索引放到后台线程（顺带构建简化层所需密度金字塔），
+        // 避免首帧同步冻结 UI；在飞期间返回空输出，Host 负责持续请求重绘轮询。
+        if plan.index == CpuOnionIndex::Rebuild && build::async_eligible(document) {
+            let simplified = self.simplified_for_build(document, &key);
+            if self.start_build(document, &key, simplified) {
+                crate::profiling::tracy_plot!("ui.cpu_onion.redraw_kind", 4.0);
+                return CpuOnionOutput {
+                    frame: None,
+                    rebuilt: false,
+                    dirty: None,
+                };
+            }
+        }
 
         self.maintain_index(
             document,
@@ -226,6 +264,7 @@ impl CpuOnionState {
         }
 
         let Some(redraw) = self.simplify_redraw(&key, gen_changed, plan.redraw) else {
+            crate::profiling::tracy_plot!("ui.cpu_onion.redraw_kind", 0.0);
             // 不重绘：把冻结键推到新代次，避免下一帧重复判断
             // （几何待补已在入口按「上一帧当前轨」登记）
             self.frozen = Some(key);
@@ -235,6 +274,14 @@ impl CpuOnionState {
                 dirty: None,
             };
         };
+        crate::profiling::tracy_plot!(
+            "ui.cpu_onion.redraw_kind",
+            match redraw {
+                CpuOnionRedraw::Full => 1.0,
+                CpuOnionRedraw::Region(_) => 2.0,
+                CpuOnionRedraw::Scroll(_) => 3.0,
+            }
+        );
 
         self.compose_frame(&key, muted, plan.index, redraw)
             .unwrap_or(CpuOnionOutput {
@@ -256,6 +303,7 @@ impl CpuOnionState {
         gen_changed: bool,
         planned: Option<CpuOnionRedraw>,
     ) -> Option<CpuOnionRedraw> {
+        crate::profiling::tracy_span!("ui.cpu_onion.simplify_redraw");
         let overview = self
             .index
             .as_ref()
@@ -264,6 +312,15 @@ impl CpuOnionState {
         // 让单音符 Region/Scroll 路径去改（否则会留下 Exact 像素与覆盖块混合）。
         let coverage_zoom = self.coverage_zoom(&key.geometry.camera);
         let simplified = overview || coverage_zoom;
+        crate::profiling::tracy_plot!(
+            "ui.cpu_onion.simplified",
+            if simplified { 1.0 } else { 0.0 }
+        );
+        crate::profiling::tracy_plot!("ui.cpu_onion.overview", if overview { 1.0 } else { 0.0 });
+        crate::profiling::tracy_plot!(
+            "ui.cpu_onion.coverage_zoom",
+            if coverage_zoom { 1.0 } else { 0.0 }
+        );
         let mode_changed = simplified != self.simplified_active;
         self.simplified_active = simplified;
         overview_redraw(simplified, mode_changed, gen_changed, planned)
@@ -291,7 +348,11 @@ impl CpuOnionState {
         index_action: CpuOnionIndex,
         redraw: CpuOnionRedraw,
     ) -> Option<CpuOnionOutput> {
+        crate::profiling::tracy_span!("ui.cpu_onion.compose_frame");
         let (snapshot, index) = self.frame_inputs()?;
+        // 旧帧在本次重绘开始前释放：避免 `renderer.output.pixels` 在写输出时
+        // 因上一帧仍被 `self.frame` 持有而触发 `Arc::make_mut` 整帧 5MB 拷贝（P2）。
+        self.frame = None;
 
         let geometry = key.geometry;
         let track_count = snapshot.track_count().max(1);
@@ -299,13 +360,15 @@ impl CpuOnionState {
         // （8 tick）已不足 1px 的密集区间。后者正是 Exact 逐音符扫描会卡死的
         // 区间，彩色覆盖光栅在这里代替热力图/逐音符扫描。
         let density = if self.simplified_active {
-            self.density.ensure(
-                key.track_notes_gen,
-                snapshot.as_ref(),
-                index.as_ref(),
-                geometry.camera.key_count,
-                worker_bands(),
-            )
+            crate::profiling::tracy_zone!("ui.cpu_onion.density_ensure", {
+                self.density.ensure(
+                    key.track_notes_gen,
+                    snapshot.as_ref(),
+                    index.as_ref(),
+                    geometry.camera.key_count,
+                    worker_bands(),
+                )
+            })
         } else {
             None
         };
@@ -316,63 +379,71 @@ impl CpuOnionState {
             let renderer = self
                 .renderer
                 .get_or_insert_with(|| CpuOnionRenderer::new(worker_bands(), track_count));
-            renderer.resize(geometry.width, geometry.height);
+            crate::profiling::tracy_zone!("ui.cpu_onion.renderer_resize", {
+                renderer.resize(geometry.width, geometry.height);
+            });
             if refresh_palette {
-                renderer.refresh_palette(track_count);
+                crate::profiling::tracy_zone!("ui.cpu_onion.refresh_palette", {
+                    renderer.refresh_palette(track_count);
+                });
             }
-            let dirty = match redraw {
-                CpuOnionRedraw::Full => {
-                    renderer.render_full_with_density(
-                        snapshot,
-                        index,
-                        &geometry.camera,
-                        key.current_track,
-                        muted,
-                        density,
-                    );
-                    // 整帧重绘：脏区语义交给「全量上传」，不标注局部范围
-                    None
+            let dirty = crate::profiling::tracy_zone!("ui.cpu_onion.redraw", {
+                match redraw {
+                    CpuOnionRedraw::Full => {
+                        renderer.render_full_with_density(
+                            snapshot,
+                            index,
+                            &geometry.camera,
+                            key.current_track,
+                            muted,
+                            density,
+                        );
+                        // 整帧重绘：脏区语义交给「全量上传」，不标注局部范围
+                        None
+                    }
+                    CpuOnionRedraw::Region(rect) => {
+                        renderer.render_region(
+                            snapshot,
+                            index,
+                            &geometry.camera,
+                            key.current_track,
+                            muted,
+                            rect,
+                        );
+                        Some(rect)
+                    }
+                    CpuOnionRedraw::Scroll(dx) => {
+                        // 整数像素平移已有帧，只重画新露出的窄条；纹理整体位移，
+                        // 必须全量上传（`dirty = None`）。
+                        renderer.shift_frame(dx);
+                        let width = geometry.width;
+                        let (x0, x1) = if dx > 0 {
+                            (width.saturating_sub(dx as u32), width)
+                        } else {
+                            (0, dx.unsigned_abs())
+                        };
+                        renderer.render_strip(
+                            snapshot,
+                            index,
+                            &geometry.camera,
+                            key.current_track,
+                            muted,
+                            x0,
+                            x1,
+                        );
+                        None
+                    }
                 }
-                CpuOnionRedraw::Region(rect) => {
-                    renderer.render_region(
-                        snapshot,
-                        index,
-                        &geometry.camera,
-                        key.current_track,
-                        muted,
-                        rect,
-                    );
-                    Some(rect)
-                }
-                CpuOnionRedraw::Scroll(dx) => {
-                    // 整数像素平移已有帧，只重画新露出的窄条；纹理整体位移，
-                    // 必须全量上传（`dirty = None`）。
-                    renderer.shift_frame(dx);
-                    let width = geometry.width;
-                    let (x0, x1) = if dx > 0 {
-                        (width.saturating_sub(dx as u32), width)
-                    } else {
-                        (0, dx.unsigned_abs())
-                    };
-                    renderer.render_strip(
-                        snapshot,
-                        index,
-                        &geometry.camera,
-                        key.current_track,
-                        muted,
-                        x0,
-                        x1,
-                    );
-                    None
-                }
-            };
+            });
             // 帧像素由 Arc 共享：快照只克隆 Arc；渲染器下一次写回时由
             // `Arc::make_mut` 做写时复制，旧快照保持不可变。
             let pixels: Arc<Vec<u8>> = Arc::clone(&renderer.frame().pixels);
             (pixels, dirty)
         };
 
-        let frame = self.finalize_frame(*key, pixels, dirty);
+        let frame = crate::profiling::tracy_zone!("ui.cpu_onion.finalize_frame", {
+            self.finalize_frame(*key, pixels, dirty)
+        });
         Some(CpuOnionOutput {
             frame: Some(frame),
             rebuilt: true,
@@ -401,6 +472,7 @@ impl CpuOnionState {
         .with_dirty_rect(dirty);
         self.frame = Some(frame.clone());
         self.frozen = Some(key);
+        crate::profiling::tracy_plot!("ui.cpu_onion.frame_version", self.version);
         frame
     }
 

@@ -77,6 +77,7 @@ impl CpuOnionRenderer {
     /// tokio runtime 构建失败时自动退化为调用线程顺序渲染（不 panic）。
     #[must_use]
     pub fn new(worker_threads: usize, track_count: usize) -> Self {
+        crate::profiling::tracy_span!("cpu_onion.renderer.new");
         let band_count = worker_threads.max(1);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(band_count)
@@ -105,6 +106,7 @@ impl CpuOnionRenderer {
 
     /// 窗口尺寸变化（重建内部帧缓冲）。
     pub fn resize(&mut self, width: u32, height: u32) {
+        crate::profiling::tracy_span!("cpu_onion.renderer.resize");
         let expected_pixels = (width as usize).checked_mul(height as usize);
         if self.width == width && self.height == height && expected_pixels == Some(self.frame.len())
         {
@@ -126,6 +128,7 @@ impl CpuOnionRenderer {
     /// 与 GPU 洋葱皮流在 `palette_idx` 变化时重建实例颜色同口径；不重建
     /// runtime / 帧缓冲，下一次 `render_full` 生效。
     pub fn refresh_palette(&mut self, track_count: usize) {
+        crate::profiling::tracy_span!("cpu_onion.renderer.refresh_palette");
         self.style = Arc::new(NoteStyle::new(track_count));
     }
 
@@ -167,10 +170,13 @@ impl CpuOnionRenderer {
         muted: &[bool],
         density: Option<&DensityPyramid>,
     ) -> &CpuFrame {
+        crate::profiling::tracy_span!("cpu_onion.render_full");
         self.ensure_frame_size();
 
         let width = self.width;
         let height = self.height;
+        crate::profiling::tracy_plot!("cpu_onion.frame.width", width);
+        crate::profiling::tracy_plot!("cpu_onion.frame.height", height);
         if width == 0 || height == 0 {
             return &self.output;
         }
@@ -179,27 +185,30 @@ impl CpuOnionRenderer {
             return &self.output;
         }
 
-        self.clear_frame();
-        let (ranges, jobs) =
-            self.build_band_jobs(width, camera, current_track, muted, &index, &document);
+        crate::profiling::tracy_zone!("cpu_onion.clear_frame", { self.clear_frame() });
+        let (ranges, jobs) = crate::profiling::tracy_zone!("cpu_onion.build_band_jobs", {
+            self.build_band_jobs(width, camera, current_track, muted, &index, &document)
+        });
 
         let results = self.run_band_jobs(jobs);
-        for (band_index, buffer, stats) in results {
-            if let Some(&(x0, x1)) = ranges.get(band_index) {
-                compose::compose_band(
-                    &mut self.frame,
-                    self.width as usize,
-                    self.height as usize,
-                    x0,
-                    x1,
-                    &buffer,
-                );
+        crate::profiling::tracy_zone!("cpu_onion.compose_bands", {
+            for (band_index, buffer, stats) in results {
+                if let Some(&(x0, x1)) = ranges.get(band_index) {
+                    compose::compose_band(
+                        &mut self.frame,
+                        self.width as usize,
+                        self.height as usize,
+                        x0,
+                        x1,
+                        &buffer,
+                    );
+                }
+                self.visible_notes = self.visible_notes.saturating_add(stats.visible_notes);
+                if let Some(slot) = self.slots.get(band_index) {
+                    put_buffer(slot, buffer);
+                }
             }
-            self.visible_notes = self.visible_notes.saturating_add(stats.visible_notes);
-            if let Some(slot) = self.slots.get(band_index) {
-                put_buffer(slot, buffer);
-            }
-        }
+        });
         compose::write_output(
             &self.frame,
             self.width as usize,
@@ -209,6 +218,7 @@ impl CpuOnionRenderer {
             width,
             self.simd,
         );
+        crate::profiling::tracy_plot!("cpu_onion.visible_notes", self.visible_notes);
         &self.output
     }
 
@@ -256,6 +266,7 @@ impl CpuOnionRenderer {
         current_track: usize,
         muted: &[bool],
     ) -> bool {
+        crate::profiling::tracy_span!("cpu_onion.try_simplified");
         let width = self.width;
         let height = self.height;
         // 总览分支自己覆盖整帧（每一行都写入，无密度处写透明），不必先清两次
@@ -279,12 +290,16 @@ impl CpuOnionRenderer {
             self.last_coverage = Some(coverage);
         }
         if coverage && let Some(density) = density {
-            let estimate = crate::density::overview_note_estimate(index, camera);
+            let estimate = crate::profiling::tracy_zone!("cpu_onion.overview_estimate", {
+                crate::density::overview_note_estimate(index, camera)
+            });
             self.render_coverage_full(camera, density, estimate, current_track, muted);
             return true;
         }
         if overview && let Some(density) = density {
-            let estimate = crate::density::overview_note_estimate(index, camera);
+            let estimate = crate::profiling::tracy_zone!("cpu_onion.overview_estimate", {
+                crate::density::overview_note_estimate(index, camera)
+            });
             self.render_overview_full(camera, density, estimate);
             return true;
         }
@@ -304,6 +319,7 @@ impl CpuOnionRenderer {
         index: &Arc<TrackIndex>,
         document: &Arc<MidiDocument>,
     ) -> (Vec<(u32, u32)>, Vec<BandJob>) {
+        crate::profiling::tracy_span!("cpu_onion.build_band_jobs");
         let (key_min, key_max) = camera.visible_key_range();
         let bands = self.band_count.min(width as usize).max(1);
         let band_width = width.div_ceil(bands as u32);
@@ -339,6 +355,7 @@ impl CpuOnionRenderer {
     }
 
     fn run_band_jobs(&self, jobs: Vec<BandJob>) -> Vec<(usize, BandBuffer, BandStats)> {
+        crate::profiling::tracy_span!("cpu_onion.run_band_jobs");
         let Some(runtime) = self.runtime.as_ref() else {
             return self.run_sequential(jobs);
         };
@@ -353,6 +370,7 @@ impl CpuOnionRenderer {
                     continue;
                 };
                 set.spawn(async move {
+                    crate::profiling::tracy_span!("cpu_onion.band_task");
                     let mut buffer = take_buffer(&slot);
                     let stats = render_band(&job, &mut buffer);
                     (band_index, buffer, stats)
@@ -371,6 +389,7 @@ impl CpuOnionRenderer {
     }
 
     fn run_sequential(&self, jobs: Vec<BandJob>) -> Vec<(usize, BandBuffer, BandStats)> {
+        crate::profiling::tracy_span!("cpu_onion.run_sequential");
         let mut results = Vec::with_capacity(jobs.len());
         for (band_index, job) in jobs.into_iter().enumerate() {
             let Some(slot) = self.slots.get(band_index) else {

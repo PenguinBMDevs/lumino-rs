@@ -111,6 +111,21 @@ pub const ROUTES: [RouteConfig; 9] = [
 
 // ─── 音轨数据 ───
 
+/// 左侧栏 egui 音轨模型缓存（内容指纹 + 共享快照）。
+///
+/// 25k 轨的大工程下，`Sidebar::egui_model` 每帧都要产出 `SidebarModel`；
+/// 若每帧重新克隆 25k 个 `SidebarTrack`（含两个 String），仅模型装配就
+/// 耗时 ~2.2 ms/帧。这里按内容指纹复用同一份 `Arc` 快照（P1）。
+#[derive(Default)]
+pub(crate) struct EguiTracksCache {
+    /// 上次构建时的内容指纹。
+    pub(crate) fingerprint: u64,
+    /// 共享音轨模型快照；`SidebarModel::tracks` 直接克隆该 Arc。
+    pub(crate) tracks: std::sync::Arc<Vec<lumino_ui_egui::chrome::SidebarTrack>>,
+    /// 缓存是否已建立（首次构建前为 false）。
+    pub(crate) valid: bool,
+}
+
 /// 音轨元数据
 #[derive(Debug, Clone)]
 pub struct Track {

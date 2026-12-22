@@ -6,6 +6,8 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use egui::Pos2;
 use lumino_ui_egui::chrome::sidebar::SidebarPanelAction;
 use lumino_ui_egui::chrome::{
@@ -25,7 +27,7 @@ fn base() -> SidebarModel {
         active_group: Some(SidebarGroup::PianoRoll),
         file_active: true,
         panel: SidebarPanel::Tracks,
-        tracks: vec![track(7, "A01", "Setup"), track(3, "A02", "Piano")],
+        tracks: Arc::new(vec![track(7, "A01", "Setup"), track(3, "A02", "Piano")]),
         track_list_title: "音轨列表".to_owned(),
         add_track_label: "添加音轨".to_owned(),
         ..SidebarModel::default()

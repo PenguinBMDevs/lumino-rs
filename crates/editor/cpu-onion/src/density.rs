@@ -102,13 +102,30 @@ impl std::fmt::Debug for DensityPyramid {
 impl DensityPyramid {
     /// 构建密度计数 + 彩色覆盖金字塔（只读遍历，不复制音符）。
     ///
-    /// 计数层按音轨分片并行；覆盖层按轨道顺序单线程写入，保证单元内
-    /// first-wins 与 GPU 稳定序一致。`key_count` 必须与相机一致；越界 key
-    /// 不参与统计。基础桶宽按 `document.total_ticks` 自适应；若实际音符超出
-    /// 容量（例如新建工程 `total_ticks == 0` 后插入音符），按实际最大 tick
-    /// 重新规划计数层。
+    /// 便捷入口：内部先建一次 `TrackIndex` 再调用 [`Self::build_with_index`]；
+    /// 生产路径已有索引时请直接调用后者，避免重复扫描全曲音符。
+    /// `key_count` 必须与相机一致；越界 key 不参与统计。基础桶宽按
+    /// `document.total_ticks` 自适应；若实际音符超出容量（例如新建工程
+    /// `total_ticks == 0` 后插入音符），按实际最大 tick 重新规划计数层。
     #[must_use]
     pub fn build(document: &MidiDocument, workers: usize, key_count: u16) -> Self {
+        let index = TrackIndex::build(document);
+        Self::build_with_index(document, &index, workers, key_count)
+    }
+
+    /// 同 [`Self::build`]，复用调用方已有的派生索引。
+    ///
+    /// 覆盖层按 tick 区间并行扫描（每个线程写自己的 bin 区间，轨序升序保证
+    /// 单元内 first-wins 与单线程逐字一致），区间前扩 lookback 与长音符候选
+    /// 都依赖索引，因此生产路径（已有 `Arc<TrackIndex>`）不再重复扫描。
+    #[must_use]
+    pub fn build_with_index(
+        document: &MidiDocument,
+        index: &TrackIndex,
+        workers: usize,
+        key_count: u16,
+    ) -> Self {
+        crate::profiling::tracy_span!("cpu_onion.density.build");
         let key_count = key_count.max(1);
         let keys = key_count as usize;
         let mut total_ticks = document.total_ticks;
@@ -172,8 +189,8 @@ impl DensityPyramid {
             .map(|level| level.cells.iter().copied().max().unwrap_or(0).max(1))
             .collect();
         let effective_ticks = total_ticks.max(max_end);
-        let coverage = build_coverage(document, effective_ticks, key_count);
-        Self {
+        let coverage = build_coverage(document, index, effective_ticks, key_count, workers);
+        let pyramid = Self {
             levels,
             max_counts,
             key_count,
@@ -181,7 +198,11 @@ impl DensityPyramid {
             coverage,
             coverage_valid: true,
             coverage_dirty: None,
-        }
+        };
+        crate::profiling::tracy_plot!("cpu_onion.density.total_ticks", effective_ticks);
+        crate::profiling::tracy_plot!("cpu_onion.density.key_count", key_count);
+        crate::profiling::tracy_plot!("cpu_onion.density.memory_bytes", pyramid.memory_bytes());
+        pyramid
     }
 
     /// 某层 bin 覆盖的 tick 数。
@@ -273,6 +294,7 @@ impl DensityPyramid {
         key: u16,
         delta: i32,
     ) -> bool {
+        crate::profiling::tracy_span!("cpu_onion.density.apply_note_range");
         if delta == 0 || u32::from(key) >= u32::from(self.key_count) {
             return true;
         }
@@ -311,6 +333,7 @@ impl DensityPyramid {
     ///
     /// 成本 = 该 tick 区间内的候选音符 + 基础层 2:1 合并，不再扫全文档。
     pub fn rebuild_dirty_coverage(&mut self, document: &MidiDocument, index: &TrackIndex) -> bool {
+        crate::profiling::tracy_span!("cpu_onion.density.rebuild_dirty_coverage");
         coverage::rebuild_dirty_coverage(self, document, index)
     }
 
@@ -321,6 +344,7 @@ impl DensityPyramid {
         index: &TrackIndex,
         ranges: &[(u32, u32)],
     ) -> bool {
+        crate::profiling::tracy_span!("cpu_onion.density.rebuild_dirty_ranges");
         rebuild::rebuild_dirty_ranges(self, document, index, ranges)
     }
 
@@ -331,6 +355,7 @@ impl DensityPyramid {
         index: &TrackIndex,
         new_key_count: u16,
     ) -> bool {
+        crate::profiling::tracy_span!("cpu_onion.density.grow_keys");
         grow::grow_keys(self, document, index, new_key_count)
     }
 
@@ -351,6 +376,7 @@ impl DensityPyramid {
 /// **仅用于诊断/基准**，不参与总览档位判定。
 #[must_use]
 pub fn overview_note_estimate(index: &TrackIndex, camera: &CanvasCamera) -> u64 {
+    crate::profiling::tracy_span!("cpu_onion.overview_note_estimate");
     let (tick_start, tick_end) = camera.visible_tick_range();
     let estimate = index.estimate_visible(tick_start, tick_end);
     let (key_low, key_high) = camera.visible_key_range();

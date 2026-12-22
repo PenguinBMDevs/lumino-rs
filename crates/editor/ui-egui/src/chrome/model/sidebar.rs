@@ -1,5 +1,7 @@
 //! 左侧栏 / 右侧栏的只读模型。
 
+use std::sync::Arc;
+
 use egui::Color32;
 
 use super::RightSidebarPanelModel;
@@ -164,8 +166,8 @@ pub struct SidebarModel {
     pub mixer_open: bool,
     /// 面板内容。
     pub panel: SidebarPanel,
-    /// 音轨列表。
-    pub tracks: Vec<SidebarTrack>,
+    /// 音轨列表（共享快照：宿主侧按内容指纹缓存复用，避免每帧克隆 25k 行）。
+    pub tracks: Arc<Vec<SidebarTrack>>,
     /// 「音轨列表」标题。
     pub track_list_title: String,
     /// 「添加音轨」文本。
@@ -276,7 +278,7 @@ impl Default for SidebarModel {
             solo_tip: HoverTip::name_only("独奏"),
             mixer_open: false,
             panel: SidebarPanel::Tracks,
-            tracks: vec![
+            tracks: Arc::new(vec![
                 SidebarTrack {
                     id: 0,
                     label: "Conductor".to_owned(),
@@ -299,7 +301,7 @@ impl Default for SidebarModel {
                     renaming: false,
                     rename_buffer: String::new(),
                 },
-            ],
+            ]),
             track_list_title: "音轨列表".to_owned(),
             add_track_label: "添加音轨".to_owned(),
             context_menu: None,

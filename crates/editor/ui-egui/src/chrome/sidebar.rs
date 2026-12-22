@@ -77,6 +77,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut ChromeState) {
 
 /// 按只读模型渲染左侧栏。
 pub fn show_model(ui: &mut egui::Ui, model: &SidebarModel, icons: &mut crate::icons::IconCache) {
+    crate::profiling::tracy_span!("egui.sidebar");
     let rect = ui.max_rect();
     ui.painter().rect_filled(rect, 0, theme::panel_bg());
     let route = Rect::from_min_size(rect.min, Vec2::new(ROUTE_BAR_W, rect.height()));

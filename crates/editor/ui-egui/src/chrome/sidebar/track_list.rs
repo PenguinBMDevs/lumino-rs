@@ -12,7 +12,7 @@
 
 mod row;
 
-use egui::{Align, Align2, CornerRadius, FontId, Layout, Rect, Sense, Vec2};
+use egui::{Align, Align2, CornerRadius, FontId, Layout, Rect, Sense, UiBuilder, Vec2};
 
 use super::super::SidebarModel;
 use super::panel_action::{self, SidebarPanelAction};
@@ -29,31 +29,36 @@ pub(super) fn show_model(
     model: &SidebarModel,
     icons: &mut IconCache,
 ) {
+    crate::profiling::tracy_span!("egui.sidebar.track_list");
     let list_area = show_header(ui, content, model);
     // 指示线沿用列表区的左右边界与顶沿。
     let list_left = list_area.left();
     let list_right = list_area.right();
     let list_top = list_area.top();
     let RowLayout {
-        rows,
+        scroll_offset,
         reorder_started,
         reorder_dragging,
         reorder_ended,
     } = show_rows(ui, list_area, model, icons);
-    push_reorder_actions(ui, &rows, reorder_started, reorder_dragging, reorder_ended);
+    push_reorder_actions(
+        ui,
+        list_top,
+        scroll_offset,
+        model.tracks.len(),
+        reorder_started,
+        reorder_dragging,
+        reorder_ended,
+    );
 
     // 插入指示线：3px 强调色，画在目标行上沿（末位画在最后一行下沿）。
+    // 虚拟化后不能依赖 `rows` 里一定有该下标（目标行可能在视口外），
+    // 用「行号 × 行高 − 滚动偏移」直接推导屏幕 y。
     if let Some(reorder) = &model.reorder
         && let Some(index) = reorder.hover_index
     {
-        let y = rows
-            .get(index)
-            .map(|(_, rect)| rect.top())
-            .unwrap_or_else(|| {
-                rows.last()
-                    .map(|(_, rect)| rect.bottom())
-                    .unwrap_or(list_top)
-            });
+        let index = index.min(model.tracks.len());
+        let y = list_top + index as f32 * layout::TRACK_ROW_H - scroll_offset;
         ui.painter().rect_filled(
             Rect::from_min_size(
                 egui::pos2(list_left, y - 1.5),
@@ -64,11 +69,24 @@ pub(super) fn show_model(
         );
     }
 
+    // 行矩形推导：虚拟化后只渲染可见行，菜单/取色器的锚点按行号与滚动偏移计算，
+    // 目标行滚出视口时仍能得到正确锚点（与旧实现按 rows 查找等价）。
+    let row_anchor = |track_id: usize| -> Option<Rect> {
+        let index = model.tracks.iter().position(|track| track.id == track_id)?;
+        Some(Rect::from_min_size(
+            egui::pos2(
+                list_left,
+                list_top + index as f32 * layout::TRACK_ROW_H - scroll_offset,
+            ),
+            Vec2::new(list_right - list_left, layout::TRACK_ROW_H),
+        ))
+    };
+
     // 右键菜单（由生产状态驱动）：行菜单锚在该行上，空白菜单锚在触发点。
     if let Some(menu_model) = &model.context_menu
-        && let Some((_, anchor)) = rows.iter().find(|(id, _)| *id == menu_model.track_id)
+        && let Some(anchor) = row_anchor(menu_model.track_id)
     {
-        let action = super::menu::track_menu(ui, content, *anchor, menu_model, icons);
+        let action = super::menu::track_menu(ui, content, anchor, menu_model, icons);
         super::menu::emit(ui.ctx(), action);
     }
     if let Some(menu_model) = &model.panel_menu {
@@ -78,23 +96,23 @@ pub(super) fn show_model(
 
     // 取色器 / 端口·通道选择器：同样锚定到目标行。
     if let Some(picker) = &model.color_picker
-        && let Some((_, anchor)) = rows.iter().find(|(id, _)| *id == picker.track_id)
+        && let Some(anchor) = row_anchor(picker.track_id)
     {
-        let action = super::picker::color_picker(ui, content, *anchor, picker);
+        let action = super::picker::color_picker(ui, content, anchor, picker);
         super::picker::emit(ui.ctx(), action);
     }
     if let Some(picker) = &model.numeric_picker
-        && let Some((_, anchor)) = rows.iter().find(|(id, _)| *id == picker.track_id)
+        && let Some(anchor) = row_anchor(picker.track_id)
     {
-        let action = super::picker::numeric_picker(ui, content, *anchor, picker);
+        let action = super::picker::numeric_picker(ui, content, anchor, picker);
         super::picker::emit(ui.ctx(), action);
     }
 }
 
-/// 列表滚动区收集到的行矩形与拖拽状态。
+/// 列表滚动区收集到的滚动偏移与拖拽状态。
 struct RowLayout {
-    /// 每行 (音轨 ID, 行矩形)，按绘制顺序。
-    rows: Vec<(usize, Rect)>,
+    /// 列表滚动偏移（像素）；锚点与插入下标按「行号 × 行高 − 偏移」推导。
+    scroll_offset: f32,
     /// 本次拖拽起始的音轨 ID。
     reorder_started: Option<usize>,
     /// 正在拖拽的音轨 ID。
@@ -150,12 +168,21 @@ fn show_header(ui: &mut egui::Ui, content: Rect, model: &SidebarModel) -> Rect {
 }
 
 /// 滚动区：音轨行与「添加音轨」行，收集行矩形与拖拽状态。
+///
+/// 虚拟化：只布局/绘制 `viewport` 覆盖到的行（含上下各 1 行过扫），
+/// 25k 轨列表不再每帧遍历全部行（P0 性能修复）。
 fn show_rows(
     ui: &mut egui::Ui,
     area: Rect,
     model: &SidebarModel,
     icons: &mut IconCache,
 ) -> RowLayout {
+    crate::profiling::tracy_span!("egui.sidebar.track_rows");
+    let row_height = layout::TRACK_ROW_H;
+    let add_height = layout::TRACK_ADD_ROW_H;
+    let track_count = model.tracks.len();
+    crate::profiling::tracy_plot!("egui.sidebar.track_count", track_count);
+    let content_height = row_height * track_count as f32 + add_height;
     // 手工逐行布局（不再用 `TableBuilder`）：表格的行间距会把「添加音轨」行
     // 推到最后一行的下半部分（实测行距 ≈ 41 vs 行高 36 → 10px 重叠）。
     // 上一代 的 `column![...rows, add]` 是 0 间距，这里保持一致。
@@ -165,39 +192,65 @@ fn show_rows(
             .layout(Layout::top_down(Align::Min)),
     );
     list_ui.spacing_mut().item_spacing.y = 0.0;
-    let mut rows: Vec<(usize, Rect)> = Vec::new();
     let mut reorder_started: Option<usize> = None;
     let mut reorder_dragging: Option<usize> = None;
     let mut reorder_ended = false;
-    egui::ScrollArea::vertical()
+    let output = egui::ScrollArea::vertical()
         .id_salt("lumino-track-list")
         .auto_shrink([false, false])
-        .show(&mut list_ui, |ui| {
+        .show_viewport(&mut list_ui, |ui, viewport| {
+            crate::profiling::tracy_span!("egui.sidebar.track_row_loop");
             ui.spacing_mut().item_spacing.y = 0.0;
-            for track in &model.tracks {
-                let response = track_row(ui, track, icons, model.solo_tip);
-                rows.push((track.id, response.rect));
-                if response.drag_started() {
-                    reorder_started = Some(track.id);
-                }
-                if response.dragged() {
-                    reorder_dragging = Some(track.id);
-                }
-                if response.drag_stopped() {
-                    reorder_ended = true;
-                }
-                if response.drag_stopped() {
-                    reorder_dragging = Some(track.id);
-                }
+            ui.set_height(content_height);
+            let content_top = ui.max_rect().top();
+            let first_row = ((viewport.min.y / row_height).floor().max(0.0) as usize)
+                .saturating_sub(1)
+                .min(track_count);
+            let last_row = (((viewport.max.y / row_height).ceil() as usize) + 1).min(track_count);
+            let add_visible = viewport.max.y >= track_count as f32 * row_height
+                && viewport.min.y <= content_height;
+            let y_min = content_top + first_row as f32 * row_height;
+            let y_max = content_top
+                + if add_visible {
+                    content_height
+                } else {
+                    last_row.max(first_row) as f32 * row_height
+                };
+            if first_row < last_row || add_visible {
+                let rect = Rect::from_x_y_ranges(ui.max_rect().x_range(), y_min..=y_max);
+                ui.scope_builder(UiBuilder::new().max_rect(rect), |viewport_ui| {
+                    viewport_ui.spacing_mut().item_spacing.y = 0.0;
+                    // 与 egui 自带 `show_rows` 同口径：按首行偏移补齐自动 ID，
+                    // 保证滚动前后同一行的交互 ID 稳定。
+                    viewport_ui.skip_ahead_auto_ids(first_row);
+                    for index in first_row..last_row {
+                        let Some(track) = model.tracks.get(index) else {
+                            continue;
+                        };
+                        let response = track_row(viewport_ui, track, icons, model.solo_tip);
+                        if response.drag_started() {
+                            reorder_started = Some(track.id);
+                        }
+                        if response.dragged() {
+                            reorder_dragging = Some(track.id);
+                        }
+                        if response.drag_stopped() {
+                            reorder_ended = true;
+                            reorder_dragging = Some(track.id);
+                        }
+                    }
+                    if add_visible {
+                        let (add_rect, _) = viewport_ui.allocate_exact_size(
+                            Vec2::new(viewport_ui.available_width(), add_height),
+                            Sense::hover(),
+                        );
+                        add_track_row(viewport_ui, add_rect, &model.add_track_label, icons);
+                    }
+                });
             }
-            let (add_rect, _) = ui.allocate_exact_size(
-                Vec2::new(ui.available_width(), layout::TRACK_ADD_ROW_H),
-                Sense::hover(),
-            );
-            add_track_row(ui, add_rect, &model.add_track_label, icons);
         });
     RowLayout {
-        rows,
+        scroll_offset: output.state.unclamped_offset().y,
         reorder_started,
         reorder_dragging,
         reorder_ended,
@@ -205,21 +258,27 @@ fn show_rows(
 }
 
 /// 拖拽排序：把开始/移动/结束状态转成面板动作。
+#[allow(clippy::too_many_arguments)]
 fn push_reorder_actions(
     ui: &egui::Ui,
-    rows: &[(usize, Rect)],
+    list_top: f32,
+    scroll_offset: f32,
+    track_count: usize,
     reorder_started: Option<usize>,
     reorder_dragging: Option<usize>,
     reorder_ended: bool,
 ) {
-    // 拖拽排序：插入下标 = 指针上方的行数（含滚动与行的真实矩形）。
+    // 拖拽排序：插入下标 = 指针上方的行数。
+    // 虚拟化后不再持有全部行矩形，按「指针相对列表顶部的距离 + 滚动偏移」
+    // 与行高推导：行 i 的中心在 list_top - scroll_offset + (i + 0.5) * row_h，
+    // 中心严格小于指针 y 的行数 = ceil((y - list_top + scroll_offset - row_h/2) / row_h)。
     let insert_index = |ui: &egui::Ui| -> Option<usize> {
         let pos = ui.ctx().pointer_latest_pos()?;
-        Some(
-            rows.iter()
-                .filter(|(_, rect)| rect.center().y < pos.y)
-                .count(),
-        )
+        let raw = ((pos.y - list_top + scroll_offset - layout::TRACK_ROW_H * 0.5)
+            / layout::TRACK_ROW_H)
+            .ceil();
+        let index = raw.max(0.0) as usize;
+        Some(index.min(track_count))
     };
     if let Some(track_id) = reorder_started {
         panel_action::push_action(ui.ctx(), SidebarPanelAction::ReorderStarted(track_id));

@@ -17,6 +17,7 @@ impl CpuOnionRenderer {
         density: &DensityPyramid,
         estimate: u64,
     ) {
+        crate::profiling::tracy_span!("cpu_onion.render_overview_full");
         let width = self.width;
         let height = self.height;
         if width > 0 && height > 0 {
@@ -52,6 +53,7 @@ impl CpuOnionRenderer {
         current_track: usize,
         muted: &[bool],
     ) {
+        crate::profiling::tracy_span!("cpu_onion.render_coverage_full");
         let width = self.width;
         let height = self.height;
         if width > 0 && height > 0 {

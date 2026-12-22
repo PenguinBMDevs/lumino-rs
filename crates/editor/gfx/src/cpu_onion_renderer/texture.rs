@@ -88,6 +88,7 @@ impl CpuOnionTexture {
     /// 用于「新纹理首次铺满」与「脏区不可信」两条保守路径；区域重绘走
     /// [`Self::upload_region`]。
     pub(super) fn upload(&self, queue: &wgpu::Queue, frame: &CpuOnionFrame) {
+        crate::profiling::tracy_span!("gfx.cpu_onion.write_texture_full");
         let (width, height) = self.size;
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -124,6 +125,7 @@ impl CpuOnionTexture {
         frame: &CpuOnionFrame,
         rect: CpuOnionUploadRect,
     ) -> bool {
+        crate::profiling::tracy_span!("gfx.cpu_onion.write_texture_partial");
         if self.size != frame.size() {
             return false;
         }

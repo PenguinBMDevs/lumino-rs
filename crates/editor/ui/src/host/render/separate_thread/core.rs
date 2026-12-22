@@ -115,7 +115,9 @@ impl Host {
             };
             if let Some(frame_id) = wait_frame {
                 puffin::profile_scope!("wait_for_frame");
-                wgpu_thread.wait_for_frame(frame_id);
+                crate::profiling::tracy_zone!("ui.wait_for_frame", {
+                    wgpu_thread.wait_for_frame(frame_id);
+                });
             }
             // REND-019（PR-A §1.6）：等待返回后必须复查设备丢失——置位则本帧
             // 放弃 blit（禁止向死设备提交拷贝，重连由上层接管），同时跳过
@@ -169,6 +171,7 @@ impl Host {
     /// # 返回
     /// [`RenderSubmit`]：调用方据此决定「是否等待渲染线程」「是否自唤醒」。
     pub(super) fn redraw_separate_thread(&mut self, allow_present_lag: bool) -> RenderSubmit {
+        crate::profiling::tracy_span!("ui.redraw_separate_thread");
         puffin::profile_function!();
         puffin::profile_scope!("redraw_separate_thread");
 
@@ -179,7 +182,9 @@ impl Host {
         // 数据收集与参数构建**始终执行**：音符增量事件 / 洋葱皮流式上传 / 预览实例
         // 走独立通道，跳过它们会导致编辑延迟或瀑布流发布停摆。
         let render_data = self.collect_render_data();
-        let params = self.build_render_params(render_data);
+        let params = crate::profiling::tracy_zone!("ui.build_render_params", {
+            self.build_render_params(render_data)
+        });
         let content_dirty = params.content_dirty;
         let view_key = RenderViewKey::from_params(&params);
         let view_changed = self.render_ctx.last_view_key != Some(view_key);

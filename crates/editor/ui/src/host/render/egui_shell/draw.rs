@@ -107,6 +107,7 @@ impl EguiShell {
     /// 指针归属与文本焦点由 egui 本帧结果决定，调用方在下一帧据此决定
     /// 按键事件是否只给 egui。
     pub(super) fn draw(&mut self, mut frame: ShellFrame<'_>) -> egui::PlatformOutput {
+        crate::profiling::tracy_span!("ui.egui_shell.draw");
         self.frames = self.frames.wrapping_add(1);
 
         // 外壳是不透明 band，颜色必须跟随当前主题（默认配置是 Light）。
@@ -137,7 +138,9 @@ impl EguiShell {
         let chrome = std::mem::take(&mut frame.chrome);
         lumino_ui_egui::chrome::set_chrome_frame(&self.ctx, chrome);
         let icons = &mut self.icons;
-        let output = ctx.run_ui(input, |ui| draw_overlays(ui, &frame, icons));
+        let output = crate::profiling::tracy_zone!("ui.egui_shell.run_ui", {
+            ctx.run_ui(input, |ui| draw_overlays(ui, &frame, icons))
+        });
 
         // `run_ui` 不返回闭包值：动作统一由 `ShellActions::take` 取走，
         // 这里只要占用矩形与文本焦点。
@@ -145,22 +148,26 @@ impl EguiShell {
 
         let mut textures = output.textures_delta;
         let platform_output = output.platform_output;
-        let mut primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
+        let mut primitives = crate::profiling::tracy_zone!("ui.egui_shell.tessellate", {
+            ctx.tessellate(output.shapes, output.pixels_per_point)
+        });
 
         // 纹理上传、uniform/顶点/索引写入、绘制与提交由绘制器内部完成：
         // `TexturesDelta::free` 必须等提交之后才能销毁（见 `render` 模块注释）。
-        let drawn = self.painter.paint(
-            frame.device,
-            frame.queue,
-            frame.view,
-            Screen {
-                size_px: frame.size_px,
-                pixels_per_point: frame.pixels_per_point,
-                clear: frame.clear,
-            },
-            &mut primitives,
-            &mut textures,
-        );
+        let drawn = crate::profiling::tracy_zone!("ui.egui_shell.paint", {
+            self.painter.paint(
+                frame.device,
+                frame.queue,
+                frame.view,
+                Screen {
+                    size_px: frame.size_px,
+                    pixels_per_point: frame.pixels_per_point,
+                    clear: frame.clear,
+                },
+                &mut primitives,
+                &mut textures,
+            )
+        });
         if self.frames == 1 {
             tracing::info!(
                 "egui 外壳首帧：size={:?} ppp={} screen_rect={:?} format={:?} app_frame={} primitives={} drawn={drawn}",
@@ -188,7 +195,10 @@ impl EguiShell {
 
 /// 按原绘制顺序绘制外壳带与覆盖面板。
 fn draw_overlays(ui: &mut egui::Ui, frame: &ShellFrame<'_>, icons: &mut IconCache) {
-    chrome::show_bands(ui, frame.model, icons);
+    crate::profiling::tracy_span!("ui.egui_shell.draw_overlays");
+    crate::profiling::tracy_zone!("ui.egui_shell.show_bands", {
+        chrome::show_bands(ui, frame.model, icons);
+    });
 
     // 内嵌 ShapeDrawer：整窗形态，先铺底色，再画左右面板，最后补标题栏。
     if let Some(rect) = frame.embedded_shape_rect {

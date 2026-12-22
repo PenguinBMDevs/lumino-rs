@@ -10,6 +10,7 @@ impl CpuOnionRenderer {
     /// 内部 u32 帧与对外 RGBA8 帧同步平移，保证 `frame()` 在 shift 后、
     /// 窄条渲染前仍与相机一致。`|dx| >= width` 时整帧清空。
     pub fn shift_frame(&mut self, dx: i32) {
+        crate::profiling::tracy_span!("cpu_onion.shift_frame");
         if dx == 0 {
             return;
         }
@@ -42,6 +43,7 @@ impl CpuOnionRenderer {
 
     /// 输出帧缺失时从内部帧重建；区域/窄条路径在尺寸变化后调用。
     pub(super) fn ensure_output_current(&mut self) {
+        crate::profiling::tracy_span!("cpu_onion.ensure_output_current");
         let needed = self.width as usize * self.height as usize * 4;
         let missing = self.output.width != self.width
             || self.output.height != self.height

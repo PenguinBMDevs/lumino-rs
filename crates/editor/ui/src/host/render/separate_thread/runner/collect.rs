@@ -105,6 +105,7 @@ impl Host {
 
     /// 收集渲染所需的数据
     pub(crate) fn collect_render_data(&mut self) -> RenderData {
+        crate::profiling::tracy_span!("ui.collect_render_data");
         let viewport_size = self.render_ctx.viewport.logical_size();
 
         // 走带模式下，同步视口到 canvas_size/canvas_offset 到 arrangement_view.viewport
@@ -141,7 +142,9 @@ impl Host {
         // 字段保留为空 Vec 以维持 RenderData 结构体兼容性。
         let ruler_instances = vec![];
 
-        self.update_note_data_for_wgpu_thread();
+        crate::profiling::tracy_zone!("ui.update_note_data_for_wgpu_thread", {
+            self.update_note_data_for_wgpu_thread();
+        });
 
         // 收集走带视图渲染数据：覆盖层每帧重建；音符层复用钢琴卷帘常驻 GPU 缓冲
         // （侧栏音轨顺序传给渲染线程，由其按洋葱皮段表分音轨绘制）。
@@ -161,7 +164,9 @@ impl Host {
 
         // 洋葱皮流式上传：由 stream_onion_skin_instances 在检测到变化时
         // 分块构建 + send 到 WGPU 线程的 streaming channel，不再通过 RenderData 传输。
-        self.stream_onion_skin_instances();
+        crate::profiling::tracy_zone!("ui.stream_onion_skin_instances", {
+            self.stream_onion_skin_instances();
+        });
 
         // CPU 洋葱皮叠加层（Q3 B）：后端为 CPU 时生成/复用透明帧，GPU 后端恒 None。
         // 帧内容更新时内部已置内容脏（present 前等待新帧）。
