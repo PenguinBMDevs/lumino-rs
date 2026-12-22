@@ -6,13 +6,23 @@
 use crate::root::Root;
 
 impl Root {
-    /// 当前工程的音符总数（O(轨道数)，UI-015 状态栏显示用）。
+    /// 当前工程的音符总数（按 `track_notes_gen` 缓存；UI-015 状态栏显示用）。
     pub(super) fn editor_note_count(&self) -> usize {
-        let Some(doc) = self.editor.editor_state.data.document.as_ref() else {
-            return 0;
+        let data = &self.editor.editor_state.data;
+        let generation = data.track_notes_gen;
+        {
+            let cached = self.note_count_cache.borrow();
+            if cached.0 == generation {
+                return cached.1;
+            }
+        }
+        let count = match data.document.as_ref() {
+            Some(doc) => (0..doc.track_count())
+                .map(|track_idx| doc.track_notes(track_idx).len())
+                .sum(),
+            None => 0,
         };
-        (0..doc.track_count())
-            .map(|track_idx| doc.track_notes(track_idx).len())
-            .sum()
+        *self.note_count_cache.borrow_mut() = (generation, count);
+        count
     }
 }

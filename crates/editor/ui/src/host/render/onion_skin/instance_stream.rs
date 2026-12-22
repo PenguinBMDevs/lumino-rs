@@ -42,8 +42,13 @@ impl Host {
 
         discard_pending_ranges_in_cpu_mode(self, cpu_current_only);
 
-        let fp = OnionSkinState::collect_fingerprint(self);
+        // CPU 单轨模式的稳态决策不读静音集合：先按精简指纹决策，出现动作帧
+        // （Full / ViewState）时才重新收集完整指纹（补齐 muted_tracks / mute_fp）。
+        let mut fp = OnionSkinState::collect_fingerprint_with_mute(self, !cpu_current_only);
         let action = self.render_ctx.onion_skin_state.decide_action(&fp);
+        if cpu_current_only && !matches!(&action, OnionSkinAction::None) {
+            fp = OnionSkinState::collect_fingerprint(self);
+        }
         // cull 裁剪计划的每轨 max_len 上界缓存维护：
         // - Full（加载/undo/未知变化/调色板）：整表重置，后续按需重扫；
         // - Delta（整轨段替换 / 主轨结构性重建）：目标轨失效，下次可见时重扫；

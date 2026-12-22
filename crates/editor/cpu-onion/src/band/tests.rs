@@ -282,3 +282,48 @@ fn window_only_stream_keeps_tick_order() {
     assert_eq!(stats.draw_order, vec![n1, n2, n3]);
     assert_eq!(stats.visible_notes, 3);
 }
+
+/// 占用倒排过滤与全轨扫描必须逐像素一致（含跨桶长音、当前轨跳过）。
+#[test]
+fn occupancy_filtered_render_matches_full_scan_pixels() {
+    let mut document = MidiDocument::empty_with_tracks(8, 480);
+    let mut state = 0x2545_f491_4f6c_dd1du64;
+    for track in 0..8usize {
+        for index in 0..60u32 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let start = (state % 9_000) as u32;
+            let len = if index % 9 == 0 {
+                600 + (state % 1_200) as u32
+            } else {
+                1 + (state % 300) as u32
+            };
+            let key = 48 + ((track as u32 * 5 + index) % 24) as u8;
+            document.insert_note(track, NoteEvent::new(start, start + len, key, 100, 0));
+        }
+    }
+    document.total_ticks = 12_000;
+    let document = Arc::new(document);
+    let job_occ = job_for_current(Arc::clone(&document), 1_000, 2_000, 48, 72, 3);
+    assert!(
+        job_occ.index.occupancy.is_some(),
+        "测试文档应命中占用倒排路径"
+    );
+    let mut job_full = job_occ.clone();
+    job_full.index = Arc::new(job_occ.index.without_occupancy());
+
+    let mut buf_occ = BandBuffer::default();
+    let stats_occ = render_band(&job_occ, &mut buf_occ);
+    let mut buf_full = BandBuffer::default();
+    let stats_full = render_band(&job_full, &mut buf_full);
+
+    assert_eq!(buf_occ.pixels, buf_full.pixels, "像素必须逐位一致");
+    assert_eq!(buf_occ.owner, buf_full.owner, "owner 掩码必须一致");
+    assert_eq!(stats_occ.visible_notes, stats_full.visible_notes);
+    assert_eq!(stats_occ.covered, stats_full.covered);
+    assert_eq!(
+        stats_occ.draw_order, stats_full.draw_order,
+        "绘制顺序必须一致"
+    );
+}

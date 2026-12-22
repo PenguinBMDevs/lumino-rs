@@ -126,6 +126,11 @@ pub struct Root {
     /// 打开 `.lmpj` 时由 `apply_loaded_project_metadata` 链路回填。
     /// 导出与实时合成从同一字段读取，避免“保存了但导出/试听不一致”。
     pub(crate) port_soundfonts: PortSoundfontMap,
+    /// 状态栏音符总数缓存：`(track_notes_gen, count)`。
+    ///
+    /// 25k 轨文档求和 O(轨道数) ≈ 0.1~0.2 ms/帧；`track_notes_gen` 是所有音符
+    /// 写入路径的权威世代（含文档装载 bump），据此失效为 O(1)/帧。
+    pub(crate) note_count_cache: std::cell::RefCell<(u64, usize)>,
 }
 
 /// Root 构造参数
@@ -268,6 +273,7 @@ impl Root {
                 deferred_remote_ops: Vec::new(),
                 recent_files: params.ui_config.recent_files.clone(),
                 port_soundfonts: PortSoundfontMap::default(),
+                note_count_cache: std::cell::RefCell::new((u64::MAX, 0)),
             }
         })
     }

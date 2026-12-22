@@ -43,7 +43,7 @@ use lumino_midi_model::MidiDocument;
 
 use crate::host::Host;
 use crate::host::render::onion_skin::mute_fingerprint_of;
-use crate::sidebar::Track;
+use crate::sidebar::Sidebar;
 
 mod camera;
 mod density_cache;
@@ -178,16 +178,16 @@ fn empty_cpu_onion_output() -> CpuOnionOutput {
 
 /// 收集静音映射：`(文档轨长的静音表, 静音音轨 id 列表)`。
 ///
-/// 侧栏音轨 id 可能超出文档轨数（删轨/协作同步中间态）——越界 id 只进指纹、
-/// 不进静音表，绝不越界索引。
-fn collect_muted_tracks(tracks: &[Track], track_count: usize) -> (Vec<bool>, Vec<usize>) {
+/// 静音 id 来自 `Sidebar` 的按代次缓存（无静音时零遍历）；`muted` 掩码只填
+/// 命中的少数索引，不再每帧扫描 25k 条轨。侧栏音轨 id 可能超出文档轨数
+/// （删轨/协作同步中间态）——越界 id 只进指纹、不进静音表，绝不越界索引。
+fn collect_muted_tracks(sidebar: &Sidebar, track_count: usize) -> (Vec<bool>, Vec<usize>) {
+    let ids = sidebar.muted_track_ids_cached();
     let mut muted = vec![false; track_count];
-    let mut ids = Vec::new();
-    for track in tracks.iter().filter(|track| track.is_muted) {
-        if let Some(slot) = muted.get_mut(track.id) {
+    for &id in &ids {
+        if let Some(slot) = muted.get_mut(id) {
             *slot = true;
         }
-        ids.push(track.id);
     }
     (muted, ids)
 }
@@ -262,7 +262,7 @@ fn build_cpu_onion_output(root: &mut Host, render_scroll_x: f32) -> CpuOnionOutp
     }
 
     let (muted, mut muted_ids) = crate::profiling::tracy_zone!("ui.cpu_onion.collect_muted", {
-        collect_muted_tracks(&root.root.sidebar.tracks, track_count)
+        collect_muted_tracks(&root.root.sidebar, track_count)
     });
     // 每帧消费一次脏区；`onion_dirty_tracks` 是「变化来源」的独立真源
     // （GPU 洋葱皮也在用，不能 take，只 clone）。

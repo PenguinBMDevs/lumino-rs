@@ -112,30 +112,30 @@ impl CpuOnionState {
         let key_count = key.geometry.camera.key_count.max(1);
         let workers = super::bands::worker_bands();
         let (sender, receiver) = mpsc::channel();
-        let spawned = std::thread::Builder::new()
-            .name("cpu-onion-build".into())
-            .spawn(move || {
-                crate::profiling::tracy_span!("ui.cpu_onion.async_build");
-                let index = {
-                    crate::profiling::tracy_span!("ui.cpu_onion.async_index");
-                    Arc::new(TrackIndex::build(&snapshot))
-                };
-                let density = if simplified {
-                    crate::profiling::tracy_span!("ui.cpu_onion.async_density");
-                    Some(DensityPyramid::build_with_index(
-                        &snapshot, &index, workers, key_count,
-                    ))
-                } else {
-                    None
-                };
-                let _ = sender.send(BuildResult {
-                    snapshot,
-                    index,
-                    density,
-                    key_count,
-                });
+        // 线程站点归属 `lumino-cpu-onion`（与渲染 band 的 tokio runtime 同属
+        // 重计算职责）；`lumino-ui` 内不新增线程，满足 boundary_guard 棘轮。
+        let spawned = lumino_cpu_onion::spawn_background_job("cpu-onion-build", move || {
+            crate::profiling::tracy_span!("ui.cpu_onion.async_build");
+            let index = {
+                crate::profiling::tracy_span!("ui.cpu_onion.async_index");
+                Arc::new(TrackIndex::build(&snapshot))
+            };
+            let density = if simplified {
+                crate::profiling::tracy_span!("ui.cpu_onion.async_density");
+                Some(DensityPyramid::build_with_index(
+                    &snapshot, &index, workers, key_count,
+                ))
+            } else {
+                None
+            };
+            let _ = sender.send(BuildResult {
+                snapshot,
+                index,
+                density,
+                key_count,
             });
-        if spawned.is_err() {
+        });
+        if !spawned {
             return false;
         }
         self.pending_build = Some(PendingBuild {

@@ -23,7 +23,6 @@
 use std::sync::Arc;
 
 use lumino_midi_model::MidiDocument;
-use tokio::task::JoinSet;
 
 use crate::{
     band::{BandJob, BandStats, render_band},
@@ -359,31 +358,34 @@ impl CpuOnionRenderer {
         let Some(runtime) = self.runtime.as_ref() else {
             return self.run_sequential(jobs);
         };
-        // 调用方已在 tokio runtime 内时，`block_on` 会 panic；退化为顺序渲染。
-        if tokio::runtime::Handle::try_current().is_ok() {
-            return self.run_sequential(jobs);
+        // 不能用 `Runtime::block_on`：桌面主线程整段生命周期都进入着 app 的 tokio
+        // runtime 上下文（`src/lib.rs` 的 `runtime.enter()`），`Handle::try_current()`
+        // 恒为 `Ok`，旧实现因此在生产里永远退化为顺序渲染（12 band 全帧 206 ms）。
+        // 这里把 band 任务 `spawn` 到渲染器自己的 runtime，再用标准库通道阻塞等待，
+        // 调用线程不需要任何 runtime 上下文，调度照常并行。
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let mut expected = 0usize;
+        for (band_index, job) in jobs.into_iter().enumerate() {
+            let Some(slot) = self.slots.get(band_index).cloned() else {
+                continue;
+            };
+            expected += 1;
+            let sender = sender.clone();
+            runtime.spawn(async move {
+                crate::profiling::tracy_span!("cpu_onion.band_task");
+                let mut buffer = take_buffer(&slot);
+                let stats = render_band(&job, &mut buffer);
+                let _ = sender.send((band_index, buffer, stats));
+            });
         }
-        let mut results = runtime.block_on(async move {
-            let mut set = JoinSet::new();
-            for (band_index, job) in jobs.into_iter().enumerate() {
-                let Some(slot) = self.slots.get(band_index).cloned() else {
-                    continue;
-                };
-                set.spawn(async move {
-                    crate::profiling::tracy_span!("cpu_onion.band_task");
-                    let mut buffer = take_buffer(&slot);
-                    let stats = render_band(&job, &mut buffer);
-                    (band_index, buffer, stats)
-                });
+        drop(sender);
+        let mut results = Vec::with_capacity(expected);
+        for _ in 0..expected {
+            match receiver.recv() {
+                Ok(item) => results.push(item),
+                Err(_) => break,
             }
-            let mut results = Vec::new();
-            while let Some(joined) = set.join_next().await {
-                if let Ok(item) = joined {
-                    results.push(item);
-                }
-            }
-            results
-        });
+        }
         results.sort_unstable_by_key(|(band_index, _, _)| *band_index);
         results
     }

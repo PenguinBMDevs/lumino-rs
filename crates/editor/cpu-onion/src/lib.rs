@@ -63,3 +63,15 @@ pub use frame::CpuFrame;
 pub use index::{LOOKBACK_TICKS, TrackIndex};
 pub use lumino_extras::PixelRect as CpuOnionRect;
 pub use renderer::CpuOnionRenderer;
+
+/// 启动一个后台构建线程执行 `job`；线程创建失败返回 `false`。
+///
+/// 大文档首帧的索引 + 密度金字塔整建（秒级纯 CPU 工作）由上层调用本入口放到
+/// 后台线程，UI 线程只轮询结果。线程站点集中在渲染核心 crate（与 band 渲染的
+/// tokio runtime 同属重计算职责），避免在 `lumino-ui` 内新增线程站点。
+pub fn spawn_background_job(name: &str, job: impl FnOnce() + Send + 'static) -> bool {
+    std::thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(job)
+        .is_ok()
+}

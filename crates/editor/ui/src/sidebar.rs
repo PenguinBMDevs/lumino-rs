@@ -15,7 +15,7 @@ pub mod event;
 
 pub use core::{
     GroupId, MIXER_DEFAULT_VOLUME, MIXER_MAX_VOLUME, RESIZE_HANDLE_WIDTH, ROUTES, RollBarButton,
-    Route, RouteConfig, Sidebar, Track, gain_to_volume, volume_to_gain,
+    Route, RouteConfig, Sidebar, Track, TrackList, gain_to_volume, volume_to_gain,
 };
 pub use event::Event;
 pub use track_reorder::{TRACK_ROW_HEIGHT, TRACK_ROW_OFFSET_Y, TrackReorderState};

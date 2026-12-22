@@ -129,32 +129,57 @@ pub(crate) fn render_band(job: &BandJob, buffer: &mut BandBuffer) -> BandStats {
     let mut covered = 0usize;
     let mut tracks_scanned = 0u64;
     let mut tracks_drawn = 0u64;
+    let track_count = job.document.notes.len();
+    let mut candidate_tracks: Vec<u32> = Vec::new();
+    let candidates = crate::profiling::tracy_zone!("cpu_onion.band.occupancy", {
+        job.index
+            .occupancy_candidates(job.tick_lo, job.tick_hi, &mut candidate_tracks)
+    });
+    crate::profiling::tracy_plot!(
+        "cpu_onion.band.tracks_candidates",
+        candidates.unwrap_or(track_count) as f64
+    );
+    let mut visit = |track: usize| -> bool {
+        if track == job.current_track {
+            return false;
+        }
+        if job.muted.get(track).copied().unwrap_or(false) {
+            return false;
+        }
+        let notes = job.document.track_notes(track);
+        if notes.is_empty() {
+            return false;
+        }
+        tracks_scanned = tracks_scanned.saturating_add(1);
+        if draw_track(
+            job,
+            buffer,
+            track,
+            notes,
+            &mut stats,
+            &mut covered,
+            coverage_target,
+        ) {
+            tracks_drawn = tracks_drawn.saturating_add(1);
+        }
+        covered >= coverage_target
+    };
     crate::profiling::tracy_zone!("cpu_onion.band.tracks", {
-        for track in 0..job.document.notes.len() {
-            if track == job.current_track {
-                continue;
+        if candidates.is_some() {
+            for &candidate in &candidate_tracks {
+                let track = candidate as usize;
+                if track >= track_count {
+                    continue;
+                }
+                if visit(track) {
+                    break;
+                }
             }
-            if job.muted.get(track).copied().unwrap_or(false) {
-                continue;
-            }
-            let notes = job.document.track_notes(track);
-            if notes.is_empty() {
-                continue;
-            }
-            tracks_scanned = tracks_scanned.saturating_add(1);
-            if draw_track(
-                job,
-                buffer,
-                track,
-                notes,
-                &mut stats,
-                &mut covered,
-                coverage_target,
-            ) {
-                tracks_drawn = tracks_drawn.saturating_add(1);
-            }
-            if covered >= coverage_target {
-                break;
+        } else {
+            for track in 0..track_count {
+                if visit(track) {
+                    break;
+                }
             }
         }
     });

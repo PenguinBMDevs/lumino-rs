@@ -111,19 +111,32 @@ pub const ROUTES: [RouteConfig; 9] = [
 
 // ─── 音轨数据 ───
 
-/// 左侧栏 egui 音轨模型缓存（内容指纹 + 共享快照）。
+/// 左侧栏 egui 音轨模型缓存（`tracks` 修改代次 + 共享快照）。
 ///
 /// 25k 轨的大工程下，`Sidebar::egui_model` 每帧都要产出 `SidebarModel`；
 /// 若每帧重新克隆 25k 个 `SidebarTrack`（含两个 String），仅模型装配就
-/// 耗时 ~2.2 ms/帧。这里按内容指纹复用同一份 `Arc` 快照（P1）。
+/// 耗时 ~2.2 ms/帧。这里按 `(tracks 修改代次, selected_track, renaming_track)`
+/// 复用同一份 `Arc` 快照（P1→P4：内容指纹改为代次比较，O(1)/帧）。
+/// 同时缓存静音音轨 id 列表（`muted_revision` 键），供洋葱皮 / CPU 洋葱皮
+/// 每帧查询，避免重复遍历 25k 轨。
 #[derive(Default)]
 pub(crate) struct EguiTracksCache {
-    /// 上次构建时的内容指纹。
-    pub(crate) fingerprint: u64,
+    /// 上次构建音轨模型时的 `tracks` 修改代次。
+    pub(crate) tracks_revision: u64,
+    /// 上次构建音轨模型时的选中轨索引。
+    pub(crate) selected_track: usize,
+    /// 上次构建音轨模型时的重命名态（None 时不分配，比较即内容比较）。
+    pub(crate) renaming_track: Option<(usize, String)>,
     /// 共享音轨模型快照；`SidebarModel::tracks` 直接克隆该 Arc。
     pub(crate) tracks: std::sync::Arc<Vec<lumino_ui_egui::chrome::SidebarTrack>>,
     /// 缓存是否已建立（首次构建前为 false）。
     pub(crate) valid: bool,
+    /// 静音轨 id 缓存对应的 `tracks` 修改代次。
+    pub(crate) muted_revision: u64,
+    /// 静音轨 id 缓存（升序）。
+    pub(crate) muted_ids: Vec<usize>,
+    /// 静音轨缓存是否已建立。
+    pub(crate) muted_valid: bool,
 }
 
 /// 音轨元数据
@@ -150,6 +163,78 @@ pub struct Track {
     pub is_soloed: bool,
     /// 选项卡颜色（None 表示使用默认颜色）
     pub color: Option<Color>,
+}
+
+/// 音轨列表（带修改代次 `revision`）。
+///
+/// 侧栏模型缓存 / 静音集合缓存以 `revision` 判定失效，**不再每帧哈希 25k 轨**：
+/// - 任何 `DerefMut` / `IndexMut` / `iter_mut` / `for t in &mut tracks` 都自增
+///   `revision`——字段赋值（`tracks[i].name = ...`）、`push` / `insert` / `pop` /
+///   `sort*` / `clear` / `retain` 等原地修改全部覆盖，无需逐点埋点；
+/// - 只读访问走 `Deref`（`len` / `iter` / 索引读 / `for t in &tracks`），零开销。
+///
+/// 代次只增不减（`u64` 回绕在工程生命周期内不可达；缓存比较 `==`）。
+#[derive(Debug, Clone, Default)]
+pub struct TrackList {
+    items: Vec<Track>,
+    revision: u64,
+}
+
+impl TrackList {
+    /// 修改代次（缓存失效键）；只读访问不会改变它。
+    #[inline]
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    #[inline]
+    fn bump(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+}
+
+impl From<Vec<Track>> for TrackList {
+    fn from(items: Vec<Track>) -> Self {
+        Self { items, revision: 0 }
+    }
+}
+
+impl std::ops::Deref for TrackList {
+    type Target = Vec<Track>;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.items
+    }
+}
+
+impl std::ops::DerefMut for TrackList {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.bump();
+        &mut self.items
+    }
+}
+
+impl<'a> IntoIterator for &'a TrackList {
+    type Item = &'a Track;
+    type IntoIter = std::slice::Iter<'a, Track>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut TrackList {
+    type Item = &'a mut Track;
+    type IntoIter = std::slice::IterMut<'a, Track>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.bump();
+        self.items.iter_mut()
+    }
 }
 
 /// 混音台单条音轨的音频域参数。
@@ -331,5 +416,60 @@ mod tests {
         assert_eq!(mixer.get(7).gain, 0.25);
         mixer.remove(7);
         assert_eq!(mixer.get(7), StripParams::default());
+    }
+
+    fn track_for_list(id: usize) -> Track {
+        Track {
+            id,
+            name: format!("Track{id}"),
+            port: 0,
+            channel: 0,
+            display_label: format!("A{id:02}"),
+            is_conductor: false,
+            can_delete: true,
+            is_muted: false,
+            is_soloed: false,
+            color: None,
+        }
+    }
+
+    /// `TrackList` 的任何可变借用都递增代次；只读访问不变（缓存失效键的唯一依据）。
+    #[test]
+    fn track_list_revision_tracks_every_mutation_path() {
+        let mut list = TrackList::from(vec![track_for_list(1), track_for_list(2)]);
+        assert_eq!(list.revision(), 0);
+        // 只读访问：不 bump
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, 1);
+        assert_eq!(list.iter().count(), 2);
+        let read_only = (&list).into_iter().count();
+        assert_eq!(read_only, 2);
+        assert_eq!(list.revision(), 0, "只读访问不得使缓存失效");
+
+        // 索引可变写（`tracks[i].field = ...` 的常见路径）
+        list[0].name = "Renamed".to_owned();
+        let after_index = list.revision();
+        assert_eq!(after_index, 1, "索引可变赋值必须递增代次");
+
+        // push / iter_mut / for &mut / sort / retain 逐条覆盖
+        list.push(track_for_list(3));
+        assert_eq!(list.revision(), after_index + 1, "push 必须递增代次");
+        let after_push = list.revision();
+        for track in list.iter_mut() {
+            track.is_soloed = true;
+        }
+        assert_eq!(list.revision(), after_push + 1, "iter_mut 必须递增代次");
+        let after_iter_mut = list.revision();
+        for track in &mut list {
+            track.is_muted = false;
+        }
+        assert_eq!(list.revision(), after_iter_mut + 1, "for &mut 必须递增代次");
+        let after_for_mut = list.revision();
+        list.sort_by_key(|track| std::cmp::Reverse(track.id));
+        assert_eq!(list.revision(), after_for_mut + 1, "sort 必须递增代次");
+        let after_sort = list.revision();
+        list.retain(|track| track.id != 2);
+        assert_eq!(list.revision(), after_sort + 1, "retain 必须递增代次");
+        assert_eq!(list.len(), 2);
     }
 }

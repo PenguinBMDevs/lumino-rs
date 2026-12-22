@@ -54,42 +54,36 @@ impl OnionSkinFingerprint {
 }
 
 impl OnionSkinState {
-    /// 计算音轨开关指纹（is_muted 状态 hash）
-    ///
-    /// 用户硬约束：不得限制 GPU 内存使用 / 不得限制音轨数量。
-    /// 旧实现用 u64 位掩码仅支持 64 轨（超出 break 截断），
-    /// 新实现用 hash 支持任意音轨数量。
-    ///
-    /// 顺序无关：仅对「静音音轨 id 集合」哈希（集合先排序再哈希）。
-    /// 音轨拖拽排序只改变 sidebar.tracks 顺序、不改变静音集合与
-    /// document 绑定，排序不应触发洋葱皮全量重建（洋葱皮显示与
-    /// sidebar 顺序无关，按 track_id 组织段表）。
-    pub(super) fn compute_mute_fingerprint(host: &Host) -> u64 {
-        let mut muted_ids: Vec<usize> = host
-            .root
-            .sidebar
-            .tracks
-            .iter()
-            .filter(|t| t.is_muted)
-            .map(|t| t.id)
-            .collect();
-        mute_fingerprint_of(&mut muted_ids)
+    /// 收集完整指纹（GPU 模式 / CPU 模式出现动作帧时使用）。
+    pub(crate) fn collect_fingerprint(host: &Host) -> OnionSkinFingerprint {
+        Self::collect_fingerprint_with_mute(host, true)
     }
 
-    /// 收集当前重建所需的指纹信息（避免在 needs_rebuild 中持有 Host 借用）
-    pub(crate) fn collect_fingerprint(host: &Host) -> OnionSkinFingerprint {
+    /// 收集指纹；`with_mute = false` 时跳过静音集合查询。
+    ///
+    /// CPU 单轨模式（`cpu_current_only`）的决策 `decide_action_cpu` 完全不读
+    /// 静音集合：稳态帧（`None`）不需要它们；只有真正产出 `Full` / `ViewState`
+    /// 的帧才补发 `SetViewState` 所需的静音列表，由调用方在动作帧重新收集完整
+    /// 指纹。
+    pub(super) fn collect_fingerprint_with_mute(
+        host: &Host,
+        with_mute: bool,
+    ) -> OnionSkinFingerprint {
         let data = &host.root.editor.editor_state.data;
-        let muted_tracks = host
-            .root
-            .sidebar
-            .tracks
-            .iter()
-            .filter(|t| t.is_muted)
-            .map(|t| t.id)
-            .collect();
+        // 静音集来自 Sidebar 的按代次缓存（TrackList 不可变时不重复遍历 25k 轨）。
+        let mut muted_tracks: Vec<usize> = if with_mute {
+            host.root.sidebar.muted_track_ids_cached()
+        } else {
+            Vec::new()
+        };
+        let mute_fp = if with_mute {
+            mute_fingerprint_of(&mut muted_tracks)
+        } else {
+            0
+        };
         OnionSkinFingerprint {
             track_gen: data.track_notes_gen,
-            mute_fp: Self::compute_mute_fingerprint(host),
+            mute_fp,
             current_track: data.current_track,
             palette_idx: lumino_extras::palette::current_palette_idx(),
             onion_dirty_tracks: data.onion_dirty_tracks.clone(),

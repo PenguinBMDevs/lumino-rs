@@ -12,6 +12,9 @@
 //!   在不重扫全文档的前提下精确修正 `total_notes`。
 //! - `short_note_ticks`：音符长度第 10 百分位（至少 1 tick），仅诊断/统计；
 //!   总览 LOD 已改为同屏 ≥30 小节，不再使用该值。
+//! - `occupancy`：每轨时间占用倒排表（桶 → 升序轨 id），Exact 渲染按窗口跳过
+//!   窗口内没有音符的轨道；`occupancy_extra` 记录增量编辑后必须额外检查的轨。
+//!   未建立 / 越界 / 条目超限时整体为 `None`，渲染回退全轨扫描。
 //!
 //! `MidiDocument::clone` 是块级浅拷贝（音符块 `Arc` 共享），本索引同样只做
 //! 聚合拷贝，不触碰音符数据。
@@ -19,9 +22,15 @@
 //! 增量维护方法（`with_changes*` / `rebuild_track_geometry`）见子模块
 //! [`incremental`]。
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+
 use lumino_midi_model::{MidiDocument, NoteEvent};
 
+use occupancy::{OccupancyBuilder, TrackOccupancy};
+
 mod incremental;
+mod occupancy;
 mod parallel;
 
 /// 正常窗口的 lookback 上限（tick）。
@@ -77,6 +86,10 @@ pub struct TrackIndex {
     pub(crate) key_masks: Vec<Vec<u128>>,
     /// key 掩码覆盖的小节数（0 = 未建立）。
     pub(crate) key_mask_measures: usize,
+    /// 每轨时间占用倒排表；`None` = 未建立 / 已因容量或越界放弃（回退全轨扫描）。
+    pub(crate) occupancy: Option<Arc<TrackOccupancy>>,
+    /// 增量编辑（插入 / 直写补齐）后必须额外检查的轨（升序去重）。
+    pub(crate) occupancy_extra: Vec<u32>,
 }
 
 impl TrackIndex {
@@ -106,6 +119,10 @@ impl TrackIndex {
 fn build_sequential(document: &MidiDocument) -> TrackIndex {
     let measure_ticks = u32::from(document.division()).saturating_mul(4).max(1);
     let track_count = document.notes.len();
+    let occupancy_plan = occupancy::plan_occupancy(document.total_ticks(), track_count);
+    let occupancy_used = Arc::new(AtomicUsize::new(0));
+    let mut occupancy =
+        occupancy_plan.map(|plan| OccupancyBuilder::new(plan, Arc::clone(&occupancy_used)));
     let mut max_len = vec![0u32; track_count];
     let mut long_notes: Vec<Vec<NoteEvent>> = (0..track_count).map(|_| Vec::new()).collect();
     let mut measure_counts = vec![0u32; 1];
@@ -136,6 +153,9 @@ fn build_sequential(document: &MidiDocument) -> TrackIndex {
             let mut track_max_key = 0u16;
             let mut track_notes = 0u64;
             for note in notes.iter() {
+                if let Some(builder) = occupancy.as_mut() {
+                    builder.push_note(track_idx as u32, note);
+                }
                 let len = note.length();
                 track_max = track_max.max(len);
                 track_max_key = track_max_key.max(u16::from(note.key));
@@ -169,6 +189,9 @@ fn build_sequential(document: &MidiDocument) -> TrackIndex {
                 track_notes = track_notes.saturating_add(1);
                 total_notes = total_notes.saturating_add(1);
             }
+            if let Some(builder) = occupancy.as_mut() {
+                builder.finish_track(track_idx as u32);
+            }
             if let Some(slot) = max_len.get_mut(track_idx) {
                 *slot = track_max;
             }
@@ -180,6 +203,13 @@ fn build_sequential(document: &MidiDocument) -> TrackIndex {
             }
         }
     });
+
+    let occupancy = match (occupancy_plan, occupancy) {
+        (Some(plan), Some(builder)) => builder
+            .finish()
+            .and_then(|buckets| occupancy::merge(plan, vec![buckets])),
+        _ => None,
+    };
 
     TrackIndex {
         max_len,
@@ -195,6 +225,8 @@ fn build_sequential(document: &MidiDocument) -> TrackIndex {
         track_max_keys,
         key_masks,
         key_mask_measures,
+        occupancy,
+        occupancy_extra: Vec::new(),
     }
 }
 
@@ -212,6 +244,14 @@ fn finalize_index(mut index: TrackIndex) -> TrackIndex {
     crate::profiling::tracy_plot!("cpu_onion.index.track_count", index.max_len.len());
     crate::profiling::tracy_plot!("cpu_onion.index.long_note_count", index.long_note_count);
     crate::profiling::tracy_plot!("cpu_onion.index.measure_count", index.measure_counts.len());
+    crate::profiling::tracy_plot!(
+        "cpu_onion.index.occupancy_entries",
+        index.occupancy.as_ref().map_or(0, |occ| occ.entries()) as f64
+    );
+    crate::profiling::tracy_plot!(
+        "cpu_onion.index.occupancy_bytes",
+        index.occupancy.as_ref().map_or(0, |occ| occ.bytes()) as f64
+    );
     index
 }
 
@@ -243,6 +283,35 @@ impl TrackIndex {
         self.max_len
             .get(track)
             .map_or(0, |len| (*len).min(LOOKBACK_TICKS))
+    }
+
+    /// 查询窗口 `[tick_lo, tick_hi]` 的候选轨（升序去重，写入 `out`）。
+    ///
+    /// 返回 `None` = 占用索引未建立 / 已放弃 / 窗口超出覆盖范围，调用方必须
+    /// 退回全轨扫描；`Some(n)` 表示 `out` 已就绪（`n` 条候选）。
+    pub(crate) fn occupancy_candidates(
+        &self,
+        tick_lo: u32,
+        tick_hi: u32,
+        out: &mut Vec<u32>,
+    ) -> Option<usize> {
+        if tick_hi < tick_lo {
+            return None;
+        }
+        let occupancy = self.occupancy.as_deref()?;
+        out.clear();
+        occupancy
+            .fill_candidates(tick_lo, tick_hi, &self.occupancy_extra, out)
+            .then_some(out.len())
+    }
+
+    /// 测试用：丢弃占用索引，作为「全轨扫描」对照组。
+    #[cfg(test)]
+    pub(crate) fn without_occupancy(&self) -> Self {
+        let mut next = self.clone();
+        next.occupancy = None;
+        next.occupancy_extra.clear();
+        next
     }
 
     /// 该轨的长音符（长度 > [`LOOKBACK_TICKS`]），按 `start_tick` 升序。

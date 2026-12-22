@@ -349,14 +349,23 @@ fn cpu_frame_deactivate_releases_state() {
 /// 静音映射：按文档轨数展开，侧栏越界 id 只进指纹集合、不进静音表。
 #[test]
 fn muted_mapping_is_bounds_safe() {
-    let tracks = [track(0, true), track(1, false), track(5, true)];
-    let (muted, ids) = collect_muted_tracks(&tracks, 3);
+    let mut sidebar = crate::sidebar::Sidebar::new();
+    sidebar.tracks =
+        crate::sidebar::TrackList::from(vec![track(0, true), track(1, false), track(5, true)]);
+    let (muted, ids) = collect_muted_tracks(&sidebar, 3);
     assert_eq!(muted, vec![true, false, false], "越界 id 5 不得写入静音表");
     assert_eq!(
         ids,
         vec![0, 5],
         "越界 id 仍要进指纹（切回 GPU 后需要正确静音）"
     );
+    // 缓存命中的第二次查询结果一致；索引可变写静音位必须使缓存失效。
+    let (_, cached_ids) = collect_muted_tracks(&sidebar, 3);
+    assert_eq!(cached_ids, vec![0, 5]);
+    sidebar.tracks[0].is_muted = false;
+    let (muted_after, ids_after) = collect_muted_tracks(&sidebar, 3);
+    assert_eq!(muted_after, vec![false, false, false]);
+    assert_eq!(ids_after, vec![5], "取消静音后缓存必须失效");
 }
 
 /// 测试用音轨（只关心 id 与静音位）。

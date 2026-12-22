@@ -9,10 +9,14 @@
 //!
 //! 任一线程 panic 时返回 `None`，调用方退回单线程路径，绝不产出残缺索引。
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+
 use lumino_midi_model::{MidiDocument, NoteEvent};
 
 use super::{
     LOOKBACK_TICKS, MAX_KEY_MASK_CELLS, SHORT_HISTOGRAM_TICKS, TrackIndex, grow_measure_buckets,
+    occupancy::{self, OccupancyBuilder, OccupancyPlan, TrackOccupancy},
     short_percentile,
 };
 
@@ -28,6 +32,8 @@ struct IndexShard {
     key_masks_overflow: bool,
     long_note_count: u64,
     total_notes: u64,
+    /// 本分片的占用桶表；`None` = 规划未启用或分片溢出（整体占用索引放弃）。
+    occupancy: Option<Vec<Vec<u32>>>,
 }
 
 /// 并行构建索引；任一线程 panic 返回 `None`（调用方回退单线程）。
@@ -53,7 +59,9 @@ pub(super) fn build_parallel(document: &MidiDocument, workers: usize) -> Option<
         workers.min(track_count)
     };
     let chunk = track_count.div_ceil(chunks).max(1);
-    let shards = std::thread::scope(|scope| {
+    let occupancy_plan = occupancy::plan_occupancy(document.total_ticks(), track_count);
+    let occupancy_used = Arc::new(AtomicUsize::new(0));
+    let mut shards = std::thread::scope(|scope| {
         let mut handles = Vec::new();
         for worker in 0..chunks {
             let start = worker * chunk;
@@ -61,8 +69,17 @@ pub(super) fn build_parallel(document: &MidiDocument, workers: usize) -> Option<
             if start >= end {
                 continue;
             }
+            let used = Arc::clone(&occupancy_used);
             handles.push(scope.spawn(move || {
-                build_shard(document, start, end, measure_ticks, key_mask_measures)
+                build_shard(
+                    document,
+                    start,
+                    end,
+                    measure_ticks,
+                    key_mask_measures,
+                    occupancy_plan,
+                    used,
+                )
             }));
         }
         let mut shards = Vec::with_capacity(handles.len());
@@ -71,16 +88,36 @@ pub(super) fn build_parallel(document: &MidiDocument, workers: usize) -> Option<
         }
         Some(shards)
     })?;
-    Some(merge_shards(shards, measure_ticks))
+    let occupancy = match occupancy_plan {
+        Some(plan) => {
+            let mut tables = Vec::with_capacity(shards.len());
+            let mut complete = true;
+            for shard in &mut shards {
+                match shard.occupancy.take() {
+                    Some(table) => tables.push(table),
+                    None => {
+                        complete = false;
+                        break;
+                    }
+                }
+            }
+            complete.then(|| occupancy::merge(plan, tables)).flatten()
+        }
+        None => None,
+    };
+    Some(merge_shards(shards, measure_ticks, occupancy))
 }
 
 /// 聚合 `[start, end)` 轨道的分片。
+#[allow(clippy::too_many_arguments)]
 fn build_shard(
     document: &MidiDocument,
     start: usize,
     end: usize,
     measure_ticks: u32,
     key_mask_measures: usize,
+    occupancy_plan: Option<OccupancyPlan>,
+    occupancy_used: Arc<AtomicUsize>,
 ) -> IndexShard {
     crate::profiling::tracy_span!("cpu_onion.index.build_scan_worker");
     let count = end.saturating_sub(start);
@@ -98,12 +135,17 @@ fn build_shard(
     let mut key_masks_overflow = false;
     let mut long_note_count = 0u64;
     let mut total_notes = 0u64;
+    let mut occupancy = occupancy_plan.map(|plan| OccupancyBuilder::new(plan, occupancy_used));
 
     for (local, notes) in document.notes.iter().skip(start).take(count).enumerate() {
+        let track_id = (start + local) as u32;
         let mut track_max = 0u32;
         let mut track_max_key = 0u16;
         let mut track_notes = 0u64;
         for note in notes.iter() {
+            if let Some(builder) = occupancy.as_mut() {
+                builder.push_note(track_id, note);
+            }
             let len = note.length();
             track_max = track_max.max(len);
             track_max_key = track_max_key.max(u16::from(note.key));
@@ -137,6 +179,9 @@ fn build_shard(
             track_notes = track_notes.saturating_add(1);
             total_notes = total_notes.saturating_add(1);
         }
+        if let Some(builder) = occupancy.as_mut() {
+            builder.finish_track(track_id);
+        }
         if let Some(slot) = max_len.get_mut(local) {
             *slot = track_max;
         }
@@ -159,11 +204,16 @@ fn build_shard(
         key_masks_overflow,
         long_note_count,
         total_notes,
+        occupancy: occupancy.and_then(OccupancyBuilder::finish),
     }
 }
 
 /// 按分片顺序合并聚合结果（与单线程逐轨扫描结果等价）。
-fn merge_shards(shards: Vec<IndexShard>, measure_ticks: u32) -> TrackIndex {
+fn merge_shards(
+    shards: Vec<IndexShard>,
+    measure_ticks: u32,
+    occupancy: Option<Arc<TrackOccupancy>>,
+) -> TrackIndex {
     let track_count: usize = shards.iter().map(|shard| shard.max_len.len()).sum();
     let mut max_len = Vec::with_capacity(track_count);
     let mut long_notes = Vec::with_capacity(track_count);
@@ -220,5 +270,7 @@ fn merge_shards(shards: Vec<IndexShard>, measure_ticks: u32) -> TrackIndex {
         track_max_keys,
         key_masks,
         key_mask_measures,
+        occupancy,
+        occupancy_extra: Vec::new(),
     }
 }

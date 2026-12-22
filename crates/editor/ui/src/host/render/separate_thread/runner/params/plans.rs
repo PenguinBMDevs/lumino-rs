@@ -58,14 +58,7 @@ pub(super) fn build_onion_cull_plan_for_frame(
         .unwrap_or(0);
     let current_track = data_ref.current_track;
     let onion_range = onion_track_range(onion_mode, current_track, track_count, onion_visible);
-    let muted_tracks: Vec<usize> = root
-        .root
-        .sidebar
-        .tracks
-        .iter()
-        .filter(|t| t.is_muted)
-        .map(|t| t.id)
-        .collect();
+    let muted_tracks: Vec<usize> = root.root.sidebar.muted_track_ids_cached();
     let camera = OnionCullCamera {
         scroll: data.scroll,
         zoom: data.zoom,

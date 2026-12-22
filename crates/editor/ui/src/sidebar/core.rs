@@ -13,7 +13,7 @@ pub use types::{
     DEFAULT_PANEL_WIDTH, GroupSubState, MAX_PANEL_WIDTH, MIN_PANEL_WIDTH, MIXER_DEFAULT_VOLUME,
     MIXER_MAX_VOLUME, MixerState, PanelContextMenuState, PendingTrackDeletionMeta,
     RESIZE_HANDLE_WIDTH, ROUTE_BAR_WIDTH, ROUTES, RouteConfig, StripParams, Track,
-    TrackContextMenuState, gain_to_volume, volume_to_gain,
+    TrackContextMenuState, TrackList, gain_to_volume, volume_to_gain,
 };
 
 // ─── Sidebar 主结构 ───
@@ -24,8 +24,8 @@ pub struct Sidebar {
     pub route: Route,
     pub(crate) panel_visible: bool,
     pub(crate) panel_route: Route,
-    /// 音轨列表
-    pub tracks: Vec<Track>,
+    /// 音轨列表（带修改代次：任何可变借用自动递增，模型/静音缓存据此失效）
+    pub tracks: TrackList,
     /// 当前选中的音轨索引
     pub selected_track: usize,
     /// 面板宽度（默认 200）
@@ -122,7 +122,7 @@ impl Sidebar {
             route: Route::File,
             panel_visible: true,
             panel_route: Route::File,
-            tracks: vec![
+            tracks: TrackList::from(vec![
                 Track {
                     id: 0,
                     name: "Conductor".to_string(),
@@ -148,7 +148,7 @@ impl Sidebar {
                     is_soloed: false,
                     color: None,
                 },
-            ],
+            ]),
             selected_track: 0,
             panel_width: DEFAULT_PANEL_WIDTH,
             is_resizing: false,
@@ -219,6 +219,32 @@ impl Sidebar {
     /// 读取某音轨的混音台参数（增益/声像），缺失时返回默认。
     pub fn mixer_strip(&self, id: usize) -> StripParams {
         self.mixer.get(id)
+    }
+
+    /// 缓存的静音音轨 id 列表（升序）；键为 `tracks` 修改代次。
+    ///
+    /// 静音轨通常 0~数条，返回克隆几乎零开销；无静音时为空 `Vec`（不分配）。
+    /// `Sidebar.tracks` 任意可变借用都会 bump 代次，缓存自动失效。
+    pub(crate) fn muted_track_ids_cached(&self) -> Vec<usize> {
+        let revision = self.tracks.revision();
+        {
+            let cache = self.egui_tracks_cache.borrow();
+            if cache.muted_valid && cache.muted_revision == revision {
+                return cache.muted_ids.clone();
+            }
+        }
+        let mut ids: Vec<usize> = self
+            .tracks
+            .iter()
+            .filter(|track| track.is_muted)
+            .map(|track| track.id)
+            .collect();
+        ids.sort_unstable();
+        let mut cache = self.egui_tracks_cache.borrow_mut();
+        cache.muted_revision = revision;
+        cache.muted_ids = ids.clone();
+        cache.muted_valid = true;
+        ids
     }
 
     /// 检查当前是否为音轨总览路由

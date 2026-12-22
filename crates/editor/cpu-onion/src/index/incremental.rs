@@ -12,7 +12,7 @@
 
 use lumino_midi_model::{MidiDocument, NoteEvent};
 
-use super::{LOOKBACK_TICKS, TrackIndex, grow_measure_buckets};
+use super::{LOOKBACK_TICKS, TrackIndex, grow_measure_buckets, occupancy::MAX_OCCUPANCY_EXTRA};
 
 impl TrackIndex {
     /// 编辑后滚动更新派生索引：克隆一次，批量减旧增新。
@@ -124,7 +124,27 @@ impl TrackIndex {
         if let Some(slot) = next.track_max_keys.get_mut(track) {
             *slot = track_max_key;
         }
+        next.register_occupancy_track(track);
         next
+    }
+
+    /// 登记占用索引必须额外检查的轨（插入 / 直写补齐后桶表可能缺该轨）。
+    ///
+    /// 删除不改桶表（陈旧候选只会多扫、不会错画）；`occupancy_extra` 达到
+    /// [`MAX_OCCUPANCY_EXTRA`] 时直接丢弃占用索引回退全轨扫描，保证绝不漏画。
+    fn register_occupancy_track(&mut self, track: usize) {
+        if self.occupancy.is_none() {
+            return;
+        }
+        let id = track as u32;
+        if let Err(position) = self.occupancy_extra.binary_search(&id) {
+            if self.occupancy_extra.len() >= MAX_OCCUPANCY_EXTRA {
+                self.occupancy = None;
+                self.occupancy_extra.clear();
+                return;
+            }
+            self.occupancy_extra.insert(position, id);
+        }
     }
 
     /// 批量减旧增新（不含 densest 维护）。
@@ -147,6 +167,7 @@ impl TrackIndex {
     }
 
     fn apply_insert(&mut self, track: usize, note: NoteEvent) {
+        self.register_occupancy_track(track);
         self.total_notes = self.total_notes.saturating_add(1);
         self.mark_key_mask(track, &note);
         if let Some(count) = self.track_note_counts.get_mut(track) {
