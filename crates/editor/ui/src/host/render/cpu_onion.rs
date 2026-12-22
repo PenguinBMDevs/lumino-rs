@@ -96,6 +96,8 @@ impl Host {
         self.onion_skin_backend = backend;
         self.render_ctx.onion_skin_state.force_full_next();
         self.cpu_onion_state.deactivate();
+        // CPU 瀑布流状态与纹理视图随后端切换一起失效（切回 GPU 由 KeyboardRenderer 重建）
+        self.deactivate_cpu_waterfall();
         // 切到 CPU 开启记录；切回 GPU 关闭并清空残留脏区（关闭动作内含 clear）
         self.root
             .editor
@@ -229,11 +231,15 @@ pub(crate) fn cpu_onion_frame_gate(
 fn build_cpu_onion_output(root: &mut Host, render_scroll_x: f32) -> CpuOnionOutput {
     crate::profiling::tracy_span!("ui.cpu_onion.build_output");
     // 走带模式：渲染通道在 arrangement 分支提前返回，CPU 叠加层结构上不会绘制；
-    // 纵向卷帘：本步坐标未转置（Step 4 禁用 CPU 后端），跳过以免错位。
+    // 纵向卷帘：本步坐标未转置（Step 4 禁用 CPU 后端），跳过以免错位；
+    // 全屏瀑布流：主区域由 CPU 瀑布流播放器独占（egui 外部纹理），水平洋葱层不可见。
     //
-    // **不 take 脏区**：这两条路径只是「暂时看不到」，回到钢琴卷帘后必须一次性
+    // **不 take 脏区**：这些路径只是「暂时看不到」，回到钢琴卷帘后必须一次性
     // 消费掉这段时间的编辑，否则脏区被静默丢弃 → CPU 帧永久停在旧内容。
-    if root.root.is_arrangement_mode() || root.root.editor.editor_state.is_vertical_roll {
+    if root.root.is_arrangement_mode()
+        || root.root.editor.editor_state.is_vertical_roll
+        || root.root.state.current_mode == crate::titlebar::mode_toggle::AppMode::Waterfall
+    {
         root.cpu_onion_state.clear_frame();
         return empty_cpu_onion_output();
     }

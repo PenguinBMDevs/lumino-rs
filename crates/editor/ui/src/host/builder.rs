@@ -311,6 +311,7 @@ fn new_common_fields(
         waterfall_gen_info: Some((ppq, key_count, total_ticks)),
         onion_skin_backend: ui_config.onion_skin_backend,
         cpu_onion_state: Default::default(),
+        cpu_waterfall_state: Default::default(),
         // 启动态是空白工程（`init_blank_project` 随后建空文档）：会话锁默认未锁定，
         // 用户可以先选后端再决定加载哪个 MIDI（见 `host::session_lock`）。
         midi_load: Default::default(),

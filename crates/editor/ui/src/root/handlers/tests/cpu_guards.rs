@@ -76,23 +76,23 @@ fn test_cpu_blocks_project_group() {
 }
 
 #[test]
-fn test_cpu_blocks_waterfall_group() {
+fn test_cpu_allows_waterfall_group() {
     let mut root = root_with_backend(OnionSkinBackend::Cpu);
 
     root.handle_sidebar_event(sidebar::Event::GroupToggled(GroupId::Waterfall));
 
     assert_eq!(
         root.sidebar.active_group,
-        Some(GroupId::PianoRoll),
-        "分组不得切换"
+        Some(GroupId::Waterfall),
+        "CPU 后端已支持全屏瀑布流，分组应正常切换"
     );
     assert_eq!(
         root.state.current_mode,
-        AppMode::Editor,
-        "AppMode 必须保持 Editor"
+        AppMode::Waterfall,
+        "AppMode 必须同步为 Waterfall"
     );
-    assert!(!root.state.toggle_animation.active, "切换动画不得启动");
-    assert_warning_toast(&root, "CPU 洋葱皮后端不支持全屏瀑布流");
+    assert!(root.state.toggle_animation.active, "切换动画应启动");
+    assert!(root.toast.is_empty(), "合法入口不得产生拦截 Toast");
 }
 
 // ─── CPU：走带 / 视频导出的路由与面板事件 ──────────────────
@@ -140,35 +140,35 @@ fn test_cpu_allows_audio_export_route() {
 // ─── CPU：标题栏模式切换 ───────────────────────────────────
 
 #[test]
-fn test_cpu_blocks_mode_toggle_into_waterfall() {
+fn test_cpu_allows_mode_toggle_into_waterfall() {
     let mut root = root_with_backend(OnionSkinBackend::Cpu);
 
     root.update(Message::ModeToggled);
 
     assert_eq!(
         root.state.current_mode,
-        AppMode::Editor,
-        "CPU 后端下不得进入全屏瀑布流"
+        AppMode::Waterfall,
+        "CPU 后端已支持进入全屏瀑布流"
     );
-    assert!(!root.state.toggle_animation.active, "切换动画不得启动");
-    assert_warning_toast(&root, "CPU 洋葱皮后端不支持全屏瀑布流");
+    assert!(root.state.toggle_animation.active, "切换动画应启动");
+    assert!(root.toast.is_empty(), "合法入口不得产生拦截 Toast");
 }
 
 // ─── CPU：右侧栏钢琴瀑布流预览 ─────────────────────────────
 
 #[test]
-fn test_cpu_blocks_piano_waterfall_panel() {
+fn test_cpu_allows_piano_waterfall_panel() {
     let mut root = root_with_backend(OnionSkinBackend::Cpu);
 
     root.handle_right_sidebar_action(RightSidebarAction::PianoWaterfallClicked);
 
-    assert!(!root.right_sidebar.panel_visible, "面板不得打开");
+    assert!(root.right_sidebar.panel_visible, "面板应正常打开");
     assert_eq!(
         root.right_sidebar.active_panel,
-        RightSidebarPanel::ImageToMidi,
-        "面板归属不得切换"
+        RightSidebarPanel::PianoWaterfall,
+        "面板归属应切换为瀑布流预览"
     );
-    assert_warning_toast(&root, "CPU 洋葱皮后端不支持钢琴瀑布流预览");
+    assert!(root.toast.is_empty(), "合法入口不得产生拦截 Toast");
 }
 
 /// 万一面板已是打开态（历史状态残留），「收起」必须放行——否则用户关不掉。
@@ -280,31 +280,4 @@ fn test_gpu_keeps_piano_waterfall_panel_behavior() {
         RightSidebarPanel::PianoWaterfall
     );
     assert!(root.toast.is_empty());
-}
-
-// ─── 切换后清退预览面板（Step 7）────────────────────────────
-
-#[test]
-fn test_close_piano_waterfall_panel_only_when_active() {
-    let mut root = root_with_backend(OnionSkinBackend::Gpu);
-
-    assert!(
-        !root.close_piano_waterfall_panel(),
-        "面板未激活时返回 false（调用方据此决定不弹 Toast）"
-    );
-
-    root.handle_right_sidebar_action(RightSidebarAction::PianoWaterfallClicked);
-    assert!(root.right_sidebar.panel_visible);
-
-    assert!(root.close_piano_waterfall_panel(), "激活时应真的关闭");
-    assert!(!root.right_sidebar.panel_visible);
-    assert_eq!(
-        root.right_sidebar.active_panel,
-        RightSidebarPanel::PianoWaterfall,
-        "只收起可见性，保留面板归属（切回 GPU 后原位重开）"
-    );
-    assert!(
-        !root.close_piano_waterfall_panel(),
-        "幂等：已关闭时返回 false"
-    );
 }

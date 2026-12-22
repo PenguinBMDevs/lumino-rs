@@ -29,7 +29,7 @@ use lumino_midi_model::MidiDocument;
 use crate::{camera::CanvasCamera, index::TrackIndex};
 
 mod build;
-mod coverage;
+pub(crate) mod coverage;
 mod grow;
 mod heat;
 mod rebuild;
@@ -61,13 +61,13 @@ pub struct OverviewScratch {
 
 /// 一层密度数据。
 #[derive(Debug)]
-struct DensityLevel {
+pub(crate) struct DensityLevel {
     /// 本层每个 bin 覆盖的 tick 数。
-    bin_ticks: u32,
+    pub(crate) bin_ticks: u32,
     /// bin 数（≥ 1）。
-    bins: usize,
+    pub(crate) bins: usize,
     /// 行优先 `bin × key_count` 的 onset 计数。
-    cells: Vec<u16>,
+    pub(crate) cells: Vec<u16>,
 }
 
 /// 密度金字塔（派生聚合数据，不复制音符）。
@@ -99,6 +99,94 @@ impl std::fmt::Debug for DensityPyramid {
     }
 }
 
+/// 构建密度计数金字塔（基础层计数 + 逐层 2:1 合并 + 每层最大计数）。
+///
+/// 洋葱皮与瀑布流共用同一份规划/统计实现（`BASE_BIN_TICKS`、`LEVELS`、超界时
+/// 按实际最大 tick 重新规划），保证两边 LOD 阈值与数据形状一致。
+/// 返回 `(levels, max_counts, effective_ticks)`。
+pub(crate) fn build_heat_levels(
+    document: &MidiDocument,
+    total_ticks: u32,
+    keys: usize,
+    workers: usize,
+) -> (Vec<DensityLevel>, Vec<u16>, u32) {
+    let mut total_ticks = total_ticks;
+    let (mut bin_ticks, mut bins) = base_plan(total_ticks);
+    let (mut base, max_start, mut max_end) = count_base(document, bin_ticks, bins, keys, workers);
+
+    let capacity = u64::from(bin_ticks) * bins as u64;
+    if u64::from(max_start) >= capacity || u64::from(max_end) > capacity {
+        total_ticks = total_ticks.max(max_start).max(max_end);
+        let (next_ticks, next_bins) = base_plan(total_ticks);
+        if next_bins > bins || next_ticks != bin_ticks {
+            bin_ticks = next_ticks;
+            bins = next_bins;
+            let (rebuilt, _, rebuilt_end) = count_base(document, bin_ticks, bins, keys, workers);
+            base = rebuilt;
+            max_end = max_end.max(rebuilt_end);
+        }
+    }
+
+    let mut levels = Vec::with_capacity(LEVELS);
+    levels.push(DensityLevel {
+        bin_ticks,
+        bins,
+        cells: base,
+    });
+    for _ in 1..LEVELS {
+        let Some(previous) = levels.last() else {
+            break;
+        };
+        let next_bins = previous.bins.div_ceil(2).max(1);
+        let next_ticks = previous.bin_ticks.saturating_mul(2);
+        let mut cells = vec![0u16; next_bins.saturating_mul(keys)];
+        for bin in 0..next_bins {
+            for key in 0..keys {
+                let first = previous
+                    .cells
+                    .get((bin * 2) * keys + key)
+                    .copied()
+                    .unwrap_or(0);
+                let second = previous
+                    .cells
+                    .get((bin * 2 + 1) * keys + key)
+                    .copied()
+                    .unwrap_or(0);
+                if let Some(slot) = cells.get_mut(bin * keys + key) {
+                    *slot = first.saturating_add(second);
+                }
+            }
+        }
+        levels.push(DensityLevel {
+            bin_ticks: next_ticks,
+            bins: next_bins,
+            cells,
+        });
+    }
+
+    let max_counts = levels
+        .iter()
+        .map(|level| level.cells.iter().copied().max().unwrap_or(0).max(1))
+        .collect();
+    let effective_ticks = total_ticks.max(max_end);
+    (levels, max_counts, effective_ticks)
+}
+
+/// 热力图层选层：保证 `bin_ticks × zoom_x ≥ 1px` 的最细层。
+pub(crate) fn heat_level_for_zoom(levels: &[DensityLevel], zoom_x: f32) -> usize {
+    if levels.is_empty() {
+        return 0;
+    }
+    if !zoom_x.is_finite() || zoom_x <= 0.0 {
+        return levels.len() - 1;
+    }
+    let mut level = 0usize;
+    while level + 1 < levels.len() && (levels[level].bin_ticks as f32 * zoom_x) < 1.0 {
+        level += 1;
+    }
+    level
+}
+
 impl DensityPyramid {
     /// 构建密度计数 + 彩色覆盖金字塔（只读遍历，不复制音符）。
     ///
@@ -128,67 +216,8 @@ impl DensityPyramid {
         crate::profiling::tracy_span!("cpu_onion.density.build");
         let key_count = key_count.max(1);
         let keys = key_count as usize;
-        let mut total_ticks = document.total_ticks;
-        let (mut bin_ticks, mut bins) = base_plan(total_ticks);
-        let (mut base, max_start, mut max_end) =
-            count_base(document, bin_ticks, bins, keys, workers);
-
-        let capacity = u64::from(bin_ticks) * bins as u64;
-        if u64::from(max_start) >= capacity || u64::from(max_end) > capacity {
-            total_ticks = total_ticks.max(max_start).max(max_end);
-            let (next_ticks, next_bins) = base_plan(total_ticks);
-            if next_bins > bins || next_ticks != bin_ticks {
-                bin_ticks = next_ticks;
-                bins = next_bins;
-                let (rebuilt, _, rebuilt_end) =
-                    count_base(document, bin_ticks, bins, keys, workers);
-                base = rebuilt;
-                max_end = max_end.max(rebuilt_end);
-            }
-        }
-
-        let mut levels = Vec::with_capacity(LEVELS);
-        levels.push(DensityLevel {
-            bin_ticks,
-            bins,
-            cells: base,
-        });
-        for _ in 1..LEVELS {
-            let Some(previous) = levels.last() else {
-                break;
-            };
-            let next_bins = previous.bins.div_ceil(2).max(1);
-            let next_ticks = previous.bin_ticks.saturating_mul(2);
-            let mut cells = vec![0u16; next_bins.saturating_mul(keys)];
-            for bin in 0..next_bins {
-                for key in 0..keys {
-                    let first = previous
-                        .cells
-                        .get((bin * 2) * keys + key)
-                        .copied()
-                        .unwrap_or(0);
-                    let second = previous
-                        .cells
-                        .get((bin * 2 + 1) * keys + key)
-                        .copied()
-                        .unwrap_or(0);
-                    if let Some(slot) = cells.get_mut(bin * keys + key) {
-                        *slot = first.saturating_add(second);
-                    }
-                }
-            }
-            levels.push(DensityLevel {
-                bin_ticks: next_ticks,
-                bins: next_bins,
-                cells,
-            });
-        }
-
-        let max_counts = levels
-            .iter()
-            .map(|level| level.cells.iter().copied().max().unwrap_or(0).max(1))
-            .collect();
-        let effective_ticks = total_ticks.max(max_end);
+        let (levels, max_counts, effective_ticks) =
+            build_heat_levels(document, document.total_ticks, keys, workers);
         let coverage = build_coverage(document, index, effective_ticks, key_count, workers);
         let pyramid = Self {
             levels,
@@ -261,18 +290,7 @@ impl DensityPyramid {
     /// 全曲缩放的层选择：保证 bin 覆盖至少约 1 个屏幕像素。
     #[must_use]
     pub fn level_for_zoom(&self, zoom_x: f32) -> usize {
-        if self.levels.is_empty() {
-            return 0;
-        }
-        if !zoom_x.is_finite() || zoom_x <= 0.0 {
-            return self.levels.len() - 1;
-        }
-        let mut level = 0usize;
-        while level + 1 < self.levels.len() && (self.levels[level].bin_ticks as f32 * zoom_x) < 1.0
-        {
-            level += 1;
-        }
-        level
+        heat_level_for_zoom(&self.levels, zoom_x)
     }
 
     /// 编辑后增量更新：`delta = +1` 插入，`-1` 删除。

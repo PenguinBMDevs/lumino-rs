@@ -14,7 +14,6 @@ use crate::root::Root;
 use crate::sidebar;
 use crate::titlebar::mode_toggle::AppMode;
 use lumino_core::storage::config::TrackAddBehavior;
-use lumino_core::tr;
 
 mod i2m;
 mod right_sidebar;
@@ -32,12 +31,7 @@ impl Root {
             AppMode::Waterfall => AppMode::Editor,
         };
         if target_mode == AppMode::Waterfall {
-            // CPU 洋葱皮后端：全屏瀑布流播放器走 GPU 离屏纹理，不能进入。
-            // 只拦「进入瀑布流」——「退回编辑器」永远放行（出口不能被堵）。
-            if self.cpu_entry_blocked(tr!("CPU 洋葱皮后端不支持全屏瀑布流")) {
-                return true;
-            }
-            // 通过分组系统切换
+            // CPU 洋葱皮后端已由 CPU 瀑布流播放器支持，直接放行走分组系统。
             self.sidebar
                 .update(sidebar::Event::GroupToggled(GroupId::Waterfall));
         } else {

@@ -45,6 +45,7 @@ pub mod density;
 pub mod frame;
 pub mod index;
 pub mod renderer;
+pub mod waterfall;
 
 mod band;
 mod buffer;

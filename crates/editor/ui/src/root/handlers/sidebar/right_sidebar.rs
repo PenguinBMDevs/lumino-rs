@@ -112,13 +112,6 @@ fn on_piano_waterfall_clicked(root: &mut Root) -> bool {
     let already_active = root
         .right_sidebar
         .is_panel_active(RightSidebarPanel::PianoWaterfall);
-    // CPU 洋葱皮后端：预览面板渲染离屏 wgpu 键盘纹理，CPU 下无帧可画。
-    // 只拦「打开/切换」（在改 `panel_visible`/`active_panel` 之前），
-    // 「收起」放行——否则万一面板是打开态，用户连关都关不掉。
-    if !already_active && root.cpu_entry_blocked(tr!("CPU 洋葱皮后端不支持钢琴瀑布流预览"))
-    {
-        return true;
-    }
     if already_active {
         root.right_sidebar.panel_visible = false;
     } else {

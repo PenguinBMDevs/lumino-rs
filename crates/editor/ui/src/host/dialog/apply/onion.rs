@@ -25,7 +25,6 @@ use lumino_core::tr;
 
 use crate::host::{Host, invalidate};
 use crate::settings::SettingsPanel;
-use crate::titlebar::mode_toggle::AppMode;
 use crate::toast::ToastLevel;
 
 /// 切换请求的裁决结果。
@@ -56,13 +55,6 @@ pub(crate) struct SwitchContext {
     pub vertical_roll: bool,
     /// 当前是否为工程走带视图
     pub arrangement: bool,
-    /// 当前是否全屏瀑布流——**含「正在过渡到瀑布流」**
-    ///
-    /// 不能只看 `AppMode`：`current_mode` 是在 `handle_animation_tick` 里按动画
-    /// 进度（>= 0.5）才翻转的，动画进行中它仍是 `Editor`。只看 mode 会漏掉
-    /// 「点标题栏进瀑布流 → 动画进行中切 CPU → 动画收敛后 `AppMode` 变 Waterfall」
-    /// 的竞态（详见 `ToggleAnimationState::is_heading_to_waterfall`）。
-    pub waterfall: bool,
     /// 视频导出是否进行中
     pub exporting: bool,
     /// 视频导出面板是否**仅打开**（未导出）
@@ -77,9 +69,9 @@ pub(crate) struct SwitchContext {
 /// 判定顺序即优先级：
 /// 1. 值相同 → `Keep`（不弹提示，重复保存不产生噪音）；
 /// 2. 锁定 → `RejectLocked`（用户硬约束，最高优先）；
-/// 3. 目标 CPU 且处于走带/瀑布流/导出中/**视频面板仅打开** → `RejectIncompatibleMode`
+/// 3. 目标 CPU 且处于走带/导出中/**视频面板仅打开** → `RejectIncompatibleMode`
 ///    （**先于**纵向卷帘判定：纵向卷帘的自动横滚是副作用，
-///    不能在注定被拒的请求上先改视图）；
+///    不能在注定被拒的请求上先改视图；全屏瀑布流已由 CPU 播放器支持，不再拒绝）；
 /// 4. 目标 CPU 且纵向卷帘 → `ForceHorizontalThenSwitch`；
 /// 5. 其余 → `Switch`（切回 GPU 永远安全，无模式限制）。
 pub(crate) fn plan_switch(ctx: SwitchContext) -> SwitchPlan {
@@ -90,7 +82,7 @@ pub(crate) fn plan_switch(ctx: SwitchContext) -> SwitchPlan {
         return SwitchPlan::RejectLocked;
     }
     if ctx.requested == OnionSkinBackend::Cpu {
-        if ctx.arrangement || ctx.waterfall || ctx.exporting || ctx.video_panel_visible {
+        if ctx.arrangement || ctx.exporting || ctx.video_panel_visible {
             return SwitchPlan::RejectIncompatibleMode;
         }
         if ctx.vertical_roll {
@@ -127,8 +119,6 @@ impl Host {
             locked,
             vertical_roll: self.root.editor.editor_state.is_vertical_roll,
             arrangement: self.root.is_arrangement_mode(),
-            waterfall: self.root.state.current_mode == AppMode::Waterfall
-                || self.root.state.toggle_animation.is_heading_to_waterfall(),
             exporting: self.root.is_video_exporting(),
             video_panel_visible: self.root.sidebar.video_export_visible,
         };
@@ -137,9 +127,6 @@ impl Host {
             SwitchPlan::Keep => {}
             SwitchPlan::Switch => {
                 self.set_onion_skin_backend(settings.onion_skin.backend);
-                if settings.onion_skin.backend == OnionSkinBackend::Cpu {
-                    evict_cpu_incompatible_panels(self);
-                }
             }
             SwitchPlan::ForceHorizontalThenSwitch => {
                 // 纵向卷帘下 CPU 坐标未转置（见 `cpu_onion` 模块头），先退回横向再切。
@@ -150,7 +137,6 @@ impl Host {
                     tr!("已切回横向卷帘：CPU 洋葱皮不支持纵向卷帘"),
                 );
                 tracing::info!("洋葱皮后端切换: GPU -> CPU，已自动退回横向卷帘");
-                evict_cpu_incompatible_panels(self);
             }
             SwitchPlan::RejectLocked => {
                 // 拒绝：把被拒值回写成运行时值，避免面板/主 Root 记住一个没生效的值。
@@ -182,19 +168,3 @@ impl Host {
 #[cfg(test)]
 #[path = "onion/tests.rs"]
 mod tests;
-
-/// 切到 CPU 后的界面清退：右侧栏钢琴瀑布流预览面板不兼容，直接关闭并提示。
-///
-/// 只清退**预览面板**（它是 GPU 离屏渲染产物，CPU 下没有帧可画，留着只是空面板，
-/// 且用户随时可以切回 GPU 再点一次原位重开）。
-/// **视频导出面板不在此清退**：它承载用户正在配置的导出参数，由
-/// [`plan_switch`] 拒绝切换（`video_panel_visible`）来保住，而不是悄悄关掉。
-fn evict_cpu_incompatible_panels(root: &mut Host) {
-    if root.root.close_piano_waterfall_panel() {
-        root.root.toast.push(
-            ToastLevel::Warning,
-            tr!("已关闭钢琴瀑布流预览面板：CPU 洋葱皮不支持该预览"),
-        );
-        tracing::info!("洋葱皮后端切换: 已关闭不兼容的钢琴瀑布流预览面板");
-    }
-}

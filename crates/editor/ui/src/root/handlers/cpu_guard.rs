@@ -8,11 +8,11 @@
 //!
 //! | 入口 | CPU 下的实际结果 |
 //! |---|---|
-//! | 纵向卷帘 | 坐标未转置，CPU 叠加层直接跳过（洋葱皮消失） |
-//! | 工程走带 | 走带分支复用 GPU 段表绘制全部音轨（单轨 CPU 模式不参与） |
-//! | 全屏瀑布流 | 播放器走 GPU 离屏纹理，CPU 后端不产生帧 |
-//! | 右侧栏钢琴瀑布预览 | 同上（离屏 wgpu 键盘纹理） |
-//! | 视频导出 | 逐帧渲染依赖 GPU 表面纹理/离屏 compute |
+//! | 纵向卷帘 | 坐标未转置，CPU 叠加层直接跳过（洋葱皮消失）→ 仍禁用 |
+//! | 工程走带 | 走带分支复用 GPU 段表绘制全部音轨（单轨 CPU 模式不参与）→ 仍禁用 |
+//! | 全屏瀑布流 | 已由 CPU 瀑布流播放器支持（CPU 光栅 → `Rgba8Unorm` 纹理）→ 不再禁用 |
+//! | 右侧栏钢琴瀑布预览 | 已由同一 CPU 瀑布流渲染器支持 → 不再禁用 |
+//! | 视频导出 | 逐帧渲染依赖 GPU 表面纹理/离屏 compute → 仍禁用 |
 //!
 //! 这些不是「能用但效果差」，是「进不到可用状态」。所以入口处就拒绝并说明原因，
 //! 而不是让用户面对一个半残界面自己猜。
@@ -38,7 +38,6 @@
 use lumino_core::storage::config::OnionSkinBackend;
 use lumino_core::tr;
 
-use crate::right_sidebar::RightSidebarPanel;
 use crate::root::Root;
 use crate::sidebar::{self, GroupId, RollBarButton, Route};
 use crate::toast::ToastLevel;
@@ -76,13 +75,13 @@ impl Root {
 
     /// 侧边栏入口闸：CPU 后端时按事件类型拒绝并返回 `true`。
     ///
-    /// 覆盖四类不兼容入口（文案按入口区分，便于用户定位到底哪个功能不可用）：
+    /// 覆盖不兼容入口（全屏瀑布流已由 CPU 瀑布流播放器支持，不再拦截）：
     /// - 纵向卷帘按钮；
     /// - 工程走带（组切换 / 路由 / 面板三种触发方式都拦，防漏）；
-    /// - 全屏瀑布流（组切换）；
     /// - 视频导出（路由 / 面板）。
     ///
-    /// 其余事件（含 `GroupToggled(PianoRoll)` 退出路径）原样放行。
+    /// 其余事件（含 `GroupToggled(GroupId::Waterfall)` 与 `GroupToggled(PianoRoll)`）
+    /// 原样放行。
     pub(crate) fn cpu_block_sidebar_event(&mut self, event: &sidebar::Event) -> bool {
         if !self.is_cpu_onion_backend() {
             return false;
@@ -96,9 +95,6 @@ impl Root {
             | sidebar::Event::PanelToggled(Route::Arrangement) => {
                 tr!("CPU 洋葱皮后端不支持工程走带视图")
             }
-            sidebar::Event::GroupToggled(GroupId::Waterfall) => {
-                tr!("CPU 洋葱皮后端不支持全屏瀑布流")
-            }
             sidebar::Event::RouteUpdated(Route::VideoExport)
             | sidebar::Event::PanelToggled(Route::VideoExport) => {
                 tr!("CPU 洋葱皮后端不支持视频导出")
@@ -106,25 +102,6 @@ impl Root {
             _ => return false,
         };
         self.reject_cpu_unsupported(message);
-        true
-    }
-
-    /// 关闭右侧栏钢琴瀑布流预览面板（切换后端后的界面清退用）。
-    ///
-    /// 该预览面板渲染的是离屏 wgpu 键盘纹理，CPU 后端下没有帧可画——留着只是空面板。
-    /// 只改 `panel_visible`（与既有「再次点击按钮收起面板」路径同款：`active_panel`
-    /// 保留，用户切回 GPU 后再点一次即可原位重开），不动 `active_panel` 以免丢失
-    /// 面板归属信息。
-    ///
-    /// 返回是否真的关闭了面板（调用方据此决定要不要追加 Toast）。
-    pub(crate) fn close_piano_waterfall_panel(&mut self) -> bool {
-        if !self
-            .right_sidebar
-            .is_panel_active(RightSidebarPanel::PianoWaterfall)
-        {
-            return false;
-        }
-        self.right_sidebar.panel_visible = false;
         true
     }
 

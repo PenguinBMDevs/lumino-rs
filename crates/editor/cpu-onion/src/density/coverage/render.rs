@@ -4,24 +4,9 @@ use super::{DensityPyramid, EMPTY_TRACK};
 use crate::{camera::CanvasCamera, color::NoteStyle};
 
 impl DensityPyramid {
-    /// 选择最粗、且 `bin_ticks × zoom_x ≤ 1` 的层；不存在时返回 `None`。
+    /// 选择最粗、且 `bin_ticks × zoom_x ≤ 2px` 的层；不存在时返回 `None`。
     fn coverage_level_for_zoom(&self, zoom_x: f32) -> Option<usize> {
-        if !zoom_x.is_finite() || zoom_x <= 0.0 || self.coverage.is_empty() {
-            return None;
-        }
-        // 允许一个 cell 覆盖到 2×2 屏幕像素：这是 100fps 与可读性的折中。
-        // 超过 2px 的块会明显吃掉音符宽度，退回 Exact。
-        const MAX_CELL_PX: f32 = 2.0;
-        let mut level = 0usize;
-        for (next, item) in self.coverage.iter().enumerate().skip(1) {
-            if item.bin_ticks as f32 * zoom_x <= MAX_CELL_PX {
-                level = next;
-            } else {
-                break;
-            }
-        }
-        let selected = self.coverage.get(level)?;
-        (selected.bin_ticks as f32 * zoom_x <= MAX_CELL_PX).then_some(level)
+        super::coverage_level_for_zoom(&self.coverage, zoom_x)
     }
 
     /// 彩色覆盖光栅是否可用于当前缩放。

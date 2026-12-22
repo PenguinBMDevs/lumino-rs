@@ -20,6 +20,7 @@ use crate::host::{Host, invalidate};
 pub(crate) mod arrangement_cull_plan;
 pub(crate) mod arrangement_geometry;
 pub(crate) mod cpu_onion;
+pub(crate) mod cpu_waterfall;
 mod data;
 pub(crate) mod egui_shell;
 mod frame;
@@ -114,6 +115,12 @@ impl Host {
     /// 下落式音符直接复用渲染线程发布的活体 GPU 实例缓冲（只读 storage），
     /// 不重新上传音符数据——满足「禁止第二份拷贝」约束。
     pub(crate) fn ensure_piano_waterfall_keyboard(&mut self) {
+        // CPU 洋葱皮后端：走 CPU 瀑布流播放器（全屏/剪辑预览/右侧栏预览同一渲染器）；
+        // GPU 路径（KeyboardRenderer）在 CPU 后端下没有全轨音符缓冲可用。
+        if self.onion_skin_backend == lumino_core::storage::config::OnionSkinBackend::Cpu {
+            self.update_cpu_waterfall();
+            return;
+        }
         // 一次采集参数快照（含 take_note_data 与跨代次判废），后续三条路径按原顺序派发
         let params = self.collect_waterfall_params();
         if params.in_waterfall && self.render_fullscreen_waterfall(&params) {

@@ -152,6 +152,8 @@ pub struct Host {
     pub(crate) onion_skin_backend: lumino_core::storage::config::OnionSkinBackend,
     /// CPU 洋葱皮运行时状态（渲染器 / 文档快照 / 帧冻结，仅 CPU 后端创建）
     pub(crate) cpu_onion_state: crate::host::render::cpu_onion::CpuOnionState,
+    /// CPU 瀑布流运行时状态（渲染器 / 索引 / LOD / 纹理，仅 CPU 后端创建）
+    pub(crate) cpu_waterfall_state: crate::host::render::cpu_waterfall::CpuWaterfallState,
     /// 洋葱皮后端的**会话锁**状态：只有加载过真实 MIDI/工程才锁定。
     ///
     /// 不能用 `EditorData.document.is_some()` 代替——启动/新建/关闭工程都会

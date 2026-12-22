@@ -9,11 +9,8 @@
 //!    `current_mode` 变 Waterfall」的竞态（见 [`Root::cancel_cpu_waterfall_transition`]）。
 //!    把「翻转 AppMode 的状态机」与守卫放在同一个模块，才不会再次各看各的。
 
-use lumino_core::tr;
-
 use crate::root::Root;
 use crate::titlebar::mode_toggle::AppMode;
-use crate::toast::ToastLevel;
 
 impl Root {
     /// 推进模式切换动画，并按动画进度同步 `AppMode`。
@@ -24,15 +21,6 @@ impl Root {
     /// 改一处就要同步另一处。
     pub(crate) fn tick_mode_animation(&mut self) {
         let still_animating = self.state.toggle_animation.update();
-
-        // 纵深防御（CPU 洋葱皮后端）：瀑布流入口已被 `root::handlers::cpu_guard` 闸死，
-        // 但「进瀑布流的动画已经在跑 → 此刻切到 CPU」这条时序能绕过它（切换那一刻
-        // `current_mode` 还是 Editor）。这里在**模式归属判定之前**取消过渡。
-        if self.is_cpu_onion_backend() && self.state.toggle_animation.is_heading_to_waterfall() {
-            cancel_cpu_waterfall_transition(self);
-            return;
-        }
-
         if still_animating {
             return;
         }
@@ -80,21 +68,4 @@ impl Root {
         }
         animating
     }
-}
-
-/// CPU 洋葱皮后端下的瀑布流过渡取消（纵深防御）。
-///
-/// 把过渡归零（`target`/`position`/`velocity`/`active`）并落到编辑器态，
-/// 保证**动画不会再把这个会话带进瀑布流**——即便入口闸被时序绕过。
-///
-/// 只有「CPU 后端 + 目标朝向瀑布流」才会走到这里：
-/// - 正常路径上，切换闸（`plan_switch` 的 `waterfall` 含过渡态）会先拒绝切到 CPU，
-///   因此本函数属于兜底；
-/// - GPU 后端永不进入本分支，动画行为零变化。
-fn cancel_cpu_waterfall_transition(root: &mut Root) {
-    root.state.toggle_animation.cancel_to_editor();
-    root.state.current_mode = AppMode::Editor;
-    root.toast
-        .push(ToastLevel::Warning, tr!("CPU 洋葱皮后端不支持全屏瀑布流"));
-    tracing::warn!("CPU 洋葱皮后端：已取消进行中的瀑布流过渡（后端不支持全屏瀑布流）");
 }

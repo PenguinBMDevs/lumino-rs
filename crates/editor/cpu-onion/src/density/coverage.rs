@@ -86,28 +86,80 @@ impl CoverageCell {
     }
 }
 
-/// 一层覆盖单元。
+/// 单层覆盖单元。
 #[derive(Debug)]
-pub(crate) struct CoverageLevel {
+pub(crate) struct CoverageLevelT<C> {
     /// 本层每个 bin 覆盖的 tick 数。
     pub(crate) bin_ticks: u32,
     /// bin 数。
     pub(crate) bins: usize,
     /// 行优先 `bin × key_count` 的单元。
-    pub(crate) cells: Vec<CoverageCell>,
+    pub(crate) cells: Vec<C>,
 }
 
-impl CoverageLevel {
+/// 单层单元类型（按单元引用数泛化：洋葱皮保留前两条轨，瀑布流只保留最后画的一条轨）。
+pub(crate) trait CoverageCellOps: Copy + Send {
+    /// 空格子值。
+    const EMPTY: Self;
+    /// 把一条轨道写入单元（`track` 为全局轨下标，调用方按轨升序喂入）。
+    fn add_track(&mut self, track: u16);
+    /// 2:1 合并两个子 bin 的单元。
+    fn merge_cell(self, other: Self) -> Self;
+}
+
+impl CoverageCellOps for CoverageCell {
+    const EMPTY: Self = CoverageCell::EMPTY;
+
     #[inline]
-    pub(crate) fn get(&self, bin: usize, key: usize, keys: usize) -> CoverageCell {
-        self.cells
-            .get(bin.saturating_mul(keys).saturating_add(key))
-            .copied()
-            .unwrap_or(CoverageCell::EMPTY)
+    fn add_track(&mut self, track: u16) {
+        self.add(track);
+    }
+
+    #[inline]
+    fn merge_cell(self, other: Self) -> Self {
+        self.merge(other)
     }
 }
 
-/// 构建彩色覆盖金字塔（按 tick 区间并行，单元内 first-wins 与轨序一致）。
+impl<C: CoverageCellOps> CoverageLevelT<C> {
+    #[inline]
+    pub(crate) fn get(&self, bin: usize, key: usize, keys: usize) -> C {
+        self.cells
+            .get(bin.saturating_mul(keys).saturating_add(key))
+            .copied()
+            .unwrap_or(C::EMPTY)
+    }
+}
+
+/// 洋葱皮彩色覆盖层（单元保留轨道下标最小的两条）。
+pub(crate) type CoverageLevel = CoverageLevelT<CoverageCell>;
+
+/// 单个屏幕像素允许的最大覆盖单元尺寸（`bin_ticks × zoom_x ≤ 2px`）。
+pub(crate) const MAX_COVERAGE_CELL_PX: f32 = 2.0;
+
+/// 覆盖层选层：最粗、且 `bin_ticks × zoom_x ≤ 2px` 的层；不存在返回 `None`。
+///
+/// 洋葱皮与瀑布流共用同一份口径，避免两处阈值漂移。
+pub(crate) fn coverage_level_for_zoom<C: CoverageCellOps>(
+    levels: &[CoverageLevelT<C>],
+    zoom_x: f32,
+) -> Option<usize> {
+    if !zoom_x.is_finite() || zoom_x <= 0.0 || levels.is_empty() {
+        return None;
+    }
+    let mut level = 0usize;
+    for (next, item) in levels.iter().enumerate().skip(1) {
+        if item.bin_ticks as f32 * zoom_x <= MAX_COVERAGE_CELL_PX {
+            level = next;
+        } else {
+            break;
+        }
+    }
+    let selected = levels.get(level)?;
+    (selected.bin_ticks as f32 * zoom_x <= MAX_COVERAGE_CELL_PX).then_some(level)
+}
+
+/// 构建彩色覆盖金字塔（洋葱皮：单元保留轨道下标最小的两条，按 tick 区间并行）。
 pub(crate) fn build_coverage(
     document: &MidiDocument,
     index: &TrackIndex,
@@ -115,6 +167,17 @@ pub(crate) fn build_coverage(
     key_count: u16,
     workers: usize,
 ) -> Vec<CoverageLevel> {
+    build_coverage_levels::<CoverageCell>(document, index, total_ticks, key_count, workers)
+}
+
+/// 泛型覆盖金字塔构建：规划/并行扫描/2:1 合并只有这一份实现。
+pub(crate) fn build_coverage_levels<C: CoverageCellOps>(
+    document: &MidiDocument,
+    index: &TrackIndex,
+    total_ticks: u32,
+    key_count: u16,
+    workers: usize,
+) -> Vec<CoverageLevelT<C>> {
     crate::profiling::tracy_span!("cpu_onion.density.build_coverage");
     let keys = key_count.max(1) as usize;
     let mut bin_ticks = BASE_BIN_TICKS;
@@ -132,14 +195,14 @@ pub(crate) fn build_coverage(
     crate::profiling::tracy_plot!("cpu_onion.density.coverage_bins", bins);
     crate::profiling::tracy_plot!("cpu_onion.density.coverage_bin_ticks", bin_ticks);
     crate::profiling::tracy_plot!("cpu_onion.density.coverage_keys", keys);
-    let mut cells = vec![CoverageCell::EMPTY; bins.saturating_mul(keys)];
+    let mut cells = vec![C::EMPTY; bins.saturating_mul(keys)];
 
     crate::profiling::tracy_zone!("cpu_onion.density.coverage_scan", {
         scan_coverage_parallel(document, index, &mut cells, bin_ticks, bins, keys, workers);
     });
 
     build_levels_from_base(
-        CoverageLevel {
+        CoverageLevelT {
             bin_ticks,
             bins,
             cells,
@@ -153,10 +216,10 @@ pub(crate) fn build_coverage(
 /// 正确性：每个区间内部仍按「轨下标升序 → 轨内 start_tick 升序」写入，
 /// `CoverageCell::add` 只保留最先生效的两条轨道，因此与单线程逐 bin 扫描
 /// 结果逐位一致；区间之间写不同 bin，无数据竞争。
-fn scan_coverage_parallel(
+fn scan_coverage_parallel<C: CoverageCellOps>(
     document: &MidiDocument,
     index: &TrackIndex,
-    cells: &mut [CoverageCell],
+    cells: &mut [C],
     bin_ticks: u32,
     bins: usize,
     keys: usize,
@@ -203,10 +266,10 @@ fn scan_coverage_parallel(
 /// 短音符用 `window_range(tick_lo, tick_hi, lookback)` 前扩窗口，保证从区间左侧
 /// 跨入的长于 lookback 但 ≤ [`LOOKBACK_TICKS`] 的音符被计入；更长的音符来自
 /// `index.long_notes(track)`（按 start_tick 升序，越过右界即 break）。
-fn scan_bins(
+fn scan_bins<C: CoverageCellOps>(
     document: &MidiDocument,
     index: &TrackIndex,
-    chunk: &mut [CoverageCell],
+    chunk: &mut [C],
     start_bin: usize,
     end_bin: usize,
     bin_ticks: u32,
@@ -249,8 +312,8 @@ fn scan_bins(
 }
 
 /// 把一条音符写入 `[start_bin, end_bin)` 内的覆盖单元（局部切片 `chunk`）。
-fn add_note_cells_range(
-    chunk: &mut [CoverageCell],
+fn add_note_cells_range<C: CoverageCellOps>(
+    chunk: &mut [C],
     track: u16,
     note: &NoteEvent,
     bin_ticks: u32,
@@ -275,13 +338,16 @@ fn add_note_cells_range(
     for bin in first..=last {
         let index = (bin - start_bin).saturating_mul(keys).saturating_add(key);
         if let Some(cell) = chunk.get_mut(index) {
-            cell.add(track);
+            cell.add_track(track);
         }
     }
 }
 
 /// 从基础层重建 2:1 金字塔（构建与脏区局部重建共用）。
-fn build_levels_from_base(base: CoverageLevel, keys: usize) -> Vec<CoverageLevel> {
+fn build_levels_from_base<C: CoverageCellOps>(
+    base: CoverageLevelT<C>,
+    keys: usize,
+) -> Vec<CoverageLevelT<C>> {
     crate::profiling::tracy_span!("cpu_onion.density.coverage_levels");
     let mut levels = Vec::with_capacity(LEVELS);
     levels.push(base);
@@ -293,20 +359,21 @@ fn build_levels_from_base(base: CoverageLevel, keys: usize) -> Vec<CoverageLevel
             break;
         }
         let next_bins = previous.bins.div_ceil(2);
-        let mut next_cells = vec![CoverageCell::EMPTY; next_bins.saturating_mul(keys)];
+        let mut next_cells = vec![C::EMPTY; next_bins.saturating_mul(keys)];
         for bin in 0..next_bins {
             for key in 0..keys {
-                let cell =
-                    previous
-                        .get(bin * 2, key, keys)
-                        .merge(previous.get(bin * 2 + 1, key, keys));
+                let cell = previous.get(bin * 2, key, keys).merge_cell(previous.get(
+                    bin * 2 + 1,
+                    key,
+                    keys,
+                ));
                 if let Some(slot) = next_cells.get_mut(bin.saturating_mul(keys).saturating_add(key))
                 {
                     *slot = cell;
                 }
             }
         }
-        levels.push(CoverageLevel {
+        levels.push(CoverageLevelT {
             bin_ticks: previous.bin_ticks.saturating_mul(2),
             bins: next_bins,
             cells: next_cells,
