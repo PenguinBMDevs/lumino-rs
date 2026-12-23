@@ -11,7 +11,7 @@ use egui::{Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 
 use super::super::{SidebarColorPickerModel, SidebarNumericPickerKind, SidebarNumericPickerModel};
 use super::panel_action::{self, SidebarPanelAction};
-use crate::context_menu::{MenuItemSpec, MenuMode, MenuOutcome, MenuRequest};
+use crate::context_menu::{MenuItemSpec, MenuMode, MenuOutcome, MenuPalette, MenuRequest};
 use crate::icons::IconCache;
 
 /// 色块直径。
@@ -39,15 +39,8 @@ pub const TRACK_COLORS: [Color32; 8] = [
     Color32::from_rgb(128, 128, 128),
 ];
 
-/// 面板底色（与右键菜单面板同一深色值）。
-fn panel_bg() -> Color32 {
-    Color32::from_rgba_unmultiplied(15, 15, 20, 245)
-}
-
-/// 悬停底色（白色 12%）。
-fn hover_bg() -> Color32 {
-    Color32::from_white_alpha(31)
-}
+// 面板底色 / 悬停底色：与右键菜单模板共用同一主题色板
+// （[`MenuPalette`]，暗亮自适应），不再另维护一份深色值。
 
 /// 取色器面板尺寸（每行最多 4 个）。
 fn panel_size(count: usize, item: f32) -> Vec2 {
@@ -103,11 +96,12 @@ pub(super) fn color_picker(
     let panel = Rect::from_min_size(panel_pos(content, anchor, size), size);
     let mut clicked = None;
     crate::chrome::floating_panel(ui.ctx(), "lumino.sidebar.color-picker", panel, |ui| {
+        let palette = MenuPalette::current();
         ui.painter().rect(
             panel,
             CornerRadius::same(8),
-            panel_bg(),
-            Stroke::NONE,
+            palette.panel_bg,
+            Stroke::new(1.0, palette.border),
             StrokeKind::Inside,
         );
         clicked = Some(draw_swatches(ui, panel, model));
@@ -125,6 +119,7 @@ fn draw_swatches(
     panel: Rect,
     model: &SidebarColorPickerModel,
 ) -> Option<SidebarPanelAction> {
+    let palette = MenuPalette::current();
     let mut clicked = None;
     for (index, color) in TRACK_COLORS.iter().enumerate() {
         let cell = cell(panel.min, index, SWATCH);
@@ -141,11 +136,10 @@ fn draw_swatches(
         ui.painter()
             .circle_filled(cell.center(), SWATCH / 2.0, *color);
         if response.hovered() {
-            ui.painter().circle_stroke(
-                cell.center(),
-                SWATCH / 2.0,
-                Stroke::new(1.0, Color32::WHITE),
-            );
+            // 悬停描边用主题正文色：亮主题下描深色、暗主题下描浅色，均与面板底可分；
+            // 写死的白描在浅色面板上会隐形。
+            ui.painter()
+                .circle_stroke(cell.center(), SWATCH / 2.0, Stroke::new(1.0, palette.text));
         }
         if response.clicked() {
             clicked = Some(SidebarPanelAction::ColorPicked {
@@ -162,11 +156,11 @@ fn draw_swatches(
     ui.painter().circle_stroke(
         reset.center(),
         SWATCH / 2.0,
-        Stroke::new(1.0, Color32::from_gray(179)),
+        Stroke::new(1.0, palette.text_disabled),
     );
     if response.hovered() {
         ui.painter()
-            .circle_filled(reset.center(), SWATCH / 2.0, hover_bg());
+            .circle_filled(reset.center(), SWATCH / 2.0, palette.row_hover);
     }
     let inset = SWATCH / 2.0 - 3.0;
     ui.painter().line_segment(

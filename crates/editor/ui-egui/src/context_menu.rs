@@ -4,6 +4,8 @@
 //! 模式与盐值；模板负责独立前景图层绘制、实测宽度、贴边翻转、hover/按下
 //! 底色、禁用光标与说明、键盘焦点环、溢出滚轮滚动条、外点/Esc 关闭与
 //! 占用登记。菜单打开状态（位置/条目/可用性快照）仍归各调用方持有。
+//! 配色跟随当前主题（见 `palette.rs`）：面板底/正文/hover/置灰/选中等
+//! 全部从主题色板派生，暗色亮色主题自动黑白翻转，不再硬编码深色。
 //!
 //! 内置重开：菜单打开期间在可用区内任意位置再次右键单击，模板把锚点
 //! 移到本次光标处原地重开（目标/条目不变，焦点与滚动归零），随后淡入
@@ -20,15 +22,17 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::time::Duration;
 
-use egui::{Color32, FontId, Pos2, Rect, Vec2};
+use egui::{FontId, Pos2, Rect, Vec2};
 
 use crate::chrome::right_panel::record_rect;
 use crate::icons::{Icon, IconCache};
 
 mod geometry;
+mod palette;
 mod render;
 
 pub use geometry::{GroupLayout, MenuGeometryParams, MenuLayout, item_rect, place};
+pub(crate) use palette::MenuPalette;
 
 /// 文字行高（钢琴卷帘同款）。
 pub(crate) const ROW_H: f32 = 24.0;
@@ -51,30 +55,12 @@ pub(crate) const OPEN_ANIM_SECS: f64 = 0.12;
 /// 图标列模式的单列行宽（按钮宽，与既有侧栏/素材菜单一致）。
 const ICON_COLUMN_WIDTH: f32 = 40.0;
 
-/// 面板底色（固定深色，不跟随主题；全部右键菜单共用唯一定义）。
-pub(crate) const PANEL_BG: Color32 = Color32::from_rgba_premultiplied(15, 15, 20, 245);
-/// 悬浮底色（白色 12%，预乘）。
-pub(crate) const ROW_HOVER: Color32 = Color32::from_rgba_premultiplied(31, 31, 31, 31);
-/// 按下底色（白色 22%，预乘）。
-pub(crate) const ROW_PRESSED: Color32 = Color32::from_rgba_premultiplied(56, 56, 56, 56);
-/// 组间分隔线。
-pub(crate) const SEPARATOR: Color32 = Color32::from_rgb(52, 52, 60);
-/// 正文色（面板固定深色，不跟随主题）。
-pub(crate) const TEXT: Color32 = Color32::from_rgb(242, 242, 242);
-/// 置灰文字色。
-pub(crate) const TEXT_DISABLED: Color32 = Color32::from_rgb(120, 120, 126);
-/// 置灰图标色。
-pub(crate) const ICON_DISABLED: Color32 = Color32::from_rgb(96, 96, 102);
-/// 键盘聚焦框色。
-pub(crate) const FOCUS_RING: Color32 = Color32::from_rgb(120, 170, 255);
+/// 全部右键菜单配色一律由 [`MenuPalette`] 从当前主题派生（见 `palette.rs`）；
+/// 此处仅保留与颜色无关的几何常量。
 /// 滚动条宽度。
 pub(crate) const SCROLL_BAR_W: f32 = 3.0;
 /// 滚动条与内容右缘的间距。
 pub(crate) const SCROLL_BAR_GAP: f32 = 3.0;
-/// 滚动条轨道色（白色 8%，预乘）。
-pub(crate) const SCROLL_TRACK: Color32 = Color32::from_rgba_premultiplied(20, 20, 20, 20);
-/// 滚动条滑块色（白色 26%，预乘）。
-pub(crate) const SCROLL_THUMB: Color32 = Color32::from_rgba_premultiplied(66, 66, 66, 66);
 
 /// 菜单外形模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,7 +240,8 @@ fn row_width(ui: &egui::Ui, mode: MenuMode, flat: &[&MenuItemSpec]) -> f32 {
                 let galley = ui.painter().layout_no_wrap(
                     spec.label.clone(),
                     FontId::proportional(TEXT_SIZE),
-                    TEXT,
+                    // 仅借其度量版面：颜色取主题正文色，与最终绘制同源。
+                    crate::theme::text(),
                 );
                 text = text.max(galley.size().x);
             }
