@@ -72,11 +72,11 @@ pub const fn with_velocity(border_width: u32, velocity: u8) -> u32 {
 ///   - `start_length`: `[f32; 2]` — `[start, length]`，单位 tick（保留 lumino 编辑器语义）
 ///   - `key_color`: `u32` — 低 8 位 = MIDI key，高 24 位 = RGB（无 alpha，与 wasabi 一致）
 ///   - `border_width`: `u32` — 低 8 位 = 边框像素宽，bit 8..15 = MIDI 力度（7 位），
-///     高 16 位 = 轨道深度编码（洋葱皮 track_idx+1，VS 据此输出稳定深度解决重叠音符闪烁；
-///     预览音符恒为 0.0（最前层），主音轨与预览副本 → 主音轨区
+///     高 16 位 = 轨道深度编码（洋葱皮 track_idx+1，VS 据此判定当前轨并输出深度；
+///     预览音符恒为 0.0（最前层），主音轨/预览副本 → 主音轨区
 ///     `MAIN_DEPTH_REGION_BITS`，其余洋葱皮轨道 → 洋葱皮区
-///     `ONION_DEPTH_REGION_BITS`；区内深度 = 区起点 + 全局源索引
-///     （`chunk_start + 本地可见索引`，跨 chunk 连续），每区 5.2 亿槽位；
+///     `ONION_DEPTH_REGION_BITS`；区内深度为 PFA 反向 start_tick 深度
+///     （start_tick 越大越靠前，同起点由有序源索引绘制后画覆盖决胜）；
 ///     `PREVIEW_BORDER_SENTINEL` 表示预览音符）
 ///
 /// 与 wasabi 的唯一差异：`start`/`length` 单位保留 tick（lumino 是 DAW 编辑器，

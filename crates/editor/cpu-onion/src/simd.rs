@@ -2,8 +2,8 @@
 //!
 //! 音符是轴对齐矩形 + 每侧 2px 同色描边，纯色填充；用 8×u32 的 AVX2 store
 //! 填充行/背景，是 CPU 光栅最直接的可向量化点。覆盖判定用 per-pixel owner
-//! （0=空，1=洋葱皮，2=主轨）实现 GPU 的稳定深度语义：主轨覆盖洋葱皮，
-//! 同级先到先得。
+//! （0=空，1=已占）实现「降序优先级 + first-wins」：最高 PFA 优先级音符先画，
+//! 同级/后续低优先级音符不再覆盖。
 
 /// SIMD 档位。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,10 +70,10 @@ pub fn fill_row(row: &mut [u32], x0: i32, x1: i32, value: u32, level: SimdLevel)
 /// 按 owner 条件填充：只有 `owner <= owner_limit` 的像素才写入，
 /// 并把这些像素的 owner 设为 `owner_value`。
 ///
-/// 洋葱皮：`owner_value=1, owner_limit=0`；主轨：`owner_value=2, owner_limit=1`。
+/// 洋葱皮：`owner_value=1, owner_limit=0`（first-wins，配合 PFA 优先级降序绘制）。
 ///
 /// `count_coverage` 为真时返回本段中**原本 owner==0** 的像素数，供洋葱皮
-/// pass 判断"画布是否已经铺满、后续轨能否整轨跳过"；为假时返回 0，不付
+/// pass 判断"画布是否已经铺满、后续低优先级音符能否跳过"；为假时返回 0，不付
 /// 额外统计开销。
 #[allow(clippy::too_many_arguments)]
 pub fn masked_fill_row(

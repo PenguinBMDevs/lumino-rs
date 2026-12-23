@@ -4,10 +4,10 @@
 //!
 //! 同一份 `MidiDocument`、同一物理相机、同一调色板：
 //! 1. CPU：`CpuOnionRenderer::render_full` → 透明背景 RGBA8 sRGB 帧（每侧 2px 边框，
-//!    跳过当前轨/静音轨，重叠 first-wins）；
+//!    跳过当前轨/静音轨，洋葱轨按 PFA 画家序覆盖）；
 //! 2. GPU：`NoteRenderer::new_onion_skin` + `NoteInstance` + `CameraUniform`
-//!    → 离屏 `Rgba8UnormSrgb` + `Depth32Float`（生产主路径
-//!    `prepare_pass`(compute cull) + `draw`(indirect)）→ 回读；
+//!    → 离屏 `Rgba8UnormSrgb` + `Depth32Float`（生产交互主路径
+//!    `prepare_direct`（有序源索引直绘）+ `draw_direct`）→ 回读；
 //! 3. 逐像素比较：双方 alpha = 0 的背景忽略；其余像素比较覆盖关系、alpha、
 //!    RGB（覆盖像素 alpha 必须为 255）。
 //!
@@ -128,7 +128,9 @@ fn parity_single_note_geometry_and_border() {
     assert_eq!(cpu.pixel(7, 20), Some([0, 0, 0, 0]), "矩形左侧为背景");
 }
 
-/// 用例 2：同 `start_tick` 长/短音源顺序（Step 6a 主题）的像素证据。
+/// 用例 2：同 `start_tick` 长/短音 PFA 事件序（后插入事件序更大者胜出）的像素证据。
+///
+/// CPU 降序优先级 + first-wins 与 GPU 升序源索引 + LessEqual 后画覆盖语义等价。
 #[test]
 fn parity_same_tick_long_short_source_order() {
     let _guard = lock_gpu();
@@ -137,27 +139,27 @@ fn parity_same_tick_long_short_source_order() {
     assert_exact(case.label, &diffs);
 
     // 自检：两条轨在「短音右边框」区域必须呈现不同像素，否则本用例没有真正
-    // 检验顺序（短音先插 → 边框可见；长音先插 → 被填充吃掉）。
+    // 检验顺序（轨道 1 长音后插入 → 填充吃掉短音边框；轨道 2 短音后插入 → 边框可见）。
     let style = NoteStyle::new(3);
-    let short_first_border = cpu.pixel(39, 45).expect("帧内像素");
-    let long_first_fill = cpu.pixel(39, 75).expect("帧内像素");
+    let first_fill = cpu.pixel(39, 45).expect("帧内像素");
+    let second_border = cpu.pixel(39, 75).expect("帧内像素");
     assert_eq!(
-        short_first_border,
-        style.border_rgba(1),
-        "轨道 1（短音先插）在 x=39 必须显示短音的右边框"
+        first_fill,
+        style.fill_rgba(1),
+        "轨道 1（长音后插入）在 x=39 必须是长音填充（PFA 后事件序胜出）"
     );
     assert_eq!(
-        long_first_fill,
-        style.fill_rgba(2),
-        "轨道 2（长音先插）在 x=39 必须是长音填充（短音边框被 first-wins 吃掉）"
+        second_border,
+        style.border_rgba(2),
+        "轨道 2（短音后插入）在 x=39 必须显示短音右边框"
     );
     assert_ne!(
-        short_first_border, long_first_fill,
+        first_fill, second_border,
         "两种源顺序必须产生可区分的像素（否则该用例无鉴别力）"
     );
 }
 
-/// 用例 3：多轨不同颜色 / 跨轨重叠 first-wins / 当前轨与静音轨排除。
+/// 用例 3：多轨不同颜色 / 跨轨重叠按 PFA 后起胜出 / 当前轨与静音轨排除。
 #[test]
 fn parity_multi_track_overlap_and_exclusion() {
     let _guard = lock_gpu();
@@ -166,16 +168,16 @@ fn parity_multi_track_overlap_and_exclusion() {
     assert_exact(case.label, &diffs);
 
     let style = NoteStyle::new(6);
-    // 重叠区：轨道索引小者（轨道 0）先画 → 占住像素。
+    // 重叠区：轨道 1 start=40 晚于轨道 0 start=10 → 按 PFA 后起覆盖，轨道 1 胜出。
     let overlap = cpu.pixel(50, 65).expect("帧内像素");
-    let only_track1 = cpu.pixel(100, 65).expect("帧内像素");
-    assert_eq!(overlap, style.fill_rgba(0), "重叠区必须是轨道 0 的填充");
+    let only_track0 = cpu.pixel(20, 65).expect("帧内像素");
+    assert_eq!(overlap, style.fill_rgba(1), "重叠区必须是后起的轨道 1 填充");
     assert_eq!(
-        only_track1,
-        style.fill_rgba(1),
-        "非重叠区必须是轨道 1 的填充"
+        only_track0,
+        style.fill_rgba(0),
+        "非重叠区必须是轨道 0 的填充"
     );
-    assert_ne!(overlap, only_track1, "两轨颜色必须可区分");
+    assert_ne!(overlap, only_track0, "两轨颜色必须可区分");
     // 当前轨（轨道 3）与静音轨（轨道 4）必须完全不绘制。
     assert_eq!(
         cpu.pixel(50, 35),

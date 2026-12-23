@@ -12,8 +12,9 @@
 //! 5. **洋葱皮全局开关关闭时只画主音轨**（`ViewState.onion_visible == 0`）——
 //!    实例数据常驻显存，重新打开零重传即时恢复。
 //!
-//! 深度契约由 `depth_tests.rs::test_shader_sources_share_depth_contract` 覆盖
-//! （`vs_point` 与 `vs_main` 共用同一个 `region_depth` 与同一 `global_index` 语义）。
+//! 深度契约由 `note_renderer/tests/depth/contract.rs::test_shader_sources_share_depth_contract`
+//! 覆盖：`vs_point` 与 `vs_main` 共用 PFA 反向 start_tick 深度（同起点由有序源索引
+//! 绘制决胜）。
 
 use crate::NoteInstance;
 use crate::note_renderer::NoteRenderer;

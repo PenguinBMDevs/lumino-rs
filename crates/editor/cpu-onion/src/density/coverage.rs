@@ -1,16 +1,14 @@
-//! 彩色覆盖光栅：key × tick 单元记录**最先生效的轨道**（first-wins），
-//! 直接按屏幕像素采样出图。
+//! 彩色覆盖光栅：key × tick 单元记录 PFA 画家序最高的两条**不同轨道**
+//! 候选，直接按屏幕像素采样出图。
 //!
-//! 与蓝色密度热力图不同，这里保留真实轨道颜色与音符宽度：一个持续音覆盖
-//! 多少个 tick 单元，就会在屏幕横向连续出多少像素。只有当一个屏幕像素内
-//! 包含多个音符时，才按 GPU 洋葱皮的稳定序取第一条（轨道下标小者优先）。
+//! PFA 画家序优先级为 `(start_tick, 轨下标)` 最大者（后起音符覆盖先起音符，
+//! 同起点由更高轨下标胜出）。单元保存按优先级排序的两条不同轨道：第一条被
+//! 当前轨/静音轨排除时，仍能回退到第二条可见轨，而不是留下空洞；第三条及
+//! 以后在单元粒度上不再区分——这个分辨率下同一像素已有两条候选，视觉差异
+//! 小于 1px。
 //!
-//! 每个单元同时记录第二条轨道：当前轨 / 静音轨恰好是第一条时，仍能取到
-//! 下一条可见轨，而不是留下空洞。第三条及以后在单元粒度上不再区分——这个
-//! 分辨率下同一像素已有两条候选，视觉差异小于 1px。
-//!
-//! 基础 bin = 8 tick，逐层 2:1 合并；内存上限 [`MAX_COVERAGE_CELLS`]。
-//! 只在 `bin_ticks × zoom_x ≤ 2px` 时启用；更高缩放仍走 Exact 逐音符光栅。
+//! 基础 bin = 8 tick，逐层 2:1 合并；单层单元数上限见 [`MAX_COVERAGE_CELLS`]
+//! 与 [`CoverageCell::MAX_CELLS`]（16B 单元按 4 单元折 1 旧 u32 单元控内存）。
 
 use lumino_midi_model::{MidiDocument, NoteEvent};
 
@@ -19,70 +17,124 @@ use crate::index::TrackIndex;
 
 mod render;
 
-/// 单层单元数上限（约 32 MiB 的 `u32`）。
+/// 旧 4B 单元口径的单层单元数上限（约 128 MiB）。实际单层内存上限按单元
+/// 大小折算：洋葱皮 16B 单元取 1/4，瀑布流 8B 单元取 1/2。
 pub(crate) const MAX_COVERAGE_CELLS: usize = 1 << 25;
 /// 基础 bin（tick）。
 const BASE_BIN_TICKS: u32 = 8;
 /// 层数：基础 bin × `2^0..=2^10`。
 const LEVELS: usize = 11;
-/// 空轨道槽。
+/// 空轨道槽（仅测试构造回退值使用）。
 const EMPTY_TRACK: u16 = u16::MAX;
 
-/// 打包的单元：低 16 位第一条轨道，高 16 位第二条轨道。
+/// 打包的 PFA 优先级键：`((start_tick << 16) | track) + 1`，0 表示空。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CoverageCell(u32);
+struct PriorityKey(u64);
 
-impl CoverageCell {
-    pub(crate) const EMPTY: Self = Self(EMPTY_TRACK as u32 | ((EMPTY_TRACK as u32) << 16));
+impl PriorityKey {
+    const EMPTY: Self = Self(0);
 
     #[inline]
-    pub(crate) const fn first(self) -> u16 {
-        (self.0 & 0xFFFF) as u16
+    fn new(track: u16, start_tick: u32) -> Self {
+        Self(((u64::from(start_tick) << 16) | u64::from(track)) + 1)
     }
 
     #[inline]
-    pub(crate) const fn second(self) -> u16 {
-        (self.0 >> 16) as u16
+    fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    #[inline]
+    fn track(self) -> Option<u16> {
+        (self.0 != 0).then(|| ((self.0 - 1) & 0xFFFF) as u16)
+    }
+}
+
+/// 打包的单元：按 PFA 优先级降序保存前两条不同轨道候选。
+///
+/// 每条候选为 48 位 `(start_tick, track)` 优先级键；16B 单元保证「当前轨/
+/// 静音轨排除后回退下一条可见轨」与 PFA 排序同时成立。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CoverageCell {
+    best: PriorityKey,
+    second: PriorityKey,
+}
+
+impl CoverageCell {
+    pub(crate) const EMPTY: Self = Self {
+        best: PriorityKey::EMPTY,
+        second: PriorityKey::EMPTY,
+    };
+
+    #[cfg(test)]
+    #[inline]
+    pub(crate) fn first(self) -> u16 {
+        self.best.track().unwrap_or(EMPTY_TRACK)
+    }
+
+    #[cfg(test)]
+    #[inline]
+    pub(crate) fn second(self) -> u16 {
+        self.second.track().unwrap_or(EMPTY_TRACK)
     }
 
     #[inline]
     pub(crate) fn is_empty(self) -> bool {
-        self.first() == EMPTY_TRACK
+        self.best.is_empty()
     }
 
-    /// 加入一条轨道；已存在则不重复，第三条及以后丢弃。
+    /// 按 PFA 优先级列出候选轨道（best → second，已排除空槽）。
     #[inline]
-    pub(crate) fn add(&mut self, track: u16) {
-        let first = self.first();
-        if first == EMPTY_TRACK {
-            self.0 = u32::from(track) | (u32::from(EMPTY_TRACK) << 16);
+    pub(crate) fn candidates(self) -> [Option<u16>; 2] {
+        [self.best.track(), self.second.track()]
+    }
+
+    /// 加入一条轨道候选；同轨只保留优先级更高者，按优先级维护前两条不同轨。
+    #[inline]
+    pub(crate) fn add_note(&mut self, track: u16, start_tick: u32) {
+        if track == EMPTY_TRACK {
             return;
         }
-        if first == track {
+        let key = PriorityKey::new(track, start_tick);
+        if key.is_empty() {
             return;
         }
-        let second = self.second();
-        if second == EMPTY_TRACK {
-            self.0 = u32::from(first) | (u32::from(track) << 16);
+        if self.best.track() == Some(track) {
+            if key.0 > self.best.0 {
+                self.best = key;
+            }
+            return;
+        }
+        if self.second.track() == Some(track) {
+            if key.0 > self.second.0 {
+                self.second = key;
+            }
+            if self.second.0 > self.best.0 {
+                std::mem::swap(&mut self.best, &mut self.second);
+            }
+            return;
+        }
+        if key.0 > self.best.0 {
+            self.second = self.best;
+            self.best = key;
+        } else if key.0 > self.second.0 {
+            self.second = key;
         }
     }
 
-    /// 合并两个单元：保留轨道下标最小的两条（必须按轨道序，不能按 bin 序）。
+    /// 合并两个单元：按轨道去重后取优先级最高的两条（与单线程写入顺序无关）。
     #[inline]
     pub(crate) fn merge(self, other: Self) -> Self {
-        let mut candidates = [EMPTY_TRACK; 4];
-        let mut len = 0usize;
-        for track in [self.first(), self.second(), other.first(), other.second()] {
-            if track == EMPTY_TRACK || candidates[..len].contains(&track) {
-                continue;
+        let mut merged = Self::EMPTY;
+        for cell in [self, other] {
+            for key in [cell.best, cell.second] {
+                if let Some(track) = key.track() {
+                    let start_tick = ((key.0 - 1) >> 16) as u32;
+                    merged.add_note(track, start_tick);
+                }
             }
-            candidates[len] = track;
-            len += 1;
         }
-        candidates[..len].sort_unstable();
-        let first = candidates[0];
-        let second = if len > 1 { candidates[1] } else { EMPTY_TRACK };
-        Self(u32::from(first) | (u32::from(second) << 16))
+        merged
     }
 }
 
@@ -97,7 +149,8 @@ pub(crate) struct CoverageLevelT<C> {
     pub(crate) cells: Vec<C>,
 }
 
-/// 单层单元类型（按单元引用数泛化：洋葱皮保留前两条轨，瀑布流保留 PFA 最高优先级音符）。
+/// 单层单元类型（按单元引用数泛化：洋葱皮保留 PFA 最高优先级的两条候选轨，
+/// 瀑布流保留 PFA 最高优先级音符）。
 pub(crate) trait CoverageCellOps: Copy + Send {
     /// 空格子值。
     const EMPTY: Self;
@@ -111,10 +164,11 @@ pub(crate) trait CoverageCellOps: Copy + Send {
 
 impl CoverageCellOps for CoverageCell {
     const EMPTY: Self = CoverageCell::EMPTY;
+    const MAX_CELLS: usize = MAX_COVERAGE_CELLS / 4;
 
     #[inline]
-    fn add_note(&mut self, track: u16, _start_tick: u32) {
-        self.add(track);
+    fn add_note(&mut self, track: u16, start_tick: u32) {
+        CoverageCell::add_note(self, track, start_tick);
     }
 
     #[inline]
@@ -133,7 +187,7 @@ impl<C: CoverageCellOps> CoverageLevelT<C> {
     }
 }
 
-/// 洋葱皮彩色覆盖层（单元保留轨道下标最小的两条）。
+/// 洋葱皮彩色覆盖层（单元保留 PFA 最高优先级的两条不同轨道候选）。
 pub(crate) type CoverageLevel = CoverageLevelT<CoverageCell>;
 
 /// 单个屏幕像素允许的最大覆盖单元尺寸（`bin_ticks × zoom_x ≤ 2px`）。
@@ -161,7 +215,7 @@ pub(crate) fn coverage_level_for_zoom<C: CoverageCellOps>(
     (selected.bin_ticks as f32 * zoom_x <= MAX_COVERAGE_CELL_PX).then_some(level)
 }
 
-/// 构建彩色覆盖金字塔（洋葱皮：单元保留轨道下标最小的两条，按 tick 区间并行）。
+/// 构建彩色覆盖金字塔（洋葱皮：单元保留 PFA 最高优先级的两条不同轨，按 tick 区间并行）。
 pub(crate) fn build_coverage(
     document: &MidiDocument,
     index: &TrackIndex,
@@ -216,8 +270,8 @@ pub(crate) fn build_coverage_levels<C: CoverageCellOps>(
 /// 按 bin 区间把覆盖层扫描分给多个线程（各写互不重叠的 `cells` 切片）。
 ///
 /// 正确性：每个区间内部仍按「轨下标升序 → 轨内 start_tick 升序」写入，
-/// `CoverageCell::add` 只保留最先生效的两条轨道，因此与单线程逐 bin 扫描
-/// 结果逐位一致；区间之间写不同 bin，无数据竞争。
+/// `CoverageCell::add_note` 按 `(start_tick, 轨下标)` 取最高优先级并保留前两条
+/// 不同轨道，因此与单线程逐 bin 扫描结果逐位一致；区间之间写不同 bin，无数据竞争。
 fn scan_coverage_parallel<C: CoverageCellOps>(
     document: &MidiDocument,
     index: &TrackIndex,
@@ -495,7 +549,7 @@ fn add_note_cells(
     for bin in first..=last {
         let index = bin.saturating_mul(keys).saturating_add(key);
         if let Some(cell) = base.cells.get_mut(index) {
-            cell.add(track);
+            cell.add_note(track, note.start_tick);
         }
     }
 }

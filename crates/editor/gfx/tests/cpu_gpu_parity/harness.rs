@@ -3,9 +3,8 @@
 //! 双方约定（与生产一致，不在测试里另立口径）：
 //! - 目标格式 `Rgba8UnormSrgb`（与 UI 通道一致），清屏色 **全透明**
 //!   → GPU 背景字节 = `[0, 0, 0, 0]`，与 CPU 帧的透明背景同值，可整帧逐像素比较；
-//! - GPU 侧走生产主路径：`NoteRenderer::new_onion_skin` +
-//!   `prepare_pass`（compute cull）+ `draw`（indirect），不做任何为对齐测试而
-//!   改写的裁剪/直绘；
+//! - GPU 侧走生产交互主路径：`NoteRenderer::new_onion_skin` +
+//!   `prepare_direct`（有序源索引直绘，PFA 同起点由后画覆盖）+ `draw_direct`；
 //! - CPU 侧走 `CpuOnionRenderer::render_full`，`current_track` / `muted` 由用例给出。
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -147,7 +146,7 @@ pub fn render_cpu(
         .clone()
 }
 
-/// GPU 侧渲染一帧并回读（生产主路径：compute cull + indirect draw）。
+/// GPU 侧渲染一帧并回读（生产交互主路径：有序源索引直绘；同起点靠源序覆盖决胜）。
 pub fn render_gpu(
     instances: &[NoteInstance],
     cam: &CanvasCamera,
@@ -191,7 +190,7 @@ pub fn render_gpu(
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("cpu_gpu_parity_encoder"),
     });
-    renderer.prepare_pass(&mut encoder, gpu_camera(cam), queue);
+    renderer.prepare_direct(gpu_camera(cam), queue);
     {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("cpu_gpu_parity_pass"),
@@ -217,7 +216,7 @@ pub fn render_gpu(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        renderer.draw(&mut pass, true, None);
+        renderer.draw_direct(&mut pass, true, None);
     }
     queue.submit(Some(encoder.finish()));
     readback(device, queue, &color)

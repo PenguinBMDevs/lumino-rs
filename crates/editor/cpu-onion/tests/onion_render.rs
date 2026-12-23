@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use lumino_cpu_onion::{
     CanvasCamera, CpuOnionRenderer, TrackIndex,
-    color::{BORDER_DARKEN_FACTOR, srgb_decode, srgb_encode},
+    color::{BORDER_DARKEN_FACTOR, NoteStyle, srgb_decode, srgb_encode},
 };
 use lumino_midi_model::{MidiDocument, NoteEvent};
 
@@ -74,6 +74,41 @@ fn onion_only_skips_current_and_muted() {
     let y = note_row(&camera, 122);
     let pixel = frame.pixel(60, y).expect("帧内像素");
     assert_eq!(pixel[3], 255, "非当前、非静音轨必须绘制");
+}
+
+#[test]
+fn onion_layers_follow_pfa_painter_order() {
+    let mut document = MidiDocument::empty_with_tracks(4, 480);
+    // 同一 key 122 上：轨 1 先起（start=100），轨 0 与轨 2 后起（start=200）。
+    // PFA：后起覆盖先起；同起点由更高轨下标 2 胜出（与轨声明/绘制顺序无关）。
+    document.insert_note(0, NoteEvent::new(200, 300, 122, 100, 0));
+    document.insert_note(1, NoteEvent::new(100, 300, 122, 100, 0));
+    document.insert_note(2, NoteEvent::new(200, 300, 122, 100, 0));
+
+    let document = Arc::new(document);
+    let index = Arc::new(TrackIndex::build(&document));
+    let mut renderer = CpuOnionRenderer::new(2, 4);
+    renderer.resize(WIDTH, HEIGHT);
+    let camera = camera(0.0);
+    let frame = renderer.render_full(
+        Arc::clone(&document),
+        Arc::clone(&index),
+        &camera,
+        3,
+        &[false, false, false, false],
+    );
+    let style = NoteStyle::new(4);
+    let y = note_row(&camera, 122);
+    assert_eq!(
+        frame.pixel(150, y),
+        Some(style.fill_rgba(1)),
+        "仅有先起轨 1 的区域必须是轨 1 颜色"
+    );
+    assert_eq!(
+        frame.pixel(250, y),
+        Some(style.fill_rgba(2)),
+        "后起轨 0/2 重叠区必须由同起点更高轨 2 胜出（PFA 画家序）"
+    );
 }
 
 #[test]

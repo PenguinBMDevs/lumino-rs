@@ -1,31 +1,24 @@
-//! 音符深度编码验证：区域化位空间契约（CPU 孪生）与「绘制顺序无关」的像素证据。
+//! 音符深度编码验证：PFA 反向深度契约（CPU 孪生）与有序绘制证据。
 //!
-//! 背景：cull.wgsl 每个 workgroup 由线程 0 抢占式 `atomicAdd` 输出槽位，可见实例的
-//! **输出顺序**由 GPU 调度决定、帧间不稳定；而音符管线是 `LessEqual` +
-//! `depth_write_enabled=true`，同深度「后画者胜」——赢家随可见缓冲顺序逐帧随机，
-//! 表现为重叠区描边闪烁。修复手段是让深度只由「跨帧稳定的全局源索引」派生。
+//! 背景：Piano From Above 画家序按 `(start_tick, 轨下标, 轨内事件序)` 升序绘制、
+//! 后画者覆盖 ⇒ 后起音符胜出、同起点高轨胜出、同轨同起点后事件序胜出。
+//! 2026-12 起钢琴卷帘音符层改为：
+//!   预览 0.0 < 主音轨区 `MAIN_DEPTH_REGION_BITS` < 洋葱皮区 `ONION_DEPTH_REGION_BITS`
+//!   （当前轨道恒优先）；区内 **PFA 反向深度**：`bits = 区起点 + (槽数 - 1 - start_tick)`
+//!   ⇒ start_tick 越大深度越小（后起更靠前）；同 start_tick 深度相同，由渲染线程
+//!   按源索引升序发出绘制（`draw_direct` / `draw_points`，`cull_ranges` 只裁剪候选
+//!   区间），`LessEqual` 下「后画覆盖」自然得到更高轨下标 / 更晚事件序胜出。
 //!
-//! 2026-09 黑乐谱加固：旧实现把索引注入基深度的 ulp 预算（主轨 629 万 /
-//! 洋葱皮 209 万），实测黑乐谱（1936 万音符、单轨最高 494 万）大量音符落入饱和段
-//! 共享同一深度 → 闪烁回归；且旧实现使用 **chunk 内局部索引**，多 chunk 时索引
-//! 重置造成跨 chunk 深度别名（同深度平局在固定的 chunk 绘制顺序下虽稳定，但叠压
-//! 关系与全局索引序相反）。现改为「区域化位空间映射」：
-//!   预览 0.0 < 主音轨区 0x00800000 < 洋葱皮区 0x1F800000；
-//!   区内 `bits = 区起点 + 全局索引`（`chunk_start + 本地可见索引`），每区
-//!   5.2 亿槽位 —— 覆盖项目 2.9 亿目标，索引严格等价于深度序。
-//!
-//! 本模块给出两类可运行证据：
-//!   1. 精度契约（CPU 孪生，无需 GPU）：区内严格单调（含实测黑乐谱规模与旧饱和
-//!      边界）、区间不别名、不越远平面、chunk 折叠无别名、饱和有界；
-//!   2. 像素证据（GPU）：同一场景、同一源数据，仅改变可见索引的**输出顺序**
-//!      （复刻 cull 的随机槽位分配），连续 64 帧回读像素必须逐位一致；
-//!      另有 chunk_start 折叠的构图验证（后画 chunk 的音符必须更靠后）。
+//! 本模块给出两类证据：
+//!   1. 精度契约（CPU 孪生，无需 GPU）：区内随 start_tick 严格递减、区间不别名、
+//!      不越远平面、饱和有界；
+//!   2. 像素证据（GPU）：同一场景按**源索引升序**连续 64 帧渲染必须逐位一致；
+//!      另有 PFA 起点/轨/事件顺序与预览层级断言。
 //!
 //! 已知边界：预览哨兵恒为 0.0（同批次多个哨兵仍共享深度，实际路径单哨兵）；
-//! 索引超过 5.2 亿（超出项目 2.9 亿目标规模）后饱和到区顶——确定性但饱和段内
-//! 仍可能平局，属记录在案的规模上限。
+//! start_tick 超过 5.2 亿后饱和到区底（确定性，项目规模远低于该上限）。
 //!
-//! 适配器能力门控：区域深度依赖 float32 深度语义；软件光栅器（CI ubuntu 的
+//! 适配器能力门控：PFA 反向深度依赖 float32 深度语义；软件光栅器（CI ubuntu 的
 //! Mesa 软渲染）会把亚 2^-24 深度压平（[0,1]→NDC 变换 / 定点深度实现），
 //! 细粒度深度断言在该适配器上不可判定——两个像素测试先用
 //! `adapter_resolves_region_depth` 探针判定能力，不满足时打印原因跳过；
@@ -49,28 +42,24 @@ const ONION_DEPTH_REGION_BITS: u32 = 0x1F80_0000;
 /// 每区槽位数（5.2 亿）——对应 shader `DEPTH_REGION_SLOTS`
 const DEPTH_REGION_SLOTS: u32 = 0x1F00_0000;
 
-/// shader `region_depth` 的 CPU 孪生：区域起点 + 全局源索引（区顶饱和）。
-fn region_depth(region_bits: u32, global_index: u32) -> f32 {
-    f32::from_bits(region_bits + global_index.min(DEPTH_REGION_SLOTS - 1))
+/// shader `pfa_region_depth` 的 CPU 孪生：PFA 反向深度（start_tick 越大越靠前，
+/// 超过槽位饱和到区底）。
+fn pfa_region_depth(region_bits: u32, start_tick: u32) -> f32 {
+    let slot = start_tick.min(DEPTH_REGION_SLOTS - 1);
+    f32::from_bits(region_bits + (DEPTH_REGION_SLOTS - 1 - slot))
 }
 
-/// 主音轨区深度（主轨身份由 ViewState 判定，与 track_enc 无关）
-fn main_region_depth(global_index: u32) -> f32 {
-    region_depth(MAIN_DEPTH_REGION_BITS, global_index)
+/// 主音轨区深度（主轨身份由 ViewState 判定；同起点由有序源序绘制决胜）
+fn main_region_depth(start_tick: u32) -> f32 {
+    pfa_region_depth(MAIN_DEPTH_REGION_BITS, start_tick)
 }
 
-/// 洋葱皮区深度（区序 = 全局索引序 = 段表/轨道顺序）
-fn onion_region_depth(global_index: u32) -> f32 {
-    region_depth(ONION_DEPTH_REGION_BITS, global_index)
+/// 洋葱皮区深度（区序 = PFA 起点倒序；同起点由有序源序绘制决胜）
+fn onion_region_depth(start_tick: u32) -> f32 {
+    pfa_region_depth(ONION_DEPTH_REGION_BITS, start_tick)
 }
 
-/// 全局索引 = chunk 基准 + 本地可见索引（对应 shader `chunk_info.chunk_start`）
-fn global_index(chunk_start: u32, local_index: u32) -> u32 {
-    chunk_start + local_index
-}
-
-/// 实测黑乐谱规模（`song for denise - piano fantasia`：1936 万音符 / 31 轨）与
-/// 旧实现的全部饱和边界（209 万 / 629 万 / 838 万 / 1258 万）作为单调性采样点。
+/// 项目规模 / 黑乐谱规模 / 区槽边界采样起点（严格递减性契约用）。
 const SCALE_PROBE_INDICES: [u32; 12] = [
     0,
     1,

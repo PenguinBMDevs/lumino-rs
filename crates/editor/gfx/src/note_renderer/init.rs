@@ -81,7 +81,8 @@ impl NoteRenderer {
     /// `constants::is_depth_stencil_compatible`，pipeline 必须携带匹配的
     /// depth-stencil 状态，否则 wgpu 验证层拒绝 draw call（洋葱皮不显示）。
     /// 洋葱皮先于主音轨绘制，深度由 shader 的区域化位空间映射给出：
-    /// 主音轨区 < 洋葱皮区（LessEqual 下主轨稳定覆盖洋葱皮），层间不交叠。
+    /// 主音轨区 < 洋葱皮区（LessEqual 下主轨稳定覆盖洋葱皮，保持当前轨优先）；
+    /// 区内按 PFA 反向 start_tick 深度排序，同起点由有序源索引绘制决胜。
     ///
     /// 性能范式（照搬 wasabi 精神 + lumino 现有基础设施）：
     /// - 全量上传一次（MIDI 加载时，非每帧重写）—— 比 wasabi 每帧重写更优
@@ -291,18 +292,17 @@ impl NoteRenderer {
             None
         };
 
-        // 纵向直绘管线（§19.4 补齐）：**只为预览层建**（`!is_onion`）—— 洋葱皮纵向
-        // 仍走 cull + 可见索引路径（与本卡前既有口径一致），不为它多付一次大 shader
-        // 的管线编译（启动时间敏感）。预览层纵向必须建：重叠预览矩形若走 cull
-        // 随机序，纵向卷帘下同样闪烁。
-        pipelines.vertical_direct = if needs_depth && !is_onion {
+        // 纵向直绘管线（§19.4 补齐）：预览层与洋葱皮层都建——洋葱皮纵向
+        // PFA 顺序同样依赖有序源索引直绘（同起点轨/事件序由后画覆盖决胜），
+        // 不再走随机槽位的 compute cull 路径；导出无 depth 变体不建。
+        pipelines.vertical_direct = if needs_depth {
             Some(Self::create_direct_pipeline(
                 device,
                 &shaders.vertical,
                 &layouts.render,
                 format,
                 needs_depth,
-                true,
+                !is_onion,
             ))
         } else {
             None

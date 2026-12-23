@@ -16,7 +16,7 @@ GPU buffer 持有**所有轨全部音符**：`NoteInstance.border_width` 低 16 
 | 主音轨（`track_enc == current_track`） | 强制主轨蓝 `MAIN_TRACK_COLOR` | 主音轨区（最前） | 正常 quad |
 | 静音且非主音轨 | — | — | 退化为视口外同一点（零面积，不产生片元） |
 | 非主音轨且洋葱皮开关关闭（`ViewState.onion_visible == 0`） | — | — | 同退化（零面积） |
-| 其余（洋葱皮） | 实例固化的调色板色 | 洋葱皮区 | 正常 quad |
+| 其余（洋葱皮） | 实例固化的调色板色 | 洋葱皮区（PFA 反向 start_tick 深度） | 正常 quad |
 
 `ViewState.onion_visible`（2026-11-04）是工具栏的洋葱皮全局开关：关闭时**只画主音轨**，
 GPU 常驻实例数据不卸载、段表不失效，重新打开只需把该 uniform 字写回 1 ⇒ 零重传、
@@ -63,29 +63,34 @@ VS 约 0.65 ns/实例 ⇒ 大工程关洋葱皮即省一档 VS 时间）。
 | `vs_direct` | `@builtin(instance_index)`（源索引） | 本入口自判（轨道/静音/视口谓词与 `cull.wgsl` 同口径，隐藏实例在此退化为零面积） | 省掉整趟 cull pass（PREF-005） |
 | `vs_point` | `@builtin(instance_index)` | 本入口自判 | 亚像素档位点图元（PREF-004 P1） |
 
-### 深度语义：区域化位空间映射（与 `note.wgsl` 同义，2026-09 加固）
+### 深度语义：PFA 反向深度 + 有序源索引绘制（2026-12 钢琴卷帘顺序重写）
 
-根因（两半叠加）：
+根因（旧实现）：
 
 1. `cull.wgsl` 每个 workgroup 由线程 0 抢占式 `atomicAdd` 输出槽位，可见实例的
    **输出顺序**由 GPU 调度决定、帧间不稳定；
 2. 管线为 `LessEqual` + `depth_write_enabled = true`（见 `constants.rs`），同深度
-   「后画者胜」⇒ 赢家随可见缓冲顺序逐帧随机 ⇒ 重叠区描边闪烁。
+   「后画者胜」⇒ 赢家随可见缓冲顺序逐帧随机 ⇒ 重叠区描边闪烁；
+3. 旧解法把深度设为「区域 + 全局源索引」，实现的是**索引小者（先起/低轨/早事件）
+   first-wins**，与 Piano From Above 画家序相反。
 
-解法是**与绘制顺序无关**的稳定深度：
+现解法（保持当前轨道优先 + 其他图层按 PFA 画家序）：
 
-1. **分层**：预览（`note.wgsl` 的 `0.0`，最前）`<` 主音轨区 `MAIN_DEPTH_REGION_BITS`
-   `<` 洋葱皮区 `ONION_DEPTH_REGION_BITS` —— 主轨恒覆盖洋葱皮。
-2. **区内全序**：深度 = 「区域起点 + **全局源索引**」的 f32 正位空间线性映射
-   （`bitcast` 后位模式单调 ⇒ 索引严格等价于深度序）。全局索引 =
-   `chunk_start + 本地可见索引`，跨 chunk 不重置；索引跨帧稳定（段内原位），
-   洋葱皮区序 = 段表/轨道顺序，与绘制顺序无关。
-3. **容量与饱和**：每区 `DEPTH_REGION_SLOTS` 槽（5.2 亿实例），覆盖项目 2.9 亿音符
-   目标；超过槽数的极端索引饱和到区顶（确定性，但饱和段内仍可能平局——超出项目目标）。
-4. **值域**：区域起点取最小正规格数 2^-126，洋葱区顶 0.25 < 远平面 1.0，
-   全程正规格数、无 denormal、不越远平面。
+1. **分层不变**：预览（`note.wgsl` 的 `0.0`，最前）`<` 主音轨区
+   `MAIN_DEPTH_REGION_BITS` `<` 洋葱皮区 `ONION_DEPTH_REGION_BITS` —— **当前轨恒
+   覆盖洋葱皮**（主轨区整体位模式恒小于洋葱区）。
+2. **区内 PFA 反向深度**：`pfa_region_depth(region_bits, start_tick)` 把
+   `start_tick` 线性倒序映射到区内槽位（`rank = 槽数 - 1 - min(tick, 槽数-1)`）：
+   `start_tick` 越大 bit 模式越小 → 深度越靠前，**后起音符覆盖先起音符**。
+3. **同起点决胜**：`start_tick` 相同则深度相同；渲染线程按**源索引升序**发出
+   有序绘制（`draw_direct` / `draw_points`，`cull_ranges` 只裁剪候选实例区间），
+   `LessEqual` 下「后画覆盖」得到：高轨下标胜出、同轨晚事件序胜出——与 PFA
+   `(start_tick, track, event order)` 升序画家序等价。
+4. **容量与值域**：每区 `DEPTH_REGION_SLOTS` 槽（约 5.2 亿 tick）；超过槽数的
+   起点饱和到区底（确定性）。区域起点取最小正规格数 2^-126，洋葱区顶
+   0.25 < 远平面 1.0，全程正规格数、无 denormal、不越远平面。
 
-CPU 孪生与精度契约见 `crates/editor/gfx/src/note_renderer/depth_tests/`。
+CPU 孪生与精度契约见 `crates/editor/gfx/src/note_renderer/tests/depth/`。
 
 ### 边框判定：屏幕像素空间（2026-10-30，BORDER_PIXEL_SPACE）
 
@@ -142,8 +147,8 @@ cull `1.39 ms` + draw `11.97 ms`（16M 音符全部可见）。瓶颈不是 cull
    列表（无 cull），渲染侧因此不设顶点缓冲；
 2. 落点取音符**长度/键高的中点**（与 quad 的视觉中心一致）；
 3. 视口相交 / 静音轨 / 长度 ≤ 0 判定全部在本入口完成，不可见者输出视口外点；
-4. 深度公式不变：`global_index = chunk_start + instance_index`（= 源索引），与 quad
-   路径的 `chunk_start + 可见索引` 同值 ⇒ 两条路径深度逐位一致，重叠裁决语义不回退；
+4. 深度公式不变：`pfa_region_depth(region_bits, instance.start_length.x)`（只看
+   start_tick）⇒ 与 quad 路径逐位一致，重叠裁决语义不回退；
 5. 片元不画描边——亚像素宽度下描边没有物理意义（quad 路径在此时每侧 2px 的描边
    会吃掉整个矩形，整块都变成描边色，反而更失真）。
 
@@ -157,8 +162,10 @@ compute cull `1.60 ms` + draw `13.44 ms`。
 本入口把可见性判定搬进 VS，于是：
 
 1. 不再需要 compute cull pass（省掉全量读 + 可见索引写 + indirect）；
-2. `instance_index` 即**源索引升序** = `region_depth` 的近→远序 ⇒ 重叠片元后到者被
-   early-Z 直接拒绝，FS 执行量降到 ≈ 屏幕像素量级；
+2. 同起点顺序由**有序源索引绘制**保证：`draw_direct` / `draw_direct_vertical` /
+   `draw_points` 按源索引升序（`cull_ranges` 裁剪候选区间）发出 draw，
+   `instance_index` 升序 = 高轨/晚事件后到 ⇒ `LessEqual` 覆盖；跨起点则由 PFA
+   反向深度决定；
 3. 配合不透明管线（无 blend ROP），early-Z 不再被混合路径拖累。
 
 与 `vs_main` 的差异（其余语义必须逐字一致）：
@@ -176,7 +183,7 @@ compute cull `1.60 ms` + draw `13.44 ms`。
 
 | 共享文件 | 内容 | 拼进哪些变体 |
 |---|---|---|
-| `common/note_contract.wgsl` | `NoteInstance` / `CameraUniform` / `ViewState` / `ChunkInfo` 布局、深度常量与 `region_depth`、取色、角点与 NDC | cull / note / onion_note 全部变体 |
+| `common/note_contract.wgsl` | `NoteInstance` / `CameraUniform` / `ViewState` / `ChunkInfo` 布局、深度常量与 `pfa_region_depth`、取色、角点与 NDC | cull / note / onion_note 全部变体 |
 | `common/view_state_gate.wgsl` | `is_muted_track` / `onion_enabled`（按名引用各家族的 `view_state` 绑定） | cull / onion_note（预览不走轨道语义） |
 | `common/note_cull_common.wgsl` | 裁剪专属：`CullUniform`、indirect、workgroup 暂存、`track_visible` | `cull` / `cull_vertical` |
 | `common/note_common.wgsl` | 音符两方向的共享入口：`vs_main` / `vs_direct` / `fs_main` | `note` / `note_vertical` |

@@ -4,7 +4,7 @@
 //! 内存上限内直接追加空 bin；超过上限时把基础层 2:1 降采样（丢弃最细层、
 //! 补一个更粗的顶层），再继续扩容——不重扫文档、不整建。
 
-use super::coverage::{CoverageCell, MAX_COVERAGE_CELLS};
+use super::coverage::{CoverageCell, CoverageCellOps};
 use super::{DensityLevel, DensityPyramid, LEVELS as COVERAGE_LEVELS, MAX_BASE_BINS};
 
 /// 保证 `[start, end)` 落在布局内；必要时降采样 + 追加空 bin。
@@ -26,7 +26,7 @@ pub(super) fn ensure_layout(pyramid: &mut DensityPyramid, start_tick: u32, end_t
         let needed_coverage =
             (end_tick.max(start_tick) as usize / coverage_bin as usize).saturating_add(1);
         let over_counts = needed_counts > MAX_BASE_BINS;
-        let over_coverage = needed_coverage > MAX_COVERAGE_CELLS / keys.max(1);
+        let over_coverage = needed_coverage > CoverageCell::MAX_CELLS / keys.max(1);
         if !over_counts && !over_coverage {
             break;
         }
@@ -72,7 +72,7 @@ pub(super) fn grow_keys(
     while pyramid
         .coverage
         .first()
-        .is_some_and(|base| base.bins.saturating_mul(new_keys) > MAX_COVERAGE_CELLS)
+        .is_some_and(|base| base.bins.saturating_mul(new_keys) > CoverageCell::MAX_CELLS)
     {
         if !coarsen(pyramid) {
             return false;
@@ -208,7 +208,7 @@ fn regrow_coverage_columns(
                         bin.saturating_mul(new_keys)
                             .saturating_add(usize::from(note.key)),
                     ) {
-                        cell.add(track_id);
+                        cell.add_note(track_id, note.start_tick);
                     }
                 }
             }

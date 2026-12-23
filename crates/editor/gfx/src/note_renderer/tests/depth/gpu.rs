@@ -7,7 +7,6 @@ use super::*;
 struct OverlapScene {
     onion: NoteRenderer,
     note: NoteRenderer,
-    onion_len: usize,
     preview_len: usize,
 }
 
@@ -30,7 +29,6 @@ impl OverlapScene {
         Self {
             onion,
             note,
-            onion_len: onion_notes.len(),
             preview_len: preview_notes.len(),
         }
     }
@@ -60,7 +58,10 @@ impl FrameTargets {
     }
 }
 
-/// 画一帧（洋葱皮先、预览后，与生产同序），返回颜色回读。
+/// 画一帧（洋葱皮有序直绘先、预览后，与生产同序），返回颜色回读。
+///
+/// PFA 顺序下同起点同轨的裁决由**有序源索引绘制**保证（`draw_direct` 按源索引
+/// 升序发 draw），不再依赖 cull 的随机可见槽位；连续帧应逐位稳定。
 fn render_overlap_frame(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -68,7 +69,7 @@ fn render_overlap_frame(
     targets: &FrameTargets,
     frame: u32,
 ) -> Vec<u8> {
-    write_visible_order(&scene.onion, queue, &permuted_order(scene.onion_len, frame));
+    scene.onion.prepare_direct(test_camera(), queue);
     write_visible_order(
         &scene.note,
         queue,
@@ -87,24 +88,24 @@ fn render_overlap_frame(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        // 与生产同序：洋葱皮（含主音轨）先画，预览音符后画
-        scene.onion.draw(&mut pass, true, None);
+        // 与生产同序：洋葱皮（含主音轨）先按有序直绘，预览音符后画
+        scene.onion.draw_direct(&mut pass, true, None);
         scene.note.draw(&mut pass, true, None);
     }
     queue.submit(Some(encoder.finish()));
     readback_pixels(device, queue, &targets.color)
 }
 
-/// 首帧：锁定叠压赢家与预览层级，返回基线像素。
+/// 首帧：锁定 PFA 赢家与预览层级，返回基线像素。
 fn assert_first_overlap_frame(pixels: Vec<u8>, frame: u32) -> Vec<u8> {
-    // 叠压赢家锁定：索引最小（depth 最小）的 n0 恒在最前，
-    // n1 的右边框（x ∈ [76, 80)）必须被 n0 的填充覆盖
+    // PFA 赢家锁定：主音轨后起音符 n2（start=20）覆盖同轨更早音符；
+    // 重叠区显示主轨填充色（与只画主轨后的纯填充一致）。
     let y = 5;
     let overlap = pixel(&pixels, 78, y);
     let plain_fill = pixel(&pixels, 194, y);
     assert_eq!(
         overlap, plain_fill,
-        "帧 {frame}：重叠区应显示最前音符（索引最小者）的纯填充而非后画者描边"
+        "帧 {frame}：重叠区应显示 PFA 最前音符（后起 start_tick 最大）的纯填充"
     );
     // 预览层级：预览音符（白色 70% alpha）恒覆盖主音轨填充
     let preview_pixel = pixel(&pixels, 182, y);
@@ -133,10 +134,10 @@ fn assert_overlap_frame_identical(pixels: &[u8], expected: &[u8], frame: u32) {
     }
 }
 
-/// 核心回归测试：同一场景、同一源数据，仅改变可见索引的输出顺序，
-/// 连续 64 帧像素必须逐位一致；并锁定确定性的叠压赢家与预览层级。
+/// PFA 顺序（GPU 像素证据）：后起音符覆盖先起音符，同起点由有序源索引绘制
+/// 得到「高轨/晚事件覆盖」，连续 64 帧逐位一致。
 #[test]
-fn test_overlap_pixels_are_draw_order_independent() {
+fn test_overlap_pixels_follow_pfa_order_and_stay_stable() {
     let _serial = lock_depth_gpu();
     let (device, queue) = crate::pipeline::test_device();
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -167,41 +168,36 @@ fn test_overlap_pixels_are_draw_order_independent() {
     );
 }
 
-/// chunk 基准折叠的构图验证（跨 chunk 索引别名回归）：
-/// 两个 note 渲染器当「两个 chunk」用——P 的基准 `chunk_start = 0`、音符本地
-/// 索引 100（深度 = 区底 + 100）；Q 的基准 `chunk_start = DEPTH_REGION_SLOTS - 1`、
-/// 音符本地索引 50（全局索引超出槽数 → 深度饱和到区顶，远大于 P）。
-/// P 先画、Q 后画（Q 的绘制顺序在后）。binding 3 生效时，Q 的全局索引远大于 P
-/// → Q 深度更大（更靠后）→ LessEqual 拒绝 Q，最终画面与「只画 P」逐位一致；
-/// binding 3 未生效（旧局部索引）时，Q 用本地 50 < P 的 100 → Q 反超在前 →
-/// 画面变成 Q 的颜色。本验证不依赖裁剪语义，直接锁定
-/// `chunk_start + 本地可见索引` 在 GPU 上真实参与深度。
+/// PFA 起点深度（GPU 像素证据）：后起 start_tick 必须覆盖更早 start_tick，
+/// 且与 chunk 基准、绘制先后无关（PFA 反向深度取代旧全局源索引深层）。
 #[test]
-fn test_chunk_start_is_folded_into_depth() {
+fn test_later_start_tick_overrides_earlier_across_chunks() {
     let _serial = lock_depth_gpu();
     let (device, queue) = crate::pipeline::test_device();
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
 
     // 适配器能力门控：软渲染器压平亚 2^-24 深度时，本断言不可判定（见探针说明）
     if !adapter_resolves_region_depth(&device, &queue, format) {
-        eprintln!("跳过 test_chunk_start_is_folded_into_depth：适配器无法分辨区域深度（软渲染）");
+        eprintln!(
+            "跳过 test_later_start_tick_overrides_earlier_across_chunks：适配器无法分辨区域深度（软渲染）"
+        );
         return;
     }
 
     let red = [1.0, 0.0, 0.0, 1.0];
     let green = [0.0, 1.0, 0.0, 1.0];
 
-    // P：101 个实例，可见索引 100 → 深度 = 区底 + 100
-    let mut notes_p = vec![crate::NoteInstance::new(0.0, 60, 100.0, red, 1)];
-    notes_p.resize(101, crate::NoteInstance::new(0.0, 60, 100.0, red, 1));
+    // P：先开始（start=0，红）；101 个实例，可见索引 100 → 旧方案靠 chunk 折叠。
+    let mut notes_p = vec![crate::NoteInstance::new(0.0, 120, 60.0, red, 1)];
+    notes_p.resize(101, crate::NoteInstance::new(0.0, 120, 60.0, red, 1));
     let mut p = NoteRenderer::new(&device, &queue, format, crate::GpuEpoch::INITIAL);
     p.upload_instances(&notes_p, &device, &queue);
     write_camera(&p, &queue);
     write_visible_order(&p, &queue, &[100]);
 
-    // Q：51 个实例，可见索引 50；chunk 基准拉到槽数上限 → 深度饱和到区顶
-    let mut notes_q = vec![crate::NoteInstance::new(0.0, 60, 100.0, green, 1)];
-    notes_q.resize(51, crate::NoteInstance::new(0.0, 60, 100.0, green, 1));
+    // Q：后开始（start=10，绿）；chunk 基准拉到槽数上限，仍必须由 start_tick 胜出。
+    let mut notes_q = vec![crate::NoteInstance::new(10.0, 120, 60.0, green, 1)];
+    notes_q.resize(51, crate::NoteInstance::new(10.0, 120, 60.0, green, 1));
     let mut q = NoteRenderer::new(&device, &queue, format, crate::GpuEpoch::INITIAL);
     q.upload_instances(&notes_q, &device, &queue);
     write_camera(&q, &queue);
@@ -251,10 +247,16 @@ fn test_chunk_start_is_folded_into_depth() {
         pixel(&pixels_q, 50, 5),
         "红/绿参考渲染必须可区分（测试装置自检）"
     );
+    // 两种绘制顺序（P→Q 与 Q→P）都必须由后起 start_tick（绿 Q）胜出。
     let pixels_pq = render_all(&[&p, &q]);
     assert_eq!(
-        pixels_pq, pixels_p,
-        "chunk_start 未参与深度：后画的 Q（本地索引 50）反超了 P（本地索引 100）"
+        pixels_pq, pixels_q,
+        "后起 start_tick（Q）必须覆盖更早 start_tick（P），与 chunk/绘制顺序无关"
+    );
+    let pixels_qp = render_all(&[&q, &p]);
+    assert_eq!(
+        pixels_qp, pixels_q,
+        "逆序绘制同样由后起 start_tick（Q）胜出（PFA 反向深度）"
     );
 }
 

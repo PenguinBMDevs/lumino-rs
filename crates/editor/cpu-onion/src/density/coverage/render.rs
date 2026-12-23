@@ -1,6 +1,6 @@
 //! 彩色覆盖光栅的层选择与逐像素采样（从 `coverage.rs` 拆出）。
 
-use super::{DensityPyramid, EMPTY_TRACK};
+use super::DensityPyramid;
 use crate::{camera::CanvasCamera, color::NoteStyle};
 
 impl DensityPyramid {
@@ -17,8 +17,8 @@ impl DensityPyramid {
 
     /// 把彩色覆盖光栅写进内部 `0xAARRGGBB` 帧（透明背景）。
     ///
-    /// `current_track` / `muted` 参与候选轨道选择：单元第一条被排除时取第二条。
-    /// 只有两条都被排除才留空；这个分辨率下第三条与第二条同像素，差异不可见。
+    /// 单元按 PFA 优先级保存两条不同轨道候选：第一条被当前轨/静音轨排除时回退
+    /// 第二条；两条都被排除才留空（这个分辨率下第三条与第二条同像素，差异不可见）。
     #[allow(clippy::too_many_arguments)]
     pub fn render_coverage_with_scratch(
         &self,
@@ -94,12 +94,12 @@ impl DensityPyramid {
                     if cell.is_empty() {
                         continue;
                     }
-                    let second = cell.second();
-                    let track = if allowed(cell.first()) {
-                        cell.first()
-                    } else if second != EMPTY_TRACK && allowed(second) {
-                        second
-                    } else {
+                    let track = cell
+                        .candidates()
+                        .into_iter()
+                        .flatten()
+                        .find(|&track| allowed(track));
+                    let Some(track) = track else {
                         continue;
                     };
                     if let Some(pixel) = scratch.key_rows.get_mut(key * width + x) {

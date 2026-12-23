@@ -95,11 +95,9 @@ impl NoteRenderer {
     /// 因此渲染 bind group 也需要按 chunk 绑定 source buffer 切片，
     /// 避免大 buffer 整体绑定超过 `max_storage_buffer_binding_size`。
     ///
-    /// 2026-09 深度加固：binding 3 绑定本 chunk 的 cull uniform 槽位
-    /// （`chunk_start` 字段）——VS 以 `chunk_start + 本地可见索引` 得全局索引，
-    /// 使深度跨 chunk 连续（chunk 局部索引重置不再造成深度别名/平局）。
-    /// 直接复用 cull uniform buffer，零额外分配；uniform 数据由
-    /// `write_cull_uniforms` 在每次 `update_cull_info` 时写入。
+    /// binding 3 绑定本 chunk 的 cull uniform 槽位（`chunk_start` 字段），
+    /// 保留给 `vs_main` / 导出路径的深度/分块口径与测试绑定布局；
+    /// PFA 反向深度只由 `start_tick` 决定，当前交互路径以有序直绘决胜。
     pub(super) fn create_render_bind_groups(
         inputs: RenderBindGroupInputs<'_>,
     ) -> Vec<wgpu::BindGroup> {

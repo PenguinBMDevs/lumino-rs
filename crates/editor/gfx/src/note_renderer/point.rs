@@ -10,8 +10,7 @@
 //! 2. **跳过 cull pass**——可见性判定移入 `vs_point`，省掉整趟全量读 + 可见索引写。
 //!
 //! 不影响 quad 路径：点管线独立（无顶点缓冲、入口 `vs_point`/`fs_point`），
-//! 深度公式与 `vs_main` 逐字一致（`global_index = chunk_start + 源索引`），
-//! 重叠音符的稳定裁决语义不回退。
+//! 深度公式与 `vs_main` 逐字一致（PFA 反向 start_tick 深度 + 有序源索引绘制）。
 
 use super::chunk::MAX_CHUNKS;
 use crate::note_renderer::NoteRenderer;
@@ -108,14 +107,15 @@ impl NoteRenderer {
         render_pass.set_pipeline(pipeline);
 
         let count = self.last_upload_count as usize;
-        let chunk_count = self.chunk_layout.chunk_count(count).min(MAX_CHUNKS);
-        let bind_group_count = self.render_bind_groups.len();
-        for idx in 0..chunk_count.min(bind_group_count) {
-            let (_, chunk_len) = self.chunk_layout.chunk_range(count, idx);
+        let chunk_count = self
+            .chunk_layout
+            .chunk_count(count)
+            .min(MAX_CHUNKS)
+            .min(self.render_bind_groups.len());
+        self.for_each_draw_range(count, chunk_count, |idx, start, end| {
             render_pass.set_bind_group(0, &self.render_bind_groups[idx], &[]);
-            // 1 顶点（点图元）× chunk_len 实例；`chunk_start` 由本 chunk 的
-            // cull uniform 槽位提供，深度基准与 quad 路径一致。
-            render_pass.draw(0..1, 0..chunk_len as u32);
-        }
+            // 1 顶点（点图元）× 区间实例；instance_index 含 first_instance 偏移。
+            render_pass.draw(0..1, start..end);
+        });
     }
 }

@@ -1,15 +1,14 @@
-//! `draw_track` 同 `start_tick` 长/短音符绘制顺序（GPU 源顺序）与边界回归。
+//! `TrackCursor` / `render_band` PFA 降序优先级与边界回归。
 //!
-//! 判据是**文档源顺序**（`ChunkedList::iter_window` 的全局索引升序），不是
-//! 「长音优先 / 短音优先」。旧实现 `take_long = long.start_tick <= window.start_tick`
-//! 在 tie 时固定长音先画，短音先插入时会与 GPU 不一致——本文件的 tie 用例在
-//! 旧实现下必然失败（见 `same_start_short_first_draws_short_before_long`）。
+//! PFA 画家序：同轨/跨轨统一按 `(start_tick, 轨下标, 轨内事件序)` 升序绘制，
+//! 后画者覆盖。光栅实现为「降序优先级 + first-wins」，因此 `draw_order` 是
+//! 优先级从高到低（start 大先、同起点高轨先、同轨后事件先）。
 
 use std::sync::Arc;
 
 use lumino_midi_model::{MidiDocument, NoteEvent};
 
-use super::{BandJob, BandStats, draw_tick_group, render_band};
+use super::{BandJob, BandStats, TrackCursor, render_band};
 use crate::{
     buffer::BandBuffer, camera::CanvasCamera, color::NoteStyle, index::TrackIndex, simd::SimdLevel,
 };
@@ -51,6 +50,7 @@ fn job_for_current(
     key_max: u16,
     current_track: usize,
 ) -> BandJob {
+    let track_count = document.notes.len();
     let index = Arc::new(TrackIndex::build(document.as_ref()));
     BandJob {
         x0: 0,
@@ -70,7 +70,7 @@ fn job_for_current(
         key_max,
         current_track,
         muted: Arc::from(Vec::<bool>::new()),
-        style: Arc::new(NoteStyle::new(1)),
+        style: Arc::new(NoteStyle::new(track_count.max(1))),
         index,
         document,
         simd: SimdLevel::detect(false),
@@ -97,39 +97,37 @@ fn render(
     render_band(&job, &mut buffer)
 }
 
-/// 同 start_tick：短音先插入（源索引更小）→ 必须先画短音，与 GPU 源顺序一致。
-///
-/// 旧实现 tie 时 `take_long = true` 固定长音先画，本用例会拿到 `[长, 短]` 而失败。
+/// 同 start_tick：短音先插入（事件序更小）→ 长音优先级更高，先画长音。
 #[test]
-fn same_start_short_first_draws_short_before_long() {
+fn same_start_short_first_long_has_higher_priority() {
     let short = NoteEvent::new(100, 300, 60, 100, 0); // 200 tick ≤ LOOKBACK
     let long = NoteEvent::new(100, 1100, 62, 100, 0); // 1000 tick > LOOKBACK
     let stats = render(&document(&[short, long]), 0, 1200, 60, 70);
     assert_eq!(
         stats.draw_order,
-        vec![short, long],
-        "短音先插入时必须短→长（源顺序），不得按「长音先」固定顺序"
+        vec![long, short],
+        "同起点长音后插入（事件序更大）必须优先绘制并覆盖"
     );
     assert_eq!(stats.visible_notes, 2, "两条音符都必须真正画出");
 }
 
-/// 同 start_tick：长音先插入 → 先画长音（源顺序，不是「长音永远优先」）。
+/// 同 start_tick：长音先插入（事件序更小）→ 短音优先级更高，先画短音。
 #[test]
-fn same_start_long_first_draws_long_before_short() {
+fn same_start_long_first_short_has_higher_priority() {
     let long = NoteEvent::new(100, 1100, 62, 100, 0);
     let short = NoteEvent::new(100, 300, 60, 100, 0);
     let stats = render(&document(&[long, short]), 0, 1200, 60, 70);
     assert_eq!(
         stats.draw_order,
-        vec![long, short],
-        "长音先插入时必须长→短（仍按源顺序）"
+        vec![short, long],
+        "同起点短音后插入（事件序更大）必须优先绘制并覆盖"
     );
     assert_eq!(stats.visible_notes, 2);
 }
 
-/// 同 start 多条长音 + 多条短音混插：顺序必须完全等于文档源顺序。
+/// 同 start 多条长音 + 多条短音混插：顺序必须等于文档源序逆序。
 #[test]
-fn same_start_mixed_notes_follow_document_order() {
+fn same_start_mixed_notes_follow_reverse_document_order() {
     let a = NoteEvent::new(100, 300, 60, 100, 0); // 短
     let b = NoteEvent::new(100, 1100, 62, 100, 0); // 长
     let c = NoteEvent::new(100, 400, 64, 100, 0); // 短
@@ -137,15 +135,15 @@ fn same_start_mixed_notes_follow_document_order() {
     let stats = render(&document(&[a, b, c, d]), 0, 1200, 60, 70);
     assert_eq!(
         stats.draw_order,
-        vec![a, b, c, d],
-        "同 tick 混插必须严格等于文档 iter() 源顺序"
+        vec![d, c, b, a],
+        "同 tick 混插必须按源序逆序（后事件先画）"
     );
     assert_eq!(stats.visible_notes, 4);
 }
 
-/// 不同 start_tick 的长/短音符仍按 start 归并（tie 组查询不得打乱常路径）。
+/// 不同 start_tick 的长/短音符按 start 降序归并。
 #[test]
-fn different_starts_still_merge_by_start_tick() {
+fn different_starts_sort_descending() {
     let n100 = NoteEvent::new(100, 200, 60, 100, 0); // 短
     let n200 = NoteEvent::new(200, 1200, 62, 100, 0); // 长
     let n300 = NoteEvent::new(300, 400, 64, 100, 0); // 短
@@ -155,8 +153,8 @@ fn different_starts_still_merge_by_start_tick() {
     let stats = render(&document(&[n300, n500, n100, n400, n200]), 0, 1400, 60, 70);
     assert_eq!(
         stats.draw_order,
-        vec![n100, n200, n300, n400, n500],
-        "长短混合流必须按 start_tick 归并"
+        vec![n500, n400, n300, n200, n100],
+        "长短混合流必须按 start_tick 降序（后起优先）"
     );
     assert_eq!(stats.visible_notes, 5);
 }
@@ -164,10 +162,8 @@ fn different_starts_still_merge_by_start_tick() {
 /// 组内 key 越界 / `end < tick_lo` 不画，但两条流推进正确（后续音符不漏）。
 #[test]
 fn tick_group_filters_bad_notes_without_stalling_streams() {
-    // end < tick_lo：长音在 long_notes 里、短音在窗口流里，都必须被丢弃。
     let long_ends_before_window = NoteEvent::new(0, 550, 62, 100, 0); // 550 > 512 且 end < 600
     let short_ends_before_window = NoteEvent::new(100, 500, 60, 100, 0); // end < 600
-    // 同 tick 组内 key 越界（key_min = 60）：参与组查询但不得绘制。
     let short_key_out = NoteEvent::new(100, 612, 20, 100, 0); // 512 tick，边界上仍算窗口音符
     let long_in_group = NoteEvent::new(100, 1100, 62, 100, 0);
     let short_in_group = NoteEvent::new(100, 612, 64, 100, 0);
@@ -194,11 +190,11 @@ fn tick_group_filters_bad_notes_without_stalling_streams() {
     assert_eq!(
         stats.draw_order,
         vec![
-            long_in_group,
-            short_in_group,
-            short_later,
+            short_last,
             long_later,
-            short_last
+            short_later,
+            short_in_group,
+            long_in_group
         ],
         "组内越界/跨出窗口的音符不得绘制，且后续 tick 的音符不得漏画"
     );
@@ -208,41 +204,31 @@ fn tick_group_filters_bad_notes_without_stalling_streams() {
     );
 }
 
-/// `u32::MAX` 的组：`saturating_add(1)` 不能溢出，组查询只取该 tick（不漏、不越界）。
-///
-/// 生产路径下 `tick_hi == u32::MAX` 时窗口流的 `window_range` 同样会被
-/// `saturating_add` 截断（本修复范围外的既有边界），这里直接驱动组查询锁死
-/// 它自身的边界行为：区间退化为空时必须回退到文档末尾。
+/// `u32::MAX` 的组：右界不得溢出，只取该 tick（不漏、不越界）。
 #[test]
 fn tick_group_at_u32_max_covers_only_that_tick() {
     let previous_tick = NoteEvent::new(u32::MAX - 1, u32::MAX, 60, 100, 0);
     let max_tick = NoteEvent::new(u32::MAX, u32::MAX, 62, 100, 0);
     let document = Arc::new(document(&[previous_tick, max_tick]));
-    let job = job_for(Arc::clone(&document), u32::MAX, u32::MAX, 60, 70);
-    let mut buffer = BandBuffer::default();
-    let mut stats = BandStats::default();
-    draw_tick_group(
-        &job,
-        &mut buffer,
-        0,
-        document.track_notes(0),
-        u32::MAX,
-        &mut stats,
-        usize::MAX,
-    );
+    let job = job_for_current(Arc::clone(&document), u32::MAX - 1, u32::MAX, 60, 70, 1);
+    let notes = document.track_notes(0);
+    let mut cursor = TrackCursor::new(&job, 0, notes, job.index.long_notes(0));
+    let mut order = Vec::new();
+    while let Some(note) = cursor.next_note() {
+        order.push(note);
+    }
     assert_eq!(
-        stats.draw_order,
-        vec![max_tick],
-        "u32::MAX 组只取该 tick（不得溢出、不得把前一个 tick 带进来）"
+        order,
+        vec![max_tick, previous_tick],
+        "u32::MAX 边界：两 tick 音符均须覆盖且按 start 降序绘制"
     );
 }
 
-/// 组查询只在 tie 时发生：无长音符时窗口流照常逐条绘制（常路径零回归）。
+/// 提前退出必须跳过被更高优先级轨完全遮挡的后续轨，且像素逐位一致。
 #[test]
 fn early_coverage_skips_occluded_tracks_pixel_exact() {
     let mut document = MidiDocument::empty_with_tracks(2, 480);
-    // 轨 0 完整覆盖 6 个 key × 1200 tick（每个音符 1×2 px），轨 1 落在同一
-    // 批像素上：一旦轨 0 铺满，轨 1 不可能改变任何像素，提前退出必须跳过它。
+    // 轨 0 / 轨 1 覆盖同一批像素（轨 1 优先级更高，先画并占满）。
     for tick in 0..1200 {
         for key in 60..66 {
             document.insert_note(0, NoteEvent::new(tick, tick + 1, key, 100, 0));
@@ -274,13 +260,72 @@ fn early_coverage_skips_occluded_tracks_pixel_exact() {
 }
 
 #[test]
-fn window_only_stream_keeps_tick_order() {
+fn window_only_stream_sorts_descending() {
     let n1 = NoteEvent::new(100, 200, 60, 100, 0);
     let n2 = NoteEvent::new(100, 300, 62, 100, 0);
     let n3 = NoteEvent::new(200, 300, 64, 100, 0);
     let stats = render(&document(&[n1, n2, n3]), 0, 400, 60, 70);
-    assert_eq!(stats.draw_order, vec![n1, n2, n3]);
+    assert_eq!(stats.draw_order, vec![n3, n2, n1]);
     assert_eq!(stats.visible_notes, 3);
+}
+
+/// 跨轨 PFA：后起音符（更小轨）覆盖先起音符（更大轨）；同起点高轨胜出。
+#[test]
+fn cross_track_pfa_later_start_then_higher_track() {
+    let mut document = MidiDocument::empty_with_tracks(2, 480);
+    // 轨 1 先开始且长；轨 0 后开始，按 PFA 应胜出。
+    document.insert_note(1, NoteEvent::new(10, 400, 60, 100, 0));
+    document.insert_note(0, NoteEvent::new(100, 200, 60, 100, 0));
+    // 同起点 500：高轨 1 胜出。
+    document.insert_note(0, NoteEvent::new(500, 600, 62, 100, 0));
+    document.insert_note(1, NoteEvent::new(500, 600, 62, 100, 0));
+    let document = Arc::new(document);
+    let job = job_for_current(Arc::clone(&document), 0, 1200, 60, 70, 99);
+    let mut buffer = BandBuffer::default();
+    let stats = render_band(&job, &mut buffer);
+    assert_eq!(
+        stats.draw_order,
+        vec![
+            NoteEvent::new(500, 600, 62, 100, 0), // 轨 1 同起点在后（事件序高）
+            NoteEvent::new(500, 600, 62, 100, 0), // 轨 0
+            NoteEvent::new(100, 200, 60, 100, 0),
+            NoteEvent::new(10, 400, 60, 100, 0),
+        ],
+        "跨轨顺序：start 降序，同起点高轨先画"
+    );
+    // 像素断言：key 60（y=134..136）x=150 处由后起轨 0 胜出；key 62（y=130..132）由高轨 1 胜出。
+    // 行高 2px 小于上下描边，取轨描边色即可区分两轨。
+    let style = &job.style;
+    let row60 = job.camera.key_to_y(60) as usize + 1;
+    let row62 = job.camera.key_to_y(62) as usize + 1;
+    assert_eq!(
+        buffer.pixels[row60 * BAND_WIDTH as usize + 150],
+        style.border(0),
+        "轨 0 后起音符必须覆盖先起的轨 1"
+    );
+    assert_eq!(
+        buffer.pixels[row62 * BAND_WIDTH as usize + 550],
+        style.border(1),
+        "同起点必须由更高轨 1 胜出"
+    );
+}
+
+/// 同轨同起点：后事件序音符胜出（不只是绘制顺序）。
+#[test]
+fn same_track_same_start_later_event_wins_pixel() {
+    let early = NoteEvent::new(100, 300, 60, 100, 0);
+    let late = NoteEvent::new(100, 200, 60, 100, 0);
+    let document = Arc::new(document(&[early, late]));
+    let job = job_for_current(Arc::clone(&document), 0, 400, 60, 70, 1);
+    let mut buffer = BandBuffer::default();
+    let stats = render_band(&job, &mut buffer);
+    assert_eq!(stats.draw_order, vec![late, early]);
+    let row = job.camera.key_to_y(60) as usize + 1;
+    assert_eq!(
+        buffer.pixels[row * BAND_WIDTH as usize + 150],
+        job.style.border(0),
+        "后事件序音符（late）必须在重叠区占住像素"
+    );
 }
 
 /// 占用倒排过滤与全轨扫描必须逐像素一致（含跨桶长音、当前轨跳过）。

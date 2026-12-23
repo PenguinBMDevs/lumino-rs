@@ -133,6 +133,11 @@ impl NoteRenderer {
         self.direct_pipeline.is_some()
     }
 
+    /// 是否具备纵向 VS 直绘管线（洋葱皮/预览纵向有序绘制判定用）。
+    pub fn has_vertical_direct_pipeline(&self) -> bool {
+        self.vertical_direct_pipeline.is_some()
+    }
+
     /// 获取可见索引缓冲区的 GPU 字节占用（用于诊断）
     pub fn visible_buffer_size(&self) -> u64 {
         self.visible_instance_buffer.size()
@@ -154,14 +159,20 @@ impl NoteRenderer {
         )
     }
 
-    /// 设置本帧 cull 扫描区间（渲染循环每帧调用）：
-    /// - `None`：旧全量 chunk cull（默认/兜底）；
-    /// - `Some(ranges)`：只扫描这些全局实例区间（空列表 = 本帧不扫描任何实例）。
+    /// 设置本帧候选扫描/绘制区间（渲染循环每帧调用）：
+    /// - `None`：旧全量 chunk 路径（有序直绘整 chunk / cull 全量）；
+    /// - `Some(ranges)`：只处理这些全局实例区间（空列表 = 本帧不处理任何实例）。
     ///
-    /// 区间须为已排序、互不重叠的半开区间 `[start, end)`；越界区间会被裁剪；
-    /// 区间仅缩小扫描范围，可见性/深度/轨道闸门仍由 cull shader 判定。
+    /// 有序直绘据此只对候选区间发 draw（保持源索引升序，不丢同起点 PFA 顺序），
+    /// compute cull 据此只 dispatch 候选区间；可见性/深度/轨道闸门仍由 shader 判定。
     pub fn set_cull_ranges(&mut self, ranges: Option<Vec<CullRange>>) {
         self.cull_ranges = ranges;
+    }
+
+    /// 当前是否存在候选区间计划（有序直绘/裁剪均可据此跳过区间外实例）。
+    #[must_use]
+    pub fn has_cull_ranges(&self) -> bool {
+        self.cull_ranges.is_some()
     }
 
     /// 更新视图状态（当前音轨 + 洋葱皮开关 + 静音位图）

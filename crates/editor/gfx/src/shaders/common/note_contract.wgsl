@@ -10,9 +10,9 @@
 //   - `CameraUniform` = 音符相机 uniform；
 //   - `ViewState` = 当前音轨 + 洋葱皮开关/范围 + 静音位图（与 CPU 侧同布局）。
 //
-// 深度语义：预览 0.0（最前） < 主音轨区 < 洋葱皮区，区内按全局源索引全序，
-// 与绘制顺序无关（cull 的 atomicAdd 输出顺序逐帧随机，同深度「后画者胜」
-// 会导致重叠描边闪烁）。完整推导见同目录 README.md。
+// 深度语义：预览 0.0（最前） < 主音轨区 < 洋葱皮区（当前轨优先）；区内按 PFA
+// 画家序倒序映射 start_tick，同起点由有序源索引绘制顺序决胜。完整推导见同目录
+// README.md。
 
 /// 全部音符实例（16B，严格对齐 wasabi NoteVertex）。
 struct NoteInstance {
@@ -63,16 +63,19 @@ struct ChunkInfo {
 /// 预览音符哨兵（`border_width`）：预览层（`note.wgsl`）不走轨道语义。
 const PREVIEW_BORDER_SENTINEL: u32 = 0xFFFFFFFFu;
 
-// ── 深度语义：区域化位空间映射（确定性 z-order，2026-09 黑乐谱加固）────────
+// ── 深度语义：PFA 画家序反向深度（钢琴卷帘音符层，2026-12）────────────────
 //
 //   1) 分层：预览 0.0（最前） < 主音轨区 MAIN_DEPTH_REGION_BITS < 洋葱皮区
-//      ONION_DEPTH_REGION_BITS —— 预览恒覆盖主轨，主轨恒覆盖洋葱皮。
-//   2) 区内全序：深度取「区域起点 + 全局源索引」的 f32 正位空间线性映射
-//      （bitcast 后位模式单调 ⇒ 索引严格等价于深度序）。全局索引 =
-//      chunk_start + 本地可见索引，跨 chunk 不重置；索引跨帧稳定，
-//      故重叠音符胜者恒为索引小者，与 cull 顺序/帧号无关。
-//   3) 容量与饱和：每区 DEPTH_REGION_SLOTS 槽（5.2 亿实例），覆盖项目
-//      2.9 亿音符目标；超过槽数的极端索引饱和到区顶（确定性）。
+//      ONION_DEPTH_REGION_BITS —— 预览恒覆盖主轨，当前轨恒覆盖洋葱皮（保持
+//      当前轨道优先）；同一区内的音符才参与 PFA 显示顺序比较。
+//   2) 区内顺序：Piano From Above 画家序按 `(start_tick, 轨下标, 轨内事件序)`
+//      升序绘制、后画者覆盖 ⇒ 后起音符（start_tick 更大）更靠前。本函数把
+//      start_tick 线性倒序映射到「区域起点 + 槽位」：start 越大 bit 模式越小，
+//      深度越靠前；start 相同时深度相等，由**有序源序绘制**（`vs_direct` /
+//      `vs_point` 按源索引升序，先低轨/早事件、后高轨/晚事件）配合 `LessEqual`
+//      的「后画覆盖」决胜，与本文件锁定的总序一致。
+//   3) 容量与饱和：每区 DEPTH_REGION_SLOTS 槽（5.2 亿 tick），覆盖项目规模；
+//      超过槽数的 start_tick 饱和到区底（更靠前，确定性）。
 //   4) 值域：区域起点取最小正规格数 2^-126，洋葱区顶 0.25 < 远平面 1.0，
 //      全程正规格数、无 denormal、不越远平面。
 
@@ -83,12 +86,17 @@ const ONION_DEPTH_REGION_BITS: u32 = 0x1F800000u;
 /// 每区槽位数（5.2 亿）：覆盖项目 2.9 亿音符目标
 const DEPTH_REGION_SLOTS: u32 = 0x1F000000u;
 
-/// 区域内深度：区域起点 + 全局源索引（超出槽数饱和到区顶）。
+/// PFA 反向深度：start_tick 越大越靠前（bit 模式越小）；起点相同则深度相同。
 ///
-/// 正浮点位模式随数值单调递增，故同一区内索引严格等价于深度序，
-/// 且值恒为正规格数、恒 < 远平面 1.0。
-fn region_depth(region_bits: u32, global_index: u32) -> f32 {
-    return bitcast<f32>(region_bits + min(global_index, DEPTH_REGION_SLOTS - 1u));
+/// 正浮点位模式在 [0, 1) 随数值单调递增，故槽位倒序严格等价于 PFA 起点降序；
+/// 值恒为正规格数、恒 < 远平面 1.0。NaN / 负值按 0 处理。
+fn pfa_region_depth(region_bits: u32, start_tick: f32) -> f32 {
+    let max_slot = f32(DEPTH_REGION_SLOTS - 1u);
+    let tick = select(clamp(start_tick, 0.0, max_slot), 0.0, start_tick != start_tick);
+    // f32 在大数处无法精确表示 520093695，转回 u32 后再夹一次避免无符号下溢。
+    let slot = min(u32(tick), DEPTH_REGION_SLOTS - 1u);
+    let rank = DEPTH_REGION_SLOTS - 1u - slot;
+    return bitcast<f32>(region_bits + rank);
 }
 
 /// 解包 key_color → vec4 RGBA（alpha 恒为 1.0，与 wasabi 一致）。

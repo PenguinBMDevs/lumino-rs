@@ -48,7 +48,7 @@ fn vs_main(
     let instance = all_instances[visible_index];
     let local_offset = corner_offset(vertex_index);
     let quad = onion_quad(instance);
-    let note = resolve_track_note(instance, visible_index);
+    let note = resolve_track_note(instance);
 
     let screen_pos = quad.screen_min + local_offset * quad.screen_size;
 
@@ -105,21 +105,17 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 //   1) 顶点输入 `@builtin(instance_index)` 直索引源缓冲，无顶点缓冲；
 //   2) 落点取音符长度/键高中点；
 //   3) 视口相交 / 静音 / 长度 ≤ 0 在本入口判定，不可见者输出视口外点；
-//   4) 深度公式不变（`chunk_start + instance_index`）⇒ 与 quad 路径逐位一致；
+//   4) 深度公式不变（按 start_tick 倒序的 PFA 深度）⇒ 与 quad 路径逐位一致；
 //   5) 片元不画描边（亚像素下每侧 2px 描边会吃掉整个矩形）。详见 README.md。
 
 @vertex
 fn vs_point(@builtin(instance_index) instance_index: u32) -> VertexOutput {
     let instance = all_instances[instance_index];
     let quad = onion_quad(instance);
-    let note = resolve_track_note(instance, instance_index);
+    let note = resolve_track_note(instance);
 
     // 可见性判定：与 cull.wgsl 逐字同口径（长度 > 0 且与视口矩形相交）
-    let in_view = instance.start_length.y > 0.0
-        && quad.screen_min.x <= camera.viewport_size.x
-        && (quad.screen_min.x + quad.screen_size.x) >= 0.0
-        && (quad.screen_min.y + quad.screen_size.y) >= 0.0
-        && quad.screen_min.y <= camera.viewport_size.y;
+    let in_view = onion_quad_visible(instance, quad);
 
     var output: VertexOutput;
     if (note.show && in_view) {
@@ -161,14 +157,10 @@ fn vs_direct(
     let instance = all_instances[instance_index];
     let local_offset = corner_offset(vertex_index);
     let quad = onion_quad(instance);
-    let note = resolve_track_note(instance, instance_index);
+    let note = resolve_track_note(instance);
 
     // 可见性：与 cull.wgsl 逐字同口径（长度 > 0 且与视口矩形相交）
-    let in_view = instance.start_length.y > 0.0
-        && quad.screen_min.x <= camera.viewport_size.x
-        && (quad.screen_min.x + quad.screen_size.x) >= 0.0
-        && (quad.screen_min.y + quad.screen_size.y) >= 0.0
-        && quad.screen_min.y <= camera.viewport_size.y;
+    let in_view = onion_quad_visible(instance, quad);
 
     let screen_pos = quad.screen_min + local_offset * quad.screen_size;
 

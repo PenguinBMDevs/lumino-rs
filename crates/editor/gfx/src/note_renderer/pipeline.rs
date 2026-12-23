@@ -43,7 +43,7 @@ impl NoteRenderer {
                     count: None,
                 },
                 // 本 chunk 的全局基准（复用 cull uniform 槽位数据）：
-                // VS 用 `chunk_start + 本地可见索引` 得全局索引 → 深度跨 chunk 连续。
+                // 保留给分块裁剪/导出路径与共享布局；PFA 深度只由 start_tick 决定。
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
                     visibility: wgpu::ShaderStages::VERTEX,

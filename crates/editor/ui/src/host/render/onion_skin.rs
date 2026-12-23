@@ -14,10 +14,10 @@
 //!     （无 CPU 镜像，黑乐谱单音轨海量音符场景不再全量重传）
 //!
 //! 渲染顺序：洋葱皮（不透明 alpha=1.0）→ 主音轨（不透明）→ UI
-//! 深度测试：区域化位空间映射——预览 0.0 < 主音轨区 < 洋葱皮区，区内深度 =
-//! 区起点 + 全局源索引（`chunk_start + 本地可见索引`），索引即深度序。
-//! LessEqual 保证主音轨始终覆盖洋葱皮；重叠音符（同轨叠音 / 跨轨叠压）由
-//! 稳定的全局索引决定先后，消除 GPU cull 并行重打包顺序随机导致的随机闪烁。
+//! 深度测试：区域化位空间映射——预览 0.0 < 主音轨区 < 洋葱皮区（当前轨恒优先）；
+//! 区内按 PFA 画家序倒序映射 start_tick（后起更靠前），同起点由渲染线程按源索引
+//! 升序有序直绘（`draw_direct` / `draw_points` + `cull_ranges` 候选区间）的
+//! 「后画覆盖」决胜：同起点高轨 / 同轨后事件序胜出，消除 cull 随机槽位闪烁。
 //! 编码方式：border_width 低 8 位 = 边框像素宽，bits 8..15 = 力度，
 //! 高 16 位 = track_idx+1。
 //!
@@ -66,7 +66,8 @@ pub(crate) use stream::{build_track_note_instances, build_tracks_note_instances}
 const ONION_SKIN_BORDER_WIDTH: u32 = 1;
 
 /// 编码洋葱皮实例的 border_width：低 8 位 = 边框像素宽，bits 8..15 = 力度，
-/// 高 16 位 = track_idx+1（VS 据此输出稳定深度，解决重叠音符闪烁）。
+/// 高 16 位 = track_idx+1（VS 据此判定主轨与 PFA 深度区：当前轨恒优先，其余
+/// 轨道按反向 start_tick 深度 + 有序源索引绘制决胜）。
 #[inline]
 fn onion_border_width(track_idx: usize, velocity: u8) -> u32 {
     lumino_gfx::encode_border_width(ONION_SKIN_BORDER_WIDTH, (track_idx as u32) + 1, velocity)

@@ -6,6 +6,7 @@ use super::{
     DensityPyramid, OverviewScratch, heat_argb, overview_note_estimate, uses_overview,
     visible_measure_count,
 };
+use crate::density::coverage::{CoverageCell, CoverageCellOps};
 use crate::{CanvasCamera, TrackIndex, color::NoteStyle};
 
 const WIDTH: u32 = 64;
@@ -35,7 +36,7 @@ fn key_row(camera: &CanvasCamera, key: u16) -> u32 {
 }
 
 /// 覆盖层按 tick 区间并行构建必须与单线程逐位一致
-/// （跨 bin / 跨分片长音符 / 多轨 first-wins）。
+/// （跨 bin / 跨分片长音符 / 多轨 PFA 优先级合并）。
 #[test]
 fn parallel_coverage_matches_single_thread() {
     let mut document = MidiDocument::empty_with_tracks(16, 480);
@@ -309,9 +310,45 @@ fn dirty_coverage_rebuild_matches_full_after_edit() {
 }
 
 #[test]
-fn coverage_render_uses_first_wins_and_second_candidate_for_excluded_track() {
+fn coverage_cell_keeps_pfa_top_two_distinct_tracks() {
+    let mut cell = CoverageCell::EMPTY;
+    cell.add_note(1, 10);
+    assert_eq!(cell.first(), 1);
+    cell.add_note(0, 20);
+    assert_eq!(
+        (cell.first(), cell.second()),
+        (0, 1),
+        "后起轨 0 覆盖先起轨 1"
+    );
+    cell.add_note(2, 20);
+    assert_eq!((cell.first(), cell.second()), (2, 0), "同起点高轨 2 胜出");
+    cell.add_note(0, 15);
+    assert_eq!(
+        (cell.first(), cell.second()),
+        (2, 0),
+        "同轨更新较旧起点不得降级既有更高优先级"
+    );
+    cell.add_note(1, 30);
+    assert_eq!(
+        (cell.first(), cell.second()),
+        (1, 2),
+        "第三条轨按优先级挤入前两名，旧轨 1 被自身更高起点更新"
+    );
+    let merged = cell.merge_cell({
+        let mut other = CoverageCell::EMPTY;
+        other.add_note(3, 5);
+        other.add_note(2, 40);
+        other
+    });
+    assert_eq!(merged.first(), 2);
+    assert_eq!(merged.second(), 1);
+}
+
+#[test]
+fn coverage_render_uses_pfa_priority_and_second_candidate_for_excluded_track() {
     let mut document = MidiDocument::empty_with_tracks(3, 480);
-    // 同一像素格内三条轨：0 最先生效；0 是当前轨时取 1；0/1 都排除时取 2。
+    // 同一像素格内三条轨按 PFA 优先级排序：同起点 0 由最高轨 2 胜出；
+    // 轨 2 是当前轨时回退下一候选轨 1；轨 2/1 都被排除时仍可回退轨 0。
     for track in 0..3 {
         document.insert_note(track, NoteEvent::new(0, 2000, 125, 100, 0));
     }
@@ -328,14 +365,14 @@ fn coverage_render_uses_first_wins_and_second_candidate_for_excluded_track() {
         HEIGHT,
         &camera,
         &style,
-        0,
+        9,
         &[],
         &mut scratch,
     );
     assert_eq!(
         frame[(row * WIDTH) as usize],
-        style.fill(1),
-        "当前轨 0 必须由第二条候选轨 1 顶上"
+        style.fill(2),
+        "同起点由更高轨 2 胜出（PFA 优先级）"
     );
 
     pyramid.render_coverage_with_scratch(
@@ -344,15 +381,30 @@ fn coverage_render_uses_first_wins_and_second_candidate_for_excluded_track() {
         HEIGHT,
         &camera,
         &style,
-        0,
+        2,
+        &[],
+        &mut scratch,
+    );
+    assert_eq!(
+        frame[(row * WIDTH) as usize],
+        style.fill(1),
+        "当前轨 2 必须由第二候选轨 1 顶上"
+    );
+
+    pyramid.render_coverage_with_scratch(
+        &mut frame,
+        WIDTH,
+        HEIGHT,
+        &camera,
+        &style,
+        2,
         &[false, true, false],
         &mut scratch,
     );
-    // 单元只保留前两条候选：当前轨 + 静音轨同时占住时留透明，绝不画错颜色。
     assert_eq!(
         frame[(row * WIDTH) as usize],
         0,
-        "前两条候选都被排除时不得回退到未记录的第三条"
+        "前两条候选（轨 2/轨 1）都被排除时不得回退到未记录的第三条"
     );
 }
 

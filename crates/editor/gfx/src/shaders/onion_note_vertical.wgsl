@@ -44,7 +44,7 @@ fn vs_main(
     let instance = all_instances[visible_index];
     let local_offset = corner_offset(vertex_index);
     let quad = onion_quad(instance);
-    let note = resolve_track_note(instance, visible_index);
+    let note = resolve_track_note(instance);
 
     let screen_pos = quad.screen_min + local_offset * quad.screen_size;
 
@@ -55,6 +55,37 @@ fn vs_main(
         // 洋葱皮关闭 / 静音轨：4 个顶点重合到视口外的同一点 → 零面积 →
         // 不产生任何片元。不再依赖 NDC z=2.0 的「超出深度范围被裁剪」——那要求
         // depth attachment 参与；退化几何与 depth attachment 是否存在无关（导出路径无 depth）。
+        output.position = vec4<f32>(2.0, 2.0, 0.0, 1.0);
+    }
+    output.color = note.color;
+    output.uv = local_offset;
+    output.screen_size = quad.screen_size;
+    output.border_width = instance.border_width;
+
+    return output;
+}
+
+/// VS 直绘入口（纵向 PFA 有序绘制）：与横向 `onion_note.wgsl::vs_direct` 同义，
+/// 仅投影转置；`instance_index` 由渲染线程按源索引起点/数量传入，保证同起点
+/// 音符按源序后画者覆盖（PFA 轨/事件序决胜）。
+@vertex
+fn vs_direct(
+    @builtin(vertex_index) vertex_index: u32,
+    @builtin(instance_index) instance_index: u32,
+) -> VertexOutput {
+    let instance = all_instances[instance_index];
+    let local_offset = corner_offset(vertex_index);
+    let quad = onion_quad(instance);
+    let note = resolve_track_note(instance);
+
+    let in_view = onion_quad_visible(instance, quad);
+
+    let screen_pos = quad.screen_min + local_offset * quad.screen_size;
+
+    var output: VertexOutput;
+    if (note.show && in_view) {
+        output.position = vec4<f32>(screen_to_ndc(screen_pos), note.depth, 1.0);
+    } else {
         output.position = vec4<f32>(2.0, 2.0, 0.0, 1.0);
     }
     output.color = note.color;

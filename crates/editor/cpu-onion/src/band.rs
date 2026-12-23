@@ -1,18 +1,20 @@
 //! 单 band 光栅化：只画非当前轨、非静音轨（onion-only）。
 //!
-//! 与 GPU `onion_note.wgsl` 的洋葱皮区语义对齐：
-//! - 跳过当前音轨（主轨由 GPU 渲染，本 crate 不画）；
+//! 与 GPU `onion_note.wgsl` 的 PFA 画家序语义对齐：
+//! - 跳过当前音轨（主轨由 GPU 渲染，恒覆盖洋葱皮，本 crate 不画）；
 //! - 跳过静音轨；`current_track` 越界或 `muted` 长度不足时按 false 处理；
-//! - 音轨按索引升序、轨内音符按 `start_tick` 升序绘制；
-//! - owner = 1、owner_limit = 0 实现 first-wins：先画的音符占住像素后，
-//!   后画的音符（含边框）不能覆盖，对应 GPU 洋葱皮区「全局源索引越小越靠前」
-//!   的稳定深度语义；
-//! - 长音符（> [`LOOKBACK_TICKS`]）与正常窗口音符按 `start_tick` 归并，
-//!   避免「长音符 underlay 先画」导致晚开始的长音符错误覆盖早开始的短音符；
-//! - 两条流在同一个 `start_tick` 上相遇（tie）时，顺序不能靠「长音先 / 短音先」
-//!   猜——回文档按**全局源索引**取该 tick 的音符组，与 GPU 洋葱皮区
-//!   （`window_range` / `iter_window` 返回的源顺序）保持一致。
+//! - 除当前轨外的所有洋葱皮轨统一按 Piano From Above 画家序：音符优先级键
+//!   为 `(start_tick, 轨下标, 轨内事件序)`，后起音符覆盖先起音符，同起点由更
+//!   大轨下标胜出，同轨同起点由更晚事件序胜出；
+//! - 实际绘制采用**降序优先级 + first-wins**（owner_limit=0）：最高优先级先画
+//!   占住像素，低优先级不再覆盖。与「升序 + last-wins」逐像素等价，同时保留
+//!   高密度谱面的覆盖提前退出优化；
+//! - 长音符（> [`LOOKBACK_TICKS`]）与正常窗口音符按 `start_tick` 降序归并；
+//!   两条流在同一 tick 相遇时回文档取该 tick 的音符组按源序逆序绘制，保证
+//!   轨内事件序与文档顺序一致，不依赖「长音先 / 短音先」猜测。
 
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
 use std::sync::Arc;
 
 use lumino_midi_model::{ChunkedList, MidiDocument, NoteEvent};
@@ -72,24 +74,228 @@ pub(crate) struct BandStats {
     pub(crate) draw_order: Vec<NoteEvent>,
 }
 
-/// 渲染一条 band 到透明 band 缓冲。
-pub(crate) fn render_band(job: &BandJob, buffer: &mut BandBuffer) -> BandStats {
-    crate::profiling::tracy_span!("cpu_onion.band.render");
-    let width = (job.x1 - job.x0) as usize;
-    let height = job.camera.height as usize;
-    crate::profiling::tracy_zone!("cpu_onion.band.buffer", {
-        buffer.ensure(width, height);
-        buffer.clear();
-    });
+/// 堆中的候选音符：按 PFA 优先级 `(start_tick, 轨下标)` 降序弹出。
+struct HeapNote {
+    start: u32,
+    track: usize,
+    cursor: usize,
+    note: NoteEvent,
+}
 
-    let mut stats = BandStats::default();
-    crate::profiling::tracy_plot!("cpu_onion.band.width", width);
-    crate::profiling::tracy_plot!("cpu_onion.band.height", height);
-    if width == 0 || height == 0 {
-        crate::profiling::tracy_plot!("cpu_onion.band.visible_notes", 0);
-        return stats;
+impl PartialEq for HeapNote {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for HeapNote {}
+
+impl Ord for HeapNote {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.start
+            .cmp(&other.start)
+            .then(self.track.cmp(&other.track))
+            .then(self.cursor.cmp(&other.cursor))
+    }
+}
+
+impl PartialOrd for HeapNote {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// 单轨降序游标：按 `(start_tick, 轨内事件序)` 降序产出候选音符。
+struct TrackCursor<'a> {
+    notes: &'a ChunkedList<NoteEvent>,
+    long_notes: &'a [NoteEvent],
+    tick_lo: u32,
+    key_min: u16,
+    key_max: u16,
+    /// 窗口流下一个待考察索引（排他上界，向后递减）。
+    window_next: usize,
+    window_lo: usize,
+    /// 长音符流下一个待考察索引（排他上界，向后递减）。
+    long_next: usize,
+    window_pending: Option<(u32, usize, NoteEvent)>,
+    long_pending: Option<(u32, usize, NoteEvent)>,
+    /// 同 tick 长/短流相遇时的文档源序组：`(tick, next, lo)`，反向遍历。
+    group: Option<(u32, usize, usize)>,
+}
+
+impl<'a> TrackCursor<'a> {
+    fn new(
+        job: &BandJob,
+        track: usize,
+        notes: &'a ChunkedList<NoteEvent>,
+        long_notes: &'a [NoteEvent],
+    ) -> Self {
+        let lookback = job.index.lookback(track);
+        let (window_lo, window_hi) = if job.tick_hi == u32::MAX {
+            // `tick_hi + 1` 溢出：右界直接取道末尾（含 start_tick == u32::MAX）。
+            (
+                notes.window_range(job.tick_lo, u32::MAX, lookback).0,
+                notes.len(),
+            )
+        } else {
+            notes.window_range(job.tick_lo, job.tick_hi + 1, lookback)
+        };
+        let long_hi = long_notes.partition_point(|note| note.start_tick <= job.tick_hi);
+        Self {
+            notes,
+            long_notes,
+            tick_lo: job.tick_lo,
+            key_min: job.key_min,
+            key_max: job.key_max,
+            window_next: window_hi,
+            window_lo,
+            long_next: long_hi,
+            window_pending: None,
+            long_pending: None,
+            group: None,
+        }
     }
 
+    #[inline]
+    fn valid(&self, note: &NoteEvent) -> bool {
+        let key = u16::from(note.key);
+        note.end_tick >= self.tick_lo && key >= self.key_min && key <= self.key_max
+    }
+
+    fn fill_window(&mut self) {
+        if self.window_pending.is_some() {
+            return;
+        }
+        while self.window_next > self.window_lo {
+            let index = self.window_next - 1;
+            let Some(note) = self.notes.get(index) else {
+                self.window_next = index;
+                continue;
+            };
+            if note.length() <= LOOKBACK_TICKS && self.valid(note) {
+                self.window_pending = Some((note.start_tick, index, *note));
+                return;
+            }
+            self.window_next = index;
+        }
+    }
+
+    fn fill_long(&mut self) {
+        if self.long_pending.is_some() {
+            return;
+        }
+        while self.long_next > 0 {
+            let index = self.long_next - 1;
+            let note = self.long_notes[index];
+            if self.valid(&note) {
+                self.long_pending = Some((note.start_tick, index, note));
+                return;
+            }
+            self.long_next = index;
+        }
+    }
+
+    /// 取同 tick 组的下一音符（按文档源序逆序，后插入/后事件序先画）。
+    fn next_in_group(&mut self) -> Option<NoteEvent> {
+        loop {
+            let (tick, next, lo) = self.group?;
+            if next <= lo {
+                self.group = None;
+                continue;
+            }
+            let index = next - 1;
+            self.group = Some((tick, index, lo));
+            let Some(note) = self.notes.get(index) else {
+                continue;
+            };
+            if note.start_tick == tick && self.valid(note) {
+                return Some(*note);
+            }
+        }
+    }
+
+    /// 剥离两流该 tick 的剩余项并建立文档源序反向组。
+    fn start_group(&mut self, tick: u32) {
+        let window_idx = self
+            .window_pending
+            .take()
+            .map_or(self.window_next, |(_, index, _)| index);
+        let long_idx = self
+            .long_pending
+            .take()
+            .map_or(self.long_next, |(_, index, _)| index);
+        self.window_next = window_idx;
+        while self.window_next > self.window_lo {
+            let Some(note) = self.notes.get(self.window_next - 1) else {
+                break;
+            };
+            if note.start_tick != tick {
+                break;
+            }
+            self.window_next -= 1;
+        }
+        self.long_next = long_idx;
+        while self.long_next > 0 && self.long_notes[self.long_next - 1].start_tick == tick {
+            self.long_next -= 1;
+        }
+        let (lo, mut hi) = self.notes.window_range(tick, tick.saturating_add(1), 0);
+        if tick == u32::MAX {
+            hi = self.notes.len();
+        }
+        self.group = Some((tick, hi, lo));
+    }
+
+    fn consume_pending(&mut self, from_window: bool) {
+        if from_window {
+            if let Some((_, index, _)) = self.window_pending.take() {
+                self.window_next = index;
+            }
+        } else {
+            if let Some((_, index, _)) = self.long_pending.take() {
+                self.long_next = index;
+            }
+        }
+    }
+
+    /// 产出本轨下一个音符（PFA 优先级降序：起点大者先，事件序后插入者先）。
+    fn next_note(&mut self) -> Option<NoteEvent> {
+        loop {
+            if let Some(note) = self.next_in_group() {
+                return Some(note);
+            }
+            self.fill_window();
+            self.fill_long();
+            let window_pending = self.window_pending;
+            let long_pending = self.long_pending;
+            match (window_pending, long_pending) {
+                (Some((window_start, _, window_note)), Some((long_start, _, long_note))) => {
+                    if window_start == long_start {
+                        self.start_group(window_start);
+                        continue;
+                    }
+                    if window_start > long_start {
+                        self.consume_pending(true);
+                        return Some(window_note);
+                    }
+                    self.consume_pending(false);
+                    return Some(long_note);
+                }
+                (Some((_, _, note)), None) => {
+                    self.consume_pending(true);
+                    return Some(note);
+                }
+                (None, Some((_, _, note))) => {
+                    self.consume_pending(false);
+                    return Some(note);
+                }
+                (None, None) => return None,
+            }
+        }
+    }
+}
+
+/// 计算本 band 的覆盖目标像素数（提前退出用；`0` 表示无需绘制）。
+fn coverage_target(job: &BandJob, width: usize, height: usize) -> usize {
     let key_lo = u32::from(job.key_min.min(127));
     let key_hi = u32::from(job.key_max.min(127));
     let visible_key_mask = if key_hi >= key_lo {
@@ -114,21 +320,90 @@ pub(crate) fn render_band(job: &BandJob, buffer: &mut BandBuffer) -> BandStats {
             .saturating_mul(job.camera.zoom_y.ceil().max(1.0) as usize)
             .min(height)
     };
-    let coverage_target = if job.early_coverage {
+    if job.early_coverage {
         width.saturating_mul(active_rows)
     } else {
         usize::MAX
+    }
+}
+
+/// 为候选轨建立降序游标并把各轨首个音符压入最大堆。
+///
+/// 返回 `(游标表, 堆, 扫描轨数, 有候选的轨数)`；候选轨只做减集，实际像素顺序由
+/// 堆按 PFA `(start_tick, 轨下标)` 降序弹出决定。
+fn build_cursor_heap<'a>(
+    job: &'a BandJob,
+    track_count: usize,
+    candidates: Option<usize>,
+    candidate_tracks: &[u32],
+) -> (Vec<TrackCursor<'a>>, BinaryHeap<HeapNote>, u64, u64) {
+    let mut cursors: Vec<TrackCursor<'a>> = Vec::new();
+    let mut heap: BinaryHeap<HeapNote> = BinaryHeap::new();
+    let mut tracks_scanned = 0u64;
+    let mut tracks_drawn = 0u64;
+    let mut push_track = |track: usize| {
+        if track >= track_count || track == job.current_track {
+            return;
+        }
+        if job.muted.get(track).copied().unwrap_or(false) {
+            return;
+        }
+        let notes = job.document.track_notes(track);
+        if notes.is_empty() {
+            return;
+        }
+        tracks_scanned = tracks_scanned.saturating_add(1);
+        let cursor_index = cursors.len();
+        let mut cursor = TrackCursor::new(job, track, notes, job.index.long_notes(track));
+        if let Some(note) = cursor.next_note() {
+            tracks_drawn = tracks_drawn.saturating_add(1);
+            heap.push(HeapNote {
+                start: note.start_tick,
+                track,
+                cursor: cursor_index,
+                note,
+            });
+        }
+        cursors.push(cursor);
     };
-    stats.coverage_target = coverage_target;
-    crate::profiling::tracy_plot!("cpu_onion.band.coverage_target", coverage_target as f64);
-    if coverage_target == 0 {
+    if let Some(count) = candidates {
+        for &track in &candidate_tracks[..count.min(candidate_tracks.len())] {
+            push_track(track as usize);
+        }
+    } else {
+        for track in 0..track_count {
+            push_track(track);
+        }
+    }
+    (cursors, heap, tracks_scanned, tracks_drawn)
+}
+
+/// 渲染一条 band 到透明 band 缓冲。
+pub(crate) fn render_band(job: &BandJob, buffer: &mut BandBuffer) -> BandStats {
+    crate::profiling::tracy_span!("cpu_onion.band.render");
+    let width = (job.x1 - job.x0) as usize;
+    let height = job.camera.height as usize;
+    crate::profiling::tracy_zone!("cpu_onion.band.buffer", {
+        buffer.ensure(width, height);
+        buffer.clear();
+    });
+
+    let mut stats = BandStats::default();
+    crate::profiling::tracy_plot!("cpu_onion.band.width", width);
+    crate::profiling::tracy_plot!("cpu_onion.band.height", height);
+    if width == 0 || height == 0 {
         crate::profiling::tracy_plot!("cpu_onion.band.visible_notes", 0);
         return stats;
     }
 
-    let mut covered = 0usize;
-    let mut tracks_scanned = 0u64;
-    let mut tracks_drawn = 0u64;
+    let target = coverage_target(job, width, height);
+    stats.coverage_target = target;
+    crate::profiling::tracy_plot!("cpu_onion.band.coverage_target", target as f64);
+    if target == 0 {
+        crate::profiling::tracy_plot!("cpu_onion.band.visible_notes", 0);
+        return stats;
+    }
+
     let track_count = job.document.notes.len();
     let mut candidate_tracks: Vec<u32> = Vec::new();
     let candidates = crate::profiling::tracy_zone!("cpu_onion.band.occupancy", {
@@ -139,50 +414,27 @@ pub(crate) fn render_band(job: &BandJob, buffer: &mut BandBuffer) -> BandStats {
         "cpu_onion.band.tracks_candidates",
         candidates.unwrap_or(track_count) as f64
     );
-    let mut visit = |track: usize| -> bool {
-        if track == job.current_track {
-            return false;
+
+    let (mut cursors, mut heap, tracks_scanned, tracks_drawn) =
+        crate::profiling::tracy_zone!("cpu_onion.band.tracks", {
+            build_cursor_heap(job, track_count, candidates, &candidate_tracks)
+        });
+    let mut covered = 0usize;
+    while let Some(entry) = heap.pop() {
+        let covered_now = draw_one(job, buffer, entry.track, &entry.note, &mut stats);
+        covered = covered.saturating_add(covered_now);
+        if let Some(next) = cursors[entry.cursor].next_note() {
+            heap.push(HeapNote {
+                start: next.start_tick,
+                track: entry.track,
+                cursor: entry.cursor,
+                note: next,
+            });
         }
-        if job.muted.get(track).copied().unwrap_or(false) {
-            return false;
+        if covered >= target {
+            break;
         }
-        let notes = job.document.track_notes(track);
-        if notes.is_empty() {
-            return false;
-        }
-        tracks_scanned = tracks_scanned.saturating_add(1);
-        if draw_track(
-            job,
-            buffer,
-            track,
-            notes,
-            &mut stats,
-            &mut covered,
-            coverage_target,
-        ) {
-            tracks_drawn = tracks_drawn.saturating_add(1);
-        }
-        covered >= coverage_target
-    };
-    crate::profiling::tracy_zone!("cpu_onion.band.tracks", {
-        if candidates.is_some() {
-            for &candidate in &candidate_tracks {
-                let track = candidate as usize;
-                if track >= track_count {
-                    continue;
-                }
-                if visit(track) {
-                    break;
-                }
-            }
-        } else {
-            for track in 0..track_count {
-                if visit(track) {
-                    break;
-                }
-            }
-        }
-    });
+    }
     stats.covered = covered;
     crate::profiling::tracy_plot!("cpu_onion.band.tracks_scanned", tracks_scanned);
     crate::profiling::tracy_plot!("cpu_onion.band.tracks_drawn", tracks_drawn);
@@ -191,135 +443,7 @@ pub(crate) fn render_band(job: &BandJob, buffer: &mut BandBuffer) -> BandStats {
     stats
 }
 
-/// 渲染单条轨道；返回 `false` 表示该轨在窗口内没有任何候选音符（未开 zone）。
-fn draw_track(
-    job: &BandJob,
-    buffer: &mut BandBuffer,
-    track: usize,
-    notes: &ChunkedList<NoteEvent>,
-    stats: &mut BandStats,
-    covered: &mut usize,
-    coverage_target: usize,
-) -> bool {
-    let (tick_lo, tick_hi) = (job.tick_lo, job.tick_hi);
-    let lookback = job.index.lookback(track);
-    let (lo, hi) = notes.window_range(tick_lo, tick_hi.saturating_add(1), lookback);
-
-    // 长音符候选：start_tick 已排序，take_while 到窗口右界即可；end_tick
-    // 早于窗口左界的跳过。正常窗口音符只保留 <= LOOKBACK_TICKS 的，避免与
-    // long_notes 重复绘制。
-    let mut long_iter = job
-        .index
-        .long_notes(track)
-        .iter()
-        .take_while(|note| note.start_tick <= tick_hi)
-        .filter(|note| note.end_tick >= tick_lo)
-        .peekable();
-    let mut window_iter = notes
-        .iter_window(lo, hi)
-        .filter_map(|(_, note)| {
-            (note.length() <= LOOKBACK_TICKS && note.end_tick >= tick_lo).then_some(note)
-        })
-        .peekable();
-    if long_iter.peek().is_none() && window_iter.peek().is_none() {
-        return false;
-    }
-    crate::profiling::tracy_span!("cpu_onion.track.draw");
-
-    loop {
-        // 两条流都在同一个 `start_tick` 上：谁先画不能靠「长音先 / 短音先」猜，
-        // 必须回文档按全局源索引取这一组，否则与 GPU 的源顺序不一致。
-        // 组查询只在 tie 时发生，常路径（不同 start）不为它付代价。
-        let tie_tick = match (long_iter.peek(), window_iter.peek()) {
-            (Some(long), Some(window)) if long.start_tick == window.start_tick => {
-                Some(long.start_tick)
-            }
-            _ => None,
-        };
-        if let Some(tick) = tie_tick {
-            *covered += draw_tick_group(
-                job,
-                buffer,
-                track,
-                notes,
-                tick,
-                stats,
-                coverage_target.saturating_sub(*covered),
-            );
-            if *covered >= coverage_target {
-                return true;
-            }
-            // 两个流都必须跳过该 tick：组查询已经把其中所有可见音符画完了。
-            while long_iter.peek().is_some_and(|note| note.start_tick == tick) {
-                long_iter.next();
-            }
-            while window_iter
-                .peek()
-                .is_some_and(|note| note.start_tick == tick)
-            {
-                window_iter.next();
-            }
-            continue;
-        }
-
-        let take_long = match (long_iter.peek(), window_iter.peek()) {
-            (Some(long), Some(window)) => long.start_tick < window.start_tick,
-            (Some(_), None) => true,
-            (None, Some(_)) => false,
-            (None, None) => break,
-        };
-        let candidate = if take_long {
-            long_iter.next()
-        } else {
-            window_iter.next()
-        };
-        let Some(note) = candidate else {
-            continue;
-        };
-        *covered += draw_one(job, buffer, track, note, stats);
-        if *covered >= coverage_target {
-            return true;
-        }
-    }
-    true
-}
-
-/// 取同一 `start_tick` 的音符组，按文档**全局源索引**顺序绘制。
-///
-/// 长音符与正常窗口音符平时分两条流各自有序，但同 tick 内没有先后关系——
-/// 短音可能先插入（源索引更小），也可能后插入。GPU 洋葱皮区按源索引稳定排序，
-/// 所以 tie 时只能按 tick 回文档查一次。
-///
-/// `window_range(tick, tick + 1, 0)` 只框这一个 tick（`lookback = 0`，不会把前一
-/// 个 tick 的音符带进来）。`tick.saturating_add(1)` 防 `u32::MAX` 溢出；溢出时
-/// 区间退化为空，该组是文档末尾的 `u32::MAX` 音符，直接取到末尾（组内仍按
-/// `start_tick == tick` 过滤，不会混入别的 tick）。
-fn draw_tick_group(
-    job: &BandJob,
-    buffer: &mut BandBuffer,
-    track: usize,
-    notes: &ChunkedList<NoteEvent>,
-    tick: u32,
-    stats: &mut BandStats,
-    budget: usize,
-) -> usize {
-    crate::profiling::tracy_span!("cpu_onion.track.tick_group");
-    let (lo, hi) = notes.window_range(tick, tick.saturating_add(1), 0);
-    let hi = if tick == u32::MAX { notes.len() } else { hi };
-    let mut covered = 0usize;
-    for (_, note) in notes.iter_window(lo, hi) {
-        if note.start_tick != tick || note.end_tick < job.tick_lo {
-            continue;
-        }
-        covered += draw_one(job, buffer, track, note, stats);
-        if covered >= budget {
-            break;
-        }
-    }
-    covered
-}
-
-/// 单个音符：key 过滤 + 光栅化 + 统计（单流路径与 tick 组查询共用）。
+/// 单个音符：过滤 + 光栅化 + 统计（堆弹出路径与测试共用）。
 fn draw_one(
     job: &BandJob,
     buffer: &mut BandBuffer,

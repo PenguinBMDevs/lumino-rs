@@ -4,12 +4,12 @@
 //! `instance_index` 升序直绘」。这同时改了两件事：
 //!
 //! 1. **绘制顺序**：cull 路径的可见索引由 workgroup 间抢占式 `atomicAdd` 写入
-//!    （帧间不稳定），直绘路径是源索引升序（= `region_depth` 近→远）；
+//!    （帧间不稳定）；直绘路径按源索引升序发 draw（`cull_ranges` 只裁剪候选
+//!    区间），PFA 同起点由后画覆盖决胜，跨起点由反向 start_tick 深度决胜；
 //! 2. **混合状态**：洋葱皮管线由 alpha 混合改为替换写入（FS 恒不透明）。
 //!
-//! 两者都不允许改变画面——REND-001 的 `tie_break_depth`（深度与绘制顺序无关）
-//! 是前提。因此本模块的第一条契约是**逐位像素等价**，这是「改绘制序零视觉变化」
-//! 唯一可信的验证方式（比"看起来一样"强，也比只看某几个像素强）。
+//! 跨起点重叠的 PFA 深度裁决与绘制顺序无关；用例使用不同起点构造重叠，
+//! 使直绘与 cull 路径逐位像素等价（同起点顺序由有序直绘保证，见 depth 测试）。
 //!
 //! 第二条契约是 `vs_direct` 的自判可见必须与 `cull.wgsl` 同口径：视口外 /
 //! 长度 ≤ 0 / 静音轨一律不得产生片元。
@@ -49,11 +49,12 @@ fn test_preview_layer_has_direct_pipeline() {
         preview.vertical_direct_pipeline.is_some(),
         "预览层必须创建纵向直绘管线：否则纵向卷帘下重叠预览矩形仍按 cull 随机序闪烁"
     );
-    // 洋葱皮只建横向直绘（纵向仍走 cull 路径），不为它多付一次大 shader 管线编译
+    // 洋葱皮横向/纵向都必须有直绘管线：PFA 同起点顺序依赖有序源索引绘制，
+    // 纵向不再走 cull 随机槽位路径。
     let onion = NoteRenderer::new_onion_skin(&device, &queue, FORMAT, crate::GpuEpoch::INITIAL);
     assert!(
-        onion.direct_pipeline.is_some() && onion.vertical_direct_pipeline.is_none(),
-        "洋葱皮应只有横向直绘管线（纵向仍走 cull 路径）"
+        onion.direct_pipeline.is_some() && onion.vertical_direct_pipeline.is_some(),
+        "洋葱皮必须同时创建横向与纵向直绘管线（PFA 有序源索引绘制）"
     );
     assert!(
         export.vertical_direct_pipeline.is_none(),
@@ -80,15 +81,15 @@ fn camera(zoom: [f32; 2], max_key_index: f32) -> CameraUniform {
     }
 }
 
-/// 重叠加叠场景：主音轨三音同色互相重叠（绘制序敏感的经典构造）+
-/// 两条洋葱皮轨道（其中一条静音）。
+/// 重叠加叠场景：主音轨三音同色、起点递增互相重叠（PFA 后起覆盖，与绘制
+/// 顺序无关）+ 两条洋葱皮轨道（其中一条静音）。
 fn overlap_scene() -> Vec<NoteInstance> {
     vec![
-        // 主音轨（track_enc 1 = current_track）：三音同 key 同色互相重叠
+        // 主音轨（track_enc 1 = current_track）：不同起点保证 PFA 反向深度唯一裁决
         NoteInstance::new(0.0, 120, 60.0, NOTE_COLOR, encode(1, 2)),
-        NoteInstance::new(0.0, 120, 30.0, NOTE_COLOR, encode(1, 2)),
-        NoteInstance::new(10.0, 120, 40.0, NOTE_COLOR, encode(1, 2)),
-        // 洋葱皮轨道（不同调色板色，同样存在叠音）
+        NoteInstance::new(10.0, 120, 30.0, NOTE_COLOR, encode(1, 2)),
+        NoteInstance::new(20.0, 120, 40.0, NOTE_COLOR, encode(1, 2)),
+        // 洋葱皮轨道（不同调色板色，同样后起覆盖）
         NoteInstance::new(0.0, 118, 60.0, [0.2, 1.0, 0.2, 1.0], encode(2, 2)),
         NoteInstance::new(10.0, 118, 40.0, [0.2, 0.2, 1.0, 1.0], encode(2, 2)),
         // 静音轨（track_idx 2 → track_enc 3）：两条路径都必须剔除
@@ -200,6 +201,29 @@ fn test_direct_path_pixels_match_cull_path() {
             "直绘路径在常规缩放下必须产生片元（否则上面的相等断言是空对空，洋葱皮={onion_visible}）"
         );
     }
+}
+
+/// **契约 3（PFA 同起点）**：有序直绘按源索引升序发出 draw，同起点同轨
+/// 由后事件序（数组靠后）覆盖 —— 不依赖 cull 槽位随机序。
+#[test]
+fn test_direct_ordered_same_start_uses_source_order() {
+    let notes = vec![
+        NoteInstance::new(0.0, 118, 60.0, [1.0, 0.0, 0.0, 1.0], encode(2, 2)),
+        NoteInstance::new(0.0, 118, 60.0, [0.0, 0.0, 1.0, 1.0], encode(2, 2)),
+    ];
+    let pixels = render(&notes, camera([2.0, 10.0], 127.0), true, true);
+    // key 118 → y ∈ [90, 100)，取中心行 95；tick 25 → x=50 在填充区。
+    let offset = ((95 * W + 50) * 4) as usize;
+    let pixel = [
+        pixels[offset],
+        pixels[offset + 1],
+        pixels[offset + 2],
+        pixels[offset + 3],
+    ];
+    assert!(
+        pixel[2] > pixel[0],
+        "同起点后源索引（蓝）必须覆盖先源索引（红），实际像素 {pixel:?}"
+    );
 }
 
 /// **契约 2**：`vs_direct` 自判可见与 `cull.wgsl` 同口径——视口外、长度 ≤ 0、

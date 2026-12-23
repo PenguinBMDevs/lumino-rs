@@ -237,7 +237,7 @@ fn add_note_cells(
     for bin in first..=last {
         let index = bin.saturating_mul(keys).saturating_add(note.key as usize);
         if let Some(cell) = base.cells.get_mut(index) {
-            cell.add(track);
+            cell.add_note(track, note.start_tick);
         }
     }
 }

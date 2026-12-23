@@ -30,13 +30,12 @@ impl NoteRenderer {
     ///
     /// 与 [`NoteRenderer::draw`] 的差异：
     /// - 不读可见索引顶点缓冲（源索引来自 `@builtin(instance_index)`）；
-    /// - 不读 indirect 参数（实例数由 CPU 按 chunk 给出）；
+    /// - 不读 indirect 参数（实例数由 CPU 按 chunk/区间给出）；
     /// - 可见性在 `vs_direct` 内判定 ⇒ **不需要 compute cull pass**。
     ///
-    /// 关键性质：`instance_index` 升序 = 源索引升序 = `region_depth` 近→远序，
-    /// 因此重叠片元天然按前→后到达，后来的远片元被 early-Z 拒绝（需不透明管线 +
-    /// 开启 depth write）。未创建直绘管线的渲染器（预览层 / 导出无 depth 变体）
-    /// 自动回退 cull + 可见索引路径。
+    /// 关键性质：实例按源索引升序发出（`cull_ranges` 存在时只画候选区间，
+    /// 否则整 chunk），同起点音符的「后画覆盖」因此确定；跨起点由 PFA 反向深度
+    /// 决定，不依赖 cull workgroup 的随机槽位顺序。
     pub fn draw_direct<'r>(
         &'r self,
         render_pass: &mut wgpu::RenderPass<'r>,
@@ -58,25 +57,27 @@ impl NoteRenderer {
         render_pass.set_pipeline(pipeline);
 
         let count = self.last_upload_count as usize;
-        let chunk_count = self.chunk_layout.chunk_count(count).min(MAX_CHUNKS);
-        let bind_group_count = self.render_bind_groups.len();
-        for idx in 0..chunk_count.min(bind_group_count) {
-            let (_, chunk_len) = self.chunk_layout.chunk_range(count, idx);
+        let chunk_count = self
+            .chunk_layout
+            .chunk_count(count)
+            .min(MAX_CHUNKS)
+            .min(self.render_bind_groups.len());
+        self.for_each_draw_range(count, chunk_count, |idx, start, end| {
             render_pass.set_bind_group(0, &self.render_bind_groups[idx], &[]);
-            // 4 顶点（quad）× chunk_len 实例；chunk_start 由本 chunk 的 cull
-            // uniform 槽位提供，深度基准与 cull 路径一致。
-            render_pass.draw(0..4, 0..chunk_len as u32);
-        }
+            // 4 顶点（quad）× 区间实例；instance_index 含 first_instance 偏移，
+            // 与 `chunk_info.chunk_start` 拼出同一源索引。
+            render_pass.draw(0..4, start..end);
+        });
     }
 
     /// 纵向卷帘的 VS 直绘（与 [`NoteRenderer::draw_direct`] 同义，改用转置管线）。
     ///
-    /// 纵向复用同一实例缓冲、只换转置坐标入口（`note_vertical.wgsl::vs_direct`），
-    /// 因此「实例序 = 提交序 = 后来者居上」的 z-order 保证与横向完全一致（§19.4）。
+    /// 纵向复用同一实例缓冲、只换转置坐标入口（`onion_note_vertical.wgsl::vs_direct`
+    /// / `note_vertical.wgsl::vs_direct`），因此「实例序 = 提交序 = 后来者居上」的
+    /// z-order 保证与横向完全一致（§19.4）。
     ///
-    /// 性能口径与横向相同：**无 compute cull pass、无每帧分配**，每 chunk 一次
-    /// `draw(4 顶点 × chunk_len)`；实例可见性在 `vs_direct` 内自判（视口外零面积），
-    /// 叠加范围由 §18 的视口窗口界定，故不做 GPU 侧二次剔除。
+    /// 性能口径与横向相同：**无 compute cull pass、无每帧分配**；有 `cull_ranges`
+    /// 时按候选区间与 chunk 交集逐段 `draw(4 × len)`，区间外实例不进入 VS。
     pub fn draw_direct_vertical<'r>(
         &'r self,
         render_pass: &mut wgpu::RenderPass<'r>,
@@ -84,7 +85,7 @@ impl NoteRenderer {
         scissor_rect: Option<(u32, u32, u32, u32)>,
     ) {
         let Some(pipeline) = self.vertical_direct_pipeline.as_ref() else {
-            // 无纵向直绘管线（洋葱皮 / 导出无 depth 变体）：回退 cull 路径，绝不静默不画
+            // 无纵向直绘管线（导出无 depth 变体）：回退 cull 路径，绝不静默不画
             self.draw_with_pipeline(render_pass, has_instances, scissor_rect, true);
             return;
         };
@@ -98,12 +99,57 @@ impl NoteRenderer {
         render_pass.set_pipeline(pipeline);
 
         let count = self.last_upload_count as usize;
-        let chunk_count = self.chunk_layout.chunk_count(count).min(MAX_CHUNKS);
-        let bind_group_count = self.render_bind_groups.len();
-        for idx in 0..chunk_count.min(bind_group_count) {
-            let (_, chunk_len) = self.chunk_layout.chunk_range(count, idx);
+        let chunk_count = self
+            .chunk_layout
+            .chunk_count(count)
+            .min(MAX_CHUNKS)
+            .min(self.render_bind_groups.len());
+        self.for_each_draw_range(count, chunk_count, |idx, start, end| {
             render_pass.set_bind_group(0, &self.render_bind_groups[idx], &[]);
-            render_pass.draw(0..4, 0..chunk_len as u32);
+            render_pass.draw(0..4, start..end);
+        });
+    }
+
+    /// 一次 VS 直绘的区间分发：`cull_ranges` 为 `None` 时整 chunk 绘制；有区间
+    /// 计划时只绘制与 chunk 相交的子区间，按 chunk → 区间升序（即源索引升序）
+    /// 发出 draw，保证同起点音符的 PFA 轨/事件序由后画覆盖决胜。
+    pub(super) fn for_each_draw_range(
+        &self,
+        count: usize,
+        chunk_count: usize,
+        mut draw_range: impl FnMut(usize, u32, u32),
+    ) {
+        let chunk_count = chunk_count.min(MAX_CHUNKS);
+        if let Some(ranges) = self.cull_ranges.as_deref() {
+            for idx in 0..chunk_count {
+                let (chunk_start, chunk_len) = self.chunk_layout.chunk_range(count, idx);
+                if chunk_len == 0 {
+                    continue;
+                }
+                let chunk_end = chunk_start.saturating_add(chunk_len);
+                for range in ranges {
+                    let start = (range.start as usize).max(chunk_start);
+                    let end = (range.end as usize).min(chunk_end);
+                    if end <= start {
+                        continue;
+                    }
+                    let Ok(local_start) = u32::try_from(start - chunk_start) else {
+                        continue;
+                    };
+                    let Ok(local_end) = u32::try_from(end - chunk_start) else {
+                        continue;
+                    };
+                    draw_range(idx, local_start, local_end);
+                }
+            }
+            return;
+        }
+        for idx in 0..chunk_count {
+            let (_, chunk_len) = self.chunk_layout.chunk_range(count, idx);
+            let len = chunk_len.min(u32::MAX as usize) as u32;
+            if len > 0 {
+                draw_range(idx, 0, len);
+            }
         }
     }
 

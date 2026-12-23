@@ -39,9 +39,8 @@ pub(super) fn test_camera() -> CameraUniform {
 
 /// 主音轨（track_enc = 1，也是 current_track）+ 两条洋葱皮轨道的重叠叠音场景。
 ///
-/// 主音轨三音同色（真实场景：主轨统一蓝色）且互相重叠——修复前三者深度相同，
-/// 谁在最前由可见缓冲顺序决定，描边随之逐帧闪烁；修复后由源索引稳定裁决
-/// （索引小者在最前）：n1 的右边框应被 n0 填充覆盖。
+/// PFA 画家序：主轨内 n2（start=20）后起覆盖 start=0 的 n0/n1；同起点不再由
+/// 源索引深度裁决，而是由**有序源索引绘制**（同轨/跨轨高轨、晚事件后画覆盖）。
 pub(super) fn onion_scene() -> Vec<crate::NoteInstance> {
     // border_width 高 16 位 = track_enc，低 16 位 = 边框像素宽
     let encode = |track_enc: u32, border: u32| (track_enc << 16) | border;

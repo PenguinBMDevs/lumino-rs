@@ -302,9 +302,9 @@ fn fixed_export_path_draws_notes_deterministically() {
 }
 
 ///
-/// 注意：本测试只校验「集合稳定」，不校验「顺序稳定」——顺序由 cull 的
-/// 抢占式 `atomicAdd` 决定，只有配合 depth attachment（`region_depth` 全序）
-/// 才能让重叠区赢家与顺序无关。顺序无关性由 `depth_tests` 覆盖。
+/// 注意：本测试只校验「集合稳定」，不校验「顺序稳定」——导出无 depth 路径
+/// 仍依赖 cull 抢占槽位；交互式有 depth 路径的同起点顺序由有序直绘 + PFA
+/// 深度契约保证（见 `depth_tests`）。
 /// **契约 3（确定性前提）**：同一场景连续跑 cull 两次，可见实例集必须稳定。
 #[test]
 fn prepare_pass_is_stable_across_repeats() {

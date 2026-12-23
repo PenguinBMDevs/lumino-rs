@@ -87,11 +87,6 @@ pub fn execute_render_pass(
 
     // depth 仅在需要时存在（视频导出为纯 2D，跳过 depth attachment）
     let depth_view = frame.depth_texture_view.clone();
-    // 是否存在 depth attachment —— 同时是「能否用 early-Z」的唯一判据（PREF-005）：
-    // 有 depth 的 UI 路径走 VS cull 直绘；无 depth 的导出路径保留 compute cull
-    // （early-Z 不可用，直绘会把 FS 全量铺开）。
-    let has_depth = depth_view.is_some();
-
     let clear_color = wgpu::Color {
         r: params.colors.background[0],
         g: params.colors.background[1],
@@ -113,13 +108,7 @@ pub fn execute_render_pass(
         return;
     }
 
-    prepare_note_passes(
-        encoder,
-        &ctx.queue,
-        &mut *frame.renderers,
-        params,
-        has_depth,
-    );
+    prepare_note_passes(encoder, &ctx.queue, &mut *frame.renderers, params);
 
     let mut env = RollPassEnv {
         config,
@@ -186,9 +175,10 @@ fn prepare_note_passes(
     queue: &wgpu::Queue,
     renderers: &mut Renderers,
     params: &RenderParams,
-    has_depth: bool,
 ) {
-    // 钢琴卷帘模式：正常渲染（纵向头部对齐键盘顶部，向远离键盘方向递增，复用同 GPU 数据）
+    // 钢琴卷帘模式：正常渲染（纵向头部对齐键盘顶部，向远离键盘方向递增，复用同 GPU 数据）。
+    // PFA 顺序依赖有序源索引绘制；洋葱皮/预览有直绘管线时只写相机 uniform，不跑
+    // compute cull。无直绘管线的导出变体（needs_depth=false）仍走 cull 兜底。
     let camera = CameraUniform::new(CameraParams {
         scroll: [params.viewport.scroll.0, params.viewport.scroll.1],
         zoom: [params.viewport.zoom.0, params.viewport.zoom.1],
@@ -208,44 +198,41 @@ fn prepare_note_passes(
     });
 
     if params.layout.vertical {
-        // 预览层纵向同样恒直绘（可见占比 ≈ 100%）：draw 侧已是
-        // `draw_direct_vertical`（不读 cull 产出的可见索引/indirect），若此处仍走
-        // `prepare_vertical_pass`，那趟 compute cull 就是**纯粹的每帧浪费**。
-        // 洋葱皮纵向保持 cull：纵向直绘管线只为预览层创建（见 `note_renderer::init`）。
+        // 纵向：预览层恒直绘；洋葱皮在有候选区间高占比/近全量可见时走有序直绘
+        // （PFA 同起点靠源序覆盖决胜），否则走 compute cull 兜底（避免放大档全量 VS）。
         renderers.note.prepare_direct(camera, queue);
-        renderers
-            .onion_skin
-            .prepare_vertical_pass(encoder, camera, queue);
-    } else if params.toggles.subpixel_notes {
-        // 亚像素档位（PREF-004 P1）：主音符层走点图元直绘，可见性判定移入
-        // `vs_point`，**跳过 cull pass**（真机 16M 全景：cull 1.60ms / draw 13.44ms）。
-        // 预览层（`note`）实例数由 §18 视口窗口界定、可见占比 ≈ 100%，故同样直绘
-        // 并跳过 cull pass（`prepare_direct` 只写相机 uniform）。
-        renderers.note.prepare_direct(camera, queue);
-        renderers.onion_skin.prepare_direct(camera, queue);
-    } else if has_depth && params.toggles.vs_cull {
-        // UI 路径 + 近全量可见闸门（PREF-005）：主音符层取消 compute cull，改由
-        // `vs_direct` 自判可见，并按 `instance_index` 升序（= `region_depth` 近→远序）
-        // 绘制。**闸门是必需的**：直绘要为全部实例各跑一遍 VS（≈0.65 ns/实例），
-        // 而 compute cull 只扫一趟（≈0.10 ns/实例）后只画可见实例——放大档下直绘
-        // 实测慢 8 倍（1.5 万可见 / 1600 万总数）。仅当可见占比 > 90% 才占优。
-        // 预览层恒直绘（可见占比 ≈ 100%）：既保证重叠区「后来者居上」（§19），
-        // 又省掉每帧一次 cull dispatch。
-        renderers.note.prepare_direct(camera, queue);
-        renderers.onion_skin.prepare_direct(camera, queue);
-    } else if renderers.note.has_direct_pipeline() {
-        // 预览层恒直绘（可见占比 ≈ 100%，见上），洋葱皮仍走 cull
-        renderers.note.prepare_direct(camera, queue);
-        renderers.onion_skin.prepare_pass(encoder, camera, queue);
+        if onion_ordered_vertical_path(params, &renderers.onion_skin) {
+            renderers.onion_skin.prepare_direct(camera, queue);
+        } else {
+            renderers
+                .onion_skin
+                .prepare_vertical_pass(encoder, camera, queue);
+        }
     } else {
-        // 无直绘管线的音符渲染器（视频导出的 `needs_depth=false` 变体）：
-        // **必须**跑 compute cull。`draw_direct` 在缺少直绘管线时会回退到
-        // `draw_with_pipeline` → `draw_indirect`，而 indirect 参数只由 cull 写入；
-        // 若此处沿用 `prepare_direct`（只写相机 uniform），参数恒为 0 ⇒
-        // 整帧一个音符都不画（取证：`note_renderer/export_path_tests`）。
-        renderers.note.prepare_pass(encoder, camera, queue);
-        renderers.onion_skin.prepare_pass(encoder, camera, queue);
+        // 横向：预览层恒直绘；洋葱皮走有序直绘（候选区间 / 近全量可见 / 亚像素），
+        // 其余放大档回退 compute cull（直绘全量实例会放大 VS 成本）。
+        if renderers.note.has_direct_pipeline() {
+            renderers.note.prepare_direct(camera, queue);
+        } else {
+            renderers.note.prepare_pass(encoder, camera, queue);
+        }
+        if onion_ordered_path(params, &renderers.onion_skin) {
+            renderers.onion_skin.prepare_direct(camera, queue);
+        } else {
+            renderers.onion_skin.prepare_pass(encoder, camera, queue);
+        }
     }
+}
+
+/// 洋葱皮横向是否走有序直绘（直绘管线 + 候选区间/近全量可见/亚像素档位）。
+fn onion_ordered_path(params: &RenderParams, onion: &crate::NoteRenderer) -> bool {
+    onion.has_direct_pipeline()
+        && (params.toggles.vs_cull || params.toggles.subpixel_notes || onion.has_cull_ranges())
+}
+
+/// 洋葱皮纵向是否走有序直绘（直绘管线 + 候选区间/近全量可见）。
+fn onion_ordered_vertical_path(params: &RenderParams, onion: &crate::NoteRenderer) -> bool {
+    onion.has_vertical_direct_pipeline() && (params.toggles.vs_cull || onion.has_cull_ranges())
 }
 
 /// 卷帘 render pass：按网格 → CPU 洋葱皮 → GPU 洋葱皮/瀑布流 → 音符 → 标尺 → CC 的顺序编码。
@@ -316,7 +303,7 @@ fn draw_roll_pass(
     }
 
     let has_depth = env.config.depth_view.is_some();
-    draw_gpu_onion(&mut render_pass, &targets, params, has_depth, scissor);
+    draw_gpu_onion(&mut render_pass, &targets, params, scissor);
     draw_waterfall(
         &mut render_pass,
         &targets,
@@ -361,26 +348,34 @@ fn draw_grid<'r>(
 }
 
 /// 绘制贴图瀑布流（不透明背景层，网格之上、主音轨之前）。
+///
+/// 洋葱皮优先走有序源索引直绘（PFA 画家序：跨起点由反向深度决定，同起点由
+/// 源序后画覆盖决胜）；候选区间存在/近全量可见时只绘候选区间。放大档且无
+/// 区间计划时回退 compute cull，避免对全量实例逐条跑直绘顶点。
 fn draw_gpu_onion<'r>(
     pass: &mut wgpu::RenderPass<'r>,
     targets: &DrawTargets<'r>,
     params: &RenderParams,
-    has_depth: bool,
     scissor: (u32, u32, u32, u32),
 ) {
     pass.set_scissor_rect(scissor.0, scissor.1, scissor.2, scissor.3);
     let onion_has_instances = targets.onion_skin.last_upload_count() > 0;
     if params.layout.vertical {
-        targets
-            .onion_skin
-            .draw_vertical(pass, onion_has_instances, None);
+        if onion_ordered_vertical_path(params, targets.onion_skin) {
+            targets
+                .onion_skin
+                .draw_direct_vertical(pass, onion_has_instances, None);
+        } else {
+            targets
+                .onion_skin
+                .draw_vertical(pass, onion_has_instances, None);
+        }
     } else if params.toggles.subpixel_notes {
-        // 点图元直绘：每实例 1 顶点 1 点，不读可见索引缓冲（无 cull 输出）
+        // 点图元直绘：每实例 1 顶点 1 点，同样按源索引升序（含 cull_ranges）。
         targets
             .onion_skin
             .draw_points(pass, onion_has_instances, None);
-    } else if has_depth && params.toggles.vs_cull {
-        // VS cull 直绘：每 chunk 4 顶点 × chunk_len 实例，实例序 = 深度序
+    } else if onion_ordered_path(params, targets.onion_skin) {
         targets
             .onion_skin
             .draw_direct(pass, onion_has_instances, None);

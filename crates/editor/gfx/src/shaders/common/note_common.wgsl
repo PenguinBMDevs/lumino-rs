@@ -40,16 +40,17 @@ struct NoteQuad {
     screen_size: vec2<f32>,
 }
 
-/// 稳定深度（与绘制顺序无关，语义见 `note_contract.wgsl`）：
+/// 稳定深度（语义见 `note_contract.wgsl`）：
 /// 预览音符（哨兵）→ 0.0，恒覆盖主音轨；track==0（预览副本 / i2m 主轨）→
-/// 主音轨区；其余（导出路径的洋葱皮编码）→ 洋葱皮区。
-fn note_depth(border_width: u32, global_index: u32) -> f32 {
+/// 主音轨区；其余（导出路径的洋葱皮编码）→ 洋葱皮区。区内按 PFA 反向深度
+/// 由 `start_tick` 决定，同起点由源索引升序绘制顺序决胜。
+fn note_depth(border_width: u32, start_tick: f32) -> f32 {
     if (border_width == PREVIEW_BORDER_SENTINEL) {
         return 0.0;
     }
     let track = border_width >> 16u;
     let region_bits = select(ONION_DEPTH_REGION_BITS, MAIN_DEPTH_REGION_BITS, track == 0u);
-    return region_depth(region_bits, global_index);
+    return pfa_region_depth(region_bits, start_tick);
 }
 
 @vertex
@@ -61,8 +62,8 @@ fn vs_main(
     let local_offset = corner_offset(vertex_index);
     let quad = note_quad(instance);
 
-    // 全局索引 = chunk_start + 本地可见索引 → 跨 chunk 不重置、跨帧稳定。
-    let depth = note_depth(instance.border_width, chunk_info.chunk_start + visible_index);
+    // PFA 画家序：深度只由 start_tick 倒序决定；同起点由有序源索引绘制决胜。
+    let depth = note_depth(instance.border_width, instance.start_length.x);
     let screen_pos = quad.screen_min + local_offset * quad.screen_size;
 
     var output: VertexOutput;
@@ -110,9 +111,8 @@ fn vs_direct(
 
     let screen_pos = quad.screen_min + local_offset * quad.screen_size;
 
-    // `instance_index` 与 cull 路径写入可见缓冲的 `local_index` 是同一个值
-    // （chunk 内源索引）⇒ 两条路径深度逐位一致。
-    let depth = note_depth(instance.border_width, chunk_info.chunk_start + instance_index);
+    // 同起点决胜依赖源索引升序绘制；两条路径使用同一 PFA 深度公式。
+    let depth = note_depth(instance.border_width, instance.start_length.x);
 
     var output: VertexOutput;
     if (in_view) {
