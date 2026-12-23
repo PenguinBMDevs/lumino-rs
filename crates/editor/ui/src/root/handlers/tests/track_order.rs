@@ -93,3 +93,35 @@ fn test_quantize_reorder_keeps_selection_on_same_note() {
         "值变更后通用重映射应清空（量化跟随二期）"
     );
 }
+
+/// G1 回归：量化未越过邻居（无重排）时也必须 bump `track_notes_gen`——
+/// 否则事件列表等 gen 键派生缓存读不到新 tick（修复前仅剩空间索引标记）。
+#[test]
+fn test_quantize_in_place_bumps_track_notes_gen() {
+    let _guard = crate::test_helpers::event_queue_lock();
+    let mut root = create_root();
+    attach_test_document(&mut root);
+    let view = &root.editor.editor_state.view;
+    let grid = crate::editor::grid::utils::adaptive_grid_gap(view.zoom_x, view.ppq as f32);
+    root.editor
+        .editor_state
+        .data
+        .insert_note(1, Note::from_raw(grid * 0.5, 60, 60.0, 100, 0));
+    root.editor.selection_insert(0);
+    let gen_before = root.editor.editor_state.data.track_notes_gen;
+
+    let mut handler = ToolbarHandler::new();
+    handler.handle(&mut root, Message::Toolbar(ToolbarEvent::Quantize));
+
+    let data = &root.editor.editor_state.data;
+    let tick = data
+        .track_notes(1)
+        .get(0)
+        .expect("量化后音符应保留")
+        .start_tick;
+    assert_eq!(tick, grid as u32, "音符应量化到网格点");
+    assert_ne!(
+        data.track_notes_gen, gen_before,
+        "无重排量化也必须 bump 代次，否则事件列表读不到新位置"
+    );
+}
