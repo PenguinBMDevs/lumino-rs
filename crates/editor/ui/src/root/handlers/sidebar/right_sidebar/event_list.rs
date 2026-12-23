@@ -14,9 +14,36 @@ use crate::right_sidebar::event_list::{EventListFilterField as StateFilterField,
 use crate::root::Root;
 use crate::state::root_state::EventListDragViewBaseline;
 
+mod menu;
 mod sync;
 
 use sync::refresh_event_list_selection_baseline;
+
+/// 右键菜单打开（实现见 [`menu`] 子模块）。
+pub(super) fn on_event_list_context_menu_opened(
+    root: &mut Root,
+    notes: &[EventListNoteTarget],
+    tick: u32,
+    track: Option<u16>,
+    note: Option<NoteEvent>,
+    x: f32,
+    y: f32,
+) -> bool {
+    menu::on_event_list_context_menu_opened(root, notes, tick, track, note, x, y)
+}
+
+/// 右键菜单关闭（实现见 [`menu`] 子模块）。
+pub(super) fn on_event_list_context_menu_closed(root: &mut Root) -> bool {
+    menu::on_event_list_context_menu_closed(root)
+}
+
+/// 右键菜单项点击（实现见 [`menu`] 子模块）。
+pub(super) fn on_event_list_context_menu_item_clicked(
+    root: &mut Root,
+    item: lumino_message::PianoRollContextMenuItem,
+) -> bool {
+    menu::on_event_list_context_menu_item_clicked(root, item)
+}
 
 /// 自动适配视图时内容区四周保留的最小边距（像素）。
 const FIT_PADDING_PX: f32 = 16.0;

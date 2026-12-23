@@ -66,6 +66,13 @@ impl Editor {
     /// 会让测试在非 Windows 平台无法编译，「保持跨平台 + allow(dead_code)」两者兼得。
     /// 基准（benches）与跨视图粘贴复用生产解码/插入路径，避免基准重写实现漂移。
     pub fn paste_binary_payload(&mut self, bytes: &[u8]) -> bool {
+        let anchor_tick = self.snap_tick(self.playback_position);
+        self.paste_binary_payload_at(bytes, anchor_tick)
+    }
+
+    /// 显式锚点版二进制粘贴：片段原点对齐 `anchor_tick`（不吸附）。
+    /// 旧签名 [`Self::paste_binary_payload`] 为包装（锚点 = 演奏指示线吸附位）。
+    pub fn paste_binary_payload_at(&mut self, bytes: &[u8], anchor_tick: f32) -> bool {
         crate::profiling::tracy_span!("edit.clipboard.paste_binary");
         let meta = match parse_clipboard_header(bytes) {
             Ok(m) => m,
@@ -88,7 +95,6 @@ impl Editor {
         } else {
             1.0
         };
-        let anchor_tick = self.snap_tick(self.playback_position);
         let max_key = self.editor_state.view.visible_key_count.saturating_sub(1);
         let current_track = self.editor_state.data.current_track;
         let anchor_visual = self
@@ -269,7 +275,11 @@ impl Editor {
     ///
     /// 走带格式（`type="arrangement"`）按 per-note `"track"` 视觉偏移多轨路由；
     /// 卷帘格式（无 `type`）偏移恒 0，走原单轨快路径，行为完全不变。
-    pub(crate) fn paste_json_payload(&mut self, text: &str) -> bool {
+    /// JSON 粘贴（纯函数，不触碰系统剪贴板，便于单元测试）。
+    ///
+    /// `anchor_tick` 为片段原点对齐的精确 tick（普通粘贴传演奏指示线吸附位，
+    /// 事件列表粘贴传右键行音符结束 tick）。
+    pub(crate) fn paste_json_payload_at(&mut self, text: &str, anchor_tick: f32) -> bool {
         crate::profiling::tracy_span!("edit.clipboard.paste_json");
         let Some((origin_key, source_division, notes_value)) = self.parse_json_payload(text) else {
             return false;
@@ -281,7 +291,7 @@ impl Editor {
         if !multi_track {
             // 卷帘子格式：原单轨路径（行为零变化）
             if let Some((anchor, pasted)) =
-                self.parse_clipboard_notes(origin_key, source_division, &notes_value)
+                self.parse_clipboard_notes(origin_key, source_division, &notes_value, anchor_tick)
                 && !pasted.is_empty()
             {
                 self.commit_pasted_notes(anchor, pasted);
@@ -302,7 +312,6 @@ impl Editor {
             Some(src) if src != 0 && src != target_div => target_div as f64 / src as f64,
             _ => 1.0,
         };
-        let anchor_tick = self.snap_tick(self.playback_position);
         let max_key = self.editor_state.view.visible_key_count.saturating_sub(1);
         let current_track = self.editor_state.data.current_track;
         let anchor_visual = self

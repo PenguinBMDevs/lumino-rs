@@ -10,7 +10,10 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use lumino_editor_state::EditorData;
-use lumino_ui_egui::chrome::{EventListPanelModel, EventListScopeChoiceModel};
+use lumino_ui_egui::chrome::{
+    EventListContextMenuModel, EventListMenuItemModel, EventListPanelModel,
+    EventListScopeChoiceModel,
+};
 
 /// `PackedControlEvent::kind` 中音色切换（Program Change）的编码值。
 const PACKED_KIND_PROGRAM_CHANGE: u8 = 1;
@@ -308,6 +311,19 @@ pub(crate) struct ScopeChoicesKey {
     pub(crate) language_en: bool,
 }
 
+/// 行右键菜单生产侧状态（打开时快照；条目文案 / 可用性与锚点在打开时冻结）。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct EventListContextMenuState {
+    /// 面板局部坐标快照 x。
+    pub(crate) x: f32,
+    /// 面板局部坐标快照 y。
+    pub(crate) y: f32,
+    /// 粘贴锚点：右键行音符结束 tick；非音符行右键为 `None`（回退演奏指示线）。
+    pub(crate) anchor_tick: Option<u32>,
+    /// 菜单条目（顺序即绘制顺序）。
+    pub(crate) items: Vec<EventListMenuItemModel>,
+}
+
 /// 事件列表面板状态。
 #[derive(Debug, Clone)]
 pub struct EventListState {
@@ -324,6 +340,8 @@ pub struct EventListState {
     /// 作用域选项单槽缓存（EVENTLIST-P1）：流式编辑逐帧 bump 代次时页重建
     /// 不再对全部音轨重建标签；单条目、与页模型共享同一 `Arc`，不新增常驻副本。
     scope_choices_cache: RefCell<Option<(ScopeChoicesKey, Arc<Vec<EventListScopeChoiceModel>>)>>,
+    /// 行右键菜单状态（`None` = 关闭；不进页缓存键，模型构建后 overlay 叠加）。
+    context_menu: RefCell<Option<EventListContextMenuState>>,
 }
 
 impl EventListState {
@@ -340,6 +358,7 @@ impl EventListState {
             cache: RefCell::new(EventListCache::default()),
             pc_cache: RefCell::new(PcIndexCache::default()),
             scope_choices_cache: RefCell::new(None),
+            context_menu: RefCell::new(None),
         }
     }
 
@@ -460,6 +479,39 @@ impl EventListState {
     /// 可变借用 PC 派生索引缓存。
     pub(crate) fn pc_cache_borrow_mut(&self) -> RefMut<'_, PcIndexCache> {
         self.pc_cache.borrow_mut()
+    }
+
+    /// 打开右键菜单（覆盖既有打开态；条目与锚点由调用方在打开时快照）。
+    pub(crate) fn open_context_menu(
+        &self,
+        x: f32,
+        y: f32,
+        anchor_tick: Option<u32>,
+        items: Vec<EventListMenuItemModel>,
+    ) {
+        *self.context_menu.borrow_mut() = Some(EventListContextMenuState {
+            x,
+            y,
+            anchor_tick,
+            items,
+        });
+    }
+
+    /// 关闭右键菜单并返回先前状态（项点击需要先取锚点再关菜单）。
+    pub(crate) fn close_context_menu(&self) -> Option<EventListContextMenuState> {
+        self.context_menu.borrow_mut().take()
+    }
+
+    /// 当前菜单的 UI 模型（无菜单时 `None`）：坐标与条目下发，锚点不下发。
+    pub(crate) fn context_menu_model(&self) -> Option<EventListContextMenuModel> {
+        self.context_menu
+            .borrow()
+            .as_ref()
+            .map(|menu| EventListContextMenuModel {
+                x: menu.x,
+                y: menu.y,
+                items: menu.items.clone(),
+            })
     }
 }
 

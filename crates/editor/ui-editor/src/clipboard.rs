@@ -166,21 +166,35 @@ impl Editor {
     /// **跨视图互通**：走带子格式载荷（`type="arrangement"` / 走带二进制哨兵）在两条
     /// 路径上都会被识别并按 per-note 轨偏移**多轨路由**；卷帘子格式走原单轨快路径。
     pub(crate) fn paste_notes_from_clipboard(&mut self) {
+        let _ = self.paste_notes_from_clipboard_at(None);
+    }
+
+    /// 从剪贴板粘贴音符到显式锚点（事件列表右键粘贴用）。
+    ///
+    /// `anchor_tick` 为片段原点对齐的精确 tick（不吸附）；`None` 沿用现行行为
+    /// （吸附后的演奏指示线位置）。其余语义（三条路径判别、PPQN 重采样、
+    /// 多轨路由、粘贴即选中、历史与协作广播）与普通粘贴完全一致。
+    ///
+    /// 返回是否实际粘贴了内容（三条路径均未命中载荷时为 `false`）。
+    pub fn paste_notes_from_clipboard_at(&mut self, anchor_tick: Option<f32>) -> bool {
         crate::profiling::tracy_span!("edit.clipboard.paste");
+        let anchor = anchor_tick.unwrap_or_else(|| self.snap_tick(self.playback_position));
         #[cfg(windows)]
         {
-            if self.try_paste_from_binary() {
-                return;
+            if self.try_paste_from_binary_at(anchor) {
+                return true;
             }
             // Domino（TAKABO SOFT）互通：开关开启、且剪贴板存在 MidiPortalSequence 时，
             // 按 MIDI 标准音符解析。`&&` 短路保证关闭时**连格式探测都不发生**。
-            if self.editor_state.domino_clipboard_enabled() && self.try_paste_from_domino() {
-                return;
+            if self.editor_state.domino_clipboard_enabled() && self.try_paste_from_domino_at(anchor)
+            {
+                return true;
             }
         }
         // 统一 JSON 入口：内部按 `type` 判别子格式（走带多轨 / 卷帘单轨）
-        if let Ok(text) = crate::clipboard::read_clipboard_text() {
-            self.paste_json_payload(&text);
+        match crate::clipboard::read_clipboard_text() {
+            Ok(text) => self.paste_json_payload_at(&text, anchor),
+            Err(_) => false,
         }
     }
 }

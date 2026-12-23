@@ -140,11 +140,11 @@ impl Editor {
     /// 且 `decode_clipboard_records` 免 `ClipRecord`/`Note` 两层中间物化。
     /// 峰值内存为「新事件 16B/音符 + 单次归并输出块」，2M 音符约 120MB。
     #[cfg(windows)]
-    pub(super) fn try_paste_from_binary(&mut self) -> bool {
+    pub(super) fn try_paste_from_binary_at(&mut self, anchor_tick: f32) -> bool {
         let Some(bytes) = crate::clipboard::sys::get_clipboard_binary() else {
             return false;
         };
-        self.paste_binary_payload(&bytes)
+        self.paste_binary_payload_at(&bytes, anchor_tick)
     }
 
     /// Domino（TAKABO SOFT）剪贴板粘贴（Windows）。
@@ -152,7 +152,7 @@ impl Editor {
     /// 读取 `MidiPortalSequence` 格式 → `decode_domino_clipboard` 还原为 `NoteEvent` →
     /// 按目标文档 PPQN 做一致性重采样（样本采用 division=480）→ 插入当前轨并广播协作事件。
     #[cfg(windows)]
-    pub(super) fn try_paste_from_domino(&mut self) -> bool {
+    pub(super) fn try_paste_from_domino_at(&mut self, anchor_tick: f32) -> bool {
         let raw = match crate::clipboard::sys::get_clipboard_domino() {
             Some(b) => b,
             None => return false,
@@ -199,15 +199,16 @@ impl Editor {
             })
             .collect();
         let count = pasted.len();
-        self.commit_pasted_notes((self.snap_tick(self.playback_position), 0), pasted);
+        self.commit_pasted_notes((anchor_tick, 0), pasted);
         tracing::info!("Editor: 已从 Domino 剪贴板粘贴 {} 个音符", count);
         true
     }
 
     /// 从 JSON 载荷解析锚点坐标和音符列表，并按 PPQN 一致性重采样。
     ///
-    /// 复制位置规则：
-    /// - X 坐标（tick）对齐演奏指示线（playback_position）
+    /// 粘贴位置规则：
+    /// - X 坐标（tick）对齐调用方锚点 `anchor_tick`（普通粘贴 = 演奏指示线，
+    ///   事件列表粘贴 = 右键行音符结束 tick，均不另行吸附）
     /// - Y 坐标（key）保持与被复制音符相同（origin_key）
     ///
     /// PPQN 一致性：若 `source_division` 与当前文档 `division` 不一致且非零，
@@ -218,6 +219,7 @@ impl Editor {
         origin_key: u16,
         source_division: Option<u16>,
         notes_value: &[serde_json::Value],
+        anchor_tick: f32,
     ) -> Option<((f32, u16), Vec<super::Note>)> {
         let target_division = self
             .editor_state
@@ -231,7 +233,7 @@ impl Editor {
             _ => 1.0,
         };
 
-        let anchor = (self.snap_tick(self.playback_position), origin_key);
+        let anchor = (anchor_tick, origin_key);
         let max_key = self.editor_state.view.visible_key_count.saturating_sub(1);
 
         let pasted: Vec<super::Note> = notes_value

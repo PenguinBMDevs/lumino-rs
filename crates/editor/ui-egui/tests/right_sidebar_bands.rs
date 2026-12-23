@@ -15,11 +15,11 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use lumino_ui_egui::chrome::right_panel::RightSidebarAction;
 use lumino_ui_egui::chrome::{
-    self, ChromeModel, EventListFilterItemModel, EventListFilterKind, EventListNoteRef,
-    EventListPanelModel, EventListRowModel, EventListScopeChoiceModel, EventListScopeModel,
-    EventListSelectionNote, I2mControlModel, I2mConvertModel, I2mField, I2mPanelModel, I2mRowModel,
-    RightSidebarModel, RightSidebarPanelKind, RightSidebarPanelModel, StatusbarModel,
-    WaterfallPanelModel,
+    self, ChromeModel, EventListContextMenuModel, EventListFilterItemModel, EventListFilterKind,
+    EventListMenuItemKind, EventListMenuItemModel, EventListNoteRef, EventListPanelModel,
+    EventListRowModel, EventListScopeChoiceModel, EventListScopeModel, EventListSelectionNote,
+    I2mControlModel, I2mConvertModel, I2mField, I2mPanelModel, I2mRowModel, RightSidebarModel,
+    RightSidebarPanelKind, RightSidebarPanelModel, StatusbarModel, WaterfallPanelModel,
 };
 
 fn statusbar() -> StatusbarModel {
@@ -428,6 +428,7 @@ fn event_list_model() -> EventListPanelModel {
         view_key: 1,
         selection_epoch: 0,
         reveal_row: None,
+        context_menu: None,
     }
 }
 
@@ -689,5 +690,109 @@ fn event_list_rail_fallback_clicks_fourth_icon() {
         Some(&RightSidebarAction::RailClicked(
             RightSidebarPanelKind::EventList
         ))
+    );
+}
+
+/// 副键单击：镜像 `common::click` 的追加式事件注入，仅按钮换 Secondary。
+fn secondary_click(harness: &mut Harness<'static>, pos: egui::Pos2) {
+    let btn = |pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    let events = &mut harness.input_mut().events;
+    events.push(egui::Event::PointerMoved(pos));
+    events.push(btn(true));
+    events.push(btn(false));
+    harness.run();
+}
+
+/// 右键第 0 行：发出开菜单动作（载荷为该行音符），行选中单行且不发跳转动作。
+#[test]
+fn event_list_row_secondary_click_opens_context_menu() {
+    let model = event_list_model();
+    let expected_note = model.rows[0].note;
+    let (mut harness, actions) = harness(event_list_chrome(model));
+    let row = event_list_row_rect(&harness, 0);
+    secondary_click(&mut harness, row.center());
+    assert_eq!(
+        selected_event_list_rows(&harness),
+        vec![0],
+        "右键应单选该行"
+    );
+    let borrowed = actions.borrow().clone();
+    let Some(RightSidebarAction::EventListContextMenuOpened {
+        notes,
+        tick,
+        track,
+        note,
+        x,
+        y,
+    }) = borrowed.last()
+    else {
+        panic!("右键行应发出打开菜单动作，实际动作: {borrowed:?}");
+    };
+    assert_eq!((*tick, *track, *note), (384, Some(1), expected_note));
+    assert_eq!(notes.len(), 1, "未选行右键载荷应为该行自身音符");
+    assert_eq!(notes[0].note.key, 60);
+    assert!(*x > 0.0 && *y > 0.0, "坐标应为面板局部正值");
+    let jumped = actions
+        .borrow()
+        .iter()
+        .any(|a| matches!(a, RightSidebarAction::EventListRowClicked { .. }));
+    assert!(!jumped, "右键不得触发行跳转");
+}
+
+fn event_list_context_menu_model() -> EventListContextMenuModel {
+    let item = |kind, label: &str, enabled, hint: &str| EventListMenuItemModel {
+        kind,
+        label: label.to_owned(),
+        enabled,
+        hint: hint.to_owned(),
+    };
+    EventListContextMenuModel {
+        x: 8.0,
+        y: 8.0,
+        items: vec![
+            item(EventListMenuItemKind::Cut, "剪切", true, ""),
+            item(EventListMenuItemKind::Delete, "删除", true, ""),
+            item(
+                EventListMenuItemKind::BatchEdit,
+                "批量编辑",
+                false,
+                "请先选中音符",
+            ),
+        ],
+    }
+}
+
+/// 菜单打开态：点条目回传条目动作；点菜单外背板回传关闭动作。
+#[test]
+fn event_list_context_menu_item_and_backdrop_dispatch() {
+    let mut model = event_list_model();
+    model.context_menu = Some(event_list_context_menu_model());
+    let (mut harness, actions) = harness(event_list_chrome(model));
+    let item =
+        lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:ctx:item:delete")
+            .expect("应记录菜单删除项矩形");
+    click(&mut harness, item.center());
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&RightSidebarAction::EventListContextMenuItemClicked(
+            EventListMenuItemKind::Delete
+        )),
+        "点击删除项应回传条目动作"
+    );
+    let panel =
+        lumino_ui_egui::chrome::right_panel::panel_rect(&harness.ctx).expect("应记录面板矩形");
+    click(
+        &mut harness,
+        egui::pos2(panel.max.x - 6.0, panel.max.y - 6.0),
+    );
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&RightSidebarAction::EventListContextMenuClosed),
+        "点击菜单外背板应回传关闭动作"
     );
 }

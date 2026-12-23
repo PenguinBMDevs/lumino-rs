@@ -12,6 +12,7 @@ use super::{RightSidebarAction, push_action, record_rect};
 use crate::text::paint_truncated;
 use crate::theme;
 
+mod menu;
 mod rows;
 
 const PAD_X: f32 = 8.0;
@@ -73,8 +74,17 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, model: &EventListPanelModel) {
         scope_open = scope_open && in_scope;
         filter_open = filter_open && in_filter;
     }
+    // 右键菜单打开期间收起作用范围 / 筛选弹层，避免双弹层叠加。
+    if model.context_menu.is_some() {
+        scope_open = false;
+        filter_open = false;
+    }
     write_flag(ui.ctx(), SCOPE_OPEN_STATE, scope_open);
     write_flag(ui.ctx(), FILTER_OPEN_STATE, filter_open);
+    // 行右键菜单最后绘制（覆盖背板需晚于表格命中），状态由生产侧持有。
+    if let Some(menu) = &model.context_menu {
+        menu::draw(ui, rect, menu);
+    }
 }
 
 fn show_top_bar(

@@ -44,6 +44,20 @@ impl Root {
                 from_drag,
                 drag_started,
             } => event_list::on_event_list_selection_changed(self, &notes, from_drag, drag_started),
+            EventListContextMenuOpened {
+                notes,
+                tick,
+                track,
+                note,
+                x,
+                y,
+            } => {
+                event_list::on_event_list_context_menu_opened(self, &notes, tick, track, note, x, y)
+            }
+            EventListContextMenuClosed => event_list::on_event_list_context_menu_closed(self),
+            EventListContextMenuItemClicked(item) => {
+                event_list::on_event_list_context_menu_item_clicked(self, item)
+            }
             MaterialAddClicked => on_material_add_clicked(self),
             MaterialDownloadFromWeb => on_material_download_from_web(self),
             MaterialImportFromLocal => on_material_import_from_local(self),

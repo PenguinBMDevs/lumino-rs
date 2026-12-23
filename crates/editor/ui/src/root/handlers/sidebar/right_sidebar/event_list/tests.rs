@@ -9,6 +9,8 @@ use lumino_message::{
 };
 use lumino_midi_model::{ChunkedList, MidiDocument, NoteEvent, TrackManager};
 
+mod menu;
+
 fn create_root() -> Root {
     Root::new(&UiConfig::default())
 }

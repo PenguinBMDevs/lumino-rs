@@ -77,6 +77,8 @@ struct SelectionState {
 struct RowInteractions {
     clicked: Option<usize>,
     drag_started: Option<usize>,
+    /// 右键行下标：菜单打开时（`context_menu` 非空）不收集，避免与菜单背板冲突。
+    secondary: Option<usize>,
 }
 
 /// 本次指针交互产生的选区变化来源。
@@ -153,7 +155,7 @@ pub(super) fn show_table(ui: &mut Ui, body: Rect, model: &EventListPanelModel) {
         .line_segment(line, Stroke::new(1.0, theme::border()));
     let rows_rect = Rect::from_min_max(Pos2::new(body.left(), rows_top), body.max);
     if rows_rect.height() > 0.0 {
-        show_rows(ui, rows_rect, model, columns);
+        show_rows(ui, body, rows_rect, model, columns);
     }
 }
 
@@ -174,7 +176,13 @@ fn column_layout(left: f32, right: f32) -> ColumnLayout {
     }
 }
 
-fn show_rows(ui: &mut Ui, rows_rect: Rect, model: &EventListPanelModel, cols: ColumnLayout) {
+fn show_rows(
+    ui: &mut Ui,
+    body: Rect,
+    rows_rect: Rect,
+    model: &EventListPanelModel,
+    cols: ColumnLayout,
+) {
     let rows = &model.rows;
     let count = rows.len();
     let content_height = count as f32 * ROW_H;
@@ -222,16 +230,24 @@ fn show_rows(ui: &mut Ui, rows_rect: Rect, model: &EventListPanelModel, cols: Co
                     || selected_range
                         .as_ref()
                         .is_some_and(|range| range.contains(&index));
-                let hit = show_row(ui, rect, index, row, cols, selected);
+                let menu_open = model.context_menu.is_some();
+                let hit = show_row(ui, rect, index, row, cols, selected, menu_open);
+                if menu_open {
+                    continue;
+                }
                 if hit.clicked {
                     interactions.clicked = Some(index);
                 }
                 if hit.drag_started {
                     interactions.drag_started = Some(index);
                 }
+                if hit.secondary {
+                    interactions.secondary = Some(index);
+                }
             }
         });
     let scroll_offset = output.state.unclamped_offset().y;
+    let secondary_index = interactions.secondary;
     let origin = update_selection_from_pointer(
         ui,
         &mut selection_state,
@@ -240,6 +256,10 @@ fn show_rows(ui: &mut Ui, rows_rect: Rect, model: &EventListPanelModel, cols: Co
         count,
         scroll_offset,
     );
+    // 右键菜单在指针更新之后处理：临时选区单选化与开菜单同帧生效，
+    // 且本次不再额外发出 EventListSelectionChanged（开菜单动作自带选区载荷）。
+    let secondary_opened = secondary_index
+        .is_some_and(|index| open_context_menu(ui, body, rows, &mut selection_state, index));
     if reveal_row.is_some() {
         // 本帧已发出 scroll_to_rect（行已纳入渲染范围），标记本代次显露完成，
         // 后续帧不再重复滚动，避免与用户手动滚动列表对抗。
@@ -252,7 +272,7 @@ fn show_rows(ui: &mut Ui, rows_rect: Rect, model: &EventListPanelModel, cols: Co
         save_selection(ui.ctx(), &selection_state);
     }
     let drag_started = origin == SelectionOrigin::DragStart;
-    if selection_changed || drag_started {
+    if (selection_changed || drag_started) && !secondary_opened {
         ui.ctx().request_repaint();
         if let Some(selection) = selection_state.selection {
             let notes = selection_notes(rows, selection);
@@ -298,6 +318,72 @@ fn selection_notes(
         }
     }
     notes
+}
+
+/// 右键行生效选区载荷：行在临时选区内 → 整段选区音符；行仅被卷帘标记选中
+/// （无临时区间）→ 空（保持生产侧选区不变）；行不在任何选区内 → 右键行自身
+/// 音符（非音符行为空）。与钢琴卷帘「右键未选音符先单选」的开菜单语义一致。
+fn context_menu_notes(
+    rows: &[EventListRowModel],
+    selection: Option<RowSelection>,
+    index: usize,
+) -> Vec<EventListSelectionNote> {
+    let in_temp = selection.is_some_and(|sel| sel.range().contains(&index));
+    if in_temp {
+        return selection_notes(rows, selection.unwrap_or(RowSelection::new(index)));
+    }
+    let Some(row) = rows.get(index) else {
+        return Vec::new();
+    };
+    if row.selected {
+        return Vec::new();
+    }
+    match (row.track, row.note) {
+        (Some(track), Some(note)) => vec![EventListSelectionNote {
+            track: Some(track),
+            note,
+        }],
+        _ => Vec::new(),
+    }
+}
+
+/// 处理行右键：不在临时选区内时单选该行（视觉即时跟随），并发出开菜单动作
+/// （坐标为面板局部快照）。返回是否已发出（行无效时为 `false`）。
+fn open_context_menu(
+    ui: &Ui,
+    body: Rect,
+    rows: &[EventListRowModel],
+    state: &mut SelectionState,
+    index: usize,
+) -> bool {
+    let Some(row) = rows.get(index) else {
+        return false;
+    };
+    let (tick, track, note) = (row.tick, row.track, row.note);
+    let notes = context_menu_notes(rows, state.selection, index);
+    let in_temp = state
+        .selection
+        .is_some_and(|sel| sel.range().contains(&index));
+    if !in_temp {
+        state.selection = Some(RowSelection::new(index));
+        state.dragging = false;
+    }
+    let Some(pointer) = ui.input(|input| input.pointer.interact_pos()) else {
+        return false;
+    };
+    push_action(
+        ui.ctx(),
+        RightSidebarAction::EventListContextMenuOpened {
+            notes,
+            tick,
+            track,
+            note,
+            x: pointer.x - body.left(),
+            y: pointer.y - body.top(),
+        },
+    );
+    ui.ctx().request_repaint();
+    true
 }
 
 /// 读取选中态；内容版本变化、行数越界或卷帘选区外部代次变化时清空临时区间。
@@ -402,6 +488,7 @@ fn row_index_at(pos: Pos2, rows_rect: Rect, count: usize, scroll_offset: f32) ->
 struct RowHit {
     clicked: bool,
     drag_started: bool,
+    secondary: bool,
 }
 
 fn show_row(
@@ -411,6 +498,7 @@ fn show_row(
     row: &EventListRowModel,
     cols: ColumnLayout,
     selected: bool,
+    menu_open: bool,
 ) -> RowHit {
     record_rect(ui.ctx(), format!("event-list:row:{idx}"), rect);
     let id = Id::unique(("lumino.event-list.row", idx));
@@ -462,7 +550,7 @@ fn show_row(
         cols.detail_w.max(1.0),
     );
     let clicked = response.clicked();
-    if clicked {
+    if clicked && !menu_open {
         let (tick, track, note) = (row.tick, row.track, row.note);
         push_action(
             ui.ctx(),
@@ -472,122 +560,9 @@ fn show_row(
     RowHit {
         clicked,
         drag_started: response.drag_started_by(PointerButton::Primary),
+        secondary: response.secondary_clicked(),
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_row_selection_range_normalizes_direction() {
-        let down = RowSelection {
-            anchor: 1,
-            focus: 4,
-        };
-        assert_eq!(down.range().collect::<Vec<_>>(), vec![1, 2, 3, 4]);
-        let up = RowSelection {
-            anchor: 4,
-            focus: 1,
-        };
-        assert_eq!(up.range().collect::<Vec<_>>(), vec![1, 2, 3, 4]);
-        assert_eq!(RowSelection::new(2).range().collect::<Vec<_>>(), vec![2]);
-    }
-
-    #[test]
-    fn test_row_index_at_uses_scroll_offset_and_clamps() {
-        let rect = Rect::from_min_size(Pos2::new(10.0, 100.0), Vec2::new(200.0, 100.0));
-        // 视口滚动 22px 后，视口顶部对应第 1 行。
-        let top_row = row_index_at(Pos2::new(20.0, 100.0), rect, 8, 22.0);
-        assert_eq!(top_row, Some(1));
-        let middle = row_index_at(Pos2::new(20.0, 134.0), rect, 8, 22.0);
-        assert_eq!(middle, Some(2));
-        // 拖出上下边界时钳制到首 / 末可见行，不选中未显示行。
-        assert_eq!(row_index_at(Pos2::new(20.0, 50.0), rect, 8, 22.0), Some(1));
-        assert_eq!(row_index_at(Pos2::new(20.0, 300.0), rect, 8, 22.0), Some(5));
-        assert_eq!(row_index_at(Pos2::new(20.0, 100.0), rect, 0, 0.0), None);
-    }
-
-    #[test]
-    fn test_selection_notes_skips_non_note_rows_and_orders_from_anchor() {
-        use crate::chrome::model::EventListNoteRef;
-
-        let row = |tick: u32, key: u8, has_note: bool| EventListRowModel {
-            position: String::new(),
-            kind: String::new(),
-            detail: String::new(),
-            tick,
-            track: Some(1),
-            note: has_note.then_some(EventListNoteRef {
-                start_tick: tick,
-                end_tick: tick + 10,
-                key,
-                velocity: 100,
-                release_velocity: 0,
-                channel: 0,
-            }),
-            selected: false,
-        };
-        let rows = vec![row(0, 60, true), row(10, 61, false), row(20, 62, true)];
-        let selection = RowSelection {
-            anchor: 2,
-            focus: 0,
-        };
-        let notes = selection_notes(&rows, selection);
-        assert_eq!(
-            notes.iter().map(|note| note.note.key).collect::<Vec<_>>(),
-            vec![62, 60],
-            "向上拖拽应按锚点到焦点顺序收集，并跳过非音符行"
-        );
-        assert!(notes.iter().all(|note| note.track == Some(1)));
-    }
-
-    #[test]
-    fn test_selection_state_clears_when_view_key_changes() {
-        let ctx = Context::default();
-        let (state, dirty) = load_selection(&ctx, 7, 0, 3);
-        assert!(dirty, "首次写入应标记脏");
-        assert!(state.selection.is_none());
-        let mut state = state;
-        state.selection = Some(RowSelection {
-            anchor: 0,
-            focus: 1,
-        });
-        state.dragging = true;
-        save_selection(&ctx, &state);
-        assert_eq!(selected_rows(&ctx), vec![0, 1]);
-        let (reset, dirty) = load_selection(&ctx, 8, 0, 3);
-        assert!(dirty, "内容版本变化应清空选中");
-        assert!(reset.selection.is_none());
-        assert!(!reset.dragging);
-        save_selection(&ctx, &reset);
-        assert!(selected_rows(&ctx).is_empty());
-    }
-
-    #[test]
-    fn test_selection_state_clears_when_selection_epoch_changes() {
-        let ctx = Context::default();
-        let (state, _) = load_selection(&ctx, 7, 0, 4);
-        let mut state = state;
-        state.selection = Some(RowSelection {
-            anchor: 1,
-            focus: 2,
-        });
-        state.dragging = true;
-        save_selection(&ctx, &state);
-        // 同版内容、卷帘外部选区代次变化：临时区间作废，改信生产侧行标记
-        let (reset, dirty) = load_selection(&ctx, 7, 1, 4);
-        assert!(dirty, "代次变化应标记脏");
-        assert!(reset.selection.is_none(), "代次变化应清空临时选中区间");
-        assert!(!reset.dragging);
-        assert_eq!(reset.selection_epoch, Some(1));
-        save_selection(&ctx, &reset);
-        // 代次不变时再次读取不清空（列表自身拖拽不递增代次，区间可保留）
-        let mut again = reset;
-        again.selection = Some(RowSelection::new(0));
-        save_selection(&ctx, &again);
-        let (kept, dirty) = load_selection(&ctx, 7, 1, 4);
-        assert!(!dirty, "同代次读取不应标记脏");
-        assert_eq!(kept.selection, Some(RowSelection::new(0)));
-    }
-}
+mod tests;

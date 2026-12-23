@@ -119,6 +119,26 @@ pub enum RightSidebarAction {
         /// 是否为本次拖动框选的开始帧（重置自动适配回缩基线）。
         drag_started: bool,
     },
+    /// 事件列表行右键：打开上下文菜单。`notes` 为右键行生效选区（行在既有选区内
+    /// 时为整段选区，否则为右键行自身；保持卷帘选区时为空），`x`/`y` 为面板局部坐标。
+    EventListContextMenuOpened {
+        /// 右键行生效选区中的音符目标（非音符行忽略，可为空）。
+        notes: Vec<super::model::EventListSelectionNote>,
+        /// 右键行目标 tick。
+        tick: u32,
+        /// 右键行目标音轨（`None` = 全局事件 / 无音轨）。
+        track: Option<u16>,
+        /// 右键行关联音符摘要（非音符行为 `None`）。
+        note: Option<super::model::EventListNoteRef>,
+        /// 面板局部坐标 x。
+        x: f32,
+        /// 面板局部坐标 y。
+        y: f32,
+    },
+    /// 关闭事件列表右键菜单（点击空白 / Esc）。
+    EventListContextMenuClosed,
+    /// 点击事件列表右键菜单项。
+    EventListContextMenuItemClicked(super::model::EventListMenuItemKind),
 }
 
 // 记录 / 取走本帧要回传给生产的动作（一帧只保留第一个）。

@@ -10,13 +10,15 @@ use lumino_core::i18n::main_translations;
 use lumino_core::{tr, trf};
 use lumino_message::{
     EventListFilterField as MessageFilterField, EventListNoteTarget, EventListScopeTarget,
-    I2mConfigField, I2mSelectField as MessageSelectField, RightSidebarAction as SidebarAction,
+    I2mConfigField, I2mSelectField as MessageSelectField, PianoRollContextMenuItem,
+    RightSidebarAction as SidebarAction,
 };
 use lumino_ui_egui::chrome::right_panel::RightSidebarAction as PanelAction;
 use lumino_ui_egui::chrome::{
-    EventListFilterKind, EventListNoteRef, EventListScopeModel, I2mControlModel, I2mConvertModel,
-    I2mField, I2mPanelModel, I2mRowModel, I2mSelectField, RightSidebarModel, RightSidebarPanelKind,
-    RightSidebarPanelModel, RightSidebarRailItem, WATERFALL_TEXTURE_ID, WaterfallPanelModel,
+    EventListFilterKind, EventListMenuItemKind, EventListNoteRef, EventListScopeModel,
+    I2mControlModel, I2mConvertModel, I2mField, I2mPanelModel, I2mRowModel, I2mSelectField,
+    RightSidebarModel, RightSidebarPanelKind, RightSidebarPanelModel, RightSidebarRailItem,
+    WATERFALL_TEXTURE_ID, WaterfallPanelModel,
 };
 use lumino_ui_egui::layout;
 
@@ -388,6 +390,33 @@ pub(super) fn action_message(action: &PanelAction) -> Option<Message> {
             from_drag: *from_drag,
             drag_started: *drag_started,
         }),
+        PanelAction::EventListContextMenuOpened {
+            notes,
+            tick,
+            track,
+            note,
+            x,
+            y,
+        } => Message::RightSidebar(SidebarAction::EventListContextMenuOpened {
+            notes: notes
+                .iter()
+                .map(|target| EventListNoteTarget {
+                    track: target.track,
+                    note: note_event_from_ref(&target.note),
+                })
+                .collect(),
+            tick: *tick,
+            track: *track,
+            note: note.as_ref().map(note_event_from_ref),
+            x: *x,
+            y: *y,
+        }),
+        PanelAction::EventListContextMenuClosed => {
+            Message::RightSidebar(SidebarAction::EventListContextMenuClosed)
+        }
+        PanelAction::EventListContextMenuItemClicked(kind) => Message::RightSidebar(
+            SidebarAction::EventListContextMenuItemClicked(event_list_menu_item(*kind)),
+        ),
         _ => return None,
     })
 }
@@ -402,6 +431,17 @@ fn note_event_from_ref(note: &EventListNoteRef) -> lumino_midi_model::NoteEvent 
         note.release_velocity,
         note.channel,
     )
+}
+
+/// 事件列表菜单项：egui 侧枚举 → 卷帘菜单共用枚举（逐项一一对应）。
+fn event_list_menu_item(kind: EventListMenuItemKind) -> PianoRollContextMenuItem {
+    match kind {
+        EventListMenuItemKind::Cut => PianoRollContextMenuItem::Cut,
+        EventListMenuItemKind::Copy => PianoRollContextMenuItem::Copy,
+        EventListMenuItemKind::Paste => PianoRollContextMenuItem::Paste,
+        EventListMenuItemKind::Delete => PianoRollContextMenuItem::Delete,
+        EventListMenuItemKind::BatchEdit => PianoRollContextMenuItem::BatchEdit,
+    }
 }
 
 /// 事件列表筛选项：egui 侧枚举 → 生产消息枚举（逐项一一对应）。

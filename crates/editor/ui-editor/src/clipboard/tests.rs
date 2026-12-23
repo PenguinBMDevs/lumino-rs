@@ -86,6 +86,82 @@ fn test_binary_paste_tail_append_fast_path_selects_pasted_range() {
     );
 }
 
+/// 显式锚点二进制粘贴（事件列表右键粘贴）：片段原点对齐锚点，
+/// 除 tick 外字段逐字段保留，且锚点不吸附（锚点 500 非网格对齐亦原样落位）。
+#[test]
+fn test_paste_binary_at_anchor_shifts_tick_only() {
+    use crate::note::Note;
+    use crate::tests::test_helpers::seed_notes;
+
+    let mut editor = Editor::default();
+    let seed = vec![
+        Note::from_raw(0.0, 60, 10.0, 100, 0),
+        Note::from_raw(20.0, 62, 5.0, 90, 1),
+    ];
+    seed_notes(&mut editor, 1, 0, &seed);
+    editor.select_all_notes();
+    let bytes = editor
+        .build_clipboard_binary(0, 480)
+        .expect("全选复制应生成二进制载荷");
+    assert!(
+        editor.paste_binary_payload_at(&bytes, 500.0),
+        "显式锚点二进制粘贴应成功"
+    );
+    let notes: Vec<_> = editor
+        .editor_state
+        .data
+        .current_track_notes()
+        .iter()
+        .collect();
+    assert_eq!(notes.len(), 4, "粘贴后音符数应翻倍");
+    let pasted = &notes[2..];
+    assert_eq!(
+        (
+            pasted[0].start_tick,
+            pasted[1].start_tick,
+            pasted[1].key,
+            pasted[1].velocity,
+            pasted[1].channel,
+            pasted[1].end_tick - pasted[1].start_tick
+        ),
+        (500, 520, 62, 90, 1, 5),
+        "除锚点平移外应与源音符逐字段一致"
+    );
+}
+
+/// 显式锚点 JSON 粘贴：原点对齐锚点，key 保持绝对值，其余字段保留。
+#[test]
+fn test_paste_json_at_anchor_preserves_fields() {
+    use crate::tests::test_helpers::seed_notes;
+
+    let mut editor = Editor::default();
+    seed_notes(&mut editor, 1, 0, &[]);
+    let json = r#"{"origin_key":60,"division":480,"notes":[{"tick":10.0,"key":2,"length":480.0,"velocity":77,"channel":3,"track":0}]}"#;
+
+    assert!(
+        editor.paste_json_payload_at(json, 1000.0),
+        "显式锚点 JSON 粘贴应成功"
+    );
+    let notes: Vec<_> = editor
+        .editor_state
+        .data
+        .current_track_notes()
+        .iter()
+        .collect();
+    assert_eq!(notes.len(), 1, "应粘贴出单个音符");
+    assert_eq!(notes[0].start_tick, 1010, "原点 1000 + 偏移 10");
+    assert_eq!(
+        (
+            notes[0].key,
+            notes[0].velocity,
+            notes[0].channel,
+            notes[0].end_tick - notes[0].start_tick
+        ),
+        (62, 77, 3, 480),
+        "绝对 key 与其余字段应逐字段保留"
+    );
+}
+
 #[cfg(windows)]
 mod clipboard_io {
     use std::sync::{Mutex, MutexGuard};

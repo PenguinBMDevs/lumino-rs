@@ -2,7 +2,7 @@
 
 use lumino_midi_model::NoteEvent;
 
-use crate::context_menu::MaterialContextMenuItem;
+use crate::context_menu::{MaterialContextMenuItem, PianoRollContextMenuItem};
 
 /// 右侧栏动作
 #[derive(Debug, Clone)]
@@ -72,6 +72,27 @@ pub enum RightSidebarAction {
         /// 是否为本次拖动框选的开始帧（重置自动适配回缩基线）
         drag_started: bool,
     },
+    /// 事件列表行右键：打开上下文菜单。`notes` 为右键行生效选区（行在既有选区内
+    /// 时为整段选区，否则为右键行自身；保持卷帘选区时为空），`tick`/`track`/`note`
+    /// 为右键上下文行，`x`/`y` 为面板局部坐标（菜单定位快照）。
+    EventListContextMenuOpened {
+        /// 右键行生效选区中的音符目标（非音符行忽略，可为空）
+        notes: Vec<EventListNoteTarget>,
+        /// 右键行目标 tick
+        tick: u32,
+        /// 右键行目标文档音轨索引（None = 无音轨）
+        track: Option<u16>,
+        /// 右键行关联音符（None = 非音符事件；粘贴锚点取其结束 tick）
+        note: Option<NoteEvent>,
+        /// 面板局部坐标 x
+        x: f32,
+        /// 面板局部坐标 y
+        y: f32,
+    },
+    /// 关闭事件列表右键菜单（点击空白 / Esc）
+    EventListContextMenuClosed,
+    /// 点击事件列表右键菜单项（条目集与卷帘菜单共用同一来源）
+    EventListContextMenuItemClicked(PianoRollContextMenuItem),
     /// 面板内点击"添加素材"按钮（展开/收起下拉菜单）
     MaterialAddClicked,
     /// 下拉菜单："从 web 下载"（占位实现，仅记录日志）

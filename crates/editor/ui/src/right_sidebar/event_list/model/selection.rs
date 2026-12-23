@@ -1,4 +1,5 @@
-//! 事件列表选区相关逻辑：行选中标记 overlay、按归并总序定位行秩与作用域选项缓存。
+//! 事件列表选区相关逻辑：行选中标记 overlay、右键菜单 overlay、按归并总序
+//! 定位行秩与作用域选项缓存。
 //!
 //! overlay 只在行标记 / 代次 / 显露行变化时克隆缓存页模型并回写缓存，
 //! 标记不变时零成本返回同一 `Arc`（卷帘框选拖拽逐帧调用的热路径）；
@@ -63,6 +64,22 @@ pub(super) fn apply_selection_overlay(
         state.store_cached_page(cache_key, page, &model, cursors);
     }
     model
+}
+
+/// 右键菜单 overlay：菜单开闭不进页缓存键（避免开菜单使整页缓存失效），
+/// 模型装配后按需叠加；状态一致时原样返回同一 `Arc`（菜单关闭的常态零成本），
+/// 不一致才克隆一次。
+pub(super) fn apply_context_menu(
+    state: &EventListState,
+    model: Arc<EventListPanelModel>,
+) -> Arc<EventListPanelModel> {
+    let menu = state.context_menu_model();
+    if model.context_menu == menu {
+        return model;
+    }
+    let mut model = (*model).clone();
+    model.context_menu = menu;
+    Arc::new(model)
 }
 
 /// 定位指定音符在当前（解析后）作用域 + 过滤下的行位置：返回 `(页号, 页内行号)`。

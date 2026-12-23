@@ -333,7 +333,7 @@ fn test_arrangement_json_pastes_multi_track_into_piano_roll() {
     let json = r#"{"type":"arrangement","origin_tick":0.0,"origin_key":60,"origin_track":0,"division":480,"notes":[{"tick":0.0,"key":0,"length":10.0,"velocity":100,"channel":0,"track":0},{"tick":0.0,"key":4,"length":10.0,"velocity":100,"channel":0,"track":1}]}"#;
 
     assert!(
-        editor.paste_json_payload(json),
+        editor.paste_json_payload_at(json, editor.snap_tick(editor.playback_position)),
         "走带 JSON 必须能被卷帘粘贴"
     );
     assert_eq!(doc_track_note_count(&editor, 0), 1, "偏移 0 → doc 0");

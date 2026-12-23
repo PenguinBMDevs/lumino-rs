@@ -83,7 +83,8 @@ impl EventListState {
         };
 
         if let Some(cached) = self.fast_cached_page(&cache_key) {
-            return self.apply_selection_overlay(cached, &cache_key, input);
+            let model = self.apply_selection_overlay(cached, &cache_key, input);
+            return self.apply_context_menu(model);
         }
 
         crate::profiling::tracy_span!("ui.event_list.rebuild_page");
@@ -134,7 +135,7 @@ impl EventListState {
         };
         let model = Arc::new(build_panel_model(&input, meta, merged_rows, &bar_lookup));
         self.store_cached_page(&cache_key, page, &model, next_cursors);
-        model
+        self.apply_context_menu(model)
     }
 
     /// 作用域选项取值（EVENTLIST-P1，实现见 [`selection`]）：命中单槽缓存
@@ -164,6 +165,11 @@ impl EventListState {
         input: EventListModelInput<'_>,
     ) -> Arc<EventListPanelModel> {
         selection::apply_selection_overlay(self, cached, cache_key, input)
+    }
+
+    /// 右键菜单 overlay（实现见 [`selection`] 子模块）。
+    fn apply_context_menu(&self, model: Arc<EventListPanelModel>) -> Arc<EventListPanelModel> {
+        selection::apply_context_menu(self, model)
     }
 
     /// 更新缓存键 / 统计，并返回目标页之前最近的已缓存页及其下一页游标。
@@ -429,6 +435,8 @@ fn build_panel_model(
         view_key,
         selection_epoch,
         reveal_row,
+        // 菜单状态不进页模型构建；由 panel_model 尾部的 overlay 叠加。
+        context_menu: None,
     }
 }
 

@@ -105,7 +105,7 @@ pub struct EventListRowModel {
 }
 
 /// 右侧栏「事件列表」面板模型。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EventListPanelModel {
     /// 当前选中的作用范围。
     pub scope: EventListScopeModel,
@@ -155,4 +155,45 @@ pub struct EventListPanelModel {
     /// 需滚动显露的行下标（当前页内，生产侧在选区作用域切换时给出）；
     /// UI 侧每个 `selection_epoch` 至多应用一次，`None` 表示不显露。
     pub reveal_row: Option<usize>,
+    /// 行右键上下文菜单（`None` = 关闭；由生产侧持有状态、打开时快照条目集）。
+    pub context_menu: Option<EventListContextMenuModel>,
+}
+
+/// 事件列表右键菜单项种类（与钢琴卷帘菜单条目一一对应，生产侧映射）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventListMenuItemKind {
+    /// 剪切（与卷帘完全同一系统剪贴板路径）。
+    Cut,
+    /// 复制。
+    Copy,
+    /// 粘贴（锚点行为为列表专属：右键行音符结束 tick，见生产侧处理）。
+    Paste,
+    /// 删除选中音符。
+    Delete,
+    /// 打开批量编辑面板（作用于已同步的编辑器选区）。
+    BatchEdit,
+}
+
+/// 右键菜单中的一项（文案与可用性由生产侧在打开时快照）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventListMenuItemModel {
+    /// 条目种类（点击回传使用）。
+    pub kind: EventListMenuItemKind,
+    /// 显示文本（已按当前语言翻译）。
+    pub label: String,
+    /// 是否可点（不可点时置灰并显示 `hint` 说明）。
+    pub enabled: bool,
+    /// 置灰原因说明（可用时为空；作为悬停提示展示）。
+    pub hint: String,
+}
+
+/// 事件列表右键上下文菜单（面板局部坐标快照）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct EventListContextMenuModel {
+    /// 面板局部坐标 x（弹出位置快照）。
+    pub x: f32,
+    /// 面板局部坐标 y。
+    pub y: f32,
+    /// 菜单条目（固定顺序绘制）。
+    pub items: Vec<EventListMenuItemModel>,
 }

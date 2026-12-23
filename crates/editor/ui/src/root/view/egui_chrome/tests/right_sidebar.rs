@@ -595,3 +595,73 @@ fn event_list_selection_actions_map_to_note_targets() {
     assert_eq!(notes[1].track, Some(2));
     assert_eq!((notes[1].note.key, notes[1].note.channel), (60, 0));
 }
+
+fn event_list_ctx_opened_action() -> PanelAction {
+    let note_ref = EventListNoteRef {
+        start_tick: 480,
+        end_tick: 960,
+        key: 72,
+        velocity: 90,
+        release_velocity: 5,
+        channel: 2,
+    };
+    PanelAction::EventListContextMenuOpened {
+        notes: vec![EventListSelectionNote {
+            track: Some(1),
+            note: note_ref,
+        }],
+        tick: 480,
+        track: Some(1),
+        note: Some(note_ref),
+        x: 12.0,
+        y: 34.0,
+    }
+}
+
+#[test]
+fn event_list_context_menu_opened_maps_to_message() {
+    let root = root();
+    let action = event_list_ctx_opened_action();
+    let Some(Message::RightSidebar(SidebarAction::EventListContextMenuOpened {
+        notes,
+        tick,
+        track,
+        note,
+        x,
+        y,
+    })) = root.right_sidebar_action_message(&action)
+    else {
+        panic!("右键打开动作应映射为消息");
+    };
+    assert_eq!((tick, track, x, y), (480, Some(1), 12.0, 34.0));
+    assert_eq!(
+        note,
+        Some(lumino_midi_model::NoteEvent::new_with_release(
+            480, 960, 72, 90, 5, 2
+        )),
+        "上下文行音符应逐字段映射"
+    );
+    assert_eq!(notes.len(), 1);
+    assert_eq!((notes[0].track, notes[0].note.key), (Some(1), 72));
+}
+
+#[test]
+fn event_list_context_menu_close_and_item_map_to_messages() {
+    let root = root();
+    assert!(matches!(
+        root.right_sidebar_action_message(&PanelAction::EventListContextMenuClosed),
+        Some(Message::RightSidebar(
+            SidebarAction::EventListContextMenuClosed
+        ))
+    ));
+    assert!(matches!(
+        root.right_sidebar_action_message(&PanelAction::EventListContextMenuItemClicked(
+            lumino_ui_egui::chrome::EventListMenuItemKind::BatchEdit
+        )),
+        Some(Message::RightSidebar(
+            SidebarAction::EventListContextMenuItemClicked(
+                lumino_message::PianoRollContextMenuItem::BatchEdit
+            )
+        ))
+    ));
+}
