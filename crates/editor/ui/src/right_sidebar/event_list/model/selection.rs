@@ -1,4 +1,4 @@
-//! 事件列表选区相关逻辑：行选中标记 overlay 与按归并总序定位行秩。
+//! 事件列表选区相关逻辑：行选中标记 overlay、按归并总序定位行秩与作用域选项缓存。
 //!
 //! overlay 只在行标记 / 代次 / 显露行变化时克隆缓存页模型并回写缓存，
 //! 标记不变时零成本返回同一 `Arc`（卷帘框选拖拽逐帧调用的热路径）；
@@ -8,13 +8,16 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use lumino_core::i18n::Language;
 use lumino_midi_model::NoteEvent;
-use lumino_ui_egui::chrome::{EventListPanelModel, EventListRowModel, EventListSelectionNote};
+use lumino_ui_egui::chrome::{
+    EventListPanelModel, EventListRowModel, EventListScopeChoiceModel, EventListSelectionNote,
+};
 
 use super::super::EVENT_PAGE_SIZE;
 use super::super::query::{QuerySpec, SourceRef, build_sources};
-use super::super::state::{EventListCacheKey, EventListState};
-use super::conductor_track_id;
+use super::super::state::{EventListCacheKey, EventListState, ScopeChoicesKey};
+use super::{build_scope_choices, conductor_track_id};
 use crate::right_sidebar::event_list::EventListModelInput;
 
 /// 选区标记 overlay：缓存页按页内容键命中，但行 `selected` 标记、代次与
@@ -192,4 +195,28 @@ pub(super) fn row_is_selected(
         track: row.track,
         note,
     })
+}
+
+/// 作用域选项取值（EVENTLIST-P1）：按 `(tracks_revision, language)` 命中
+/// 单槽缓存时零构建复用同一 `Arc`；未命中才对全部音轨构建一次并存槽替换。
+/// 页重建不再逐帧重算标签，流式编辑下的重建只付归并+当前页格式化成本。
+pub(super) fn scope_choices(
+    state: &EventListState,
+    input: EventListModelInput<'_>,
+) -> Arc<Vec<EventListScopeChoiceModel>> {
+    let key = ScopeChoicesKey {
+        tracks_revision: input.tracks_revision,
+        language_en: matches!(input.language, Language::EnUs),
+    };
+    {
+        let cache = state.scope_choices_cache_borrow();
+        if let Some((cached_key, choices)) = cache.as_ref()
+            && *cached_key == key
+        {
+            return Arc::clone(choices);
+        }
+    }
+    let choices = Arc::new(build_scope_choices(input.tracks, input.language));
+    *state.scope_choices_cache_borrow_mut() = Some((key, Arc::clone(&choices)));
+    choices
 }

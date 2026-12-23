@@ -10,7 +10,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use lumino_editor_state::EditorData;
-use lumino_ui_egui::chrome::EventListPanelModel;
+use lumino_ui_egui::chrome::{EventListPanelModel, EventListScopeChoiceModel};
 
 /// `PackedControlEvent::kind` 中音色切换（Program Change）的编码值。
 const PACKED_KIND_PROGRAM_CHANGE: u8 = 1;
@@ -301,6 +301,13 @@ pub(crate) struct EventListCache {
     pub(crate) text_index: TextIndexCache,
 }
 
+/// 作用域选项缓存键：只依赖音轨修订代次与语言（与页缓存同源失效信号）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ScopeChoicesKey {
+    pub(crate) tracks_revision: u64,
+    pub(crate) language_en: bool,
+}
+
 /// 事件列表面板状态。
 #[derive(Debug, Clone)]
 pub struct EventListState {
@@ -314,6 +321,9 @@ pub struct EventListState {
     reveal_row: Cell<Option<usize>>,
     cache: RefCell<EventListCache>,
     pc_cache: RefCell<PcIndexCache>,
+    /// 作用域选项单槽缓存（EVENTLIST-P1）：流式编辑逐帧 bump 代次时页重建
+    /// 不再对全部音轨重建标签；单条目、与页模型共享同一 `Arc`，不新增常驻副本。
+    scope_choices_cache: RefCell<Option<(ScopeChoicesKey, Arc<Vec<EventListScopeChoiceModel>>)>>,
 }
 
 impl EventListState {
@@ -329,6 +339,7 @@ impl EventListState {
             reveal_row: Cell::new(None),
             cache: RefCell::new(EventListCache::default()),
             pc_cache: RefCell::new(PcIndexCache::default()),
+            scope_choices_cache: RefCell::new(None),
         }
     }
 
@@ -420,6 +431,20 @@ impl EventListState {
         self.page.set(page);
         self.last_total_pages.set(total_pages);
         page
+    }
+
+    /// 只读借用作用域选项缓存槽。
+    pub(crate) fn scope_choices_cache_borrow(
+        &self,
+    ) -> Ref<'_, Option<(ScopeChoicesKey, Arc<Vec<EventListScopeChoiceModel>>)>> {
+        self.scope_choices_cache.borrow()
+    }
+
+    /// 可变借用作用域选项缓存槽。
+    pub(crate) fn scope_choices_cache_borrow_mut(
+        &self,
+    ) -> RefMut<'_, Option<(ScopeChoicesKey, Arc<Vec<EventListScopeChoiceModel>>)>> {
+        self.scope_choices_cache.borrow_mut()
     }
 
     /// 只读借用页面缓存。

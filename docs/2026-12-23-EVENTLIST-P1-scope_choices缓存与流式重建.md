@@ -1,6 +1,6 @@
 # EVENTLIST-P1：作用域选项独立缓存与流式编辑重建节流
 
-- 状态：方案已定（修法 A），待施工
+- 状态：方案 A 已施工（2026-12-23）
 - 关联：事件列表卷帘同步调研（2026-12-23）、G1 量化代次修复（同日已落地）
 - 原则：不刷新全量；页重建只付「归并到当前页 + 格式化当前页」的钱
 
@@ -101,3 +101,16 @@ ms/帧级。注意面板关闭/其他页签时 `content()` 不构建模型，零
 - 风险：某条路径改了音轨标签却不 bump `tracks_revision`——与现有页缓存
   共用同一假设，现状已依赖它；若将来发现漏 bump，应修 bump 点而非本缓存。
 - 回滚：槽位为纯附加优化，删除字段与取值分支即回到现状行为。
+
+## 7. 实施记录（2026-12-23）
+
+- `state.rs`：新增 `ScopeChoicesKey` 与单槽字段 `scope_choices_cache`
+  （`RefCell<Option<(ScopeChoicesKey, Arc<Vec<...>>)>>`）及借用访问器；
+- `model.rs`：`PanelModelMeta` 增 `scope_choices` 字段，`build_panel_model`
+  改为接收已取的 `Arc`（删除内部 `Arc::new(build_scope_choices(...))`）；
+- `model/selection.rs`：新增取值自由函数 `scope_choices(state, input)`
+  （命中 clone 引用、未命中构建一次并存槽替换，旧条目随引用计数释放）；
+- 测试（`right_sidebar/event_list/tests/scope_choices.rs`）：跨页重建
+  `Arc::ptr_eq` 零重算、代次/语言失效重建，均 ≤40 行；
+- 验证：`lumino-ui` 1060 passed（含新增 2 例与既有 scope_choices 顺序用例）、
+  clippy `-D warnings`、fmt 通过；`model.rs` 589 行（≤600）。

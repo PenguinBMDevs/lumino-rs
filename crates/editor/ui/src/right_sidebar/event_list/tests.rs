@@ -21,6 +21,8 @@ use super::{
 };
 use crate::sidebar::Track;
 
+mod scope_choices;
+
 fn make_document(track_count: usize) -> MidiDocument {
     MidiDocument {
         notes: (0..track_count).map(|_| ChunkedList::new()).collect(),

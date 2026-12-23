@@ -130,10 +130,17 @@ impl EventListState {
             selected_notes: input.selected_notes,
             selection_epoch: input.selection_epoch,
             reveal_row: input.reveal_row,
+            scope_choices: self.scope_choices(input),
         };
         let model = Arc::new(build_panel_model(&input, meta, merged_rows, &bar_lookup));
         self.store_cached_page(&cache_key, page, &model, next_cursors);
         model
+    }
+
+    /// 作用域选项取值（EVENTLIST-P1，实现见 [`selection`]）：命中单槽缓存
+    /// 零构建复用，未命中才对全部音轨构建一次并存槽。
+    fn scope_choices(&self, input: EventListModelInput<'_>) -> Arc<Vec<EventListScopeChoiceModel>> {
+        selection::scope_choices(self, input)
     }
 
     /// 快速路径：缓存键一致且目标页已缓存时直接返回同一 `Arc`。
@@ -347,6 +354,7 @@ struct PanelModelMeta<'a> {
     selected_notes: Option<&'a HashSet<EventListSelectionNote>>,
     selection_epoch: u64,
     reveal_row: Option<usize>,
+    scope_choices: Arc<Vec<EventListScopeChoiceModel>>,
 }
 
 fn build_panel_model(
@@ -365,6 +373,7 @@ fn build_panel_model(
         selected_notes,
         selection_epoch,
         reveal_row,
+        scope_choices,
     } = meta;
     let lang = input.language;
     let model_scope = match scope {
@@ -399,7 +408,7 @@ fn build_panel_model(
 
     EventListPanelModel {
         scope: model_scope,
-        scope_choices: Arc::new(build_scope_choices(input.tracks, lang)),
+        scope_choices,
         filter_items: build_filter_items(filter, lang),
         filter_active: filter.any_enabled(),
         filter_title: tr_in("筛选", lang).to_string(),
