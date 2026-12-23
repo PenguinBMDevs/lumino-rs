@@ -40,7 +40,7 @@ impl MenuGeometryParams {
         separator_h: SEPARATOR_H,
         pad: PADDING,
     };
-    /// 图标列式（侧栏 / 素材菜单同款数值：40px 钮 + 4px 间距）。
+    /// 图标列式（40px 钮 + 4px 间距；保留模式，当前菜单均已切换文字行式）。
     pub const ICON_COLUMN: Self = Self {
         row_h: 40.0,
         gap: 4.0,

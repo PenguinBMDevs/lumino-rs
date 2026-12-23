@@ -104,7 +104,7 @@ pub(super) fn show_model(
     if let Some(picker) = &model.numeric_picker
         && let Some(anchor) = row_anchor(picker.track_id)
     {
-        let action = super::picker::numeric_picker(ui, content, anchor, picker);
+        let action = super::picker::numeric_picker(ui, content, anchor, picker, icons);
         super::picker::emit(ui.ctx(), action);
     }
 }

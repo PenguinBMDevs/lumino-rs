@@ -1,7 +1,7 @@
 //! 左侧栏右键菜单：菜单项点击 / 背景关闭 / 占用登记。
 //!
-//! 几何与 上一代 一致：面板内容宽 = panel_width − 6，菜单右对齐 −8（音轨）/ −4（面板），
-//! 按钮 40、间距 4、内边距 8 → 菜单宽 56。
+//! 形态为模板文字行式（实测宽）：菜单右对齐 −8（音轨）/ −4（面板），
+//! 条目矩形以模板记录键为准（`sidebar-track-menu:item:{i}` 等）。
 
 mod common;
 
@@ -82,24 +82,15 @@ fn harness(model: SidebarModel) -> (Harness<'static>, Rc<RefCell<Vec<SidebarMenu
     (harness, actions)
 }
 
-/// 菜单左边界：面板内容右缘 − 8 − 56。
-fn menu_left() -> f32 {
-    let content_right = layout::ROUTE_BAR_W + 200.0 - 6.0;
-    content_right - 8.0 - 56.0
-}
-
-/// 第 `index` 个按钮中心：菜单左上 + 8 内边距 + index ×（40 + 4）+ 20。
-fn item_center(menu_top: f32, index: usize) -> Pos2 {
-    Pos2::new(
-        menu_left() + 28.0,
-        menu_top + 8.0 + index as f32 * 44.0 + 20.0,
-    )
+/// 条目矩形中心（模板记录键；文字行实测宽以记录为准，不再手算几何）。
+fn item_center(h: &Harness<'static>, key: &str) -> Pos2 {
+    lumino_ui_egui::chrome::right_panel::rect(&h.ctx, key)
+        .expect("应记录菜单条目矩形")
+        .center()
 }
 
 #[test]
 fn clicking_track_menu_item_reports_track_and_index() {
-    // 第二行（track id 3）的顶部 = 标题 24 + 行高 36；菜单顶部 = 行顶 + 8。
-    let menu_top = layout::TRACK_LIST_HEADER_H + layout::TRACK_ROW_H + 8.0;
     for index in 0..5 {
         let (mut h, actions) = harness(SidebarModel {
             context_menu: Some(SidebarTrackMenuModel {
@@ -108,7 +99,8 @@ fn clicking_track_menu_item_reports_track_and_index() {
             }),
             ..base()
         });
-        click(&mut h, item_center(menu_top, index));
+        let target = item_center(&h, &format!("sidebar-track-menu:item:{index}"));
+        click(&mut h, target);
         assert_eq!(
             actions.borrow().last(),
             Some(&SidebarMenuAction::TrackItem { track_id: 3, index }),
@@ -144,10 +136,8 @@ fn panel_menu_item_and_close() {
         ..base()
     };
     let (mut h, actions) = harness(model.clone());
-    click(
-        &mut h,
-        Pos2::new(menu_left() + 28.0, 120.0 + 4.0 + 8.0 + 20.0),
-    );
+    let target = item_center(&h, "sidebar-panel-menu:item:0");
+    click(&mut h, target);
     assert_eq!(
         actions.borrow().last(),
         Some(&SidebarMenuAction::PanelItem(0))
@@ -202,8 +192,7 @@ fn menu_rect_is_owned_by_foreground_layer() {
         }),
         ..base()
     });
-    let menu_top = layout::TRACK_LIST_HEADER_H + layout::TRACK_ROW_H + 8.0;
-    let probe = Pos2::new(menu_left() + 28.0, menu_top + 20.0);
+    let probe = item_center(&h, "sidebar-track-menu:item:0");
     let layer = h.ctx.layer_id_at(probe).expect("菜单图层应存在");
     assert_ne!(
         layer.order,
@@ -212,9 +201,7 @@ fn menu_rect_is_owned_by_foreground_layer() {
     );
     // 首帧兜底：图层的 sizing pass 期间 `layer_id_at` 不可用，占用表必须顶上。
     assert!(
-        menu::take_blocked(&h.ctx)
-            .iter()
-            .any(|r| r.contains(probe) && (r.width() - 56.0).abs() < 1.0),
+        menu::take_blocked(&h.ctx).iter().any(|r| r.contains(probe)),
         "菜单必须登记占用表，否则 Area 首帧会漏点击"
     );
 }

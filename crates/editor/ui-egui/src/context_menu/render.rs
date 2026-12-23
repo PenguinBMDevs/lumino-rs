@@ -91,7 +91,10 @@ fn draw_rows(
             .painter()
             .with_clip_rect(layout.content)
             .with_clip_rect(req.available);
-        if pressed {
+        if spec.selected {
+            // 当前值行：主题强调色填充（优先于悬停/按下，与数值选择器旧网格一致）。
+            painter.rect_filled(rect, CornerRadius::same(4), crate::theme::accent_strong());
+        } else if pressed {
             painter.rect_filled(rect, CornerRadius::same(4), ROW_PRESSED);
         } else if hovered {
             painter.rect_filled(rect, CornerRadius::same(4), ROW_HOVER);

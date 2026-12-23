@@ -71,9 +71,9 @@ pub(crate) const SCROLL_THUMB: Color32 = Color32::from_rgba_premultiplied(66, 66
 /// 菜单外形模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuMode {
-    /// 图标 + 文字行（钢琴卷帘 / 事件列表）：宽度按最长文案实测。
+    /// 图标 + 文字行（全部右键菜单现行形态）：宽度按最长文案实测。
     Text,
-    /// 纯图标列（侧栏 / 素材）：固定窄宽，文案为悬停提示。
+    /// 纯图标列：固定窄宽，文案为悬停提示（保留模式，当前无调用方）。
     IconColumn,
 }
 
@@ -86,6 +86,8 @@ pub struct MenuItemSpec {
     pub icon: Option<Icon>,
     /// 是否可点（不可点时置灰 + 不响应点击）。
     pub enabled: bool,
+    /// 是否为当前值行（强调色填充底，优先于悬停/按下底色；数值选择器用）。
+    pub selected: bool,
     /// 置灰原因说明（可用时应为空；非空时悬停展示）。
     pub hint: String,
     /// 矩形记录键（bands 测试 / 诊断查询用；`None` = 不记录）。
@@ -99,9 +101,16 @@ impl MenuItemSpec {
             label,
             icon,
             enabled,
+            selected: false,
             hint,
             record_key: None,
         }
+    }
+
+    /// 标记为当前值行（强调色填充底）后返回自身。
+    pub fn with_selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
     }
 
     /// 设置矩形记录键后返回自身。
@@ -169,6 +178,7 @@ fn fingerprint(salt: &str, position: Pos2, flat: &[&MenuItemSpec]) -> u64 {
         spec.label.hash(&mut hasher);
         spec.icon.hash(&mut hasher);
         spec.enabled.hash(&mut hasher);
+        spec.selected.hash(&mut hasher);
     }
     hasher.finish()
 }

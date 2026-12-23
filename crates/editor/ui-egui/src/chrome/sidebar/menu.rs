@@ -1,9 +1,9 @@
-//! 左侧栏右键菜单：图标列式（经通用模板 [`crate::context_menu`]）。
+//! 左侧栏右键菜单：文字行式（经通用模板 [`crate::context_menu`]，与钢琴卷帘一致）。
 //!
 //! 菜单由生产状态驱动（`SidebarModel::context_menu` / `panel_menu`）；
 //! 本文件只负责把模型条目快照成模板请求并映射回 `SidebarMenuAction`。
-//! 几何与 上一代 一致：面板宽 56（40px 图标钮 + 两侧 8 内边距）、圆角 8、
-//! 深底由模板统一（含键盘焦点 / 外点关闭 / Esc，行为与其他右键菜单一致）。
+//! 面板宽按文案实测、右对齐到内容右缘（轨菜单 −8 / 面板菜单 −4），
+//! 键盘焦点 / 外点关闭 / Esc / 贴边翻转全部由模板统一。
 
 use egui::{Pos2, Rect};
 
@@ -12,15 +12,14 @@ use super::panel_action::{self, SidebarMenuAction};
 use crate::context_menu::{MenuItemSpec, MenuMode, MenuOutcome, MenuRequest};
 use crate::icons::IconCache;
 
-/// 面板宽（40 钮宽 + 两侧 8 内边距，与模板图标列几何一致）。
-const MENU_W: f32 = 56.0;
-
-fn specs(entries: &[SidebarMenuEntry]) -> Vec<Vec<MenuItemSpec>> {
+fn specs(entries: &[SidebarMenuEntry], record_prefix: &str) -> Vec<Vec<MenuItemSpec>> {
     vec![
         entries
             .iter()
-            .map(|entry| {
+            .enumerate()
+            .map(|(index, entry)| {
                 MenuItemSpec::new(entry.label.clone(), Some(entry.icon), true, String::new())
+                    .with_record_key(format!("{record_prefix}:item:{index}"))
             })
             .collect(),
     ]
@@ -29,7 +28,8 @@ fn specs(entries: &[SidebarMenuEntry]) -> Vec<Vec<MenuItemSpec>> {
 /// 音轨行菜单：右对齐到面板内容右边界 −8，纵向对齐到该行上方 +8。
 ///
 /// `content` = 面板内容矩形（同时作模板可用区：贴边翻转钳入其内），
-/// `anchor` = 目标行矩形。
+/// `anchor` = 目标行矩形。右对齐手法：锚点取右缘 −8 处、offset 8，
+/// 模板钳位上界把面板右缘顶齐到右缘 −8。
 pub(super) fn track_menu(
     ui: &egui::Ui,
     content: Rect,
@@ -37,12 +37,12 @@ pub(super) fn track_menu(
     model: &SidebarTrackMenuModel,
     icons: &mut IconCache,
 ) -> Option<SidebarMenuAction> {
-    let groups = specs(&model.entries);
+    let groups = specs(&model.entries, "sidebar-track-menu");
     let req = MenuRequest {
-        position: Pos2::new(content.right() - 8.0 - MENU_W - 8.0, anchor.top()),
+        position: Pos2::new(content.right() - 8.0, anchor.top()),
         available: content,
         groups: &groups,
-        mode: MenuMode::IconColumn,
+        mode: MenuMode::Text,
         salt: "lumino.sidebar.track-menu",
         offset: 8.0,
         panel_record_key: None,
@@ -65,12 +65,12 @@ pub(super) fn panel_menu(
     model: &SidebarPanelMenuModel,
     icons: &mut IconCache,
 ) -> Option<SidebarMenuAction> {
-    let groups = specs(&model.entries);
+    let groups = specs(&model.entries, "sidebar-panel-menu");
     let req = MenuRequest {
-        position: Pos2::new(content.right() - 4.0 - MENU_W - 4.0, model.pos.y),
+        position: Pos2::new(content.right() - 4.0, model.pos.y),
         available: content,
         groups: &groups,
-        mode: MenuMode::IconColumn,
+        mode: MenuMode::Text,
         salt: "lumino.sidebar.panel-menu",
         offset: 4.0,
         panel_record_key: None,

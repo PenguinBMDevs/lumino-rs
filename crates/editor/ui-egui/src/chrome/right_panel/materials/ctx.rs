@@ -1,4 +1,4 @@
-//! 素材右键上下文菜单：图标列式（经通用模板 [`crate::context_menu`]）。
+//! 素材右键上下文菜单：文字行式（经通用模板 [`crate::context_menu`]，与钢琴卷帘一致）。
 //!
 //! 菜单状态由生产侧持有（`MaterialsPanelModel::context_menu`：条目索引 +
 //! 面板局部坐标 + 可编辑性）；本文件只负责条目快照、定位适配与动作映射。
@@ -55,11 +55,19 @@ pub(super) fn draw(
             })
             .collect::<Vec<_>>(),
     ];
+    // 可用区取滚动视口的可见部分（非滚动内容全高）：否则底部翻转对着
+    // 幽灵底边判定，菜单在面板下缘会溢出窗口被裁切。
+    let viewport = ui.clip_rect().intersect(content);
+    let available = if viewport.width() <= 0.0 || viewport.height() <= 0.0 {
+        content
+    } else {
+        viewport
+    };
     let req = MenuRequest {
         position: Pos2::new(content.left() + menu.x, content.top() + menu.y),
-        available: content,
+        available,
         groups: &groups,
-        mode: MenuMode::IconColumn,
+        mode: MenuMode::Text,
         salt: "lumino.right-sidebar.materials-ctx",
         offset: 4.0,
         panel_record_key: None,

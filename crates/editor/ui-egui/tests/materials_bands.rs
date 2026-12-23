@@ -278,6 +278,33 @@ fn context_menu_backdrop_closes() {
     );
 }
 
+/// 长列表滚动下菜单贴近视口下缘打开时必须上翻钳入窗口，不得溢出裁切。
+/// （回归门禁：可用区误传滚动内容全高时翻转判定对着幽灵底边，面板溢出。）
+#[test]
+fn context_menu_flips_up_at_viewport_bottom() {
+    let mut model = panel();
+    model.sections = vec![MaterialSectionModel {
+        label: "用户素材".to_owned(),
+        entries: (0..60).map(|i| item(100 + i, "素材", true)).collect(),
+    }];
+    model.context_menu = Some(MaterialContextMenuModel {
+        index: 159,
+        can_edit: true,
+        x: 20.0,
+        y: 1500.0,
+    });
+    let (harness, _actions) = harness(chrome(model));
+    let delete = rect(&harness, "material:ctx:delete");
+    assert!(delete.y < 900.0, "菜单项应在窗口内: {delete:?}");
+    let blocked = lumino_ui_egui::chrome::menu::take_blocked(&harness.ctx);
+    assert!(
+        blocked
+            .iter()
+            .any(|r| r.width() < 150.0 && r.contains(delete) && r.bottom() <= 900.0),
+        "菜单面板不得溢出窗口下缘，占用表: {blocked:?}"
+    );
+}
+
 /// 重命名：输入变更 + 回车确认。
 #[test]
 fn rename_input_and_confirm() {

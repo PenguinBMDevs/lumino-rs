@@ -1,8 +1,8 @@
 //! 左侧栏取色器 / 端口·通道选择器：命中、当前值、背景关闭、占用。
 //!
-//! 几何与 上一代 一致：右对齐到内容右缘 −8、纵向贴目标行 +8；
-//! 取色器色块 20/间距 4/内边距 8（8 色 + 恢复默认）；
-//! 数值按钮 30/间距 4/内边距 8（16 项）。
+//! 几何：右对齐到内容右缘 −8、纵向贴目标行 +8；
+//! 取色器色块 20/间距 4/内边距 8（8 色 + 恢复默认，与 上一代 一致）；
+//! 数值选择器为模板单列列表（条目矩形以模板记录键为准）。
 
 mod common;
 
@@ -102,18 +102,16 @@ fn color_picker_swatches_and_reset_emit_actions() {
     );
 }
 
+/// 数值选择器条目矩形中心（模板记录键；列表式几何以记录为准，不再手算坐标）。
+fn item_center(h: &egui_kittest::Harness<'static>, value: usize) -> Pos2 {
+    let key = format!("sidebar-picker:item:{value}");
+    lumino_ui_egui::chrome::right_panel::rect(&h.ctx, &key)
+        .expect("应记录数值选择器条目矩形")
+        .center()
+}
+
 #[test]
 fn numeric_picker_emits_zero_based_value() {
-    let size = 4.0 * 30.0 + 3.0 * 4.0 + 16.0;
-    let left = content_right() - 8.0 - size;
-    let top = picker_top();
-    let cell = |value: usize| {
-        Pos2::new(
-            left + 8.0 + (value % 4) as f32 * 34.0 + 15.0,
-            top + 8.0 + (value / 4) as f32 * 34.0 + 15.0,
-        )
-    };
-
     let model = SidebarModel {
         numeric_picker: Some(SidebarNumericPickerModel {
             track_id: 3,
@@ -124,9 +122,10 @@ fn numeric_picker_emits_zero_based_value() {
         }),
         ..base()
     };
-    // 显示值 = 内部值 + 1：点第 6 个格子 → 内部值 5。
+    // 显示值 = 内部值 + 1：点第 6 项（显示 6）→ 内部值 5。
     let (mut h, actions) = common::sidebar_harness(model.clone());
-    common::raw_input_click(&mut h, cell(5));
+    let target = item_center(&h, 5);
+    common::raw_input_click(&mut h, target);
     assert_eq!(
         actions.borrow().last(),
         Some(&SidebarPanelAction::PortPicked {
@@ -145,9 +144,6 @@ fn numeric_picker_emits_zero_based_value() {
 
 #[test]
 fn channel_picker_reports_channel_variant() {
-    let size = 4.0 * 30.0 + 3.0 * 4.0 + 16.0;
-    let left = content_right() - 8.0 - size;
-    let top = picker_top();
     let (mut h, actions) = common::sidebar_harness(SidebarModel {
         numeric_picker: Some(SidebarNumericPickerModel {
             track_id: 3,
@@ -158,7 +154,8 @@ fn channel_picker_reports_channel_variant() {
         }),
         ..base()
     });
-    common::raw_input_click(&mut h, Pos2::new(left + 8.0 + 15.0, top + 8.0 + 15.0));
+    let target = item_center(&h, 0);
+    common::raw_input_click(&mut h, target);
     assert_eq!(
         actions.borrow().last(),
         Some(&SidebarPanelAction::ChannelPicked {
@@ -174,9 +171,6 @@ fn channel_picker_reports_channel_variant() {
 /// 占用表负责兜住「打开首帧点击穿透」的窗口。
 #[test]
 fn picker_rect_is_owned_by_foreground_layer() {
-    let size = 4.0 * 30.0 + 3.0 * 4.0 + 16.0;
-    let left = content_right() - 8.0 - size;
-    let top = picker_top();
     let (h, _) = common::sidebar_harness(SidebarModel {
         numeric_picker: Some(SidebarNumericPickerModel {
             track_id: 3,
@@ -187,7 +181,8 @@ fn picker_rect_is_owned_by_foreground_layer() {
         }),
         ..base()
     });
-    let probe = Pos2::new(left + 20.0, top + 20.0);
+    // 探针取模板记录的条目矩形中心（面板内任意点位同理）。
+    let probe = item_center(&h, 0);
     let layer = h.ctx.layer_id_at(probe).expect("选择器图层应存在");
     assert_ne!(
         layer.order,
@@ -196,9 +191,7 @@ fn picker_rect_is_owned_by_foreground_layer() {
     );
     // 首帧兜底：图层 sizing pass 期间占用表必须顶上。
     assert!(
-        menu::take_blocked(&h.ctx)
-            .iter()
-            .any(|r| r.contains(probe) && (r.width() - size).abs() < 1.0),
+        menu::take_blocked(&h.ctx).iter().any(|r| r.contains(probe)),
         "选择器必须登记占用表，否则 Area 首帧会漏点击"
     );
 }
