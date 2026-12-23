@@ -26,6 +26,11 @@ mod widgets;
 pub use hits::{button_rect, clear_panel_rect, field_rect, panel_rect, rect};
 pub(crate) use hits::{clear_rects, record_rect, set_panel_rect};
 
+/// 便于测试：事件列表当前选中的行下标（按升序；未选中为空）。
+pub fn event_list_selected_rows(ctx: &egui::Context) -> Vec<usize> {
+    event_list::selected_rows(ctx)
+}
+
 const ACTION_ID: &str = "lumino.right-sidebar.action";
 
 /// 右侧栏面板产生的动作（不依赖 上一代）。

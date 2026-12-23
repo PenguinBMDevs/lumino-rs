@@ -1,27 +1,25 @@
 //! 右侧栏「事件列表」面板：左侧作用范围下拉、右侧筛选按钮（均为独立上下文弹层，作用范围
-//! 选项虚拟化），中间三列表格（行虚拟化），底部翻页与计数。全部文案由模型预计算。
+//! 选项虚拟化），中间三列表格（行虚拟化、单击选中与拉动框选见 `rows`），底部翻页与计数。
+//! 全部文案由模型预计算。
 
 use egui::{
     Align2, Color32, Context, CornerRadius, CursorIcon, Id, Layout, Pos2, Rect, Sense, Stroke,
     StrokeKind, Ui, UiBuilder, Vec2,
 };
 
-use super::super::model::{EventListPanelModel, EventListRowModel};
+use super::super::model::EventListPanelModel;
 use super::{RightSidebarAction, push_action, record_rect};
 use crate::text::paint_truncated;
 use crate::theme;
 
+mod rows;
+
 const PAD_X: f32 = 8.0;
 const TOP_BAR_H: f32 = 30.0;
-const HEADER_H: f32 = 20.0;
 const FOOTER_H: f32 = 44.0;
-const ROW_H: f32 = 22.0;
 const BTN_H: f32 = 24.0;
 const FILTER_W: f32 = 44.0;
 const GAP: f32 = 6.0;
-const POS_COL_W: f32 = 52.0;
-const KIND_COL_W: f32 = 56.0;
-const COL_GAP: f32 = 4.0;
 const PAGE_BTN_W: f32 = 48.0;
 const FONT_SIZE: f32 = 12.0;
 const POPUP_PAD: f32 = 4.0;
@@ -32,15 +30,9 @@ const FILTER_SEP_H: f32 = 5.0;
 const SCOPE_OPEN_STATE: &str = "lumino.right-sidebar.event-list.scope-open";
 const FILTER_OPEN_STATE: &str = "lumino.right-sidebar.event-list.filter-open";
 
-/// 三列表格的横向布局。
-#[derive(Debug, Clone, Copy)]
-struct ColumnLayout {
-    pos_right: f32,
-    pos_w: f32,
-    kind_left: f32,
-    kind_w: f32,
-    detail_left: f32,
-    detail_w: f32,
+/// 便于测试：事件列表当前选中的行下标（按升序；未选中为空）。
+pub(super) fn selected_rows(ctx: &Context) -> Vec<usize> {
+    rows::selected_rows(ctx)
 }
 
 pub(super) fn show(ui: &mut Ui, rect: Rect, model: &EventListPanelModel) {
@@ -57,7 +49,7 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, model: &EventListPanelModel) {
     let left = rect.left() + PAD_X;
     let right = (rect.right() - PAD_X).max(left);
     let body = Rect::from_min_max(Pos2::new(left, body_top), Pos2::new(right, footer_top));
-    show_table(ui, body, model);
+    rows::show_table(ui, body, model);
     let footer = Rect::from_min_max(Pos2::new(rect.left(), footer_top), rect.max);
     show_footer(ui, footer, model);
     let mut scope_pop = None;
@@ -163,7 +155,7 @@ fn show_top_bar(
     (scope, filter)
 }
 
-fn left_text(ui: &Ui, x: f32, y: f32, text: &str, color: Color32, max_w: f32) {
+pub(super) fn left_text(ui: &Ui, x: f32, y: f32, text: &str, color: Color32, max_w: f32) {
     paint_truncated(
         ui,
         Pos2::new(x, y),
@@ -175,7 +167,7 @@ fn left_text(ui: &Ui, x: f32, y: f32, text: &str, color: Color32, max_w: f32) {
     );
 }
 
-fn right_text(ui: &Ui, x: f32, y: f32, text: &str, color: Color32, max_w: f32) {
+pub(super) fn right_text(ui: &Ui, x: f32, y: f32, text: &str, color: Color32, max_w: f32) {
     paint_truncated(
         ui,
         Pos2::new(x, y),
@@ -189,154 +181,6 @@ fn right_text(ui: &Ui, x: f32, y: f32, text: &str, color: Color32, max_w: f32) {
 
 fn center_text(ui: &Ui, pos: Pos2, text: &str, size: f32, color: Color32, max_w: f32) {
     paint_truncated(ui, pos, Align2::CENTER_CENTER, text, size, color, max_w);
-}
-
-fn show_table(ui: &mut Ui, body: Rect, model: &EventListPanelModel) {
-    if body.width() <= 0.0 || body.height() <= 0.0 {
-        return;
-    }
-    if model.rows.is_empty() {
-        if let Some(hint) = &model.empty_hint {
-            let max_w = (body.width() - 16.0).max(1.0);
-            let (font_size, hint_color) = (theme::font::SMALL, theme::text_dim());
-            let center = body.center();
-            crate::text::paint_wrapped_centered_at(ui, center, hint, font_size, hint_color, max_w);
-        }
-        return;
-    }
-    let columns = column_layout(body.left(), body.right());
-    let cy = body.top() + HEADER_H / 2.0;
-    let muted = theme::text_muted();
-    right_text(
-        ui,
-        columns.pos_right,
-        cy,
-        &model.column_position,
-        muted,
-        columns.pos_w.max(1.0),
-    );
-    left_text(
-        ui,
-        columns.kind_left,
-        cy,
-        &model.column_kind,
-        muted,
-        columns.kind_w.max(1.0),
-    );
-    left_text(
-        ui,
-        columns.detail_left,
-        cy,
-        &model.column_detail,
-        muted,
-        columns.detail_w.max(1.0),
-    );
-    let rows_top = (body.top() + HEADER_H).min(body.bottom());
-    let line = [
-        Pos2::new(body.left(), rows_top),
-        Pos2::new(body.right(), rows_top),
-    ];
-    ui.painter()
-        .line_segment(line, Stroke::new(1.0, theme::border()));
-    let rows_rect = Rect::from_min_max(Pos2::new(body.left(), rows_top), body.max);
-    if rows_rect.height() > 0.0 {
-        show_rows(ui, rows_rect, model, columns);
-    }
-}
-
-fn column_layout(left: f32, right: f32) -> ColumnLayout {
-    let width = (right - left).max(0.0);
-    let pos_w = POS_COL_W.min(width);
-    let kind_left = left + pos_w + COL_GAP;
-    let kind_w = KIND_COL_W.min((right - kind_left).max(0.0));
-    let detail_left = kind_left + kind_w + COL_GAP;
-    let detail_w = (right - detail_left).max(0.0);
-    ColumnLayout {
-        pos_right: left + pos_w,
-        pos_w,
-        kind_left,
-        kind_w,
-        detail_left,
-        detail_w,
-    }
-}
-
-fn show_rows(ui: &mut Ui, rows_rect: Rect, model: &EventListPanelModel, cols: ColumnLayout) {
-    let rows = &model.rows;
-    let count = rows.len();
-    let content_height = count as f32 * ROW_H;
-    let builder = UiBuilder::new()
-        .max_rect(rows_rect)
-        .layout(Layout::top_down(egui::Align::Min));
-    let mut list_ui = ui.new_child(builder);
-    list_ui.spacing_mut().item_spacing = Vec2::ZERO;
-    egui::ScrollArea::vertical()
-        .id_salt("lumino.right-sidebar.event-list.rows")
-        .auto_shrink([false, false])
-        .show_viewport(&mut list_ui, |ui, viewport| {
-            ui.set_height(content_height);
-            let top = ui.max_rect().top();
-            let first = ((viewport.min.y / ROW_H).floor().max(0.0) as usize).saturating_sub(1);
-            let first = first.min(count);
-            let last = (((viewport.max.y / ROW_H).ceil() as usize) + 1).min(count);
-            for index in first..last {
-                let Some(row) = rows.get(index) else {
-                    continue;
-                };
-                let row_y = top + index as f32 * ROW_H;
-                let size = Vec2::new(rows_rect.width(), ROW_H);
-                let rect = Rect::from_min_size(Pos2::new(rows_rect.left(), row_y), size);
-                show_row(ui, rect, index, row, cols);
-            }
-        });
-}
-
-fn show_row(ui: &mut Ui, rect: Rect, idx: usize, row: &EventListRowModel, cols: ColumnLayout) {
-    record_rect(ui.ctx(), format!("event-list:row:{idx}"), rect);
-    let id = Id::unique(("lumino.event-list.row", idx));
-    let response = ui
-        .interact(rect, id, Sense::click())
-        .on_hover_cursor(CursorIcon::PointingHand);
-    let stripe = pick(
-        idx.is_multiple_of(2),
-        theme::panel_bg(),
-        theme::toolbar_bg(),
-    );
-    let fill = pick(response.hovered(), theme::hover_bg(), stripe);
-    ui.painter().rect_filled(rect, 0, fill);
-    let cy = rect.center().y;
-    right_text(
-        ui,
-        cols.pos_right,
-        cy,
-        &row.position,
-        theme::text_muted(),
-        cols.pos_w.max(1.0),
-    );
-    let text = theme::text();
-    left_text(
-        ui,
-        cols.kind_left,
-        cy,
-        &row.kind,
-        text,
-        cols.kind_w.max(1.0),
-    );
-    left_text(
-        ui,
-        cols.detail_left,
-        cy,
-        &row.detail,
-        text,
-        cols.detail_w.max(1.0),
-    );
-    if response.clicked() {
-        let (tick, track, note) = (row.tick, row.track, row.note);
-        push_action(
-            ui.ctx(),
-            RightSidebarAction::EventListRowClicked { tick, track, note },
-        );
-    }
 }
 
 fn show_footer(ui: &mut Ui, footer: Rect, model: &EventListPanelModel) {

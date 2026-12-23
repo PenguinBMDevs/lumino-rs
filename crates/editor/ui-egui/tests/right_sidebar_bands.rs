@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use common::click;
+use common::{click, move_to, press, release};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use lumino_ui_egui::chrome::right_panel::RightSidebarAction;
@@ -379,6 +379,36 @@ fn event_list_model() -> EventListPanelModel {
                 track: None,
                 note: None,
             },
+            EventListRowModel {
+                position: "3:1:1".to_owned(),
+                kind: "音符".to_owned(),
+                detail: "E4 力度 90".to_owned(),
+                tick: 1920,
+                track: Some(1),
+                note: Some(EventListNoteRef {
+                    start_tick: 1920,
+                    end_tick: 2040,
+                    key: 64,
+                    velocity: 90,
+                    release_velocity: 64,
+                    channel: 0,
+                }),
+            },
+            EventListRowModel {
+                position: "4:1:1".to_owned(),
+                kind: "音符".to_owned(),
+                detail: "G4 力度 80".to_owned(),
+                tick: 2304,
+                track: Some(1),
+                note: Some(EventListNoteRef {
+                    start_tick: 2304,
+                    end_tick: 2400,
+                    key: 67,
+                    velocity: 80,
+                    release_velocity: 64,
+                    channel: 0,
+                }),
+            },
         ],
         empty_hint: Some("没有符合筛选条件的事件".to_owned()),
         page: 1,
@@ -390,6 +420,7 @@ fn event_list_model() -> EventListPanelModel {
         next_label: "下一页".to_owned(),
         has_prev: false,
         has_next: true,
+        view_key: 1,
     }
 }
 
@@ -446,6 +477,58 @@ fn event_list_row_click_dispatches_note_ref() {
             note: expected_note,
         })
     );
+}
+
+/// 点击第 0 行：选中本行并保持跳转动作；再点第 1 行单选迁移。
+#[test]
+fn event_list_row_click_selects_single_row_and_jumps() {
+    let (mut harness, actions) = harness(event_list_chrome(event_list_model()));
+    let row0 = lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:row:0")
+        .expect("应记录第 0 行");
+    click(&mut harness, row0.center());
+    assert_eq!(
+        lumino_ui_egui::chrome::right_panel::event_list_selected_rows(&harness.ctx),
+        vec![0]
+    );
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&RightSidebarAction::EventListRowClicked {
+            tick: 384,
+            track: Some(1),
+            note: event_list_model().rows[0].note,
+        })
+    );
+    let row1 = lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:row:1")
+        .expect("应记录第 1 行");
+    click(&mut harness, row1.center());
+    assert_eq!(
+        lumino_ui_egui::chrome::right_panel::event_list_selected_rows(&harness.ctx),
+        vec![1]
+    );
+}
+
+/// 从第 0 行向下拖到第 2 行：连续框选 0..=2，拖拽过程不触发跳转动作。
+#[test]
+fn event_list_row_drag_selects_contiguous_range() {
+    let (mut harness, actions) = harness(event_list_chrome(event_list_model()));
+    let row0 = lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:row:0")
+        .expect("应记录第 0 行");
+    let row2 = lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:row:2")
+        .expect("应记录第 2 行");
+    press(&mut harness, row0.center());
+    move_to(&mut harness, row2.center());
+    assert_eq!(
+        lumino_ui_egui::chrome::right_panel::event_list_selected_rows(&harness.ctx),
+        vec![0, 1, 2],
+        "拖拽中应实时框选连续行"
+    );
+    release(&mut harness, row2.center());
+    assert_eq!(
+        lumino_ui_egui::chrome::right_panel::event_list_selected_rows(&harness.ctx),
+        vec![0, 1, 2],
+        "松手后选中范围应保留"
+    );
+    assert!(actions.borrow().is_empty(), "拖拽框选不应触发跳转动作");
 }
 
 /// 下一页按钮回传 `EventListPageMoved(1)`；`has_next = false` 时置灰且不发。

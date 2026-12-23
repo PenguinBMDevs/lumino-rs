@@ -4,7 +4,9 @@
 //! `EventListState` 需要 `Debug + Clone`（右侧栏整体派生），页面模型通过 `Arc` 共享。
 
 use std::cell::{Cell, Ref, RefCell, RefMut};
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashMap};
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use lumino_editor_state::EditorData;
@@ -144,7 +146,7 @@ fn raw_indices_to_arc(raw: HashMap<u16, Vec<usize>>) -> HashMap<u16, Arc<Vec<usi
 }
 
 /// 事件列表作用域。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EventListScope {
     /// 全局：所有音轨 + Conductor 的全部事件混合视图。
     Global,
@@ -255,7 +257,7 @@ impl EventListFilter {
 }
 
 /// 面板模型缓存键：任一项变化都会使已缓存页与游标失效。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct EventListCacheKey {
     pub(crate) track_notes_gen: u64,
     pub(crate) event_data_gen: u64,
@@ -266,6 +268,16 @@ pub(crate) struct EventListCacheKey {
     pub(crate) scope: EventListScope,
     pub(crate) filter_bits: u8,
     pub(crate) document_key: Option<usize>,
+}
+
+impl EventListCacheKey {
+    /// 当前页内容版本号：供 UI 侧在内容或页号变化时清空行选中状态。
+    pub(crate) fn view_key(&self, page: usize) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.hash(&mut hasher);
+        page.hash(&mut hasher);
+        hasher.finish()
+    }
 }
 
 /// 已访问页的缓存条目：页面模型与「下一页各源起始游标」。

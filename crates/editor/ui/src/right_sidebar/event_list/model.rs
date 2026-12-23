@@ -117,6 +117,7 @@ impl EventListState {
             page,
             total_pages,
             total_rows,
+            view_key: cache_key.view_key(page),
         };
         let model = Arc::new(build_panel_model(&input, meta, merged_rows, &bar_lookup));
         self.store_cached_page(&cache_key, page, &model, next_cursors);
@@ -310,6 +311,7 @@ struct PanelModelMeta {
     page: usize,
     total_pages: usize,
     total_rows: usize,
+    view_key: u64,
 }
 
 fn build_panel_model(
@@ -324,6 +326,7 @@ fn build_panel_model(
         page,
         total_pages,
         total_rows,
+        view_key,
     } = meta;
     let lang = input.language;
     let model_scope = match scope {
@@ -376,6 +379,7 @@ fn build_panel_model(
         next_label: tr_in("下一页", lang).to_string(),
         has_prev: page > 0,
         has_next: page + 1 < total_pages,
+        view_key,
     }
 }
 

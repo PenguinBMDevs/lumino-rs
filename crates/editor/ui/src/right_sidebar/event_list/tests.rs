@@ -629,6 +629,30 @@ fn test_move_page_clamps_and_filter_change_resets_page() {
 }
 
 #[test]
+fn test_view_key_tracks_page_and_data_generation() {
+    let mut document = make_document(1);
+    let notes: Vec<NoteEvent> = (0..350)
+        .map(|index| NoteEvent::new(index as u32, index as u32 + 1, 60, 100, 0))
+        .collect();
+    document.notes[0] = ChunkedList::from_sorted(notes);
+    let mut data = data_with_document(document);
+    let tracks = [make_track(0, "Piano", "A01")];
+    let mut state = EventListState::new();
+    let first = state.panel_model(make_input(&data, &tracks, 0));
+    let same = state.panel_model(make_input(&data, &tracks, 0));
+    assert_eq!(first.view_key, same.view_key, "同一缓存页版本号应稳定");
+    state.move_page(1);
+    let page_one = state.panel_model(make_input(&data, &tracks, 0));
+    assert_ne!(first.view_key, page_one.view_key, "翻页后版本号应变化");
+    state.move_page(-1);
+    let back = state.panel_model(make_input(&data, &tracks, 0));
+    assert_eq!(first.view_key, back.view_key, "返回原页应复用原版本号");
+    data.event_data_gen += 1;
+    let edited = state.panel_model(make_input(&data, &tracks, 0));
+    assert_ne!(first.view_key, edited.view_key, "数据代次变化应换版本号");
+}
+
+#[test]
 fn test_panel_model_cache_hit_and_generation_invalidation() {
     let mut document = make_document(1);
     document.notes[0] = ChunkedList::from_sorted(vec![NoteEvent::new(0, 480, 60, 100, 0)]);

@@ -133,4 +133,6 @@ pub struct EventListPanelModel {
     pub has_prev: bool,
     /// 是否有下一页（`false` 时按钮置灰且不动作）。
     pub has_next: bool,
+    /// 当前页内容版本（生产侧按缓存键与页号生成；变化时 UI 侧清空行选中状态）。
+    pub view_key: u64,
 }
