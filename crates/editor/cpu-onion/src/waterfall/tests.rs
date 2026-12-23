@@ -205,7 +205,34 @@ fn exact_long_note_advance_matches_full_render() {
 }
 
 #[test]
-fn exact_later_track_overwrites_earlier_pixel() {
+fn exact_latest_start_wins_over_track_order() {
+    let document = doc(
+        &[
+            (3, NoteEvent::new(0, 400, 60, 100, 0)),
+            (0, NoteEvent::new(100, 400, 60, 100, 0)),
+        ],
+        480,
+    );
+    let index = TrackIndex::build(&document);
+    let mut renderer = CpuWaterfallRenderer::new(true);
+    let p = params(400, 300, 128, 1.0, 0.0, 9);
+    renderer.update(&document, &index, None, &p);
+    let layout = KeyLayout::new(p.width, p.height, p.key_count);
+    let col = layout.column(60).expect("key 60");
+    let x = ((col.px0 + col.px1) / 2) as u32;
+    let (_, _, y0, y1) = layout.note_rect(60, 100, 400, 1.0, 0.0).expect("rect");
+    let y = ((y0.max(0) + y1.min(layout.note_rows() as i32)) / 2) as u32;
+    let pixel = renderer.frame().pixel(x, y).expect("pixel");
+    let style = WaterfallStyle::new(document.track_count(), 9);
+    assert_eq!(
+        &pixel[..3],
+        &style.overlay_rgb(0),
+        "后起音符必须覆盖先起音符，与轨下标大小无关（PFA 画家序）"
+    );
+}
+
+#[test]
+fn exact_same_start_higher_track_wins() {
     let document = doc(
         &[
             (0, NoteEvent::new(0, 400, 60, 100, 0)),
@@ -227,7 +254,74 @@ fn exact_later_track_overwrites_earlier_pixel() {
     assert_eq!(
         &pixel[..3],
         &style.overlay_rgb(3),
-        "重叠像素必须由后画的大轨下标覆盖"
+        "同起点音符由更高轨下标胜出（与 PFA OrderKey 一致）"
+    );
+}
+
+#[test]
+fn exact_current_track_color_does_not_override_order() {
+    let document = doc(
+        &[
+            (3, NoteEvent::new(0, 400, 60, 100, 0)),
+            (0, NoteEvent::new(100, 400, 60, 100, 0)),
+        ],
+        480,
+    );
+    let index = TrackIndex::build(&document);
+    let layout = KeyLayout::new(400, 300, 128);
+    let col = layout.column(60).expect("key 60");
+    let x = ((col.px0 + col.px1) / 2) as u32;
+    let (_, _, y0, y1) = layout.note_rect(60, 100, 400, 1.0, 0.0).expect("rect");
+    let y = ((y0.max(0) + y1.min(layout.note_rows() as i32)) / 2) as u32;
+    // 当前轨 3 起步更早：不得置顶，后起的轨 0 胜出。
+    let mut renderer = CpuWaterfallRenderer::new(true);
+    let p = params(400, 300, 128, 1.0, 0.0, 3);
+    renderer.update(&document, &index, None, &p);
+    let style = WaterfallStyle::new(document.track_count(), 3);
+    assert_eq!(
+        &renderer.frame().pixel(x, y).expect("pixel")[..3],
+        &style.overlay_rgb(0),
+        "当前轨仅改颜色，不改变 PFA 画家顺序"
+    );
+    // 当前轨 0 恰好是胜者：颜色才显示为主轨蓝。
+    let mut renderer = CpuWaterfallRenderer::new(true);
+    let p = params(400, 300, 128, 1.0, 0.0, 0);
+    renderer.update(&document, &index, None, &p);
+    assert_eq!(
+        &renderer.frame().pixel(x, y).expect("pixel")[..3],
+        &MAIN_TRACK_RGB,
+        "胜者为当前轨时仍染主轨蓝"
+    );
+}
+
+#[test]
+fn exact_black_key_layer_covers_white_overlap() {
+    let layout = KeyLayout::new(400, 300, 128);
+    let span = layout
+        .black_overlays(61)
+        .iter()
+        .find(|span| span.white_key == 60)
+        .copied()
+        .expect("C# 左半段应覆盖白键 C");
+    let x = ((span.x0 + span.x1) / 2) as u32;
+    let (_, _, y0, y1) = layout.note_rect(60, 100, 400, 1.0, 0.0).expect("rect");
+    let y = ((y0.max(0) + y1.min(layout.note_rows() as i32)) / 2) as u32;
+    let document = doc(
+        &[
+            (3, NoteEvent::new(100, 400, 60, 100, 0)),
+            (0, NoteEvent::new(0, 400, 61, 100, 0)),
+        ],
+        480,
+    );
+    let index = TrackIndex::build(&document);
+    let mut renderer = CpuWaterfallRenderer::new(true);
+    let p = params(400, 300, 128, 1.0, 0.0, 9);
+    renderer.update(&document, &index, None, &p);
+    let style = WaterfallStyle::new(document.track_count(), 9);
+    assert_eq!(
+        &renderer.frame().pixel(x, y).expect("overlap pixel")[..3],
+        &style.overlay_rgb(0),
+        "黑键层后画，重叠像素必须由黑键音符覆盖（即使白键起点更晚）"
     );
 }
 
@@ -242,7 +336,7 @@ fn active_key_long_note_uses_long_notes_path() {
 }
 
 #[test]
-fn lod_switches_same_as_piano_roll_and_coverage_uses_top_track() {
+fn lod_switches_same_as_piano_roll_and_coverage_uses_pfa_priority() {
     // 128 键 / 480 PPQ；密集覆盖让默认缩放走覆盖 LOD。
     let mut notes = Vec::new();
     for i in 0..200u32 {
@@ -264,7 +358,7 @@ fn lod_switches_same_as_piano_roll_and_coverage_uses_top_track() {
         "应与钢琴卷帘同阈值切覆盖 LOD，实际 {:?}",
         renderer.last_lod_mode()
     );
-    // 覆盖改色：同 key 单元里 track 3 后画胜出（蓝色只属于 current_track=9，不在此）。
+    // 同 bin 内轨 3 起点更晚（+1 tick）：PFA 优先级下轨 3 胜出。
     let layout = KeyLayout::new(p.width, p.height, p.key_count);
     let col = layout.column(60).expect("key 60");
     let x = ((col.px0 + col.px1) / 2) as u32;
@@ -280,7 +374,7 @@ fn lod_switches_same_as_piano_roll_and_coverage_uses_top_track() {
             break;
         }
     }
-    assert!(found, "覆盖 LOD 必须出现最大轨（后画轨 3）的颜色");
+    assert!(found, "覆盖 LOD 必须出现后起轨（轨 3）的颜色");
 
     // 放大到覆盖不可用：Exact。
     let p_exact = params(200, 220, 128, 10.0, 0.0, 9);
@@ -450,6 +544,81 @@ fn coverage_lod_paints_current_track_blue() {
 }
 
 #[test]
+fn coverage_lod_latest_start_then_higher_track_wins() {
+    // 同 bin 内：轨 5 先起，轨 2 后起 → 轨 2 胜出；同起点的另两轨由更高轨胜出。
+    let document = doc(
+        &[
+            (5, NoteEvent::new(1000, 3000, 60, 100, 0)),
+            (2, NoteEvent::new(1004, 3000, 60, 100, 0)),
+            (1, NoteEvent::new(1000, 3000, 64, 100, 0)),
+            (4, NoteEvent::new(1000, 3000, 64, 100, 0)),
+        ],
+        480,
+    );
+    let index = TrackIndex::build(&document);
+    let lod = WaterfallLod::build_with_index(&document, &index, 1, 128);
+    let layout = KeyLayout::new(240, 220, 128);
+    let y = row_with_tick(&layout, 0.1, 0.0, 1002.0, 1007.0);
+    let style = WaterfallStyle::new(document.track_count(), 9);
+    let mut renderer = CpuWaterfallRenderer::new(true);
+    let p = params(240, 220, 128, 0.1, 0.0, 9);
+    renderer.update(&document, &index, Some(&lod), &p);
+    assert!(matches!(
+        renderer.last_lod_mode(),
+        Some(WaterfallLodMode::Coverage { .. })
+    ));
+    for (key, expected_track) in [(60u8, 2usize), (64, 4)] {
+        let col = layout.column(usize::from(key)).expect("key column");
+        let x = ((col.px0 + col.px1) / 2) as u32;
+        let pixel = renderer.frame().pixel(x, y).expect("pixel");
+        assert_eq!(
+            &pixel[..3],
+            &style.overlay_rgb(expected_track),
+            "key {key} 覆盖单元必须由 PFA 最高优先级轨 {expected_track} 胜出"
+        );
+        assert_eq!(pixel[3], 255);
+    }
+}
+
+#[test]
+fn coverage_lod_current_track_color_is_not_priority() {
+    // 当前轨 5 起步更早：不得因主轨身份置顶；后起的轨 2 胜出。
+    let document = doc(
+        &[
+            (5, NoteEvent::new(1000, 3000, 60, 100, 0)),
+            (2, NoteEvent::new(1004, 3000, 60, 100, 0)),
+        ],
+        480,
+    );
+    let index = TrackIndex::build(&document);
+    let lod = WaterfallLod::build_with_index(&document, &index, 1, 128);
+    let layout = KeyLayout::new(240, 220, 128);
+    let col = layout.column(60).expect("key 60");
+    let x = ((col.px0 + col.px1) / 2) as u32;
+    let y = row_with_tick(&layout, 0.1, 0.0, 1002.0, 1007.0);
+    let mut renderer = CpuWaterfallRenderer::new(true);
+    let p = params(240, 220, 128, 0.1, 0.0, 5);
+    renderer.update(&document, &index, Some(&lod), &p);
+    let style = WaterfallStyle::new(document.track_count(), 5);
+    assert_eq!(
+        &renderer.frame().pixel(x, y).expect("pixel")[..3],
+        &style.overlay_rgb(2),
+        "当前轨仅改颜色；PFA 优先级由起点决定"
+    );
+}
+
+/// 找一行像素中心落入 `[tick_lo, tick_hi)` 的行（与 `lod_render::row_tick` 同式）。
+fn row_with_tick(layout: &KeyLayout, zoom: f32, scroll: f32, tick_lo: f32, tick_hi: f32) -> u32 {
+    (0..layout.note_rows())
+        .find(|&y| {
+            let tick = (f64::from(scroll) - y as f64 - 0.5 + f64::from(layout.keyboard_y()))
+                / f64::from(zoom);
+            tick >= f64::from(tick_lo) && tick < f64::from(tick_hi)
+        })
+        .expect("必须有落入该 tick 区间的行")
+}
+
+#[test]
 fn keyboard_256_renders_top_octave_white_key() {
     let document = doc(&[(0, NoteEvent::new(0, 400, 127, 100, 0))], 480);
     let index = TrackIndex::build(&document);
@@ -488,8 +657,8 @@ fn active_black_key_uses_black_base_blend() {
 }
 
 #[test]
-fn coverage_black_key_overlap_respects_track_order() {
-    // 黑键 61 列左半段覆盖在白色 60 上：后画的高轨胜出（与 Exact 覆盖顺序一致）。
+fn coverage_black_key_layer_covers_white_overlap() {
+    // 黑键 61 列左半段覆盖在白色 60 上：PFA 键层顺序黑键层恒后画，与轨/起点无关。
     let layout = KeyLayout::new(400, 300, 128);
     let span = layout
         .black_overlays(61)
@@ -513,13 +682,12 @@ fn coverage_black_key_overlap_respects_track_order() {
         let p = params(400, 300, 128, 0.1, 0.0, 9);
         renderer.update(&document, &index, Some(&lod), &p);
         let style = WaterfallStyle::new(document.track_count(), 9);
-        let winner = white_track.max(black_track);
-        let expected = style.overlay_rgb(winner);
+        let expected = style.overlay_rgb(black_track);
         let pixel = renderer.frame().pixel(x, y).expect("overlap pixel");
         assert_eq!(
             &pixel[..3],
             &expected,
-            "黑键覆盖像素必须由更高轨胜出（black={black_track}, white={white_track}）"
+            "黑键层重叠像素必须由黑键音符胜出（black={black_track}, white={white_track}）"
         );
         assert_eq!(pixel[3], 255);
     }

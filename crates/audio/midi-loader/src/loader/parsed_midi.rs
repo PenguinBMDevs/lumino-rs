@@ -126,7 +126,7 @@ fn build_cache_progress(
             let inner_rss = MemoryMonitor::global().current_rss() / (1024 * 1024);
             p(
                 &trf!(
-                    "正在提取音符并构建缓存... (内存: {inner_rss} MB)",
+                    "正在提取音符... (内存: {inner_rss} MB)",
                     inner_rss = inner_rss
                 ),
                 0.10 + val * 0.85,

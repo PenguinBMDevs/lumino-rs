@@ -1,8 +1,16 @@
-//! 钢琴瀑布流 WGSL 着色器常量（键盘底条 / 下落音符 / 活跃键颜色 / 可视区间剔除）
+//! 钢琴瀑布流 WGSL 着色器常量（键盘底条 / 下落音符 / 活跃键颜色 / 剔除流水线）
+//!
+//! 音符显示顺序与活跃键颜色优先级对齐 PFA（Piano From Above）：
+//! - 音符画家序：白键层先画、黑键层后画；同层按 `(start_tick, 轨下标)` 升序
+//!   （后起音符覆盖先起音符，同起点更高轨下标覆盖低轨）；
+//! - 活跃键颜色：同键命中 `(start_tick, 轨下标)` 最大的正在发声音符。
+
+mod compute;
+pub(super) use compute::{COUNT_SHADER, FILL_SHADER, KEYCOLOR_SHADER, PREFIX_SHADER};
 
 /// 键盘底条着色器（单位四边形 + 实例矩形 + 活跃键颜色混合）
 ///
-/// 活跃键颜色 `key_colors[key]` 复用钢琴卷帘瀑布流（`gfx::waterfall.wgsl`）的编码：
+/// 活跃键颜色 `key_colors[key]` 复用卷帘瀑布流（`gfx::waterfall.wgsl`）的编码：
 /// `0xRRGGBBAA`（0 表示无高亮），混合算法 `blend_key_color` 逐字移植自同一文件，
 /// 保证面板键盘与主卷帘键盘高亮观感完全一致。
 pub(super) const KEYBOARD_SHADER: &str = r#"
@@ -71,8 +79,13 @@ fn fs(@location(0) color: vec4<f32>) -> @location(0) vec4<f32> {
 
 /// 下落式音符着色器（复用渲染线程活体 GPU 实例缓冲，只读 storage + 可见索引）
 ///
-/// 与 `onion_note.wgsl` 保持一致的取色逻辑：调色板色（unpack_key_color）+
-/// 主音轨蓝覆盖（`border_width >> 16 == current_track`）。
+/// 与 PFA（Piano From Above）一致的取色与显示顺序：
+/// - 取色：调色板色（`unpack_key_color`）+ 主音轨蓝覆盖（`border_width >> 16 == current_track`）；
+/// - 键层：调用方分两趟渲染，`u.layer` 为 0 只画白键音符、为 1 只画黑键音符
+///   （黑键层后画，覆盖相邻白键列时黑键胜出）；非本层音符折叠到裁剪空间外；
+/// - 同层顺序：深度 = `start_tick / 2^33`（正规格数且起点越大越靠前）；同起点深度
+///   相等时由可见索引顺序保证更高轨下标后画（`LessEqual` 覆盖）。
+///
 /// 纵向映射：把卷帘的 x 轴旋转 90° 到面板 y 轴——底部键盘线 = 当前时间（min_tick），
 /// 后续 tick 自顶部流入、向下落到键盘（瀑布流）。
 /// 实例索引经 compute 剔除后由 `visible_indices` 间接给出，仅绘制可见音符。
@@ -90,7 +103,7 @@ struct NoteUniforms {
     current_track: u32,        // 主音轨编码 = current_track_idx + 1
     key_count: u32,
     keyboard_y: f32,           // 键盘顶边 y（瀑布流落点线）
-    _pad: f32,
+    layer: u32,                // 当前渲染层：0 = 白键层，1 = 黑键层
 };
 
 @group(0) @binding(0) var<storage, read> notes: array<NoteInstance>;
@@ -103,6 +116,9 @@ struct VsOut {
 };
 
 const MAIN_TRACK_COLOR: vec3<f32> = vec3<f32>(0.2, 0.55, 1.0);
+// start_tick ∈ [0, u32::MAX] 映射到深度 [0, 0.5]：除以 2^33 只改指数不丢尾数，
+// 深度数值单调，且恒小于清屏远平面 1.0。
+const DEPTH_SCALE: f32 = 1.0 / 8589934592.0;
 
 fn unpack_key_color(packed: u32) -> vec4<f32> {
     let rgb = packed >> 8u;
@@ -138,15 +154,24 @@ fn whites_before(k: i32) -> i32 {
 
 @vertex
 fn vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VsOut {
+    var out: VsOut;
+    let real = visible_indices[iid];
+    let inst = notes[real];
+    let k = i32(inst.key_color & 0xFFu);
+    let note_layer = select(0u, 1u, is_black_key(k));
+    if (note_layer != u.layer) {
+        // 非本层音符：折叠为裁剪空间外同一点，零面积三角形不产生片元。
+        out.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        out.color = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+        return out;
+    }
+
     var corners = array<vec2<f32>, 6>(
         vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
         vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
     );
     let cpos = corners[vid];
 
-    let real = visible_indices[iid];
-    let inst = notes[real];
-    let k = i32(inst.key_color & 0xFFu);
     let white_count = whites_before(i32(u.key_count));
     let white_w = u.resolution.x / f32(white_count);
     let black_w = white_w * 0.58;
@@ -181,12 +206,13 @@ fn vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VsO
         );
     }
 
-    var out: VsOut;
-    out.pos = vec4<f32>(clip, 0.0, 1.0);
+    // PFA 同层画家序：起点越晚深度越靠前（数值越小）；同起点由绘制顺序裁决。
+    let tick = max(start, 0.0);
+    let depth = tick * DEPTH_SCALE;
+    out.pos = vec4<f32>(clip, depth, 1.0);
 
-    let track_enc = inst.border_width >> 16u;
     var color = unpack_key_color(inst.key_color);
-    if (track_enc == u.current_track) {
+    if ((inst.border_width >> 16u) == u.current_track) {
         color = vec4<f32>(MAIN_TRACK_COLOR, 1.0);
     }
     out.color = color;
@@ -199,116 +225,65 @@ fn fs(@location(0) color: vec4<f32>) -> @location(0) vec4<f32> {
 }
 "#;
 
-/// 活跃键颜色 compute：把「正跨过键盘线（落键）」的音符对应的键颜色写入 `key_colors`。
-///
-/// 键盘线 tick = `scroll_x / zoom_x`（面板底部键盘落点线），与 NOTE_SHADER 的落点一致；
-/// 音符 tick 区间覆盖该线即视为「正在落键」，点亮其键。颜色复用 NOTE_SHADER 的取色逻辑
-/// （`unpack_key_color` + 主音轨蓝覆盖），并打包为卷帘瀑布流的 `0xRRGGBBAA` 格式，
-/// 由键盘着色器的 `blend_key_color` 混合——与主卷帘键盘高亮完全同源。
-pub(super) const KEYCOLOR_SHADER: &str = r#"
-struct NoteInstance {
-    start_length: vec2<f32>,
-    key_color: u32,
-    border_width: u32,
-};
+#[cfg(test)]
+mod tests {
+    use super::{
+        COUNT_SHADER, FILL_SHADER, KEYBOARD_SHADER, KEYCOLOR_SHADER, NOTE_SHADER, PREFIX_SHADER,
+    };
 
-struct NoteUniforms {
-    resolution: vec2<f32>,
-    zoom_x: f32,
-    scroll_x: f32,
-    current_track: u32,
-    key_count: u32,
-    keyboard_y: f32,
-    _pad: f32,
-};
+    fn validate(source: &str, label: &str) {
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("{label}.wgsl 解析失败: {e:?}"));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{label}.wgsl 校验失败: {e:?}"));
+    }
 
-@group(0) @binding(0) var<storage, read> notes: array<NoteInstance>;
-@group(0) @binding(1) var<uniform> u: NoteUniforms;
-@group(0) @binding(2) var<storage, read_write> key_colors: array<u32>;
-// 分块调度偏移：单次 dispatch 工作群组数上限 65535，超量音符需分块，每块带各自偏移
-struct CullOffset { offset: u32, _p0: u32, _p1: u32, _p2: u32, };
-@group(0) @binding(3) var<uniform> cull_offset: CullOffset;
-
-const MAIN_TRACK_COLOR: vec3<f32> = vec3<f32>(0.2, 0.55, 1.0);
-// 活跃键高亮强度（0..255），复用卷帘瀑布流 0xRRGGBBAA 打包
-const ACTIVE_KEY_ALPHA: u32 = 200u;
-
-fn unpack_key_color(packed: u32) -> vec4<f32> {
-    let rgb = packed >> 8u;
-    let r = f32((rgb >> 16u) & 0xFFu) / 255.0;
-    let g = f32((rgb >> 8u) & 0xFFu) / 255.0;
-    let b = f32(rgb & 0xFFu) / 255.0;
-    return vec4<f32>(r, g, b, 1.0);
-}
-
-fn pack_kc(r: u32, g: u32, b: u32, a: u32) -> u32 {
-    return (r << 24u) | (g << 16u) | (b << 8u) | a;
-}
-
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let i = gid.x + cull_offset.offset;
-    if (i >= arrayLength(&notes)) { return; }
-    let inst = notes[i];
-    let k = inst.key_color & 0xFFu;
-    // 键盘线 tick：面板底部键盘线 = 当前滚动线（scroll_x / zoom_x）。
-    // 音符区间覆盖该线即正“落键”，点亮对应键。
-    let tk = u.scroll_x / u.zoom_x;
-    let start = inst.start_length.x;
-    let len = inst.start_length.y;
-    if (tk >= start && tk <= start + len) {
-        var col = unpack_key_color(inst.key_color);
-        if ((inst.border_width >> 16u) == u.current_track) {
-            col = vec4<f32>(MAIN_TRACK_COLOR, 1.0);
+    /// 瀑布流音符深度 = PFA 起点优先（除以 2^33 保序），并按 `u.layer` 分键层过滤。
+    #[test]
+    fn note_shader_uses_pfa_layer_and_tick_depth() {
+        for needle in [
+            "const DEPTH_SCALE: f32 = 1.0 / 8589934592.0;",
+            "let note_layer = select(0u, 1u, is_black_key(k));",
+            "if (note_layer != u.layer) {",
+            "let tick = max(start, 0.0);",
+            "let depth = tick * DEPTH_SCALE;",
+            "out.pos = vec4<f32>(clip, depth, 1.0);",
+        ] {
+            assert!(
+                NOTE_SHADER.contains(needle),
+                "NOTE_SHADER 缺少 PFA 深度/键层片段：{needle}"
+            );
         }
-        let r = u32(clamp(col.r, 0.0, 1.0) * 255.0);
-        let g = u32(clamp(col.g, 0.0, 1.0) * 255.0);
-        let b = u32(clamp(col.b, 0.0, 1.0) * 255.0);
-        key_colors[k] = pack_kc(r, g, b, ACTIVE_KEY_ALPHA);
+    }
+
+    /// 键色优先级契约：COUNT 聚合同键最大起点，FILL 在并列起点取最大轨，KEYCOLOR 仅写胜者。
+    #[test]
+    fn key_color_pipeline_uses_pfa_priority() {
+        for needle in [
+            "atomicMax(&key_max_start[key], start_bits(inst.start_length.x));",
+            "start_bits(inst.start_length.x) == key_max_start[key]",
+            "atomicMax(&key_max_track[key], track);",
+            "track != key_max_track[key]",
+        ] {
+            let found = COUNT_SHADER.contains(needle)
+                || FILL_SHADER.contains(needle)
+                || KEYCOLOR_SHADER.contains(needle);
+            assert!(found, "键色 compute 流水线缺少 PFA 优先级片段：{needle}");
+        }
+    }
+
+    /// 所有 KeyboardRenderer WGSL 源码必须通过 naga 解析与校验（无 GPU 静态门）。
+    #[test]
+    fn all_keyboard_renderer_shaders_validate() {
+        validate(KEYBOARD_SHADER, "keyboard");
+        validate(NOTE_SHADER, "note");
+        validate(COUNT_SHADER, "count");
+        validate(PREFIX_SHADER, "prefix");
+        validate(FILL_SHADER, "fill");
+        validate(KEYCOLOR_SHADER, "keycolor");
     }
 }
-"#;
-
-/// 可视区间剔除 compute：把落在可见纵轴区间的音符索引写入 `visible_indices`，
-/// 并以原子自增维护 `draw_args[1]`（间接绘制的 instance_count）。
-pub(super) const CULL_SHADER: &str = r#"
-struct NoteInstance {
-    start_length: vec2<f32>,
-    key_color: u32,
-    border_width: u32,
-};
-
-struct NoteUniforms {
-    resolution: vec2<f32>,
-    zoom_x: f32,
-    scroll_x: f32,
-    current_track: u32,
-    key_count: u32,
-    keyboard_y: f32,
-    _pad: f32,
-};
-
-@group(0) @binding(0) var<storage, read> notes: array<NoteInstance>;
-@group(0) @binding(1) var<uniform> u: NoteUniforms;
-@group(0) @binding(2) var<storage, read_write> visible_indices: array<u32>;
-// 间接绘制参数：[vertex_count, instance_count, first_vertex, first_instance]
-@group(0) @binding(3) var<storage, read_write> draw_args: array<atomic<u32>>;
-// 分块调度偏移：单次 dispatch 工作群组数上限 65535，超量音符需分块，每块带各自偏移
-struct CullOffset { offset: u32, _p0: u32, _p1: u32, _p2: u32, };
-@group(0) @binding(4) var<uniform> cull_offset: CullOffset;
-
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let i = gid.x + cull_offset.offset;
-    if (i >= arrayLength(&notes)) { return; }
-    let inst = notes[i];
-    let start = inst.start_length.x;
-    let len = inst.start_length.y;
-    let y_top = u.keyboard_y - ((start + len) * u.zoom_x - u.scroll_x);
-    let y_bot = u.keyboard_y - (start * u.zoom_x - u.scroll_x);
-    if (y_bot >= -4.0 && y_top <= u.resolution.y + 4.0) {
-        let slot = atomicAdd(&draw_args[1], 1u);
-        visible_indices[slot] = i;
-    }
-}
-"#;

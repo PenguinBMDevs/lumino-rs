@@ -20,6 +20,7 @@ use midly;
 /// 音符身份即其音乐内容 `(start_tick, end_tick, key, velocity,
 /// release_velocity, channel)`——框选/历史/协作一律按值引用，
 /// 不再维护文档级全局唯一 ID（落盘本来就丢 ID，回读重排必漂移）。
+/// 此处不包含 track ，因为音符本就是按照 track 级分块存储的，故 track 多余
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(C)]
 pub struct NoteEvent {

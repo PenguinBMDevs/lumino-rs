@@ -119,3 +119,65 @@ fn test_keyboard_colors_tick_after_all_notes_end() {
     // 所有音符应结束，没有颜色
     assert_eq!(editor.playback_key_state.key_colors.colors, [0u8; 1024]);
 }
+
+/// PFA 键色优先级：同键取 `(start_tick, 轨下标)` 最大者（与扫描/索引顺序无关）。
+#[test]
+fn test_keyboard_colors_latest_start_then_higher_track() {
+    let track0 = vec![
+        NoteEvent::new(100, 300, 60, 100, 0),
+        NoteEvent::new(200, 1000, 64, 100, 0),
+    ];
+    let track1 = vec![
+        NoteEvent::new(0, 1000, 60, 100, 1),
+        NoteEvent::new(200, 1000, 64, 100, 1),
+    ];
+    let doc = MidiDocument {
+        notes: vec![
+            lumino_midi_loader::ChunkedList::from_sorted(track0),
+            lumino_midi_loader::ChunkedList::from_sorted(track1),
+        ],
+        tempo_changes: vec![(0, 120.0)],
+        time_signatures: vec![(0, 4, 4)],
+        key_signatures: vec![(0, 0, false)],
+        control_events: lumino_midi_loader::ChunkedList::new(),
+        lyrics: vec![],
+        markers: vec![],
+        text_events: vec![],
+        sys_ex: vec![],
+        track_names: vec![Some("T0".into()), Some("T1".into())],
+        total_ticks: 1000,
+        track_count: 2,
+        tracks: lumino_midi_loader::TrackManager::new(2),
+        division: 480,
+        track_ports: vec![],
+        track_max_end_ticks: vec![],
+    };
+    let c0 = crate::onion_track_color(0);
+    let c1 = crate::onion_track_color(1);
+    let mut editor = Editor::new();
+    editor.playback_key_state.key_colors.enabled = true;
+    editor.editor_state.data.document = Some(doc);
+
+    // tick 200：key60 由后起轨 0（start=100）胜出；key64 同起点由更高轨 1 胜出。
+    editor.playback_position = 200.0;
+    editor.update_playback_key_colors();
+    assert_eq!(
+        &editor.playback_key_state.key_colors.colors[60 * 4..60 * 4 + 4],
+        &c0,
+        "后起音符胜出（即使轨下标更小）"
+    );
+    assert_eq!(
+        &editor.playback_key_state.key_colors.colors[64 * 4..64 * 4 + 4],
+        &c1,
+        "同起点由更高轨下标胜出"
+    );
+
+    // tick 400：轨 0 的后起短音符已结束，键色回到仍按住的长音符轨 1。
+    editor.playback_position = 400.0;
+    editor.update_playback_key_colors();
+    assert_eq!(
+        &editor.playback_key_state.key_colors.colors[60 * 4..60 * 4 + 4],
+        &c1,
+        "后起音符结束后应由仍活跃音符接管键色"
+    );
+}

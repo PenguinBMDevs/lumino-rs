@@ -2,35 +2,29 @@ use std::sync::Arc;
 
 use wgpu;
 
-use super::{KEY_COUNT_MAX, KeyboardRenderer};
+use super::KeyboardRenderer;
 
 impl KeyboardRenderer {
-    /// 确保活跃键颜色缓冲存在（KEY_COUNT_MAX × u32，storage + 每帧清零用 COPY_DST）
-    pub(super) fn ensure_key_colors(&mut self, device: &wgpu::Device) {
-        if self.key_colors.is_some() {
-            return;
-        }
-        let buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("piano_waterfall_key_colors"),
-            size: (KEY_COUNT_MAX as u64) * 4,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        self.key_colors = Some(buf);
-    }
-
     /// 确保离屏纹理尺寸匹配（跨帧复用，仅在尺寸变化时重建）；其视图交给 上一代 shader 图元采样。
+    ///
+    /// 同时重建同尺寸深度纹理：两趟键层渲染各自清 1.0，音符按 `start_tick / 2^33`
+    /// 写深度（见 `shaders::NOTE_SHADER`），每一趟内同起点由轨升序后画覆盖。
     pub(super) fn ensure_targets(&mut self, device: &wgpu::Device, width: u32, height: u32) {
-        if self.last_w == width && self.last_h == height && self.tex.is_some() {
+        if self.last_w == width
+            && self.last_h == height
+            && self.tex.is_some()
+            && self.depth_view.is_some()
+        {
             return;
         }
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("piano_waterfall_tex"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+            size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -40,25 +34,38 @@ impl KeyboardRenderer {
             view_formats: &[],
         });
         let tex_view = Arc::new(tex.create_view(&wgpu::TextureViewDescriptor::default()));
+        let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("piano_waterfall_depth"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
         self.tex = Some(tex);
         self.tex_view = Some(tex_view);
+        self.depth_tex = Some(depth_tex);
+        self.depth_view = Some(depth_view);
         self.last_w = width;
         self.last_h = height;
     }
 
-    /// 确保可见索引缓冲容量匹配音符数（仅在数量变化时重建）
+    /// 确保可见索引缓冲容量不小于音符数（容量只增不减，避免逐帧重建）。
     pub(super) fn ensure_visible_indices(&mut self, device: &wgpu::Device, count: u32) {
-        if self.last_count == count && count > 0 {
+        let needed = count.max(1);
+        if self.last_count >= needed {
             return;
         }
-        let size = (count.max(1) as u64) * 4;
         let buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("piano_waterfall_visible_indices"),
-            size,
+            size: u64::from(needed) * 4,
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
-        self.visible_indices = buf;
-        self.last_count = count;
+        self.buffers.visible_indices = buf;
+        self.last_count = needed;
     }
 }

@@ -35,38 +35,33 @@ pub(super) fn build_instances(
     out
 }
 
-/// 构建音符 uniform 字节（32 字节，std140 布局，见 `NoteUniforms`）
-pub(super) fn build_uniforms(
-    width: f32,
-    height: f32,
-    zoom_x: f32,
-    scroll_x: f32,
-    current_track: u32,
-    key_count: u32,
-    keyboard_y: f32,
-) -> Vec<u8> {
-    let mut out = Vec::with_capacity(32);
-    for f in [width, height] {
-        out.extend_from_slice(&f.to_le_bytes());
-    }
-    for f in [zoom_x, scroll_x] {
-        out.extend_from_slice(&f.to_le_bytes());
-    }
-    for u in [current_track, key_count] {
-        out.extend_from_slice(&u.to_le_bytes());
-    }
-    for f in [keyboard_y, 0.0f32] {
-        out.extend_from_slice(&f.to_le_bytes());
-    }
-    out
+/// 构建音符 uniform 的输入（收敛字段，避免超长参数表）。
+pub(super) struct NoteUniformInput {
+    pub(super) width: f32,
+    pub(super) height: f32,
+    pub(super) zoom_x: f32,
+    pub(super) scroll_x: f32,
+    pub(super) current_track: u32,
+    pub(super) key_count: u32,
+    pub(super) keyboard_y: f32,
+    /// 当前绘制层：0 = 白键层，1 = 黑键层。
+    pub(super) layer: u32,
 }
 
-/// `&[f32]` → `&[u8]`（小端，避免引入 bytemuck 依赖）
-pub(super) fn f32_slice_to_bytes(v: &[f32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(v.len() * 4);
-    for f in v {
+/// 构建音符 uniform 字节（32 字节，std140 布局，见 `NoteUniforms`）。
+pub(super) fn build_uniforms(input: &NoteUniformInput) -> Vec<u8> {
+    let mut out = Vec::with_capacity(32);
+    for f in [input.width, input.height] {
         out.extend_from_slice(&f.to_le_bytes());
     }
+    for f in [input.zoom_x, input.scroll_x] {
+        out.extend_from_slice(&f.to_le_bytes());
+    }
+    for u in [input.current_track, input.key_count] {
+        out.extend_from_slice(&u.to_le_bytes());
+    }
+    out.extend_from_slice(&input.keyboard_y.to_le_bytes());
+    out.extend_from_slice(&input.layer.to_le_bytes());
     out
 }
 

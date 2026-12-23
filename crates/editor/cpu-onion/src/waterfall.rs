@@ -2,8 +2,10 @@
 //!
 //! 与 `lumino-cpu-onion` 的洋葱皮叠加层平行但独立：瀑布流坐标系为
 //! **x = 键列（非均匀白/黑键宽）、y = tick（向下流动）**，绘制全部音轨、
-//! 当前轨染蓝、无边框、后画覆盖；输出透明底 RGBA8 帧，由 Host 上传为
-//! `Rgba8Unorm` 纹理交给 egui 采样。
+//! 当前轨染蓝、无边框；显示顺序与活跃键优先级对齐 Piano From Above：
+//! 音符按白键层 → 黑键层、层内 `(start_tick, 轨下标)` 升序绘制，活跃键取同键
+//! `(start_tick, 轨下标)` 最大的发声音符（见 `render.rs` / `lod_render.rs` /
+//! `keys.rs`）；输出透明底 RGBA8 帧，由 Host 上传为 `Rgba8Unorm` 纹理交给 egui 采样。
 //!
 //! # LOD（与钢琴卷帘同版本）
 //!

@@ -2,8 +2,9 @@
 //!
 //! 坐标口径：屏幕行 y 的中心 `y + 0.5` 映射到
 //! `tick = (scroll_x + keyboard_y - (y + 0.5)) / zoom_x`（`NOTE_SHADER` 的逆变换）；
-//! 屏幕列 x 通过 [`KeyLayout`] 的像素列键表映回白键 / 黑键列（黑键列与白键列可重叠，
-//! 覆盖层取二者中轨下标更大者，与 Exact 后画覆盖一致）。
+//! 屏幕列 x 通过 [`KeyLayout`] 的像素列键表映回白键 / 黑键列。覆盖单元按 Piano
+//! From Above 画家序记录最高优先级音符（后起胜出、同起点高轨胜出）；白键层先铺，
+//! 黑键层恒后铺并覆盖相邻白键列（黑键列可跨两个白键）。
 //!
 //! 每行像素只取决于该行 tick 与文档，因此与 Exact 一样支持「竖直平移 + 顶部窄条」：
 //! 增量结果必须与同 scroll 整帧逐像素一致（渲染器测试锁定）。
@@ -17,12 +18,7 @@
 
 use rayon::prelude::*;
 
-use super::{
-    geometry::{KeyLayout, NO_KEY},
-    keys::NO_TRACK,
-    lod::WaterfallLod,
-    style::WaterfallStyle,
-};
+use super::{geometry::KeyLayout, lod::WaterfallLod, style::WaterfallStyle};
 use crate::simd::{SimdLevel, fill_row};
 
 /// 触发按行并行渲染的最小像素数（1872×700 窄条远高于此；小画布/小步滚动保持串行）。
@@ -87,14 +83,13 @@ impl CoverageRows<'_> {
         let width = row.len();
         row.fill(0);
         let columns = self.layout.columns();
-        let mut key_tracks = [NO_TRACK; super::geometry::MAX_NOTE_KEYS];
         let mut key_colors = [0u32; super::geometry::MAX_NOTE_KEYS];
         if let Some(cells) = self.lod.coverage_cells(self.level, bin) {
             for (key, cell) in cells.iter().enumerate().take(self.keys) {
-                if let Some(track) = cell.track() {
-                    key_tracks[key] = track as u32;
-                    key_colors[key] = self.style.color_argb(track);
-                }
+                let Some(track) = cell.track() else {
+                    continue;
+                };
+                key_colors[key] = self.style.color_argb(usize::from(track));
             }
         }
         for (key, column) in columns.iter().enumerate().take(self.keys) {
@@ -115,20 +110,13 @@ impl CoverageRows<'_> {
             if !column.is_black {
                 continue;
             }
-            let black_track = key_tracks[key];
-            if black_track == NO_TRACK {
+            let color = key_colors[key];
+            if color == 0 {
                 continue;
             }
-            let color = key_colors[key];
             for span in self.layout.black_overlays(key) {
-                let white_track = if span.white_key == NO_KEY {
-                    NO_TRACK
-                } else {
-                    key_tracks[usize::from(span.white_key)]
-                };
-                if white_track == NO_TRACK || black_track > white_track {
-                    fill_row(row, span.x0, span.x1, color, self.simd);
-                }
+                // PFA 键层顺序：黑键层恒在白键层之后绘制，重叠像素由黑键音符覆盖。
+                fill_row(row, span.x0, span.x1, color, self.simd);
             }
         }
     }

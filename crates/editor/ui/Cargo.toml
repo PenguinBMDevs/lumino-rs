@@ -66,3 +66,4 @@ tracy-client = { workspace = true, optional = true }
 [dev-dependencies]
 wgpu = { workspace = true }
 tokio = { workspace = true }
+naga = { workspace = true }

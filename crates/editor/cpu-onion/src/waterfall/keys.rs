@@ -1,9 +1,9 @@
 //! 活跃键计算与键盘层绘制。
 //!
-//! - 活跃键判定与 `KEYCOLOR_SHADER` 一致：`start <= scroll/zoom <= start + len`
-//!   （两端闭）；取值用同一 f32 表达式；
-//! - 同键多轨按瀑布流绘制顺序（轨升序，后画覆盖）确定胜者：最高轨下标胜出；
-//!   同轨内颜色一致，无需再比音符顺序；
+//! - 活跃键判定按 PFA 半开区间：`start <= scroll/zoom < start + len`（终点熄灭），
+//!   取值用同一 f32 表达式；
+//! - 同键多音符按 Piano From Above 键色优先级：`(start_tick, 轨下标)` 最大者胜出
+//!   （最近按下的音符点亮键；同起点由更大轨下标胜出），轨内同起点同色无需事件序；
 //! - 键盘绘制顺序：白键全部先画、黑键后画（黑键覆盖白键），与 `KeyboardRenderer`
 //!   的绘制顺序一致；底色白 255 / 黑 0，活跃键按 `blend_key_color` 混合。
 
@@ -24,12 +24,12 @@ pub(crate) const NO_TRACK: u32 = u32::MAX;
 /// 每键活跃轨（长度 256，覆盖 128/256 键模式；未命中为 [`NO_TRACK`]）。
 pub(crate) type ActiveKeys = [u32; super::geometry::MAX_NOTE_KEYS];
 
-/// 音符区间是否覆盖落点 tick（与 `KEYCOLOR_SHADER` 的 f32 判定同式）。
+/// 音符区间是否覆盖落点 tick（与 PFA 一致半开区间：起点含、终点不含）。
 #[inline]
 fn covers(note: &NoteEvent, tk: f32) -> bool {
     let start = note.start_tick as f32;
     let len = note.end_tick.saturating_sub(note.start_tick) as f32;
-    tk >= start && tk <= start + len
+    tk >= start && tk < start + len
 }
 
 /// 并发扫描候选轨的最小候选数（小批量单线程更快，也避免小文档初始化 rayon 池）。
@@ -52,11 +52,40 @@ struct ActiveScan<'a> {
 }
 
 impl ActiveScan<'_> {
-    /// 检查单条轨在落点 tick 的活跃键，写入 `out`（仅在 `out[key]` 为空时写定）。
+    /// 候选音符与当前胜者比较并写入 `(out, starts)`：起点更大者胜，同起点轨下标更大者胜。
+    fn consider(
+        &self,
+        note: &NoteEvent,
+        track: u32,
+        key: usize,
+        out: &mut ActiveKeys,
+        starts: &mut [u32; super::geometry::MAX_NOTE_KEYS],
+        resolved: &mut usize,
+    ) {
+        if !covers(note, self.tk) {
+            return;
+        }
+        let has = out[key] != NO_TRACK;
+        let better = !has
+            || note.start_tick > starts[key]
+            || (note.start_tick == starts[key] && track > out[key]);
+        if !better {
+            return;
+        }
+        let was_floor = has && starts[key] == self.floor;
+        out[key] = track;
+        starts[key] = note.start_tick;
+        if !was_floor && note.start_tick == self.floor {
+            *resolved += 1;
+        }
+    }
+
+    /// 检查单条轨在落点 tick 的活跃键，按 PFA 优先级合并进 `(out, starts)`。
     fn visit_track(
         &self,
         track: usize,
         out: &mut ActiveKeys,
+        starts: &mut [u32; super::geometry::MAX_NOTE_KEYS],
         resolved: &mut usize,
         counters: &mut ActiveCounters,
     ) {
@@ -64,6 +93,7 @@ impl ActiveScan<'_> {
         if notes.is_empty() {
             return;
         }
+        let track_u32 = track as u32;
         let lookback = self
             .index
             .max_len
@@ -78,9 +108,8 @@ impl ActiveScan<'_> {
             }
             counters.short_notes += 1;
             let key = usize::from(note.key);
-            if key < self.key_limit && out[key] == NO_TRACK && covers(note, self.tk) {
-                out[key] = track as u32;
-                *resolved += 1;
+            if key < self.key_limit {
+                self.consider(note, track_u32, key, out, starts, resolved);
             }
         }
         if *resolved >= self.key_limit {
@@ -91,9 +120,8 @@ impl ActiveScan<'_> {
         for note in &long_notes[..upper] {
             counters.long_notes += 1;
             let key = usize::from(note.key);
-            if key < self.key_limit && out[key] == NO_TRACK && covers(note, self.tk) {
-                out[key] = track as u32;
-                *resolved += 1;
+            if key < self.key_limit {
+                self.consider(note, track_u32, key, out, starts, resolved);
                 if *resolved >= self.key_limit {
                     return;
                 }
@@ -102,12 +130,25 @@ impl ActiveScan<'_> {
     }
 }
 
-/// 合并两批活跃键结果：每个 key 取更大的轨下标（后画覆盖语义）。
-fn merge_active(left: &mut ActiveKeys, right: &ActiveKeys, key_limit: usize) {
+/// 合并两批活跃键结果：每个 key 取 `(start_tick, 轨下标)` 更大的胜者。
+fn merge_active(
+    left: &mut ActiveKeys,
+    left_starts: &mut [u32; super::geometry::MAX_NOTE_KEYS],
+    right: &ActiveKeys,
+    right_starts: &[u32; super::geometry::MAX_NOTE_KEYS],
+    key_limit: usize,
+) {
     for key in 0..key_limit {
         let candidate = right[key];
-        if candidate != NO_TRACK && (left[key] == NO_TRACK || candidate > left[key]) {
+        if candidate == NO_TRACK {
+            continue;
+        }
+        let better = left[key] == NO_TRACK
+            || right_starts[key] > left_starts[key]
+            || (right_starts[key] == left_starts[key] && candidate > left[key]);
+        if better {
             left[key] = candidate;
+            left_starts[key] = right_starts[key];
         }
     }
 }
@@ -117,11 +158,12 @@ fn merge_counters(left: &mut ActiveCounters, right: ActiveCounters) {
     left.long_notes = left.long_notes.saturating_add(right.long_notes);
 }
 
-/// 单线程扫描：按调用方给定轨迹顺序逐轨检查，全部键点亮后提前停止。
+/// 单线程扫描：按调用方给定轨迹顺序（降序）逐轨检查，全部键已由 floor 起点写定后提前停止。
 fn scan_tracks_serial(
     scan: &ActiveScan<'_>,
     tracks: impl Iterator<Item = usize>,
     out: &mut ActiveKeys,
+    starts: &mut [u32; super::geometry::MAX_NOTE_KEYS],
 ) -> ActiveCounters {
     let mut resolved = 0usize;
     let mut counters = ActiveCounters::default();
@@ -129,12 +171,12 @@ fn scan_tracks_serial(
         if resolved >= scan.key_limit {
             break;
         }
-        scan.visit_track(track, out, &mut resolved, &mut counters);
+        scan.visit_track(track, out, starts, &mut resolved, &mut counters);
     }
     counters
 }
 
-/// 多线程扫描候选轨：按 chunk 分摊到 rayon 线程池，每块独立求最高轨后按 key 合并。
+/// 多线程扫描候选轨：按 chunk 分摊到 rayon 线程池，每块独立求 `(start, 最高轨)` 后按 key 合并。
 fn scan_tracks_parallel(
     scan: &ActiveScan<'_>,
     candidates: &[u32],
@@ -144,10 +186,11 @@ fn scan_tracks_parallel(
         use rayon::prelude::*;
         let threads = rayon::current_num_threads().max(1);
         let chunk_len = candidates.len().div_ceil(threads).max(1);
-        candidates
+        let (tracks, _starts, counters) = candidates
             .par_chunks(chunk_len)
             .map(|chunk| {
                 let mut out = [NO_TRACK; super::geometry::MAX_NOTE_KEYS];
+                let mut starts = [0u32; super::geometry::MAX_NOTE_KEYS];
                 let mut resolved = 0usize;
                 let mut counters = ActiveCounters::default();
                 for &track in chunk.iter().rev() {
@@ -156,36 +199,41 @@ fn scan_tracks_parallel(
                     }
                     let track = track as usize;
                     if track < track_count {
-                        scan.visit_track(track, &mut out, &mut resolved, &mut counters);
+                        scan.visit_track(
+                            track,
+                            &mut out,
+                            &mut starts,
+                            &mut resolved,
+                            &mut counters,
+                        );
                     }
                 }
-                (out, counters)
+                (out, starts, counters)
             })
             .reduce(
                 || {
                     (
                         [NO_TRACK; super::geometry::MAX_NOTE_KEYS],
+                        [0u32; super::geometry::MAX_NOTE_KEYS],
                         ActiveCounters::default(),
                     )
                 },
                 |mut left, right| {
-                    merge_active(&mut left.0, &right.0, scan.key_limit);
-                    merge_counters(&mut left.1, right.1);
+                    merge_active(&mut left.0, &mut left.1, &right.0, &right.1, scan.key_limit);
+                    merge_counters(&mut left.2, right.2);
                     left
                 },
-            )
+            );
+        (tracks, counters)
     })
 }
 
 /// 计算落点 tick 处的活跃键轨（`out` 长度固定 256）。
 ///
-/// 性能（Tracy 实测 224M 音符样本：候选轨均值 929、窗口扫 1.3 万条短音符，真正
-/// 活跃键仅 48 个；耗时 74% 在每轨一次 `partition_point` 的随机内存访问上）：
-/// - 轨道按**降序**扫描：后画胜出等价于最高轨下标胜出，首次命中即可写定；
-///   全部 `key_count` 个键都点亮后立即停止剩余候选轨；
-/// - 每轨窗口 lookback 收缩为 `min(LOOKBACK_TICKS, max_len[track])`；
-/// - 只做一次 `partition_point` 定位窗口起点，顺序迭代到 `start_tick > floor`；
-/// - 候选轨较多（≥128）且 rayon 线程数 >1 时分块并行，各块求最高轨后按 key 合并。
+/// PFA 键色优先级：同键取 `(start_tick, 轨下标)` 最大者（最近按下的音符）；
+/// 轨道仍按**降序**扫描：一旦某键已由 `start_tick == floor` 的高轨写定，后续
+/// 更低轨既不能靠同起点更高轨胜出，也不能靠更晚起点胜出，可提前跳过。
+/// 候选轨较多（≥128）且 rayon 线程数 >1 时分块并行，各块求局部胜者后按 key 合并。
 pub(crate) fn compute_active_tracks(
     document: &MidiDocument,
     index: &TrackIndex,
@@ -196,6 +244,7 @@ pub(crate) fn compute_active_tracks(
 ) {
     crate::profiling::tracy_span!("cpu_onion.waterfall.active_keys");
     out.fill(NO_TRACK);
+    let mut starts = [0u32; super::geometry::MAX_NOTE_KEYS];
     if !tk.is_finite() || tk < 0.0 {
         return;
     }
@@ -235,11 +284,11 @@ pub(crate) fn compute_active_tracks(
                     .rev()
                     .map(|&track| track as usize)
                     .filter(|&track| track < track_count);
-                scan_tracks_serial(&scan, tracks, out)
+                scan_tracks_serial(&scan, tracks, out, &mut starts)
             }
             None => {
                 crate::profiling::tracy_plot!("cpu_onion.waterfall.active_parallel", 0.0);
-                scan_tracks_serial(&scan, (0..track_count).rev(), out)
+                scan_tracks_serial(&scan, (0..track_count).rev(), out, &mut starts)
             }
         }
     });
@@ -319,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn active_key_condition_is_inclusive_both_ends() {
+    fn active_key_condition_is_half_open_at_end() {
         let document = doc(&[(0, NoteEvent::new(100, 200, 60, 100, 0))]);
         let index = TrackIndex::build(&document);
         let mut out = [NO_TRACK; 256];
@@ -327,27 +376,31 @@ mod tests {
 
         compute_active_tracks(&document, &index, 100.0, 128, &mut scratch, &mut out);
         assert_eq!(out[60], 0, "起点闭区间必须点亮");
+        compute_active_tracks(&document, &index, 199.5, 128, &mut scratch, &mut out);
+        assert_eq!(out[60], 0, "终点前仍须点亮");
         compute_active_tracks(&document, &index, 200.0, 128, &mut scratch, &mut out);
-        assert_eq!(out[60], 0, "终点闭区间必须点亮");
-        compute_active_tracks(&document, &index, 200.01, 128, &mut scratch, &mut out);
-        assert_eq!(out[60], NO_TRACK, "超过终点必须熄灭");
+        assert_eq!(
+            out[60], NO_TRACK,
+            "终点不含（PFA 半开区间），终点 tick 熄灭"
+        );
         compute_active_tracks(&document, &index, 99.99, 128, &mut scratch, &mut out);
         assert_eq!(out[60], NO_TRACK);
     }
 
     #[test]
-    fn active_key_highest_track_wins() {
+    fn active_key_latest_start_wins_then_higher_track() {
         let document = doc(&[
-            (0, NoteEvent::new(0, 100, 60, 100, 0)),
-            (4, NoteEvent::new(10, 100, 60, 100, 0)),
-            (2, NoteEvent::new(20, 100, 64, 100, 0)),
+            (4, NoteEvent::new(0, 100, 60, 100, 0)),
+            (1, NoteEvent::new(10, 100, 60, 100, 0)),
+            (0, NoteEvent::new(20, 100, 64, 100, 0)),
+            (3, NoteEvent::new(20, 100, 64, 100, 0)),
         ]);
         let index = TrackIndex::build(&document);
         let mut out = [NO_TRACK; 256];
         let mut scratch = Vec::new();
         compute_active_tracks(&document, &index, 50.0, 128, &mut scratch, &mut out);
-        assert_eq!(out[60], 4, "同键必须由后画的更高轨胜出");
-        assert_eq!(out[64], 2);
+        assert_eq!(out[60], 1, "同键必须由后起音符胜出，即使它轨下标更小");
+        assert_eq!(out[64], 3, "同起点音符由更大轨下标胜出");
     }
 
     #[test]
@@ -387,19 +440,19 @@ mod tests {
     }
 
     #[test]
-    fn active_keys_use_narrowed_lookback_and_include_boundary_end() {
-        // 音符长 300（< LOOKBACK_TICKS）：max_len 收缩窗口后，落点恰在终点
-        // （两端闭）与起点都必须命中。
+    fn active_keys_use_narrowed_lookback_and_exclude_boundary_end() {
+        // 音符长 300（< LOOKBACK_TICKS）：max_len 收缩窗口后，起点命中、
+        // 终点（半开区间，同 PFA）熄灭。
         let document = doc(&[(2, NoteEvent::new(1000, 1300, 60, 100, 0))]);
         let index = TrackIndex::build(&document);
         let mut out = [NO_TRACK; 256];
         let mut scratch = Vec::new();
         compute_active_tracks(&document, &index, 1000.0, 128, &mut scratch, &mut out);
         assert_eq!(out[60], 2, "起点闭区间必须命中");
+        compute_active_tracks(&document, &index, 1299.5, 128, &mut scratch, &mut out);
+        assert_eq!(out[60], 2, "终点前必须命中（收缩窗口不能漏边界）");
         compute_active_tracks(&document, &index, 1300.0, 128, &mut scratch, &mut out);
-        assert_eq!(out[60], 2, "终点闭区间必须命中（收缩窗口不能漏边界）");
-        compute_active_tracks(&document, &index, 1300.01, 128, &mut scratch, &mut out);
-        assert_eq!(out[60], NO_TRACK, "超过终点必须熄灭");
+        assert_eq!(out[60], NO_TRACK, "终点不含，必须熄灭");
     }
 
     #[test]
@@ -418,10 +471,19 @@ mod tests {
         let mut scratch = Vec::new();
         compute_active_tracks(&document, &index, 50.0, 128, &mut scratch, &mut out);
         let mut expected = [NO_TRACK; 256];
+        let mut expected_start = [0u32; 256];
         for track in 0..=299usize {
             for note in document.track_notes(track).iter() {
                 if covers(note, 50.0) {
-                    expected[usize::from(note.key)] = track as u32;
+                    let key = usize::from(note.key);
+                    let track_u32 = track as u32;
+                    if expected[key] == NO_TRACK
+                        || note.start_tick > expected_start[key]
+                        || (note.start_tick == expected_start[key] && track_u32 > expected[key])
+                    {
+                        expected[key] = track_u32;
+                        expected_start[key] = note.start_tick;
+                    }
                 }
             }
         }

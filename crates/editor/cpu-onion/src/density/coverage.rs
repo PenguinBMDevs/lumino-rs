@@ -20,7 +20,7 @@ use crate::index::TrackIndex;
 mod render;
 
 /// 单层单元数上限（约 32 MiB 的 `u32`）。
-pub(super) const MAX_COVERAGE_CELLS: usize = 1 << 25;
+pub(crate) const MAX_COVERAGE_CELLS: usize = 1 << 25;
 /// 基础 bin（tick）。
 const BASE_BIN_TICKS: u32 = 8;
 /// 层数：基础 bin × `2^0..=2^10`。
@@ -36,17 +36,17 @@ impl CoverageCell {
     pub(crate) const EMPTY: Self = Self(EMPTY_TRACK as u32 | ((EMPTY_TRACK as u32) << 16));
 
     #[inline]
-    const fn first(self) -> u16 {
+    pub(crate) const fn first(self) -> u16 {
         (self.0 & 0xFFFF) as u16
     }
 
     #[inline]
-    const fn second(self) -> u16 {
+    pub(crate) const fn second(self) -> u16 {
         (self.0 >> 16) as u16
     }
 
     #[inline]
-    fn is_empty(self) -> bool {
+    pub(crate) fn is_empty(self) -> bool {
         self.first() == EMPTY_TRACK
     }
 
@@ -97,12 +97,14 @@ pub(crate) struct CoverageLevelT<C> {
     pub(crate) cells: Vec<C>,
 }
 
-/// 单层单元类型（按单元引用数泛化：洋葱皮保留前两条轨，瀑布流只保留最后画的一条轨）。
+/// 单层单元类型（按单元引用数泛化：洋葱皮保留前两条轨，瀑布流保留 PFA 最高优先级音符）。
 pub(crate) trait CoverageCellOps: Copy + Send {
     /// 空格子值。
     const EMPTY: Self;
-    /// 把一条轨道写入单元（`track` 为全局轨下标，调用方按轨升序喂入）。
-    fn add_track(&mut self, track: u16);
+    /// 本类型单层单元数上限（决定覆盖层最大内存占用）。
+    const MAX_CELLS: usize = MAX_COVERAGE_CELLS;
+    /// 把一条音符写入单元（`track` 为全局轨下标，`start_tick` 为音符起点）。
+    fn add_note(&mut self, track: u16, start_tick: u32);
     /// 2:1 合并两个子 bin 的单元。
     fn merge_cell(self, other: Self) -> Self;
 }
@@ -111,7 +113,7 @@ impl CoverageCellOps for CoverageCell {
     const EMPTY: Self = CoverageCell::EMPTY;
 
     #[inline]
-    fn add_track(&mut self, track: u16) {
+    fn add_note(&mut self, track: u16, _start_tick: u32) {
         self.add(track);
     }
 
@@ -184,7 +186,7 @@ pub(crate) fn build_coverage_levels<C: CoverageCellOps>(
     while (u64::from(total_ticks) / u64::from(bin_ticks))
         .saturating_add(2)
         .saturating_mul(keys as u64)
-        > MAX_COVERAGE_CELLS as u64
+        > C::MAX_CELLS as u64
     {
         bin_ticks = bin_ticks.saturating_mul(2);
         if bin_ticks == u32::MAX {
@@ -338,7 +340,7 @@ fn add_note_cells_range<C: CoverageCellOps>(
     for bin in first..=last {
         let index = (bin - start_bin).saturating_mul(keys).saturating_add(key);
         if let Some(cell) = chunk.get_mut(index) {
-            cell.add_track(track);
+            cell.add_note(track, note.start_tick);
         }
     }
 }

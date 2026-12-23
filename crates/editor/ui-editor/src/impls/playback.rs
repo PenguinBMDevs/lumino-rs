@@ -9,6 +9,20 @@ use crate::playback_key_colors::PlaybackKeyColors;
 use crate::spatial_index::{NoteRef, NoteSpatialIndex};
 use crate::{Editor, onion_track_color};
 
+/// 一条当前活跃的播放键色候选音符。
+///
+/// 着色按 PFA 键色优先级在每键上取 `(start_tick, track)` 最大者
+/// （最近按下胜出；同起点更高轨下标胜出），与 `active_notes` 的插入顺序无关。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ActivePlaybackNote {
+    pub(crate) end_tick: u32,
+    pub(crate) start_tick: u32,
+    pub(crate) track: u16,
+    /// 键色字节偏移 `key * 4`。
+    pub(crate) offset: usize,
+    pub(crate) color: [u8; 4],
+}
+
 /// 播放键色增量扫描状态
 ///
 /// 用于避免 `update_playback_key_colors` 每帧 O(N) 全量扫描，
@@ -28,9 +42,8 @@ pub(crate) struct PlaybackScanState {
     pub last_tick: f32,
     /// 每条音轨上次扫描到的索引（partition_point 结果缓存）
     pub scan_idx: Vec<usize>,
-    /// 当前活跃音符缓存：(end_tick, key_offset_bytes, color)
-    /// 每帧 retain 清理已结束音符，涂色时直接遍历此 Vec
-    pub active_notes: Vec<(u32, usize, [u8; 4])>,
+    /// 当前活跃音符缓存：每帧 retain 清理已结束音符，涂色时按 PFA 优先级逐键胜出。
+    pub active_notes: Vec<ActivePlaybackNote>,
     /// 上次构建索引时的**音符内容世代**（`EditorData::track_notes_gen`）。
     ///
     /// 2026-10-17（审计 §五）修正：此前比对的是 `doc as *const MidiDocument` 地址，
@@ -60,6 +73,8 @@ pub(crate) struct PlaybackKeyIndex {
     pub track_of: Vec<u16>,
     /// 全局音符索引 → 键位（用于着色偏移 key*4）
     pub key_of: Vec<u8>,
+    /// 全局音符索引 → 起点 tick（PFA 键色优先级：起点越大越优先）
+    pub start_of: Vec<u32>,
     /// 全局音符索引 → 结束 tick（用于增量 retain 清理）
     pub end_of: Vec<u32>,
 }
@@ -168,11 +183,20 @@ impl PlaybackKeyState {
 
         self.scan.last_tick = tick;
 
-        // 用活跃音符集合涂色——遍历量 O(活跃音符数)，与已播放音符总数无关
+        // 用活跃音符集合涂色：每键按 PFA 优先级取 (start_tick, track) 最大者，
+        // 遍历量 O(活跃音符数)，与插入顺序无关。
         let mut new_colors = [0u8; 1024];
-        for (_, offset, color) in &self.scan.active_notes {
-            let offset = *offset;
-            new_colors[offset..offset + 4].copy_from_slice(color);
+        let mut best_priority = [0u64; 256];
+        for note in &self.scan.active_notes {
+            let key = note.offset / 4;
+            if key >= 256 || note.offset + 4 > new_colors.len() {
+                continue;
+            }
+            let priority = ((u64::from(note.start_tick) << 16) | u64::from(note.track)) + 1;
+            if priority > best_priority[key] {
+                best_priority[key] = priority;
+                new_colors[note.offset..note.offset + 4].copy_from_slice(&note.color);
+            }
         }
         self.key_colors.colors = new_colors;
     }
@@ -217,10 +241,16 @@ impl PlaybackKeyState {
                 if end_tick <= tick_u32 {
                     continue;
                 }
-                let track = ki.track_of[gi] as usize;
+                let track = ki.track_of[gi];
                 let key = ki.key_of[gi] as usize;
-                let color = onion_track_color(track);
-                self.scan.active_notes.push((end_tick, key * 4, color));
+                let color = onion_track_color(track as usize);
+                self.scan.active_notes.push(ActivePlaybackNote {
+                    end_tick,
+                    start_tick: ki.start_of[gi],
+                    track,
+                    offset: key * 4,
+                    color,
+                });
             }
             // 维持 scan_idx 不变量，使后续增量路径保持 O(活跃) 而非退回 O(end)
             for (track_idx, scan_idx) in self.scan.scan_idx.iter_mut().enumerate().take(track_count)
@@ -253,10 +283,17 @@ impl PlaybackKeyState {
                 let end = notes.partition_point(tick_u32.wrapping_add(1));
                 self.scan.scan_idx[track_idx] = end;
                 // 仅扫描 [start, end) 区间——新进入活跃的音符
+                let track = u16::try_from(track_idx).unwrap_or(u16::MAX);
                 for n in notes.iter().take(end) {
                     if n.end_tick() > tick_u32 {
                         let offset = (n.key as usize) * 4;
-                        self.scan.active_notes.push((n.end_tick(), offset, color));
+                        self.scan.active_notes.push(ActivePlaybackNote {
+                            end_tick: n.end_tick(),
+                            start_tick: n.start_tick,
+                            track,
+                            offset,
+                            color,
+                        });
                     }
                 }
             }
@@ -288,6 +325,7 @@ impl PlaybackKeyState {
                 continue;
             }
             let color = onion_track_color(track_idx);
+            let track = u16::try_from(track_idx).unwrap_or(u16::MAX);
             let mut idx = self.scan.scan_idx[track_idx];
             let len = notes.len();
             while idx < len {
@@ -299,7 +337,13 @@ impl PlaybackKeyState {
                 }
                 if n.end_tick() > tick_u32 {
                     let offset = (n.key as usize) * 4;
-                    self.scan.active_notes.push((n.end_tick(), offset, color));
+                    self.scan.active_notes.push(ActivePlaybackNote {
+                        end_tick: n.end_tick(),
+                        start_tick: n.start_tick,
+                        track,
+                        offset,
+                        color,
+                    });
                 }
                 idx += 1;
             }
@@ -309,7 +353,7 @@ impl PlaybackKeyState {
         // 清理已结束的音符（活跃音符数通常 < 几百，retain O(几百)）
         self.scan
             .active_notes
-            .retain(|(end_tick, _, _)| *end_tick > tick_u32);
+            .retain(|note| note.end_tick > tick_u32);
     }
 
     /// 为播放键色构建跨所有轨的空间索引（按 doc 缓存）
@@ -330,6 +374,7 @@ impl PlaybackKeyState {
         let mut note_refs: Vec<NoteRef> = Vec::new();
         let mut track_of: Vec<u16> = Vec::new();
         let mut key_of: Vec<u8> = Vec::new();
+        let mut start_of: Vec<u32> = Vec::new();
         let mut end_of: Vec<u32> = Vec::new();
 
         // 边遍历边构建；超过阈值立即中止并回退线性扫描（避免超大工程 O(N log N) 建树）
@@ -350,8 +395,9 @@ impl PlaybackKeyState {
                     length: (end - start) as f32,
                     index: gi,
                 });
-                track_of.push(track_idx as u16);
+                track_of.push(u16::try_from(track_idx).unwrap_or(u16::MAX));
                 key_of.push(n.key);
+                start_of.push(start);
                 end_of.push(end);
             }
             if aborted {
@@ -371,6 +417,7 @@ impl PlaybackKeyState {
             index,
             track_of,
             key_of,
+            start_of,
             end_of,
         });
     }
