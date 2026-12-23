@@ -74,6 +74,19 @@ struct RowInteractions {
     drag_started: Option<usize>,
 }
 
+/// 本次指针交互产生的选区变化来源。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SelectionOrigin {
+    /// 无选区来源（仅拖拽松手等状态收尾）。
+    None,
+    /// 单击选中单行。
+    Click,
+    /// 拖动框选开始（重置生产侧回缩基线）。
+    DragStart,
+    /// 拖动框选继续（焦点行变化）。
+    DragContinue,
+}
+
 /// 便于测试：当前选中的行下标（升序）。
 pub(super) fn selected_rows(ctx: &Context) -> Vec<usize> {
     ctx.data(|data| data.get_temp::<SelectionState>(Id::unique(SELECTION_STATE_ID)))
@@ -198,7 +211,7 @@ fn show_rows(ui: &mut Ui, rows_rect: Rect, model: &EventListPanelModel, cols: Co
             }
         });
     let scroll_offset = output.state.unclamped_offset().y;
-    let from_drag = update_selection_from_pointer(
+    let origin = update_selection_from_pointer(
         ui,
         &mut selection_state,
         interactions,
@@ -211,13 +224,22 @@ fn show_rows(ui: &mut Ui, rows_rect: Rect, model: &EventListPanelModel, cols: Co
     if dirty || state_changed {
         save_selection(ui.ctx(), &selection_state);
     }
-    if selection_changed {
+    let drag_started = origin == SelectionOrigin::DragStart;
+    if selection_changed || drag_started {
         ui.ctx().request_repaint();
         if let Some(selection) = selection_state.selection {
             let notes = selection_notes(rows, selection);
+            let from_drag = matches!(
+                origin,
+                SelectionOrigin::DragStart | SelectionOrigin::DragContinue
+            );
             push_action(
                 ui.ctx(),
-                RightSidebarAction::EventListSelectionChanged { notes, from_drag },
+                RightSidebarAction::EventListSelectionChanged {
+                    notes,
+                    from_drag,
+                    drag_started,
+                },
             );
         }
     }
@@ -281,7 +303,7 @@ fn save_selection(ctx: &Context, state: &SelectionState) {
 
 /// 合并本帧行交互与拖拽指针位置：单击选中单行；拖拽按按下行到当前行连续框选。
 ///
-/// 返回本次选区更新是否来自拖动框选（单击为 false）。
+/// 返回本次选区更新来源：拖动开始与继续都标记为拖动，拖动开始额外用于重置回缩基线。
 fn update_selection_from_pointer(
     ui: &Ui,
     state: &mut SelectionState,
@@ -289,8 +311,8 @@ fn update_selection_from_pointer(
     rows_rect: Rect,
     count: usize,
     scroll_offset: f32,
-) -> bool {
-    let mut from_drag = false;
+) -> SelectionOrigin {
+    let mut origin = SelectionOrigin::None;
     if let Some(index) = interactions.drag_started {
         let anchor = ui
             .input(|input| input.pointer.press_origin())
@@ -298,10 +320,11 @@ fn update_selection_from_pointer(
             .unwrap_or(index);
         state.selection = Some(RowSelection::new(anchor));
         state.dragging = true;
-        from_drag = true;
+        origin = SelectionOrigin::DragStart;
     } else if let Some(index) = interactions.clicked {
         state.selection = Some(RowSelection::new(index));
         state.dragging = false;
+        origin = SelectionOrigin::Click;
     }
     if state.dragging {
         if let Some(pos) = ui.input(|input| input.pointer.interact_pos())
@@ -310,13 +333,15 @@ fn update_selection_from_pointer(
             && selection.focus != index
         {
             selection.focus = index;
-            from_drag = true;
+            if origin != SelectionOrigin::DragStart {
+                origin = SelectionOrigin::DragContinue;
+            }
         }
         if !ui.input(|input| input.pointer.primary_down()) {
             state.dragging = false;
         }
     }
-    from_drag
+    origin
 }
 
 /// 指针位置 → 当前页行下标：纵坐标钳制在可见行区域，避免拖出列表后选中未显示行。

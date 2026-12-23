@@ -69,6 +69,8 @@ pub enum RightSidebarAction {
         notes: Vec<EventListNoteTarget>,
         /// 是否来自拖动框选（true=批量拖动，可触发自动适配视图；false=单点）
         from_drag: bool,
+        /// 是否为本次拖动框选的开始帧（重置自动适配回缩基线）
+        drag_started: bool,
     },
     /// 面板内点击"添加素材"按钮（展开/收起下拉菜单）
     MaterialAddClicked,

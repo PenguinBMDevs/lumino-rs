@@ -535,8 +535,9 @@ fn event_list_row_drag_selects_contiguous_range() {
         Some(&RightSidebarAction::EventListSelectionChanged {
             notes: expected,
             from_drag: true,
+            drag_started: true,
         }),
-        "拖拽框选应同步选中行中的音符（跳过非音符行）并标记来自拖动"
+        "拖拽框选应同步选中行中的音符（跳过非音符行）并标记拖动开始"
     );
     release(&mut harness, row2.center());
     assert_eq!(selected_event_list_rows(&harness), vec![0, 1, 2]);

@@ -574,13 +574,18 @@ fn event_list_selection_actions_map_to_note_targets() {
             },
         ],
         from_drag: true,
+        drag_started: true,
     };
-    let Some(Message::RightSidebar(SidebarAction::EventListSelectionChanged { notes, from_drag })) =
-        root.right_sidebar_action_message(&action)
+    let Some(Message::RightSidebar(SidebarAction::EventListSelectionChanged {
+        notes,
+        from_drag,
+        drag_started,
+    })) = root.right_sidebar_action_message(&action)
     else {
         panic!("选中变化动作应映射为消息");
     };
     assert!(from_drag, "拖动框选标记应原样映射到生产消息");
+    assert!(drag_started, "拖动开始标记应原样映射到生产消息");
     assert_eq!(notes.len(), 2);
     assert_eq!((notes[0].track, notes[0].note.key), (Some(1), 72));
     assert_eq!(

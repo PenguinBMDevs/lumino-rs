@@ -269,6 +269,7 @@ fn test_event_list_selection_syncs_current_track_note_multi_selection() {
         root.handle_right_sidebar_action(RightSidebarAction::EventListSelectionChanged {
             notes: targets,
             from_drag: true,
+            drag_started: false,
         })
     );
     assert_eq!(root.editor.current_track(), 0);
@@ -299,6 +300,7 @@ fn test_event_list_selection_prefers_current_track_when_present() {
         root.handle_right_sidebar_action(RightSidebarAction::EventListSelectionChanged {
             notes: targets,
             from_drag: true,
+            drag_started: false,
         })
     );
     assert_eq!(root.editor.current_track(), 1, "当前轨参与选区时不应切轨");
@@ -336,6 +338,7 @@ fn test_event_list_selection_never_switches_track_or_clears_on_other_track() {
         root.handle_right_sidebar_action(RightSidebarAction::EventListSelectionChanged {
             notes: targets,
             from_drag: true,
+            drag_started: false,
         })
     );
     assert_eq!(root.editor.current_track(), 1, "列表拖拽不得触发音轨跳转");
@@ -346,6 +349,7 @@ fn test_event_list_selection_never_switches_track_or_clears_on_other_track() {
         root.handle_right_sidebar_action(RightSidebarAction::EventListSelectionChanged {
             notes: Vec::new(),
             from_drag: true,
+            drag_started: false,
         })
     );
     assert_eq!(root.editor.current_track(), 1);
@@ -424,8 +428,16 @@ fn note_target(start: u32, end: u32, key: u8) -> EventListNoteTarget {
     }
 }
 
-fn selection_changed(notes: Vec<EventListNoteTarget>, from_drag: bool) -> RightSidebarAction {
-    RightSidebarAction::EventListSelectionChanged { notes, from_drag }
+fn selection_changed(
+    notes: Vec<EventListNoteTarget>,
+    from_drag: bool,
+    drag_started: bool,
+) -> RightSidebarAction {
+    RightSidebarAction::EventListSelectionChanged {
+        notes,
+        from_drag,
+        drag_started,
+    }
 }
 
 /// 批量选中自动适配视图：默认关闭；开启后拖拽选区把画面外音符缩小并居中显示。
@@ -437,12 +449,12 @@ fn test_event_list_auto_fit_scrolls_and_zooms_offscreen_selection() {
     root.editor.editor_state.view.scroll_x = 20_000.0;
     let targets = vec![note_target(480, 960, 60), note_target(1440, 1920, 64)];
     // 默认关闭：拖拽同步选区但不调整视口。
-    assert!(root.handle_right_sidebar_action(selection_changed(targets.clone(), true)));
+    assert!(root.handle_right_sidebar_action(selection_changed(targets.clone(), true, true)));
     assert_eq!(root.editor.editor_state.view.scroll_x, 20_000.0);
     assert_eq!(root.editor.editor_state.view.zoom_x, 1.0);
     // 开启后：缩小并居中到选中音符（tick 480..1920，key 60..64）。
     root.settings.editing.event_list_auto_fit_selection = true;
-    assert!(root.handle_right_sidebar_action(selection_changed(targets, true)));
+    assert!(root.handle_right_sidebar_action(selection_changed(targets, true, true)));
     let view = &root.editor.editor_state.view;
     assert!(
         (view.zoom_x - 848.0 / 1440.0).abs() < 1e-4,
@@ -456,6 +468,31 @@ fn test_event_list_auto_fit_scrolls_and_zooms_offscreen_selection() {
     assert_eq!(root.editor.get_selected_indices(), vec![0, 2]);
 }
 
+/// 选区缩小时视图应回缩：恢复拖拽基线缩放并居中到缩小后的选区。
+#[test]
+fn test_event_list_auto_fit_retracts_when_selection_shrinks() {
+    let mut root = auto_fit_root();
+    root.editor.editor_state.view.zoom_x = 1.0;
+    let wide = vec![note_target(480, 960, 60), note_target(1440, 1920, 64)];
+    assert!(root.handle_right_sidebar_action(selection_changed(wide, true, true)));
+    assert!(
+        root.editor.editor_state.view.zoom_x < 1.0,
+        "大选区应先缩小视图"
+    );
+    let narrow = vec![note_target(480, 960, 60)];
+    assert!(root.handle_right_sidebar_action(selection_changed(narrow, true, false)));
+    let view = &root.editor.editor_state.view;
+    assert!(
+        (view.zoom_x - 1.0).abs() < 1e-4,
+        "选区缩小应回缩到拖拽基线缩放"
+    );
+    assert!(
+        (view.scroll_x - (720.0 * view.zoom_x - 440.0)).abs() < 0.01,
+        "应居中缩小后的选区"
+    );
+    assert_eq!(root.editor.get_selected_indices(), vec![0]);
+}
+
 /// 自动适配仅限拖动框选：单点不触发；选区已在画面内时也不改动视口。
 #[test]
 fn test_event_list_auto_fit_ignores_single_click_and_visible_selection() {
@@ -464,12 +501,12 @@ fn test_event_list_auto_fit_ignores_single_click_and_visible_selection() {
     root.editor.editor_state.view.scroll_x = 20_000.0;
     let targets = vec![note_target(480, 960, 60)];
     // 单点（from_drag=false）：即使音符在画面外也不自动适配视图。
-    assert!(root.handle_right_sidebar_action(selection_changed(targets.clone(), false)));
+    assert!(root.handle_right_sidebar_action(selection_changed(targets.clone(), false, false)));
     assert_eq!(
         root.editor.editor_state.view.scroll_x, 20_000.0,
         "单点不得自动缩放"
     );
-    // 选中音符已在画面内：拖动时不调整视口。
+    // 选中音符已在画面内：拖动开始不调整视口。
     root.editor.editor_state.view.scroll_x = 0.0;
     root.editor.editor_state.view.scroll_y = 1022.0;
     let before = (
@@ -477,7 +514,7 @@ fn test_event_list_auto_fit_ignores_single_click_and_visible_selection() {
         root.editor.editor_state.view.scroll_x,
         root.editor.editor_state.view.scroll_y,
     );
-    assert!(root.handle_right_sidebar_action(selection_changed(targets, true)));
+    assert!(root.handle_right_sidebar_action(selection_changed(targets, true, true)));
     assert_eq!(
         (
             root.editor.editor_state.view.zoom_x,
@@ -496,7 +533,7 @@ fn test_event_list_auto_fit_vertical_roll_scrolls_time_and_key() {
     root.editor.editor_state.view.zoom_x = 0.1;
     root.editor.editor_state.view.scroll_x = 5_000.0;
     let targets = vec![note_target(480, 960, 60), note_target(1440, 1920, 64)];
-    assert!(root.handle_right_sidebar_action(selection_changed(targets, true)));
+    assert!(root.handle_right_sidebar_action(selection_changed(targets, true, true)));
     let view = &root.editor.editor_state.view;
     assert!(
         (view.zoom_x - 0.1).abs() < 1e-6,

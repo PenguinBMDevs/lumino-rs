@@ -116,6 +116,8 @@ pub enum RightSidebarAction {
         notes: Vec<super::model::EventListSelectionNote>,
         /// 是否来自拖动框选（true=批量拖动；false=单点）。
         from_drag: bool,
+        /// 是否为本次拖动框选的开始帧（重置自动适配回缩基线）。
+        drag_started: bool,
     },
 }
 

@@ -39,9 +39,11 @@ impl Root {
             EventListJump { tick, track, note } => {
                 event_list::on_event_list_jump(self, tick, track, note)
             }
-            EventListSelectionChanged { notes, from_drag } => {
-                event_list::on_event_list_selection_changed(self, &notes, from_drag)
-            }
+            EventListSelectionChanged {
+                notes,
+                from_drag,
+                drag_started,
+            } => event_list::on_event_list_selection_changed(self, &notes, from_drag, drag_started),
             MaterialAddClicked => on_material_add_clicked(self),
             MaterialDownloadFromWeb => on_material_download_from_web(self),
             MaterialImportFromLocal => on_material_import_from_local(self),

@@ -370,18 +370,21 @@ pub(super) fn action_message(action: &PanelAction) -> Option<Message> {
                 note: note.as_ref().map(note_event_from_ref),
             })
         }
-        PanelAction::EventListSelectionChanged { notes, from_drag } => {
-            Message::RightSidebar(SidebarAction::EventListSelectionChanged {
-                notes: notes
-                    .iter()
-                    .map(|target| EventListNoteTarget {
-                        track: target.track,
-                        note: note_event_from_ref(&target.note),
-                    })
-                    .collect(),
-                from_drag: *from_drag,
-            })
-        }
+        PanelAction::EventListSelectionChanged {
+            notes,
+            from_drag,
+            drag_started,
+        } => Message::RightSidebar(SidebarAction::EventListSelectionChanged {
+            notes: notes
+                .iter()
+                .map(|target| EventListNoteTarget {
+                    track: target.track,
+                    note: note_event_from_ref(&target.note),
+                })
+                .collect(),
+            from_drag: *from_drag,
+            drag_started: *drag_started,
+        }),
         _ => return None,
     })
 }

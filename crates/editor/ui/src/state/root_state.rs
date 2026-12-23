@@ -100,6 +100,15 @@ impl Default for ShapeDrawerState {
     }
 }
 
+/// 事件列表拖动框选自动适配的缩放基线（选区缩小时回缩用）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EventListDragViewBaseline {
+    /// 拖拽开始前的时间轴缩放（横向卷帘为 zoom_x，纵向卷帘为 Y 向时间轴 zoom_x）
+    pub zoom_x: f32,
+    /// 拖拽开始前的音高轴缩放（zoom_y）
+    pub zoom_y: f32,
+}
+
 /// Root 组件的状态
 pub struct RootState {
     /// 是否有菜单/下拉框打开（打开时不渲染预览音符）
@@ -161,6 +170,8 @@ pub struct RootState {
     /// 主窗口与抽屉是两个独立 Root：主窗口只把数据放在这里，Runner 每帧取走
     /// 并推给抽屉窗口（`RunnerInner::sync_shape_drawer_return`）。
     pub shape_drawer_return: Option<lumino_core::shape::DrawerInsert>,
+    /// 事件列表拖动框选自动适配的缩放基线（拖拽开始前视口缩放；用于回缩）
+    pub event_list_drag_view: Option<EventListDragViewBaseline>,
 }
 
 impl Default for RootState {
@@ -199,6 +210,7 @@ impl RootState {
             help_tips: HelpTipsState::default(),
             shape_drawer: ShapeDrawerState::default(),
             shape_drawer_return: None,
+            event_list_drag_view: None,
         }
     }
 }
