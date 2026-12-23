@@ -103,7 +103,7 @@ pub fn show(ui: &mut egui::Ui, model: &MaterialDeleteModel) {
         &model.delete,
         theme::danger(),
         theme::danger(),
-        Color32::WHITE,
+        theme::contrast_text(theme::danger()),
         "material-delete:confirm",
     )
     .clicked()

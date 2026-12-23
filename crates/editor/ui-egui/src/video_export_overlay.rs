@@ -324,7 +324,7 @@ fn button(ui: &mut egui::Ui, rect: egui::Rect, label: &str, kind: ButtonKind) ->
     let x = rect.left() + (rect.width() - w) / 2.0;
     let (fill, text) = match kind {
         ButtonKind::Wide => (theme::accent(), theme::on_accent()),
-        ButtonKind::Danger => (theme::danger(), Color32::WHITE),
+        ButtonKind::Danger => (theme::danger(), theme::contrast_text(theme::danger())),
         ButtonKind::Neutral => (theme::toolbar_bg(), theme::text()),
     };
     let widget = crate::widgets::text_button(RichText::new(label).size(14.0).color(text))

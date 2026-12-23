@@ -182,7 +182,7 @@ pub struct Editor {
 
     /// 文字工具预览 RGBA 缓存（UI-023）。
     ///
-    /// 键 = `Editor::text_preview_signature()`；egui 覆盖层每帧取预览时命中即
+    /// 键 = `Editor::text_preview_signature(preview_color)`；egui 覆盖层每帧取预览时命中即
     /// 直接共享 `Arc`，不再重栅格化。确认 / 取消 / 换框时清空释放内存。
     pub(crate) text_preview_cache: RefCell<Option<crate::grid::text_tool_box::CachedTextPreview>>,
 

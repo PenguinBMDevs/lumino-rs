@@ -335,7 +335,7 @@ fn button(ui: &mut egui::Ui, x: f32, y: f32, label: &str, kind: ButtonKind) -> e
     let (fill, text) = match kind {
         ButtonKind::Neutral => (theme::toolbar_bg(), theme::text()),
         ButtonKind::Restore(true) => (theme::accent(), theme::on_accent()),
-        ButtonKind::Danger(true) => (theme::danger(), Color32::WHITE),
+        ButtonKind::Danger(true) => (theme::danger(), theme::contrast_text(theme::danger())),
         ButtonKind::Restore(false) | ButtonKind::Danger(false) => {
             (theme::toolbar_bg(), theme::text_muted())
         }

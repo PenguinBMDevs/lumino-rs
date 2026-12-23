@@ -83,7 +83,8 @@ pub fn wrapped_height(ui: &Ui, text: &str, size: f32, max_width: f32) -> f32 {
     if max_width <= 0.0 {
         return line_height(ui, size);
     }
-    layout_wrapped(ui, text, size, Color32::WHITE, max_width)
+    // 颜色只影响即将丢弃的版面字形色、不影响高度；用主题正文色保持口径一致。
+    layout_wrapped(ui, text, size, crate::theme::text(), max_width)
         .size()
         .y
 }
@@ -136,8 +137,11 @@ pub fn paint_truncated(
 }
 
 fn layout_no_wrap(ui: &Ui, text: &str, size: f32) -> Arc<Galley> {
-    ui.painter()
-        .layout_no_wrap(text.to_owned(), FontId::proportional(size), Color32::WHITE)
+    ui.painter().layout_no_wrap(
+        text.to_owned(),
+        FontId::proportional(size),
+        crate::theme::text(),
+    )
 }
 
 #[cfg(test)]

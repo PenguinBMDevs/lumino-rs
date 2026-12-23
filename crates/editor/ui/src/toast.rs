@@ -64,9 +64,10 @@ impl ToastLevel {
         }
     }
 
-    /// 文字颜色
-    fn text_color(self) -> lumino_ui_core::geom::Color {
-        lumino_ui_core::geom::Color::WHITE
+    /// 文字颜色：按背景色亮度取深字或白字（随主题底色自动适配，
+    /// 不能恒白——Warning 的琥珀底在多数主题下都是亮色）。
+    fn text_color(self, theme: &Theme) -> lumino_ui_core::geom::Color {
+        lumino_ui_core::color::contrast_text_color(self.background_color(theme))
     }
 }
 
@@ -218,7 +219,7 @@ impl ToastManager {
                     toast.level.icon().to_owned(),
                     toast.message.clone(),
                     toast.level.background_color(theme),
-                    toast.level.text_color(),
+                    toast.level.text_color(theme),
                 )
             })
             .collect()

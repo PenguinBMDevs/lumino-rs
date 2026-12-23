@@ -94,6 +94,27 @@ fn tokyo_night_storm_seed_keeps_historical_palette() {
     );
 }
 
+/// 🔴 回归：饱和底（accent/danger/warning）上的文字必须按底色亮度取深/白，
+/// 不能硬编码白色——浅粉 danger（TNS `#F7768E`）配白字对比度仅约 2.8:1。
+#[test]
+fn contrast_text_picks_dark_on_light_bg_white_on_dark_bg() {
+    use lumino_ui_egui::theme::contrast_text;
+    let dark = Color32::from_rgb(0x12, 0x1A, 0x2A);
+    assert_eq!(contrast_text(Color32::WHITE), dark, "白底配深字");
+    assert_eq!(contrast_text(Color32::BLACK), Color32::WHITE, "黑底配白字");
+    assert_eq!(
+        contrast_text(rgb(0xF7768E)),
+        dark,
+        "亮粉 danger（TNS）配深字"
+    );
+    assert_eq!(
+        contrast_text(rgb(0xC3423F)),
+        Color32::WHITE,
+        "暗红 danger（Light）配白字"
+    );
+    assert_eq!(contrast_text(rgb(0xE0AF68)), dark, "亮琥珀 warning 配深字");
+}
+
 #[test]
 fn light_seed_derives_light_chrome() {
     let palette = Palette::from_seed(&light_seed());

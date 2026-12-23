@@ -1,7 +1,7 @@
 //! 视频导出面板的通用控件绘制（预览 / 按钮 / 输入框 / 文本域 / 行度量）。
 
 pub(super) use crate::text::text_width_ceil as text_width;
-use egui::{Align, Color32, CornerRadius, FontId, RichText, Stroke, Vec2};
+use egui::{Align, CornerRadius, FontId, RichText, Stroke, Vec2};
 
 use crate::chrome::{TextPairCell, VideoButton, VideoButtonFill};
 use crate::theme;
@@ -98,7 +98,7 @@ pub(super) fn button(
     let (fill, text) = match button_def.fill {
         VideoButtonFill::Primary => (theme::accent(), theme::on_accent()),
         VideoButtonFill::Neutral => (theme::toolbar_bg(), theme::text()),
-        VideoButtonFill::Danger => (theme::danger(), Color32::WHITE),
+        VideoButtonFill::Danger => (theme::danger(), theme::contrast_text(theme::danger())),
     };
     let widget =
         crate::widgets::text_button(RichText::new(&button_def.label).size(14.0).color(text))

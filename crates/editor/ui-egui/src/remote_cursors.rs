@@ -54,12 +54,14 @@ pub fn show(ui: &egui::Ui, model: &RemoteCursorModel) {
         }
         // 协作者昵称来自网络：单行标签最多 160px，超出用省略号（避免吞掉画布）。
         let name = crate::text::truncate_to_width(ui, &cursor.username, LABEL_SIZE, 160.0);
-        let galley = painter.layout_no_wrap(name, FontId::proportional(LABEL_SIZE), Color32::WHITE);
+        // 标签底为协作者色（可亮可暗）：字色按底色对比取，不能恒白。
+        let fg = crate::theme::contrast_text(color);
+        let galley = painter.layout_no_wrap(name, FontId::proportional(LABEL_SIZE), fg);
         let label = egui::Rect::from_min_size(
             Pos2::new(cursor.pos.x + RADIUS + 2.0, cursor.pos.y - RADIUS - 2.0),
             galley.size() + egui::vec2(8.0, 2.0),
         );
         painter.rect_filled(label, CornerRadius::same(3), color);
-        painter.galley(label.min + egui::vec2(4.0, 1.0), galley, Color32::WHITE);
+        painter.galley(label.min + egui::vec2(4.0, 1.0), galley, fg);
     }
 }

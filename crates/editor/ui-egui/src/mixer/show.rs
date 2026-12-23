@@ -4,7 +4,7 @@
 //! egui 垂直 [`egui::Slider`]，由 egui 负责绘制与输入。交互结果统一写入
 //! [`super::MixerAction`] 通道，由 Runner 在对话框重绘后取走并回放到主窗口。
 
-use egui::{Align2, Color32, CornerRadius, FontId, NumExt, Rect, Stroke};
+use egui::{Align2, CornerRadius, FontId, NumExt, Rect, Stroke};
 
 use super::{
     METER_WIDTH, MixerAction, MixerDialogModel, MixerHit, MixerLayout, MixerModel, MixerStrip,
@@ -180,26 +180,25 @@ fn draw_strip(painter: &egui::Painter, rect: Rect, strip: &MixerStrip, with_butt
                 egui::pos2(rect.left() + i as f32 * third + 2.0, row_y),
                 egui::vec2(third - 4.0, 18.0),
             );
-            painter.rect_filled(
-                cell,
-                CornerRadius::same(3),
-                if active {
-                    if label == "M" {
-                        theme::danger()
-                    } else {
-                        theme::warning()
-                    }
+            let fill = if active {
+                if label == "M" {
+                    theme::danger()
                 } else {
-                    theme::toolbar_bg()
-                },
-            );
+                    theme::warning()
+                }
+            } else {
+                theme::toolbar_bg()
+            };
+            painter.rect_filled(cell, CornerRadius::same(3), fill);
             painter.text(
                 cell.center(),
                 Align2::CENTER_CENTER,
                 label,
                 FontId::proportional(10.0),
+                // 激活底随主题（warning 琥珀在亮色主题下配白字不可读）：
+                // 按底色亮度取深/白；未激活用次级文字色。
                 if active {
-                    Color32::WHITE
+                    theme::contrast_text(fill)
                 } else {
                     theme::text_muted()
                 },

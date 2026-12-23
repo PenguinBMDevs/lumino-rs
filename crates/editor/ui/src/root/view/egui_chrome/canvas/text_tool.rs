@@ -60,14 +60,23 @@ impl Root {
         }
 
         let tt = &editor.editor_state.text_tool;
+        // 预览字色跟随当前主题（画布层 ThemeExt 口径）：亮主题取深字、暗主题
+        // 取白字；恒定近白会在亮主题画布上不可读。alpha 沿用预览口径 0.95，
+        // 且必须计入签名（同为 egui 纹理键），否则切主题后纹理不刷新。
+        let preview_color = {
+            use lumino_ui_editor::grid::theme::ThemeExt;
+            let mut color = self.theme().text_color();
+            color.a = 0.95;
+            color
+        };
         let preview = editor
-            .text_tool_preview_rgba()
+            .text_tool_preview_rgba(preview_color)
             .map(|(w, h, rgba)| TextPreview {
                 rect: to_rect(left, top, right, bottom),
                 width: w as usize,
                 height: h as usize,
                 rgba,
-                sig: editor.text_preview_signature(),
+                sig: editor.text_preview_signature(preview_color),
             });
 
         let model = TextToolModel {
@@ -104,6 +113,8 @@ impl Root {
 
 #[cfg(test)]
 mod tests {
+    const TEST_COLOR: lumino_ui_core::geom::Color = lumino_ui_core::geom::Color::WHITE;
+
     fn editor_with_text(text: &str) -> lumino_ui_editor::Editor {
         let mut editor = lumino_ui_editor::Editor::new();
         let mut state = lumino_editor_state::text_tool::TextToolState::new();
@@ -117,29 +128,33 @@ mod tests {
     #[test]
     fn test_preview_signature_tracks_params() {
         let mut editor = editor_with_text("A");
-        let base = editor.text_preview_signature();
+        let base = editor.text_preview_signature(TEST_COLOR);
 
         editor.editor_state.text_tool.params.size += 1.0;
-        let changed = editor.text_preview_signature();
+        let changed = editor.text_preview_signature(TEST_COLOR);
         assert_ne!(base, changed, "字号变化必须让预览重新栅格化");
 
         editor.editor_state.text_tool.layout_mode = lumino_core::TextLayoutMode::Parametric;
-        let changed_mode = editor.text_preview_signature();
+        let changed_mode = editor.text_preview_signature(TEST_COLOR);
         assert_ne!(changed, changed_mode, "排版路径变化必须重建预览");
+
+        // 字色入签名：切主题（深↔浅字色）后旧纹理不得复用。
+        let recolored = editor.text_preview_signature(lumino_ui_core::geom::Color::BLACK);
+        assert_ne!(changed_mode, recolored, "预览字色变化必须重建预览");
     }
 
     /// UI-023：缩放改变 `k` ⇒ 采样比例变 ⇒ 预览签名必须变（否则复用旧纹理）。
     #[test]
     fn test_preview_signature_tracks_zoom() {
         let mut editor = editor_with_text("A");
-        let base = editor.text_preview_signature();
+        let base = editor.text_preview_signature(TEST_COLOR);
 
         editor.editor_state.view.zoom_x *= 2.0;
-        let zoomed = editor.text_preview_signature();
+        let zoomed = editor.text_preview_signature(TEST_COLOR);
         assert_ne!(base, zoomed, "缩放变化必须让预览重新栅格化");
 
         editor.editor_state.view.snap_precision *= 2.0;
-        let snapped = editor.text_preview_signature();
+        let snapped = editor.text_preview_signature(TEST_COLOR);
         assert_ne!(zoomed, snapped, "音符精度变化必须让预览重新栅格化");
     }
 }

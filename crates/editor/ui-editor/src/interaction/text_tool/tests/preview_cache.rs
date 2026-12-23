@@ -21,11 +21,15 @@ fn editor_with_text(text: &str) -> Editor {
 #[test]
 fn test_preview_rgba_cache_hits_and_invalidates() {
     let mut editor = editor_with_text("A");
-    let Some((w1, _h1, first)) = editor.text_tool_preview_rgba() else {
+    let Some((w1, _h1, first)) =
+        editor.text_tool_preview_rgba(crate::grid::text_tool_box::TEXT_PREVIEW_COLOR_FALLBACK)
+    else {
         eprintln!("跳过 test_preview_rgba_cache_hits_and_invalidates：无可用系统字体");
         return;
     };
-    let (w2, _h2, second) = editor.text_tool_preview_rgba().expect("二次调用应仍有预览");
+    let (w2, _h2, second) = editor
+        .text_tool_preview_rgba(crate::grid::text_tool_box::TEXT_PREVIEW_COLOR_FALLBACK)
+        .expect("二次调用应仍有预览");
     assert_eq!(w1, w2, "同签名应给出同一尺寸");
     assert!(
         std::sync::Arc::ptr_eq(&first, &second),
@@ -33,7 +37,9 @@ fn test_preview_rgba_cache_hits_and_invalidates() {
     );
 
     editor.editor_state.text_tool.text = "B".to_string();
-    let Some((_, _, third)) = editor.text_tool_preview_rgba() else {
+    let Some((_, _, third)) =
+        editor.text_tool_preview_rgba(crate::grid::text_tool_box::TEXT_PREVIEW_COLOR_FALLBACK)
+    else {
         return;
     };
     assert!(

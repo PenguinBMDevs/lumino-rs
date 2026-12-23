@@ -222,7 +222,7 @@ fn row_text_color(bg: Color32, track: &ArrangementTrackRow) -> Color32 {
         // 对应 上一代 `palette.primary.strong`：深主色在浅主色底上可读。
         theme::accent_strong()
     } else if track.color.is_some() {
-        contrast_text(bg)
+        theme::contrast_text(bg)
     } else {
         theme::text()
     }
@@ -331,7 +331,7 @@ fn draw_buttons(
         "M",
         FontId::proportional(11.0),
         if track.muted {
-            Color32::WHITE
+            theme::contrast_text(mute_fill)
         } else {
             text_color
         },
@@ -349,7 +349,7 @@ fn draw_buttons(
         "S",
         FontId::proportional(11.0),
         if track.soloed {
-            Color32::BLACK
+            theme::contrast_text(solo_fill)
         } else {
             text_color
         },
@@ -360,16 +360,6 @@ fn draw_buttons(
 fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
     let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
     Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
-}
-
-/// 按背景亮度选黑/白文字（对应 上一代 `contrast_text_color`）。
-fn contrast_text(bg: Color32) -> Color32 {
-    let luma = 0.299 * bg.r() as f32 + 0.587 * bg.g() as f32 + 0.114 * bg.b() as f32;
-    if luma > 140.0 {
-        Color32::BLACK
-    } else {
-        Color32::WHITE
-    }
 }
 
 /// Shift 多选锚点（按窗口记住上一次点击的行下标）。

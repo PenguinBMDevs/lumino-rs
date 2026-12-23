@@ -196,9 +196,6 @@ impl Palette {
             let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
             Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
         };
-        let luminance = |c: Color32| {
-            (0.2126 * c.r() as f32 + 0.7152 * c.g() as f32 + 0.0722 * c.b() as f32) / 255.0
-        };
         Self {
             is_dark: seed.is_dark,
             titlebar_bg: seed.neutral,
@@ -219,11 +216,7 @@ impl Palette {
             accent: seed.primary,
             accent_strong: seed.primary_strong,
             accent_dark: seed.primary_weak,
-            on_accent: if luminance(seed.primary) > 0.55 {
-                Color32::from_rgb(0x12, 0x1A, 0x2A)
-            } else {
-                Color32::WHITE
-            },
+            on_accent: contrast_text(seed.primary),
             hover_bg: seed.strong,
             hover_border: mix(seed.strong, seed.text, 0.15),
             active_bg: mix(seed.strong, seed.text, 0.15),
@@ -276,6 +269,23 @@ pub fn palette() -> Palette {
 /// 设置当前帧色板（应在渲染入口、[`apply`] 之前调用）。
 pub fn set_palette(palette: Palette) {
     ACTIVE.with(|active| active.set(palette));
+}
+
+/// 在指定底色上可读的文字色：按底色亮度取深色或白色。
+///
+/// 亮度口径与 [`Palette::from_seed`] 派生 `on_accent` 同源（相对亮度 > 0.55
+/// 取深字）。供 accent / danger / warning 等**随主题变化的饱和底**按钮与
+/// 标签共用——这些底色在亮色主题下未必是深色（如 TNS 的 danger 粉
+/// `#F7768E`、warning 琥珀），硬编码白字会出现对比度不足；固定饱和底
+/// （录制红点、绿/红确认钮）不在此列。
+pub fn contrast_text(bg: Color32) -> Color32 {
+    let luminance =
+        (0.2126 * bg.r() as f32 + 0.7152 * bg.g() as f32 + 0.0722 * bg.b() as f32) / 255.0;
+    if luminance > 0.55 {
+        Color32::from_rgb(0x12, 0x1A, 0x2A)
+    } else {
+        Color32::WHITE
+    }
 }
 
 macro_rules! color_getters {

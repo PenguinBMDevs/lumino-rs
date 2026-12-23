@@ -103,13 +103,15 @@ fn draw_rows(
             FontId::proportional(TEXT_SIZE),
             if enabled { TEXT } else { TEXT_DISABLED },
         );
+        // 面板固定深色：启用项 near-white、禁用项置灰。galley 覆盖色必须与
+        // 版面色一致——曾恒传 WHITE，禁用行与启用行完全同色（置灰失效）。
         painter.galley(
             egui::pos2(
                 icon_rect.right() + ICON_GAP,
                 rect.center().y - galley.size().y * 0.5,
             ),
             galley,
-            Color32::WHITE,
+            if enabled { TEXT } else { TEXT_DISABLED },
         );
 
         let response = response.on_hover_cursor(if enabled {

@@ -213,6 +213,31 @@ fn test_toast_manager_view_with_toasts_returns_some() {
     assert!(!mgr.is_empty());
 }
 
+/// 🔴 回归：Toast 文字色必须按背景色亮度取深/白（`contrast_text_color`），
+/// 不能恒为白色——Warning 的固定琥珀底（亮色）配白字不可读。
+#[test]
+fn test_toast_text_color_contrasts_with_background() {
+    let theme = lumino_ui_core::Theme::Light;
+    for level in [
+        ToastLevel::Info,
+        ToastLevel::Warning,
+        ToastLevel::Error,
+        ToastLevel::Success,
+    ] {
+        let bg = level.background_color(&theme);
+        assert_eq!(
+            level.text_color(&theme),
+            lumino_ui_core::color::contrast_text_color(bg),
+            "{level:?} 的文字色必须与底色成对比"
+        );
+    }
+    assert_eq!(
+        ToastLevel::Warning.text_color(&theme),
+        lumino_ui_core::geom::Color::BLACK,
+        "琥珀亮底必须配深字"
+    );
+}
+
 #[test]
 fn test_toast_lifecycle_push_and_expire() {
     let mut mgr = ToastManager::new();

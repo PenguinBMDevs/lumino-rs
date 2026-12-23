@@ -6,7 +6,7 @@
 use egui::{Align, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::super::super::TextParamsPanelModel;
-use super::super::panels::{self, TEXT, TEXT_DIM};
+use super::super::panels::{self, text, text_dim};
 use super::push_changed;
 use crate::theme;
 
@@ -31,7 +31,7 @@ pub(super) fn field(ui: &mut egui::Ui, rect: Rect, model: &TextParamsPanelModel)
             (rect.width() - 24.0).max(1.0),
         ),
         FontId::proportional(12.0),
-        TEXT,
+        text(),
     );
     // 下拉三角用矢量（egui 默认字体没有 ▾，会画成方框）。
     let cx = rect.right() - 9.0;
@@ -42,7 +42,7 @@ pub(super) fn field(ui: &mut egui::Ui, rect: Rect, model: &TextParamsPanelModel)
             Pos2::new(cx + 4.0, cy - 2.0),
             Pos2::new(cx, cy + 3.0),
         ],
-        TEXT_DIM,
+        text_dim(),
         Stroke::NONE,
     ));
     let response = ui.interact(
@@ -97,8 +97,15 @@ pub(super) fn popup(
         .show(&mut child, |ui| {
             for font in &model.fonts {
                 let selected = font.eq_ignore_ascii_case(&model.params.font);
+                // 选中行底是固定蓝（selection_fill）：字色按底色对比取；
+                // 未选中用面板正文色（跟随主题）。
+                let fg = if selected {
+                    theme::contrast_text(panels::selection_fill())
+                } else {
+                    text()
+                };
                 let button =
-                    crate::widgets::text_button(egui::RichText::new(font).size(12.0).color(TEXT))
+                    crate::widgets::text_button(egui::RichText::new(font).size(12.0).color(fg))
                         .frame(false)
                         .fill(if selected {
                             panels::selection_fill()

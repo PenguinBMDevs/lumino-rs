@@ -1,6 +1,6 @@
 //! 音频导出：区块内复用的控件（标签 / 输入框 / 下拉 / 复选框 / 说明）。
 
-use egui::{Align, Color32, CornerRadius, FontId, Layout, RichText, Stroke, Vec2};
+use egui::{Align, CornerRadius, FontId, Layout, RichText, Stroke, Vec2};
 
 use crate::chrome::{AudioChoice, AudioToggle};
 use crate::theme;
@@ -217,14 +217,14 @@ pub(super) fn primary_button(ui: &mut egui::Ui, label: &str, width: f32) -> egui
     )
 }
 
-/// 危险按钮（中止）：红底白字。
+/// 危险按钮（中止）：红底对比字（字色按 danger 亮度取深/白，随主题）。
 pub(super) fn danger_button(ui: &mut egui::Ui, label: &str, width: f32) -> egui::Response {
     ui.add_sized(
         Vec2::new(width, 34.0),
         crate::widgets::text_button(
             RichText::new(label)
                 .size(theme::font::LABEL)
-                .color(Color32::WHITE),
+                .color(theme::contrast_text(theme::danger())),
         )
         .fill(theme::danger())
         .corner_radius(CornerRadius::same(4)),

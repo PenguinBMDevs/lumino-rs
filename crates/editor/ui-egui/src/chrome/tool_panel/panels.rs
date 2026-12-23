@@ -17,10 +17,15 @@ mod fill;
 use crate::icons::IconCache;
 use crate::theme;
 
-/// 文字主色（深色面板上的可读色；对应生产 `contrast_text_color`）。
-pub(super) const TEXT: Color32 = Color32::from_rgb(0xF2, 0xF2, 0xF2);
-/// 说明文字（略暗）。
-pub(super) const TEXT_DIM: Color32 = Color32::from_rgb(0xB8, 0xBC, 0xC8);
+/// 面板正文色：跟随当前色板。面板底色 `panel_bg()` 本就由主题派生，
+/// 文字若硬编码近白，亮色主题下会落在浅底上不可读（回归已钉）。
+pub(super) fn text() -> Color32 {
+    theme::text()
+}
+/// 面板次级文字色（跟随色板）。
+pub(super) fn text_dim() -> Color32 {
+    theme::text_dim()
+}
 /// 校验错误红。
 const ERROR: Color32 = Color32::from_rgb(0xFF, 0x73, 0x73);
 /// 小按钮选中底色（生产 `rgba(0.22, 0.42, 0.62, 0.9)`）。
@@ -126,7 +131,7 @@ fn brush(ui: &mut egui::Ui, rect: Rect, model: &BrushPanelModel, icons: &mut Ico
         Align2::LEFT_CENTER,
         title,
         FontId::proportional(14.0),
-        TEXT,
+        text(),
     );
     ui.painter().text(
         Pos2::new(x + title_w + 8.0, y + ROW / 2.0),
@@ -138,7 +143,7 @@ fn brush(ui: &mut egui::Ui, rect: Rect, model: &BrushPanelModel, icons: &mut Ico
             (available - title_w - 8.0).max(1.0),
         ),
         FontId::proportional(14.0),
-        TEXT,
+        text(),
     );
     y += ROW + 8.0;
 
@@ -182,7 +187,7 @@ fn brush(ui: &mut egui::Ui, rect: Rect, model: &BrushPanelModel, icons: &mut Ico
             Align2::LEFT_CENTER,
             label,
             FontId::proportional(14.0),
-            TEXT,
+            text(),
         );
         if response.clicked() {
             toolbar_popup::push_action(ui.ctx(), ToolbarAction::BrushSettingsOpen);
@@ -361,7 +366,7 @@ fn thickness(ui: &mut egui::Ui, rect: Rect, model: &ThicknessPanelModel) {
         Align2::LEFT_CENTER,
         title,
         FontId::proportional(14.0),
-        TEXT,
+        text(),
     );
     ui.painter().text(
         Pos2::new(x + title_w + 8.0, y + ROW / 2.0),
@@ -373,7 +378,7 @@ fn thickness(ui: &mut egui::Ui, rect: Rect, model: &ThicknessPanelModel) {
             (available - title_w - 8.0).max(1.0),
         ),
         FontId::proportional(14.0),
-        TEXT,
+        text(),
     );
     y += ROW + 8.0;
 
@@ -391,14 +396,14 @@ fn thickness(ui: &mut egui::Ui, rect: Rect, model: &ThicknessPanelModel) {
     let galley = ui.painter().layout(
         model.hint.clone(),
         FontId::proportional(11.0),
-        TEXT_DIM,
+        text_dim(),
         hint_rect.width(),
     );
     let offset_y = ((THICKNESS_HINT_H - galley.size().y) * 0.5).max(0.0);
     ui.painter().galley(
         Pos2::new(hint_rect.left(), hint_rect.top() + offset_y),
         galley,
-        TEXT_DIM,
+        text_dim(),
     );
 }
 
@@ -425,12 +430,19 @@ pub(super) fn small_button(
     };
     ui.painter()
         .rect_filled(rect, CornerRadius::same(4), background);
+    // 选中底是固定蓝（SELECTED），其上的字按底色对比取色，不能用面板正文色
+    // （亮色主题深字压蓝底不可读）。
+    let fg = if selected {
+        theme::contrast_text(SELECTED)
+    } else {
+        text()
+    };
     ui.painter().text(
         rect.center(),
         Align2::CENTER_CENTER,
         crate::text::truncate_to_width(ui, label, 11.0, (rect.width() - 6.0).max(1.0)),
         FontId::proportional(11.0),
-        TEXT,
+        fg,
     );
     response
 }
@@ -491,6 +503,43 @@ mod tests {
         });
         assert!(value_text, "粗细面板应绘制可输入的数值框");
         output.drop_without_applying_deltas();
+    }
+
+    /// 🔴 回归：面板文字色必须跟随当前色板（面板底色 `panel_bg()` 随主题变），
+    /// 不能硬编码近白色——亮色主题下近白字落在浅底上不可读。
+    #[test]
+    fn test_panel_text_colors_follow_theme_palette() {
+        let previous = crate::theme::palette();
+        let light = crate::theme::Palette::from_seed(&crate::theme::PaletteSeed {
+            is_dark: false,
+            base: Color32::WHITE,
+            weakest: Color32::from_rgb(0xF5, 0xF5, 0xF5),
+            weaker: Color32::from_rgb(0xE8, 0xE8, 0xE8),
+            weak: Color32::from_rgb(0xDE, 0xDE, 0xDE),
+            neutral: Color32::from_rgb(0xD6, 0xD6, 0xD6),
+            strong: Color32::from_rgb(0xCE, 0xCE, 0xCE),
+            strongest: Color32::from_rgb(0xBE, 0xBE, 0xBE),
+            text: Color32::BLACK,
+            text_on_weak: Color32::BLACK,
+            primary: Color32::from_rgb(0x58, 0x65, 0xF2),
+            primary_strong: Color32::from_rgb(0x6B, 0x75, 0xFF),
+            primary_weak: Color32::from_rgb(0xB4, 0xB8, 0xF7),
+            success: Color32::from_rgb(0x12, 0x66, 0x4F),
+            warning: Color32::from_rgb(0xB7, 0x7E, 0x33),
+            danger: Color32::from_rgb(0xC3, 0x42, 0x3F),
+        });
+        crate::theme::set_palette(light);
+        assert_eq!(
+            super::text(),
+            Color32::BLACK,
+            "亮色主题下面板正文必须取色板 text（黑），不得硬编码近白"
+        );
+        assert_eq!(
+            super::text_dim(),
+            crate::theme::text_dim(),
+            "次级文字必须取色板 text_dim"
+        );
+        crate::theme::set_palette(previous);
     }
 
     /// 画刷面板（音符画）同样必须有可拖滑杆 + 数值输入。

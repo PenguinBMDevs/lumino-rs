@@ -91,7 +91,7 @@ pub fn show(ui: &mut egui::Ui, model: &AutosaveRecoverModel) {
     let restore = crate::widgets::text_button(
         RichText::new(&model.restore)
             .size(theme::font::LABEL)
-            .color(Color32::WHITE),
+            .color(theme::on_accent()),
     )
     .fill(theme::accent())
     .corner_radius(CornerRadius::same(4));

@@ -278,12 +278,16 @@ fn test_preview_does_not_trim_text_content() {
         tt.active = true;
         tt.text = " A ".to_string();
     }
-    let Some(padded) = editor.text_tool_preview_rgba() else {
+    let Some(padded) =
+        editor.text_tool_preview_rgba(crate::grid::text_tool_box::TEXT_PREVIEW_COLOR_FALLBACK)
+    else {
         eprintln!("跳过 test_preview_does_not_trim_text_content：无可用系统字体");
         return;
     };
     editor.editor_state.text_tool.text = "A".to_string();
-    let bare = editor.text_tool_preview_rgba().expect("无空格文本必须预览");
+    let bare = editor
+        .text_tool_preview_rgba(crate::grid::text_tool_box::TEXT_PREVIEW_COLOR_FALLBACK)
+        .expect("无空格文本必须预览");
 
     assert_ne!(
         padded.2, bare.2,
@@ -292,7 +296,9 @@ fn test_preview_does_not_trim_text_content() {
 
     editor.editor_state.text_tool.text = "   ".to_string();
     assert!(
-        editor.text_tool_preview_rgba().is_none(),
+        editor
+            .text_tool_preview_rgba(crate::grid::text_tool_box::TEXT_PREVIEW_COLOR_FALLBACK)
+            .is_none(),
         "纯空白文本仍应无预览"
     );
 }

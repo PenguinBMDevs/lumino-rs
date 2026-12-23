@@ -8,9 +8,7 @@
 //!   右下方展开，贴近面板右/下缘时翻转到另一侧；
 //! - 悬停提示显示名称 / 作者 / 位置 / 轨道数 / 来源。
 
-use egui::{
-    Align2, Color32, CornerRadius, FontId, Id, Layout, Margin, Pos2, Rect, Sense, Stroke, Vec2,
-};
+use egui::{Align2, CornerRadius, FontId, Id, Layout, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 
 mod ctx;
 
@@ -276,7 +274,7 @@ fn draw_item(
                 ui.label(
                     egui::RichText::new(line)
                         .size(10.0)
-                        .color(Color32::from_rgb(0xF2, 0xF2, 0xF2)),
+                        .color(crate::theme::text()),
                 );
             }
         });

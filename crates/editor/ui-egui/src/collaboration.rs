@@ -356,7 +356,7 @@ fn in_room(ui: &mut egui::Ui, area: egui::Rect, view: &crate::chrome::Collaborat
         &view.disconnect,
         14.0,
         theme::danger(),
-        Color32::WHITE,
+        theme::contrast_text(theme::danger()),
     )
     .clicked()
     {

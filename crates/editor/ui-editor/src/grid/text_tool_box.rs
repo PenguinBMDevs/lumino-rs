@@ -21,8 +21,12 @@ use lumino_ui_core::geom::{Point, Rectangle, Size};
 /// 按钮与文本框的间距
 const TT_BUTTON_SPACING: f32 = 8.0;
 
-/// 文字预览文字颜色（贴近白色，保证在文本框淡填充上可读）
-const TEXT_PREVIEW_COLOR: lumino_ui_core::geom::Color =
+/// 文字预览的缺省字色（无主题上下文的测试/兜底用，近白）。
+///
+/// 生产路径由 Root 按当前主题传入（亮主题下近白字在浅画布上不可读），
+/// 见 `text_tool_preview_rgba` 的 `preview_color` 参数。
+#[cfg(test)]
+pub(crate) const TEXT_PREVIEW_COLOR_FALLBACK: lumino_ui_core::geom::Color =
     lumino_ui_core::geom::Color::from_rgba(0.92, 0.96, 1.0, 0.95);
 
 /// 文字工具悬浮按钮矩形（画布坐标）
@@ -49,7 +53,7 @@ pub(crate) struct CachedTextPreview {
 }
 
 impl Editor {
-    /// 文字工具预览图（RGBA，白蓝色文字 + alpha）。
+    /// 文字工具预览图（RGBA，字色由调用方按当前主题传入 + alpha）。
     ///
     /// 与 √ 生成音符共用同一份栅格（`GlyphGrid` + `RasterScale` +
     /// `rasterize_glyph_alpha_for_tool`），供 egui 叠加层上传纹理直接铺放。
@@ -58,12 +62,15 @@ impl Editor {
     ///
     /// 结果按 [`Self::text_preview_signature`] 缓存：签名不变时直接复用上一份 RGBA，
     /// 避免每帧重栅格化 + 重分配（1M 像素上限下每帧最多 4MB）。
-    pub fn text_tool_preview_rgba(&self) -> Option<(u32, u32, Arc<Vec<u8>>)> {
+    pub fn text_tool_preview_rgba(
+        &self,
+        preview_color: lumino_ui_core::geom::Color,
+    ) -> Option<(u32, u32, Arc<Vec<u8>>)> {
         let tt = &self.editor_state.text_tool;
         if tt.text.trim().is_empty() {
             return None;
         }
-        let key = self.text_preview_signature();
+        let key = self.text_preview_signature(preview_color);
         if let Some(hit) = self.text_preview_cache.borrow().as_ref()
             && hit.key == key
         {
@@ -73,11 +80,11 @@ impl Editor {
         let (grid, scale) = self.text_tool_grid_scale()?;
         let (w, h, alpha) = rasterize_glyph_alpha_for_tool(tt, &tt.text, &grid, &scale)?;
         let (cr, cg, cb) = (
-            (TEXT_PREVIEW_COLOR.r * 255.0) as u16,
-            (TEXT_PREVIEW_COLOR.g * 255.0) as u16,
-            (TEXT_PREVIEW_COLOR.b * 255.0) as u16,
+            (preview_color.r * 255.0) as u16,
+            (preview_color.g * 255.0) as u16,
+            (preview_color.b * 255.0) as u16,
         );
-        let ca = (TEXT_PREVIEW_COLOR.a * 255.0) as u16;
+        let ca = (preview_color.a * 255.0) as u16;
         let mut rgba = Vec::with_capacity((w * h * 4) as usize);
         for &a in &alpha {
             rgba.push(cr as u8);
@@ -98,18 +105,22 @@ impl Editor {
     /// 文字预览的完整签名：**任何会改变栅格像素的输入**都必须计入。
     ///
     /// 同一签名同时用作 RGBA 缓存键与 egui 纹理键，避免两处口径漂移：
-    /// 文本 / 采样模式 / 排版路径 / 全部文字参数 / 字体，再加上
+    /// 文本 / 采样模式 / 排版路径 / 全部文字参数 / 字体 / 预览字色，再加上
     /// [`Self::text_raster_key`] 覆盖的 grid、采样比例、snap / ppq / k。
-    pub fn text_preview_signature(&self) -> String {
+    pub fn text_preview_signature(&self, preview_color: lumino_ui_core::geom::Color) -> String {
         let tt = &self.editor_state.text_tool;
         format!(
-            "{}:{:?}:{:?}:{}:{:?}:{}",
+            "{}:{:?}:{:?}:{}:{:?}:{}:{:.2},{:.2},{:.2},{:.2}",
             tt.text,
             tt.mode,
             tt.layout_mode,
             tt.font_family,
             tt.params,
-            self.text_raster_key().unwrap_or_default()
+            self.text_raster_key().unwrap_or_default(),
+            preview_color.r,
+            preview_color.g,
+            preview_color.b,
+            preview_color.a
         )
     }
 }

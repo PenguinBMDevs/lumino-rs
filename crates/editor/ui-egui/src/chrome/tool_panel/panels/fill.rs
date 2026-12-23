@@ -4,7 +4,7 @@ use egui::{Align2, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::super::super::FillDivisionPanelModel;
 use super::super::super::toolbar_popup::{self, ToolbarAction};
-use super::{BTN_H, ERROR, HINT_H, INPUT_H, TEXT, TEXT_DIM, text_width};
+use super::{BTN_H, ERROR, HINT_H, INPUT_H, text, text_dim, text_width};
 use crate::theme;
 
 /// 分音符填充面板：`使用 [ x ] 分音符填充` + 说明 + 三个按钮。
@@ -28,7 +28,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, model: &FillDivisionPanelModel
         Align2::LEFT_CENTER,
         prefix,
         FontId::proportional(14.0),
-        TEXT,
+        text(),
     );
     x += prefix_w + 6.0;
     let input = Rect::from_min_size(Pos2::new(x, y), Vec2::new(72.0, INPUT_H));
@@ -39,7 +39,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, model: &FillDivisionPanelModel
         Align2::LEFT_CENTER,
         suffix,
         FontId::proportional(14.0),
-        TEXT,
+        text(),
     );
     y += INPUT_H + 4.0;
 
@@ -49,7 +49,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, model: &FillDivisionPanelModel
         Align2::CENTER_CENTER,
         &model.hint,
         11.0,
-        TEXT_DIM,
+        text_dim(),
         content.width(),
     );
     y += HINT_H;
@@ -95,7 +95,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, model: &FillDivisionPanelModel
             Align2::CENTER_CENTER,
             crate::text::truncate_to_width(ui, label, 13.0, (button.width() - 10.0).max(1.0)),
             FontId::proportional(13.0),
-            TEXT,
+            text(),
         );
         if response.clicked() {
             let action = match index {

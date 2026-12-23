@@ -3,7 +3,7 @@
 //! 取代 上一代 `line_tool_box` 里的两枚文字按钮：52×20、圆角 4、11px 居中文本；
 //! 当前弯折态用主题主色填充 + 白字 + 白边框，另一态用弱底色 + 常规文字。
 
-use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Stroke, StrokeKind};
+use egui::{Align2, CornerRadius, FontId, Pos2, Rect, Stroke, StrokeKind};
 
 use crate::theme;
 
@@ -76,7 +76,9 @@ pub fn show(ui: &egui::Ui, model: &BendButtonsModel) -> Option<lumino_editor_sta
             egui::Sense::click(),
         );
         let (fill, text, border) = if button.selected {
-            (theme::accent_strong(), Color32::WHITE, Color32::WHITE)
+            // 选中底为强调色强态：字与边框按底色对比取色（亮强调色配深字）
+            let on_fill = theme::contrast_text(theme::accent_strong());
+            (theme::accent_strong(), on_fill, on_fill)
         } else {
             (theme::toolbar_bg(), theme::text(), theme::accent_strong())
         };

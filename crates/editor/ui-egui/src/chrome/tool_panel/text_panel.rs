@@ -10,7 +10,7 @@ use lumino_core::{TextAlign, TextLayoutMode, TextParams, TextUnit};
 
 use super::super::TextParamsPanelModel;
 use super::super::toolbar_popup::{self, ToolbarAction};
-use super::panels::{self, TEXT};
+use super::panels::{self, text};
 use crate::theme;
 
 mod font;
@@ -240,7 +240,7 @@ fn mode_row(ui: &mut egui::Ui, x: f32, y: f32, mode: TextLayoutMode) {
         Align2::LEFT_CENTER,
         current,
         FontId::proportional(12.0),
-        TEXT,
+        text(),
     );
     let response = ui.interact(
         mode_text,
@@ -274,7 +274,7 @@ fn mode_row(ui: &mut egui::Ui, x: f32, y: f32, mode: TextLayoutMode) {
         Align2::CENTER_CENTER,
         target,
         FontId::proportional(11.0),
-        TEXT,
+        text(),
     );
     if response.clicked() {
         toolbar_popup::push_action(ui.ctx(), ToolbarAction::TextLayoutModeToggle);
@@ -333,7 +333,7 @@ fn label(ui: &egui::Ui, x: f32, y: f32, height: f32, text: &str) {
         Align2::LEFT_CENTER,
         text,
         FontId::proportional(12.0),
-        TEXT,
+        panels::text(),
     );
 }
 
@@ -347,7 +347,7 @@ fn value_text(ui: &egui::Ui, x: f32, y: f32, text: &str) {
         Align2::RIGHT_CENTER,
         text,
         FontId::proportional(11.0),
-        TEXT,
+        panels::text(),
     );
 }
 
