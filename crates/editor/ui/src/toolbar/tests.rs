@@ -543,6 +543,45 @@ fn test_thickness_panel_stays_open_while_dragging_slider() {
     );
 }
 
+/// 🔴 回归（画刷滑杆拖动自关）：画刷下拉内嵌**同一根**粗细滑杆，拖动发出
+/// `DrawThicknessChanged` 时不得把画刷面板自己关掉。
+///
+/// 根因：`popover_keep` 曾只放行 `ThicknessPanel`——那是独立「粗细」面板
+/// 的守卫，画刷下拉（`BrushDropdown`）宿主的滑杆变更被当成「外部动作」
+/// 收起，第一帧改值即关面板，表现为「一拖滑杆面板就消失」。同类守卫对
+/// 「粗细」面板已有 `test_thickness_panel_stays_open_while_dragging_slider`
+/// 钉住，本条补画刷宿主这一半；且放行范围**只**限两个滑杆宿主，形状下拉
+/// 等其它浮层照旧被粗细变更收起（不给它开例外）。
+#[test]
+fn test_brush_dropdown_stays_open_while_dragging_thickness_slider() {
+    let mut toolbar = Toolbar::new();
+    toolbar.tool_panel_open = true;
+    toolbar.update(Event::ToolPanelItemSettingsRequested(ToolPanelItem::Brush));
+    assert!(
+        toolbar.is_popover_open(Popover::BrushDropdown),
+        "前置：画刷下拉已打开"
+    );
+
+    for v in [5_u8, 40, 100, 1] {
+        toolbar.update(Event::DrawThicknessChanged(v));
+        assert!(
+            toolbar.is_popover_open(Popover::BrushDropdown),
+            "拖画刷面板滑杆（粗细={v}）不得关闭画刷面板"
+        );
+        assert_eq!(toolbar.brush.thickness, v, "粗细应写入全局值");
+    }
+
+    // 放行只覆盖滑杆的两个宿主（画刷下拉 / 粗细面板）：形状下拉不是宿主，
+    // 粗细变更对它仍是外部动作，应照常收起。
+    toolbar.open_popover(Popover::ShapeDropdown);
+    toolbar.update(Event::DrawThicknessChanged(9));
+    assert!(
+        !toolbar.is_popover_open(Popover::ShapeDropdown),
+        "粗细变更不得放行非宿主浮层（形状下拉应照常收起）"
+    );
+    assert_eq!(toolbar.brush.thickness, 9, "粗细值照常写入");
+}
+
 /// 全局粗细与滑杆量程同源：越界值由 `set_thickness` 夹到 `1..=100`。
 ///
 /// 这条同时钉死"上限从 20 放宽到 100"：滑杆右端 100 必须能原样存下来，

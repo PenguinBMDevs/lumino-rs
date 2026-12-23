@@ -116,6 +116,56 @@ impl Root {
         );
     }
 
+    /// 把 document 中超出 sidebar 的音轨同步追加进 sidebar（幂等，只向后追加）
+    ///
+    /// `ensure_sidebar_tracks_in_document` 的反向：画刷 √ 时默认层超轨会
+    /// 在 document 尾部自动建轨（见 ui-editor `write_brush_pending_notes`），
+    /// 本方法把这些新轨按 id 升序补进 sidebar 尾部并同步视觉映射，
+    /// 否则新轨音符落在侧栏看不见的轨上。只从现有最大 id 之后追加，
+    /// 不填中间空缺：中间缺失的 id 是已删音轨的留位（`reserved_track_ids`），
+    /// 复活到尾部会与删除/恢复语义打架。
+    ///
+    /// `next_track_id` 同步抬高，避免下一次手动加轨复用刚建好的 id 撞号。
+    pub(crate) fn sync_sidebar_tracks_from_document(&mut self) {
+        let doc_count = self
+            .editor
+            .editor_state
+            .data
+            .document
+            .as_ref()
+            .map(|d| d.track_count())
+            .unwrap_or(0);
+        let Some(max_id) = self.sidebar.tracks.iter().map(|t| t.id).max() else {
+            return;
+        };
+        let start = max_id + 1;
+        if start >= doc_count {
+            return;
+        }
+        for id in start..doc_count {
+            // 新轨字段口径与 `ensure_collab_track` 的 document 驱动追加一致
+            self.sidebar.tracks.push(crate::sidebar::Track {
+                id,
+                name: format!("Track {}", id),
+                port: 0,
+                channel: 0,
+                display_label: format!("A{:02}", (id + 1).min(16)),
+                is_conductor: false,
+                can_delete: true,
+                is_muted: false,
+                is_soloed: false,
+                color: None,
+            });
+            self.sidebar.next_track_id = self.sidebar.next_track_id.max(id + 1);
+        }
+        self.sync_track_visual_order();
+        tracing::debug!(
+            "Root: sidebar 已同步 document 新音轨（{} → {} 轨）",
+            start,
+            self.sidebar.tracks.len()
+        );
+    }
+
     /// 设置当前音轨
     ///
     /// `open_panel` 控制是否在非 Arrangement 模式下强制打开侧边栏面板：

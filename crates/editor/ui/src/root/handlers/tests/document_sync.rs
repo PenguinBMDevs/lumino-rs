@@ -328,3 +328,46 @@ fn test_add_remote_track_fills_gaps_without_misalignment() {
         );
     }
 }
+
+/// 🔴 回归：画刷默认分配（未指定音轨）粗细超过现有轨数时，√ 应向后自动
+/// 创建需要的音轨，且 **document 与 sidebar 两侧同步**——只扩 document
+/// 会让新轨音符落在侧栏看不见的轨上（侧栏看不到、选不到，也无法导出
+/// 对齐）；`next_track_id` 必须同步抬高，否则下一次手动加轨会复用刚
+/// 建好的 id 撞号。
+#[test]
+fn test_brush_confirm_auto_created_tracks_sync_to_sidebar() {
+    let mut root = create_root();
+    attach_test_document(&mut root); // document 2 轨，sidebar 2 轨，当前轨 1
+
+    root.editor.brush.set_thickness(3);
+    root.editor
+        .editor_state
+        .brush_tool
+        .begin_stroke((0.0, 60.0), 1);
+    root.editor.editor_state.brush_tool.finish_stroke();
+    let _changed = root.handle_editor_action(crate::message::EditorAction::BrushConfirm);
+
+    assert_eq!(doc_track_count(&root), 4, "document 应向后扩到 4 轨");
+    let ids: Vec<usize> = root.sidebar.tracks.iter().map(|t| t.id).collect();
+    assert_eq!(
+        ids,
+        vec![0, 1, 2, 3],
+        "sidebar 应同步补建轨 2、3（向后追加）"
+    );
+    assert!(
+        root.sidebar.next_track_id >= 4,
+        "next_track_id 应抬高到 4，避免手动加轨复用新轨 id，实际 {}",
+        root.sidebar.next_track_id
+    );
+    assert_eq!(
+        root.editor.editor_state.data.track_notes(3).len(),
+        1,
+        "顶层音符应落在新建轨 3"
+    );
+    // 视觉映射同步：新建轨出现在映射尾部，后续按视觉行选轨不错位
+    assert_eq!(
+        root.editor.editor_state.data.track_visual_order,
+        vec![0, 1, 2, 3],
+        "track_visual_order 应与 sidebar 新顺序一致"
+    );
+}

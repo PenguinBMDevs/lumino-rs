@@ -152,18 +152,37 @@ fn test_total_width_follows_zoom_and_thickness() {
 
 #[test]
 fn test_large_confirm_uses_batch_path_and_is_complete() {
-    let mut editor = brush_editor();
+    let mut editor = brush_editor(); // 2 轨起步
     editor.brush.set_thickness(20);
     // 151 格 × 20 层 = 3020 音符 > BATCH_INSERT_THRESHOLD → 走批量归并
     seed_stroke(&mut editor, &[(0.0, 60.0), (150.0 * 240.0, 60.0)]);
     assert!(editor.confirm_brush());
 
-    let notes = notes_of(&editor, 1);
-    assert_eq!(notes.len(), 151 * 20, "批量路径不得丢音符");
-    assert!(notes.contains(&(0.0, 60u8)) && notes.contains(&(36000.0, 79u8)));
+    // 默认分配一层一轨：20 层落轨 1..20（后 19 条为 √ 时向后新建），
+    // 每轨 151 个音符——批量路径不得丢、不得挤回同一轨。
+    let doc_count = editor
+        .editor_state
+        .data
+        .document
+        .as_ref()
+        .expect("测试文档应已挂载")
+        .track_count();
+    assert_eq!(doc_count, 21, "应向后补建到轨 20（conductor + 20 普通轨）");
+    let total: usize = (0..doc_count).map(|t| notes_of(&editor, t).len()).sum();
+    assert_eq!(total, 151 * 20, "批量路径不得丢音符");
+    let first = notes_of(&editor, 1);
+    assert_eq!(first.len(), 151, "层 0 的 151 格全在轨 1");
+    assert!(first.iter().all(|&(_, key)| key == 60), "轨 1 全为底 key");
+    let last = notes_of(&editor, 20);
+    assert_eq!(last.len(), 151, "层 19 的 151 格全在新建轨 20");
+    assert!(
+        last.contains(&(0.0, 79u8)) && last.contains(&(36000.0, 79u8)),
+        "顶层 key = 60 + 19"
+    );
 
     assert!(editor.undo(), "批量路径同样只占一条历史记录");
     assert!(notes_of(&editor, 1).is_empty());
+    assert!(notes_of(&editor, 20).is_empty(), "新建轨音符一并回退");
 }
 
 // ── √/× 按钮定位 ─────────────────────────

@@ -13,6 +13,12 @@ enum PopoverKeep {
     /// 悬停：不收起任何浮层（重绘会让 mouse_area 重发 on_enter）。
     All,
     Only(Popover),
+    /// 粗细滑杆宿主：`DrawThicknessChanged` 由内嵌在画刷下拉与独立粗细
+    /// 面板里的同一根滑杆发出，两个宿主都须放行。只放行其一会让另一宿主
+    /// 在拖动首帧就被 `dismiss_popovers` 当「外部动作」收起——画刷面板
+    /// 正是这样「一拖滑杆就消失」的（与 egui 图层穿透无关，穿透已由
+    /// `floating_panel` 独立图层拦住）。
+    ThicknessHosts,
     None,
 }
 
@@ -235,7 +241,9 @@ impl Toolbar {
             return;
         }
         if let Some(active) = self.active_popover {
-            let kept = matches!(keep, PopoverKeep::Only(kept) if kept == active);
+            let kept = matches!(keep, PopoverKeep::Only(kept) if kept == active)
+                || (matches!(keep, PopoverKeep::ThicknessHosts)
+                    && matches!(active, Popover::BrushDropdown | Popover::ThicknessPanel));
             if !kept {
                 self.active_popover = None;
             }
@@ -299,9 +307,10 @@ fn popover_keep(event: &Event) -> PopoverKeep {
         Event::ToggleOnionSkinMenu
         | Event::CloseOnionSkinMenu
         | Event::OnionSkinModeSelected(_) => Only(Popover::OnionSkinMenu),
-        Event::ToggleThicknessPanel
-        | Event::CloseThicknessPanel
-        | Event::DrawThicknessChanged(_) => Only(Popover::ThicknessPanel),
+        Event::ToggleThicknessPanel | Event::CloseThicknessPanel => Only(Popover::ThicknessPanel),
+        // 粗细变更来自两个滑杆宿主之一（画刷下拉 / 粗细面板）：都放行，
+        // 非宿主浮层仍照常收起。
+        Event::DrawThicknessChanged(_) => PopoverKeep::ThicknessHosts,
         Event::CloseTextParamsPanel
         | Event::ToolPanelItemSettingsRequested(ToolPanelItem::Text) => Only(Popover::TextParams),
         _ => None,

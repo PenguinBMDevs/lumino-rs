@@ -72,13 +72,14 @@ fn test_preview_runs_merge_consecutive_cells_same_row() {
 fn test_preview_runs_split_across_rows_and_tracks() {
     let mut editor = brush_editor();
     editor.brush.set_thickness(2);
-    // 单点笔画：2 层 → 两个 key 行（同一音轨、不同 key → 不合并）
+    // 单点笔画：默认分配一层一轨 → 两层各落一轨、不同 key，各自成段
+    // 不合并（轨 2 尚不存在时预览用虚拟轨号，与 √ 向后建轨后的落点同口径）。
     seed_stroke(&mut editor, &[(0.0, 100.0)]);
     let runs = editor.brush_preview_runs();
     assert_eq!(
         runs,
-        vec![(1, 100, 0, 0), (1, 101, 0, 0)],
-        "不同 key 各自成段"
+        vec![(1, 100, 0, 0), (2, 101, 0, 0)],
+        "层 0 → 轨 1、层 1 → 轨 2（虚拟口径，√ 时建轨）"
     );
 }
 

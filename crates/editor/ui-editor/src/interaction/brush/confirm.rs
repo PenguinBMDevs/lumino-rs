@@ -85,6 +85,20 @@ fn write_brush_pending_notes(
 ) -> (Vec<CreateOp>, HashSet<usize>) {
     let total = pending.len();
 
+    // 默认分配（一层一轨线性向后）的层可能落到尚不存在的虚拟轨：写入前
+    // 向后补建到最高默认层为止。显式指定层不参与扩轨——其轨号由绘制行为
+    // 对话框从现有音轨中选取，指向不存在轨的脏 id 照旧被下方写入守卫
+    // 跳过，不得为它无限扩轨。建轨是结构变更、不进音符历史：撤销只退
+    // 音符，空轨留存（与手动加轨后画音符的语义一致）。
+    if let Some(ceiling) = pending
+        .iter()
+        .filter(|item| root.brush.track_for_level(item.level as usize).is_none())
+        .map(|item| item.track)
+        .max()
+    {
+        root.editor_state.data.ensure_track(ceiling);
+    }
+
     let track_count = root
         .editor_state
         .data

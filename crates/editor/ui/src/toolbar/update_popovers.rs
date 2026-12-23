@@ -97,7 +97,8 @@ impl Toolbar {
                 // **全局**绘制粗细（唯一权威在 Toolbar::brush.thickness）：
                 // 曲线/形状描边 + 画刷笔画共用；clamp 由 `set_thickness` 统一执行
                 // （量程与粗细面板滑杆同源，见 `thickness_dropdown.rs`）。
-                // 注意**不收面板**：本事件来自面板内滑杆（守卫已显式放行）。
+                // 注意**不收面板**：本事件来自面板内滑杆（画刷下拉 / 粗细面板
+                // 两个宿主均已在守卫放行，见 `popover_keep` 的 `ThicknessHosts`）。
                 self.brush.set_thickness(thickness);
                 tracing::debug!("工具栏: 全局绘制粗细变更为 {} 层", self.brush.thickness);
             }

@@ -46,7 +46,11 @@ impl Editor {
     ///
     /// - 显式配置：直接用 `BrushConfig.tracks[level]`。
     /// - 默认：以**落笔时刻的基准轨** `base_track` 为起点，沿普通音轨（排除
-    ///   Conductor=0）序行走，每个 level 一条不同音轨；不足则循环复用。
+    ///   Conductor=0）序**线性向后**行走，每个 level 一条不同音轨（默认定义的
+    ///   「一个 key 绘制高度对应一个音轨」）；超出当前轨数时返回尚不存在的
+    ///   虚拟轨号——预览按同一口径画块（所见即生成），√ 写入前由确认路径
+    ///   向后补建真实音轨（见 `write_brush_pending_notes`）。不再循环复用：
+    ///   复用会把粗细上限放宽后超额的层折回已有轨上，与一层一轨相悖。
     ///
     /// 用 `base_track` 而非"当前轨"：用户在"画完 → 切轨 → √"之间切换时，
     /// 音符落点必须与预览一致（预览也按同一 `base_track` 取色）。
@@ -61,17 +65,13 @@ impl Editor {
             .as_ref()
             .map(|d| d.track_count())
             .unwrap_or(1);
-        if num <= 1 {
-            return 0; // 仅有指挥轨时兜底
-        }
-        let normal_count = num - 1; // 排除 conductor(0)
-        let pos_in_normal = if base_track == 0 {
+        let normal_count = num.saturating_sub(1); // 排除 conductor(0)
+        let pos_in_normal = if base_track == 0 || normal_count == 0 {
             0
         } else {
             (base_track - 1).min(normal_count - 1)
         };
-        let idx = (pos_in_normal + level) % normal_count;
-        1 + idx
+        1 + pos_in_normal + level
     }
 
     /// 指定音轨的笔画方块颜色（= 该轨音符显示色 × 0.6）

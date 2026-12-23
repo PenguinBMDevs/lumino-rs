@@ -155,14 +155,156 @@ fn test_default_layer_assignment_uses_stroke_base_track() {
     assert!(notes_of(&editor, 3).is_empty(), "不得按新当前轨分配");
 }
 
+/// 🔴 回归：默认（未指定音轨）分配的粗细层数超过现有普通轨数时，
+/// √ 时应从当前轨之后**向后自动创建**需要的音轨——而不是绕回去复用
+/// 已有音轨（旧口径把超额层 `% normal_count` 循环折回起点，多层音符
+/// 挤在同一轨上）。
+///
+/// 同时钉死建轨时刻：预览阶段用「虚拟轨号」（层号线性映射，与生成同
+/// 口径）画块、**不**改文档轨数；取消（×）同样不建轨；只有 √ 写入前
+/// 才把缺的轨补齐落盘。
+#[test]
+fn test_default_layers_beyond_track_count_auto_create_tracks_on_confirm() {
+    let mut editor = brush_editor(); // 2 轨：conductor + 轨 1
+    editor.brush.set_thickness(3);
+    seed_stroke(&mut editor, &[(0.0, 60.0)]);
+
+    assert_eq!(
+        editor.brush_preview_runs(),
+        vec![(1, 60, 0, 0), (2, 61, 0, 0), (3, 62, 0, 0)],
+        "预览按线性层映射画虚拟轨块（所见即生成，与 √ 同口径）"
+    );
+    assert_eq!(
+        editor
+            .editor_state
+            .data
+            .document
+            .as_ref()
+            .expect("测试文档应已挂载")
+            .track_count(),
+        2,
+        "预览期间不得建轨：建轨只发生在 √ 写入"
+    );
+
+    assert!(editor.confirm_brush());
+    assert_eq!(
+        editor
+            .editor_state
+            .data
+            .document
+            .as_ref()
+            .expect("测试文档应已挂载")
+            .track_count(),
+        4,
+        "√ 应向后补建轨 2、3（共 4 轨）"
+    );
+    assert_eq!(notes_of(&editor, 1), vec![(0.0, 60u8)], "层 0 → 轨 1");
+    assert_eq!(notes_of(&editor, 2), vec![(0.0, 61u8)], "层 1 → 新建轨 2");
+    assert_eq!(notes_of(&editor, 3), vec![(0.0, 62u8)], "层 2 → 新建轨 3");
+}
+
+/// 基准轨不是第一条普通轨时，超额层从基准轨之后向后建轨：
+/// 落笔轨 2（共 4 轨）+ 粗细 3 → 层依次落轨 2、3、新建轨 4。
+#[test]
+fn test_default_layers_create_tracks_backward_from_base_track() {
+    let mut editor = Editor::new();
+    editor.editor_state.tool = Tool::Brush;
+    seed_notes(&mut editor, 4, 1, &[]);
+    editor.editor_state.view.snap_precision = 240.0;
+    editor.editor_state.data.current_track = 2;
+    editor.brush.set_thickness(3);
+
+    seed_stroke(&mut editor, &[(0.0, 60.0)]);
+    assert!(editor.confirm_brush());
+
+    assert_eq!(
+        editor
+            .editor_state
+            .data
+            .document
+            .as_ref()
+            .expect("测试文档应已挂载")
+            .track_count(),
+        5,
+        "只应向后补建 1 条轨（轨 4）"
+    );
+    assert!(notes_of(&editor, 1).is_empty(), "基准轨之前的轨不参与");
+    assert_eq!(notes_of(&editor, 2), vec![(0.0, 60u8)], "层 0 → 基准轨 2");
+    assert_eq!(notes_of(&editor, 3), vec![(0.0, 61u8)], "层 1 → 轨 3");
+    assert_eq!(notes_of(&editor, 4), vec![(0.0, 62u8)], "层 2 → 新建轨 4");
+}
+
+/// 显式指定音轨的层**不**自动建轨（本功能只覆盖默认分配）：
+/// - 全部层显式指向现有轨 1：三层音符同轨不同 key，轨数不变；
+/// - 显式指向不存在的轨：该层照旧被写入守卫跳过，轨数不变
+///   （不得为脏 id 无限扩轨）。
+#[test]
+fn test_explicit_layer_tracks_are_not_auto_created() {
+    let mut editor = brush_editor(); // 2 轨
+    editor.brush.set_thickness(3);
+    editor.brush.set_track(0, Some(1));
+    editor.brush.set_track(1, Some(1));
+    editor.brush.set_track(2, Some(1));
+    seed_stroke(&mut editor, &[(0.0, 60.0)]);
+    assert!(editor.confirm_brush());
+    assert_eq!(
+        notes_of(&editor, 1),
+        vec![(0.0, 60u8), (0.0, 61u8), (0.0, 62u8)],
+        "显式同轨三层：同轨不同 key"
+    );
+    assert_eq!(
+        editor
+            .editor_state
+            .data
+            .document
+            .as_ref()
+            .expect("测试文档应已挂载")
+            .track_count(),
+        2,
+        "全显式层不得建轨"
+    );
+
+    let mut editor = brush_editor();
+    editor.brush.set_thickness(2);
+    editor.brush.set_track(1, Some(7));
+    seed_stroke(&mut editor, &[(0.0, 60.0)]);
+    assert!(editor.confirm_brush());
+    assert_eq!(notes_of(&editor, 1), vec![(0.0, 60u8)], "层 0 照常写入");
+    assert_eq!(
+        editor
+            .editor_state
+            .data
+            .document
+            .as_ref()
+            .expect("测试文档应已挂载")
+            .track_count(),
+        2,
+        "显式脏 id 不得触发扩轨"
+    );
+}
+
 #[test]
 fn test_thickness_expands_upward_and_clamps_at_255() {
+    // 默认分配（未指定音轨）一层一轨：2 轨起步、粗细 4 时层 1/2 向后自动建轨；
+    // 层 3 的 key=256 超出 255 被截断——不生成音符，也不得为它建轨。
     let mut editor = brush_editor();
     editor.brush.set_thickness(4);
     seed_stroke(&mut editor, &[(0.0, 253.0)]);
     assert!(editor.confirm_brush());
-    let keys: Vec<u8> = notes_of(&editor, 1).iter().map(|n| n.1).collect();
-    assert_eq!(keys, vec![253, 254, 255], "向上展开并截断到 255");
+    assert_eq!(notes_of(&editor, 1), vec![(0.0, 253u8)], "层 0 → 轨 1");
+    assert_eq!(notes_of(&editor, 2), vec![(0.0, 254u8)], "层 1 → 新建轨 2");
+    assert_eq!(notes_of(&editor, 3), vec![(0.0, 255u8)], "层 2 → 新建轨 3");
+    assert_eq!(
+        editor
+            .editor_state
+            .data
+            .document
+            .as_ref()
+            .expect("测试文档应已挂载")
+            .track_count(),
+        4,
+        "key 超界截断的层不得建轨（文档恰扩到轨 3）"
+    );
 }
 
 // ── 多笔画 / Conductor / 切工具 ─────────────────────────

@@ -45,10 +45,16 @@ impl Root {
             return false;
         }
 
+        let is_brush_confirm = matches!(action, EditorAction::BrushConfirm);
         let old_tick = self.editor.playback_position;
         {
             puffin::profile_scope!("editor_handle_action");
             self.editor.handle_action(action);
+        }
+        // 画刷 √ 可能在 document 尾部自动建轨（默认层超轨时）：把新轨同步
+        // 进 sidebar，否则音符落在侧栏看不见的轨上。幂等、无新轨时零开销。
+        if is_brush_confirm {
+            self.sync_sidebar_tracks_from_document();
         }
         // DEBT-17：删除音符/图形后刀可能失效，在这里转 toast
         self.drain_mould_notice();

@@ -28,6 +28,9 @@ pub struct BrushNoteItem {
     pub tick_cell: i64,
     /// 音符 key（已含层偏移）
     pub key: u16,
+    /// 层级（0-based）：溯源信息。√ 时据此区分显式/默认分配——
+    /// 只有**默认**层超出当前轨数时才向后自动建轨，显式层不扩。
+    pub level: u8,
 }
 
 /// 覆盖格是否落在**合法文档范围**内（`tick_cell >= 0`）
@@ -91,6 +94,7 @@ impl Editor {
                             track,
                             tick_cell,
                             key,
+                            level,
                         },
                     ));
                 }
