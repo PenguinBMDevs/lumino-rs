@@ -93,6 +93,9 @@ fn make_input<'a>(
         language: Language::ZhCn,
         ppq: 480,
         current_track,
+        selected_notes: None,
+        selection_epoch: 0,
+        reveal_row: None,
     }
 }
 

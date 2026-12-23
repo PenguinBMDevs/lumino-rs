@@ -14,6 +14,10 @@ use crate::right_sidebar::event_list::{EventListFilterField as StateFilterField,
 use crate::root::Root;
 use crate::state::root_state::EventListDragViewBaseline;
 
+mod sync;
+
+use sync::refresh_event_list_selection_baseline;
+
 /// 自动适配视图时内容区四周保留的最小边距（像素）。
 const FIT_PADDING_PX: f32 = 16.0;
 /// 判断音符是否完全在画面内时的容差（像素）。
@@ -73,6 +77,9 @@ pub(super) fn on_event_list_clicked(root: &mut Root) -> bool {
 }
 
 /// 切换事件列表作用范围：全局 / Conductor / 文档音轨索引。
+///
+/// 用户手动切换即接管作用域：取消跨轨自动切换的待恢复项（auto_global 与
+/// saved_scope 清零），之后选区清空不再把作用域拉回。
 pub(super) fn on_event_list_scope_changed(root: &mut Root, target: EventListScopeTarget) -> bool {
     let scope = match target {
         EventListScopeTarget::Global => EventListScope::Global,
@@ -80,6 +87,9 @@ pub(super) fn on_event_list_scope_changed(root: &mut Root, target: EventListScop
         EventListScopeTarget::Track(track_id) => EventListScope::Track(track_id as usize),
     };
     root.right_sidebar.event_list.set_scope(scope);
+    let sync = &mut root.state.event_list_selection_sync;
+    sync.auto_global_active = false;
+    sync.saved_scope = None;
     true
 }
 
@@ -141,6 +151,9 @@ pub(super) fn on_event_list_jump(
     crate::root::handlers::toolbar::ToolbarHandler::do_seek(root, tick as f32);
     center_tick_in_viewport(root, tick);
     tracing::debug!("Root: 事件列表跳转到 tick {tick}");
+    // 单点跳转也改变了卷帘选区：刷新同步基线，避免检测器把它误判为外部变化
+    // 而触发作用域跳转 / 代次递增（列表自身操作不推进 epoch）。
+    refresh_event_list_selection_baseline(root);
     true
 }
 
@@ -200,6 +213,9 @@ pub(super) fn on_event_list_selection_changed(
         root.state.event_list_drag_view = Some(baseline);
         reveal_note_bounds(root, bounds, baseline);
     }
+    // 列表拖拽改了卷帘选区：刷新同步基线（不触发作用域跃迁、不递增 epoch，
+    // 否则拖拽中途切作用域会重置页键、打断正在进行的框选）。
+    refresh_event_list_selection_baseline(root);
     true
 }
 

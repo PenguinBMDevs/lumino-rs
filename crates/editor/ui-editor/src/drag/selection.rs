@@ -462,11 +462,13 @@ fn rebuild_selected_notes(
     // 框选必须按视觉（幽灵）位置命中，否则空白点击提交后立即新框选会基于旧文档错位。
     // 此时旁路空间索引（索引建在旧文档位置上），走幽灵感知的窗口扫描。
     if editor.transient.pending_drag.is_some() {
-        let set =
+        let mut set =
             ghost_aware_window_collect(editor, min_tick, max_tick, min_key, max_key, lookback);
         // 边界：单遍顺序扫描轨道 + 位图命中（O(轨道) 顺序读，免逐索引随机 get）
         // 注意：selected_bounds 缓存存 RAW（文档位置），渲染时再叠加 delta 得视觉框
         let bounds = selected_bounds_from(editor, &set);
+        // 整表赋值须把版本号对齐到旧集合之后，否则上层指纹检测会漏报本帧变化
+        set.adopt_revision_after(&editor.editor_state.interaction.selected_notes);
         editor.editor_state.interaction.selected_notes = set;
         editor.selection_ui.set_bounds(bounds);
         return;
@@ -514,6 +516,9 @@ fn rebuild_selected_notes(
 
     // 边界：单遍顺序扫描轨道 + 位图命中（O(轨道) 顺序读，免逐索引随机 get）
     let bounds = selected_bounds_from(editor, &set);
+    // 整表赋值须把版本号对齐到旧集合之后，否则上层指纹检测会漏报本帧变化
+    let mut set = set;
+    set.adopt_revision_after(&editor.editor_state.interaction.selected_notes);
     editor.editor_state.interaction.selected_notes = set;
     editor.selection_ui.set_bounds(bounds);
 }

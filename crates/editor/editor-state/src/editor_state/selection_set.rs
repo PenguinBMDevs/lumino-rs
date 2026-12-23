@@ -14,18 +14,48 @@
 //!   载荷顺序随之确定）。
 
 /// 选中音符索引位图集合
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, Eq)]
 pub struct SelectionSet {
     /// 位图字（每字 64 位，位 `i` 表示索引 `i` 被选中）
     words: Vec<u64>,
     /// 已选中的索引个数（与置位数保持一致）
     len: usize,
+    /// 变更版本号：集合内容每次成功变更后严格递增（重复插入等无变更操作不递增）。
+    /// 供上层以 O(1) 指纹检测选区变化（事件列表同步等），避免每帧枚举位图。
+    revision: u64,
+}
+
+/// 相等语义只看选中内容（位图 + 计数），不看变更版本号：
+/// 版本号是派生观测值，两个内容相同的集合不应因历史操作次数不同而判异。
+impl PartialEq for SelectionSet {
+    fn eq(&self, other: &Self) -> bool {
+        self.len == other.len && self.words == other.words
+    }
 }
 
 impl SelectionSet {
     /// 空集合
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 当前变更版本号（内容无变化时保持不变；见类型字段说明）。
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// 版本号 +1（包裹递增，溢出仅在 2^64 次变更后，实践中不可达）。
+    fn bump_revision(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// 把版本号对齐到 `previous` 之后（`previous.revision + 1`）。
+    ///
+    /// 供「本地新建集合再整表赋值」的调用点使用（框选重建）：本地集合的
+    /// 版本号从 0 起算、与被替换集合的累积值无关，直接赋值会让版本号
+    /// 回退甚至与旧值撞车，上层 O(1) 指纹检测会漏报变化。
+    pub fn adopt_revision_after(&mut self, previous: &SelectionSet) {
+        self.revision = previous.revision.wrapping_add(1);
     }
 
     /// 确保位图覆盖 `bits` 位（翻倍增长，摊还 O(1)）
@@ -49,6 +79,7 @@ impl SelectionSet {
         }
         *word |= mask;
         self.len += 1;
+        self.bump_revision();
         true
     }
 
@@ -65,6 +96,7 @@ impl SelectionSet {
         }
         *word &= !mask;
         self.len -= 1;
+        self.bump_revision();
         true
     }
 
@@ -79,8 +111,12 @@ impl SelectionSet {
 
     /// 清空集合（保留位图容量，供同轨连续框选复用）
     pub fn clear(&mut self) {
+        if self.len == 0 {
+            return;
+        }
         self.words.fill(0);
         self.len = 0;
+        self.bump_revision();
     }
 
     /// 已选中索引个数
@@ -199,6 +235,9 @@ impl SelectionSet {
             *word = old | mask;
         }
         self.len += added;
+        if added > 0 {
+            self.bump_revision();
+        }
         added
     }
 
@@ -225,6 +264,9 @@ impl SelectionSet {
             }
         }
         self.len -= removed;
+        if removed > 0 {
+            self.bump_revision();
+        }
     }
 }
 
@@ -345,6 +387,41 @@ mod tests {
         set.extend((0..10_000usize).filter(|i| i % 2 == 0));
         assert_eq!(set.len(), 5000);
         assert!(set.capacity() >= capacity, "clear 后容量应复用不缩水");
+    }
+
+    #[test]
+    fn test_revision_bumps_only_on_actual_change() {
+        let mut set = SelectionSet::default();
+        let base = set.revision();
+        assert!(set.insert(3));
+        assert_eq!(set.revision(), base + 1, "成功插入应递增版本号");
+        assert!(!set.insert(3), "重复插入应返回 false");
+        assert_eq!(set.revision(), base + 1, "无变更操作不得递增版本号");
+        assert!(!set.remove(&99), "移除不存在索引应返回 false");
+        assert_eq!(set.revision(), base + 1);
+        assert!(set.remove(&3));
+        assert_eq!(set.revision(), base + 2);
+        set.clear();
+        assert_eq!(set.revision(), base + 2, "空集合 clear 无变更，不得递增");
+        assert_eq!(set.insert_range(10, 4), 4);
+        assert_eq!(set.revision(), base + 3, "批量置位有新增应递增一次");
+        assert_eq!(set.insert_range(10, 4), 0);
+        assert_eq!(set.revision(), base + 3, "批量置位全已存在不得递增");
+        set.retain(|&i| i < 11);
+        assert_eq!(set.revision(), base + 4, "retain 移除元素应递增");
+        set.retain(|&i| i < 100);
+        assert_eq!(set.revision(), base + 4, "retain 无移除不得递增");
+        // 整表赋值对齐：新集合版本号必须严格大于被替换集合
+        let previous = set.clone();
+        let mut rebuilt = SelectionSet::default();
+        rebuilt.extend([42usize, 43]);
+        rebuilt.adopt_revision_after(&previous);
+        assert!(rebuilt.revision() > previous.revision());
+        // 相等语义只看内容：同内容不同版本号仍相等
+        let mut same: SelectionSet = previous.iter().collect();
+        same.adopt_revision_after(&previous);
+        assert_eq!(same, previous);
+        assert_ne!(same.revision(), previous.revision());
     }
 
     #[test]

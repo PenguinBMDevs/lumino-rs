@@ -7,7 +7,7 @@
 use std::ops::RangeInclusive;
 
 use egui::{
-    Context, CornerRadius, CursorIcon, Id, Layout, PointerButton, Pos2, Rect, Sense, Stroke,
+    Align, Context, CornerRadius, CursorIcon, Id, Layout, PointerButton, Pos2, Rect, Sense, Stroke,
     StrokeKind, Ui, UiBuilder, Vec2,
 };
 
@@ -65,6 +65,11 @@ struct SelectionState {
     view_key: Option<u64>,
     selection: Option<RowSelection>,
     dragging: bool,
+    /// 已应用的卷帘选区外部变化代次；与其不一致时丢弃临时选中区间
+    /// （行高亮改由生产侧 `selected` 标记决定），列表自身拖拽不改变它。
+    selection_epoch: Option<u64>,
+    /// 已应用滚动显露的代次（防止每帧 scroll_to_rect 锁死用户手动滚动）。
+    applied_reveal_epoch: Option<u64>,
 }
 
 /// 单行交互结果：由 `show_rows` 统一并入选中状态。
@@ -100,7 +105,7 @@ pub(super) fn show_table(ui: &mut Ui, body: Rect, model: &EventListPanelModel) {
         return;
     }
     if model.rows.is_empty() {
-        let (state, dirty) = load_selection(ui.ctx(), model.view_key, 0);
+        let (state, dirty) = load_selection(ui.ctx(), model.view_key, model.selection_epoch, 0);
         if dirty {
             save_selection(ui.ctx(), &state);
         }
@@ -173,9 +178,15 @@ fn show_rows(ui: &mut Ui, rows_rect: Rect, model: &EventListPanelModel, cols: Co
     let rows = &model.rows;
     let count = rows.len();
     let content_height = count as f32 * ROW_H;
-    let (mut selection_state, dirty) = load_selection(ui.ctx(), model.view_key, count);
+    let (mut selection_state, dirty) =
+        load_selection(ui.ctx(), model.view_key, model.selection_epoch, count);
     let before = selection_state.clone();
     let selected_range = selection_state.selection.map(RowSelection::range);
+    // 滚动显露待应用：本代次尚未显露且模型给出了页内行号时，把该行纳入渲染
+    // 范围并在绘制后 scroll_to_rect（虚拟化下视口外的行本来不存在）。
+    let reveal_row = model
+        .reveal_row
+        .filter(|_| selection_state.applied_reveal_epoch != Some(model.selection_epoch));
     let mut interactions = RowInteractions::default();
     let builder = UiBuilder::new()
         .max_rect(rows_rect)
@@ -188,9 +199,13 @@ fn show_rows(ui: &mut Ui, rows_rect: Rect, model: &EventListPanelModel, cols: Co
         .show_viewport(&mut list_ui, |ui, viewport| {
             ui.set_height(content_height);
             let top = ui.max_rect().top();
-            let first = ((viewport.min.y / ROW_H).floor().max(0.0) as usize).saturating_sub(1);
-            let first = first.min(count);
-            let last = (((viewport.max.y / ROW_H).ceil() as usize) + 1).min(count);
+            let mut first = ((viewport.min.y / ROW_H).floor().max(0.0) as usize).saturating_sub(1);
+            first = first.min(count);
+            let mut last = (((viewport.max.y / ROW_H).ceil() as usize) + 1).min(count);
+            if let Some(reveal) = reveal_row {
+                first = first.min(reveal);
+                last = last.max((reveal + 1).min(count));
+            }
             for index in first..last {
                 let Some(row) = rows.get(index) else {
                     continue;
@@ -198,9 +213,15 @@ fn show_rows(ui: &mut Ui, rows_rect: Rect, model: &EventListPanelModel, cols: Co
                 let row_y = top + index as f32 * ROW_H;
                 let size = Vec2::new(rows_rect.width(), ROW_H);
                 let rect = Rect::from_min_size(Pos2::new(rows_rect.left(), row_y), size);
-                let selected = selected_range
-                    .as_ref()
-                    .is_some_and(|range| range.contains(&index));
+                if reveal_row == Some(index) {
+                    ui.scroll_to_rect(rect, Some(Align::Center));
+                }
+                // 高亮权威 = 生产侧卷帘选区标记 ∪ 本端临时拖拽区间（拖拽直连时
+                // 两者一致；卷帘外部变化后 epoch 已清掉临时区间，只剩标记）。
+                let selected = row.selected
+                    || selected_range
+                        .as_ref()
+                        .is_some_and(|range| range.contains(&index));
                 let hit = show_row(ui, rect, index, row, cols, selected);
                 if hit.clicked {
                     interactions.clicked = Some(index);
@@ -219,6 +240,12 @@ fn show_rows(ui: &mut Ui, rows_rect: Rect, model: &EventListPanelModel, cols: Co
         count,
         scroll_offset,
     );
+    if reveal_row.is_some() {
+        // 本帧已发出 scroll_to_rect（行已纳入渲染范围），标记本代次显露完成，
+        // 后续帧不再重复滚动，避免与用户手动滚动列表对抗。
+        selection_state.applied_reveal_epoch = Some(model.selection_epoch);
+        ui.ctx().request_repaint();
+    }
     let state_changed = selection_state != before;
     let selection_changed = selection_state.selection != before.selection;
     if dirty || state_changed {
@@ -273,8 +300,16 @@ fn selection_notes(
     notes
 }
 
-/// 读取选中态；内容版本或行数变化时清空。
-fn load_selection(ctx: &Context, view_key: u64, count: usize) -> (SelectionState, bool) {
+/// 读取选中态；内容版本变化、行数越界或卷帘选区外部代次变化时清空临时区间。
+///
+/// 内容版本变化时同时重置显露代次（新页可能带新的显露请求，允许再应用一次；
+/// 用户手动翻页时生产侧已清空 reveal_row，不会误触发）。
+fn load_selection(
+    ctx: &Context,
+    view_key: u64,
+    selection_epoch: u64,
+    count: usize,
+) -> (SelectionState, bool) {
     let mut state = ctx
         .data(|data| data.get_temp::<SelectionState>(Id::unique(SELECTION_STATE_ID)))
         .unwrap_or_default();
@@ -284,7 +319,14 @@ fn load_selection(ctx: &Context, view_key: u64, count: usize) -> (SelectionState
             view_key: Some(view_key),
             selection: None,
             dragging: false,
+            selection_epoch: Some(selection_epoch),
+            applied_reveal_epoch: None,
         };
+        dirty = true;
+    } else if state.selection_epoch != Some(selection_epoch) {
+        state.selection = None;
+        state.dragging = false;
+        state.selection_epoch = Some(selection_epoch);
         dirty = true;
     }
     if let Some(selection) = state.selection
@@ -484,6 +526,7 @@ mod tests {
                 release_velocity: 0,
                 channel: 0,
             }),
+            selected: false,
         };
         let rows = vec![row(0, 60, true), row(10, 61, false), row(20, 62, true)];
         let selection = RowSelection {
@@ -502,7 +545,7 @@ mod tests {
     #[test]
     fn test_selection_state_clears_when_view_key_changes() {
         let ctx = Context::default();
-        let (state, dirty) = load_selection(&ctx, 7, 3);
+        let (state, dirty) = load_selection(&ctx, 7, 0, 3);
         assert!(dirty, "首次写入应标记脏");
         assert!(state.selection.is_none());
         let mut state = state;
@@ -513,11 +556,38 @@ mod tests {
         state.dragging = true;
         save_selection(&ctx, &state);
         assert_eq!(selected_rows(&ctx), vec![0, 1]);
-        let (reset, dirty) = load_selection(&ctx, 8, 3);
+        let (reset, dirty) = load_selection(&ctx, 8, 0, 3);
         assert!(dirty, "内容版本变化应清空选中");
         assert!(reset.selection.is_none());
         assert!(!reset.dragging);
         save_selection(&ctx, &reset);
         assert!(selected_rows(&ctx).is_empty());
+    }
+
+    #[test]
+    fn test_selection_state_clears_when_selection_epoch_changes() {
+        let ctx = Context::default();
+        let (state, _) = load_selection(&ctx, 7, 0, 4);
+        let mut state = state;
+        state.selection = Some(RowSelection {
+            anchor: 1,
+            focus: 2,
+        });
+        state.dragging = true;
+        save_selection(&ctx, &state);
+        // 同版内容、卷帘外部选区代次变化：临时区间作废，改信生产侧行标记
+        let (reset, dirty) = load_selection(&ctx, 7, 1, 4);
+        assert!(dirty, "代次变化应标记脏");
+        assert!(reset.selection.is_none(), "代次变化应清空临时选中区间");
+        assert!(!reset.dragging);
+        assert_eq!(reset.selection_epoch, Some(1));
+        save_selection(&ctx, &reset);
+        // 代次不变时再次读取不清空（列表自身拖拽不递增代次，区间可保留）
+        let mut again = reset;
+        again.selection = Some(RowSelection::new(0));
+        save_selection(&ctx, &again);
+        let (kept, dirty) = load_selection(&ctx, 7, 1, 4);
+        assert!(!dirty, "同代次读取不应标记脏");
+        assert_eq!(kept.selection, Some(RowSelection::new(0)));
     }
 }

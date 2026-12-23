@@ -109,6 +109,48 @@ pub struct EventListDragViewBaseline {
     pub zoom_y: f32,
 }
 
+/// 走带选区命中扁平表（与 `Editor::arrangement_selected_notes` 返回形态一致：
+/// `(tick_start, tick_end, 视觉轨, key)` 的共享切片）。
+pub type ArrangeSelectionFlat = std::rc::Rc<[(f64, f64, usize, u8)]>;
+
+/// 卷帘统一选区命中音符的音轨分组（事件列表作用域自动切换的判据）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EventListSelectionGroups {
+    /// 无命中音符（选区结构可能非空，但实际对象为空）
+    #[default]
+    Empty,
+    /// 只命中单个文档音轨（卷帘模式下即当前轨）
+    Single(usize),
+    /// 命中多个文档音轨（走带选区跨轨）
+    Multi,
+}
+
+/// 事件列表与卷帘选区的双向同步状态（生产侧权威，逐帧检测指纹变化）。
+///
+/// 指纹指纹取卷帘位图版本号 + 走带命中缓存身份等 O(1)/O(音轨) 量，
+/// 变化时才全量解析统一选区快照并重建集合；列表自身的拖拽/点击同步在
+/// 处理末尾刷新基线，保证不被本检测器当作外部变化重复处理。
+#[derive(Debug, Default)]
+pub struct EventListSelectionSyncState {
+    /// 上次已知选区指纹（`None` = 尚未建立基线，首帧只建基线不跳作用域）
+    pub fingerprint: Option<u64>,
+    /// 上次快照的命中音符集合（行 `selected` 标记按此匹配）
+    pub snapshot: std::collections::HashSet<lumino_ui_egui::chrome::EventListSelectionNote>,
+    /// 上次快照的音轨分组（作用域切换只在分组跃迁时触发）
+    pub groups: EventListSelectionGroups,
+    /// 外部（卷帘侧）选区变化代次；列表自身操作不递增
+    pub epoch: u64,
+    /// 跨轨期间保存的、待恢复的作用域（显式作用域 + 自动跟随标记）；
+    /// 用户手动改作用域即清空（接管权归用户，取消恢复）
+    pub saved_scope: Option<(crate::right_sidebar::event_list::EventListScope, bool)>,
+    /// 是否处于「自动切全局」状态（与 `saved_scope` 分开记：用户本就在
+    /// 全局作用域时无可恢复项，但跨轨 episode 仍在进行）
+    pub auto_global_active: bool,
+    /// 上帧走带命中扁平表缓存守卫：持有 `Rc` 保证其内存身份在指纹比较期
+    /// 内不被回收复用（指纹用指针身份判走带选区是否变化）
+    pub arrange_flat: Option<ArrangeSelectionFlat>,
+}
+
 /// Root 组件的状态
 pub struct RootState {
     /// 是否有菜单/下拉框打开（打开时不渲染预览音符）
@@ -172,6 +214,8 @@ pub struct RootState {
     pub shape_drawer_return: Option<lumino_core::shape::DrawerInsert>,
     /// 事件列表拖动框选自动适配的缩放基线（拖拽开始前视口缩放；用于回缩）
     pub event_list_drag_view: Option<EventListDragViewBaseline>,
+    /// 事件列表与卷帘选区的双向同步状态（指纹基线 / 快照 / 作用域保存）
+    pub event_list_selection_sync: EventListSelectionSyncState,
 }
 
 impl Default for RootState {
@@ -211,6 +255,7 @@ impl RootState {
             shape_drawer: ShapeDrawerState::default(),
             shape_drawer_return: None,
             event_list_drag_view: None,
+            event_list_selection_sync: EventListSelectionSyncState::default(),
         }
     }
 }

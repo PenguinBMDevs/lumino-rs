@@ -39,7 +39,7 @@ pub struct EventListFilterItemModel {
 }
 
 /// 事件列表作用范围。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EventListScopeModel {
     /// 全局（所有音轨 + Conductor 的全部事件）。
     Global,
@@ -59,7 +59,7 @@ pub struct EventListScopeChoiceModel {
 }
 
 /// 事件行关联的音符摘要（点击行后供生产侧按值选中目标音符）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct EventListNoteRef {
     /// 音符起始 tick。
     pub start_tick: u32,
@@ -75,8 +75,9 @@ pub struct EventListNoteRef {
     pub channel: u8,
 }
 
-/// 事件列表选中行携带的音符目标（拖动框选后同步卷帘多选用）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// 事件列表选中行携带的音符目标（拖动框选后同步卷帘多选用；卷帘选区变化时
+/// 生产侧也以此集合回填行选中标记，故需 `Hash` 以便 O(1) 匹配当前页行）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct EventListSelectionNote {
     /// 音符所在文档音轨（`None` = 无音轨）。
     pub track: Option<u16>,
@@ -99,6 +100,8 @@ pub struct EventListRowModel {
     pub track: Option<u16>,
     /// 关联音符（非音符事件为 `None`）。
     pub note: Option<EventListNoteRef>,
+    /// 该行音符当前是否被卷帘选区选中（生产侧按值匹配回填；非音符行恒为 `false`）。
+    pub selected: bool,
 }
 
 /// 右侧栏「事件列表」面板模型。
@@ -107,7 +110,9 @@ pub struct EventListPanelModel {
     /// 当前选中的作用范围。
     pub scope: EventListScopeModel,
     /// 作用范围下拉选项（按生产顺序；可含全部音轨，数量可达 25k）。
-    pub scope_choices: Vec<EventListScopeChoiceModel>,
+    /// 以 `Arc` 共享：行选中标记变化时面板模型需整体克隆（见生产侧 overlay），
+    /// 深克隆 25k 条标签会把卷帘框选拖拽变成每帧数万次字符串分配。
+    pub scope_choices: std::sync::Arc<Vec<EventListScopeChoiceModel>>,
     /// 筛选弹层选项（最多 8 项，含分组分隔线标记）。
     pub filter_items: Vec<EventListFilterItemModel>,
     /// 是否有筛选条件生效（决定筛选按钮是否用强调色）。
@@ -144,4 +149,10 @@ pub struct EventListPanelModel {
     pub has_next: bool,
     /// 当前页内容版本（生产侧按缓存键与页号生成；变化时 UI 侧清空行选中状态）。
     pub view_key: u64,
+    /// 卷帘选区外部变化代次（仅卷帘侧选区变化时递增，列表自身拖拽不递增）；
+    /// 变化时 UI 侧丢弃列表临时选中区间，改以行 `selected` 标记为准。
+    pub selection_epoch: u64,
+    /// 需滚动显露的行下标（当前页内，生产侧在选区作用域切换时给出）；
+    /// UI 侧每个 `selection_epoch` 至多应用一次，`None` 表示不显露。
+    pub reveal_row: Option<usize>,
 }

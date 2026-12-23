@@ -336,7 +336,7 @@ fn event_list_filter_items() -> Vec<EventListFilterItemModel> {
 fn event_list_model() -> EventListPanelModel {
     EventListPanelModel {
         scope: EventListScopeModel::Global,
-        scope_choices: vec![
+        scope_choices: std::sync::Arc::new(vec![
             EventListScopeChoiceModel {
                 scope: EventListScopeModel::Global,
                 label: "全局".to_owned(),
@@ -349,7 +349,7 @@ fn event_list_model() -> EventListPanelModel {
                 scope: EventListScopeModel::Track(1),
                 label: "音轨 1".to_owned(),
             },
-        ],
+        ]),
         filter_items: event_list_filter_items(),
         filter_active: false,
         filter_title: "筛选".to_owned(),
@@ -371,6 +371,7 @@ fn event_list_model() -> EventListPanelModel {
                     release_velocity: 64,
                     channel: 0,
                 }),
+                selected: false,
             },
             EventListRowModel {
                 position: "2:1:1".to_owned(),
@@ -379,6 +380,7 @@ fn event_list_model() -> EventListPanelModel {
                 tick: 1536,
                 track: None,
                 note: None,
+                selected: false,
             },
             EventListRowModel {
                 position: "3:1:1".to_owned(),
@@ -394,6 +396,7 @@ fn event_list_model() -> EventListPanelModel {
                     release_velocity: 64,
                     channel: 0,
                 }),
+                selected: false,
             },
             EventListRowModel {
                 position: "4:1:1".to_owned(),
@@ -409,6 +412,7 @@ fn event_list_model() -> EventListPanelModel {
                     release_velocity: 64,
                     channel: 0,
                 }),
+                selected: false,
             },
         ],
         empty_hint: Some("没有符合筛选条件的事件".to_owned()),
@@ -422,6 +426,8 @@ fn event_list_model() -> EventListPanelModel {
         has_prev: false,
         has_next: true,
         view_key: 1,
+        selection_epoch: 0,
+        reveal_row: None,
     }
 }
 
@@ -547,6 +553,44 @@ fn event_list_row_drag_selects_contiguous_range() {
             .iter()
             .all(|action| matches!(action, RightSidebarAction::EventListSelectionChanged { .. })),
         "拖拽过程不得触发逐行跳转"
+    );
+}
+
+/// 卷帘选区同步显露：模型要求显露第 250 行时，列表应滚动使其进入视口
+/// （无显露请求时该行在虚拟化下根本不渲染、无矩形记录）。
+#[test]
+fn event_list_reveal_row_scrolls_target_row_into_view() {
+    let mut model = event_list_model();
+    model.rows = (0..300u32)
+        .map(|i| EventListRowModel {
+            position: format!("{i}"),
+            kind: "音符".to_owned(),
+            detail: "C4".to_owned(),
+            tick: i * 10,
+            track: Some(1),
+            note: Some(EventListNoteRef {
+                start_tick: i * 10,
+                end_tick: i * 10 + 5,
+                key: 60,
+                velocity: 100,
+                release_velocity: 64,
+                channel: 0,
+            }),
+            selected: false,
+        })
+        .collect();
+    model.view_key = 42;
+    model.selection_epoch = 1;
+    model.reveal_row = Some(250);
+    let (mut harness, _) = harness(event_list_chrome(model));
+    harness.run();
+    harness.run();
+    let panel = lumino_ui_egui::chrome::right_panel::panel_rect(&harness.ctx)
+        .expect("应记录事件列表面板矩形");
+    let row250 = event_list_row_rect(&harness, 250);
+    assert!(
+        row250.center().y > panel.top() && row250.center().y < panel.bottom(),
+        "显露行应滚动进入面板视口内，行矩形 {row250:?} 面板 {panel:?}"
     );
 }
 

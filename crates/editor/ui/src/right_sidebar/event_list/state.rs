@@ -309,6 +309,9 @@ pub struct EventListState {
     filter: EventListFilter,
     page: Cell<usize>,
     last_total_pages: Cell<usize>,
+    /// 待滚动显露的当前页内行号（卷帘选区同步跳转时由生产侧写入，
+    /// 作用域 / 筛选 / 翻页的手动变更会清空，避免手动操作被旧显露请求劫持）。
+    reveal_row: Cell<Option<usize>>,
     cache: RefCell<EventListCache>,
     pc_cache: RefCell<PcIndexCache>,
 }
@@ -323,6 +326,7 @@ impl EventListState {
             filter: EventListFilter::default(),
             page: Cell::new(0),
             last_total_pages: Cell::new(1),
+            reveal_row: Cell::new(None),
             cache: RefCell::new(EventListCache::default()),
             pc_cache: RefCell::new(PcIndexCache::default()),
         }
@@ -345,10 +349,32 @@ impl EventListState {
 
     /// 设置为显式作用域：关闭自动跟随，重置页号并重置上一轮总页数。
     pub fn set_scope(&mut self, scope: EventListScope) {
+        self.set_scope_with_follow(scope, false);
+    }
+
+    /// 设置作用域并指定自动跟随标记（重置页号、总页数与显露请求）。
+    /// 供卷帘选区同步的作用域切换与跨轨恢复使用，须与手动切换区分。
+    pub fn set_scope_with_follow(&mut self, scope: EventListScope, auto_follow: bool) {
         self.scope = scope;
-        self.auto_follow_current_track = false;
+        self.auto_follow_current_track = auto_follow;
         self.page.set(0);
         self.last_total_pages.set(1);
+        self.reveal_row.set(None);
+    }
+
+    /// 直接跳转到指定页号（选区同步定位目标行时使用；最终由模型构建钳制）。
+    pub fn set_page(&mut self, page: usize) {
+        self.page.set(page);
+    }
+
+    /// 当前待显露行号（页内下标，`None` = 不显露）。
+    pub fn reveal_row(&self) -> Option<usize> {
+        self.reveal_row.get()
+    }
+
+    /// 设置待显露行号（`None` 清空）。
+    pub fn set_reveal_row(&self, row: Option<usize>) {
+        self.reveal_row.set(row);
     }
 
     /// 修改某个过滤字段并重置页号与上一轮总页数。
@@ -365,6 +391,7 @@ impl EventListState {
         }
         self.page.set(0);
         self.last_total_pages.set(1);
+        self.reveal_row.set(None);
     }
 
     /// 按最后一次面板构建的总页数钳制翻页（0 起页号，饱和处理 `i32` 边界）。
@@ -378,6 +405,7 @@ impl EventListState {
             current.saturating_sub(delta.unsigned_abs() as usize)
         };
         self.page.set(next);
+        self.reveal_row.set(None);
     }
 
     /// 是否自动跟随当前音轨（供模型层解析有效作用域）。

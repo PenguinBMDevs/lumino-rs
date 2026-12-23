@@ -118,6 +118,9 @@ pub(super) fn content(root: &Root) -> Option<RightSidebarPanelModel> {
                     language: root.settings.display.language,
                     ppq: root.editor.editor_state.view.ppq,
                     current_track: root.editor.current_track(),
+                    selected_notes: Some(&root.state.event_list_selection_sync.snapshot),
+                    selection_epoch: root.state.event_list_selection_sync.epoch,
+                    reveal_row: root.right_sidebar.event_list.reveal_row(),
                 }),
         )),
     }

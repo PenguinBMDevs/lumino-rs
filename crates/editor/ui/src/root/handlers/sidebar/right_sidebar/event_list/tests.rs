@@ -549,3 +549,218 @@ fn test_event_list_auto_fit_vertical_roll_scrolls_time_and_key() {
     );
     assert!((view.scroll_y - 750.0).abs() < 0.01, "音高轴应居中选中 key");
 }
+
+/// 卷帘单选后检测器把事件列表从显式全局作用域跳到当前轨，并建快照/递代次。
+/// 建基线帧只记录不跳；同组内容变化不重复跳作用域（手动全局得以保留）。
+#[test]
+fn test_editor_selection_sync_jumps_scope_to_current_track_once() {
+    let mut root = create_root();
+    root.set_midi_document(multi_note_doc());
+    root.set_current_track(0, false);
+    root.right_sidebar
+        .event_list
+        .set_scope(EventListScope::Global);
+    root.sync_event_list_selection_from_editor();
+    assert_eq!(
+        root.state.event_list_selection_sync.epoch, 0,
+        "建基线帧不得递增代次"
+    );
+    root.editor.selection_insert(0);
+    root.sync_event_list_selection_from_editor();
+    assert!(
+        matches!(
+            root.right_sidebar.event_list.scope(),
+            EventListScope::Track(0)
+        ),
+        "卷帘单选应把事件列表跳到当前轨列表"
+    );
+    assert_eq!(root.state.event_list_selection_sync.epoch, 1);
+    assert_eq!(root.state.event_list_selection_sync.snapshot.len(), 1);
+    // 用户手动回全局后，同轨再加选一个音符：分组未跃迁，不重复跳转
+    assert!(
+        root.handle_right_sidebar_action(RightSidebarAction::EventListScopeChanged(
+            EventListScopeTarget::Global
+        ))
+    );
+    root.editor.selection_insert(2);
+    root.sync_event_list_selection_from_editor();
+    assert_eq!(
+        root.right_sidebar.event_list.scope(),
+        EventListScope::Global,
+        "同组内容变化不得把用户手动作用域拉回"
+    );
+    assert_eq!(root.state.event_list_selection_sync.epoch, 2);
+    assert_eq!(root.state.event_list_selection_sync.snapshot.len(), 2);
+}
+
+/// 跨轨选区（走带回退命中多轨）→ 自动切全局并保存先前作用域；取消后恢复。
+#[test]
+fn test_editor_cross_track_selection_switches_global_then_restores() {
+    let mut root = create_root();
+    root.set_midi_document(two_track_doc());
+    root.set_current_track(0, false);
+    root.right_sidebar
+        .event_list
+        .set_scope(EventListScope::Track(1));
+    root.sync_event_list_selection_from_editor();
+    assert!(root.editor.arrange_select_all_notes());
+    root.sync_event_list_selection_from_editor();
+    assert_eq!(
+        root.right_sidebar.event_list.scope(),
+        EventListScope::Global,
+        "跨轨命中应切到全局作用域"
+    );
+    assert_eq!(root.state.event_list_selection_sync.snapshot.len(), 2);
+    root.editor.editor_state.data.arrange_selection.clear();
+    root.sync_event_list_selection_from_editor();
+    assert!(
+        matches!(
+            root.right_sidebar.event_list.scope(),
+            EventListScope::Track(1)
+        ),
+        "取消跨轨选区应恢复到先前所在轨的列表"
+    );
+    assert!(root.state.event_list_selection_sync.snapshot.is_empty());
+}
+
+/// 跨轨期间用户手动改作用域 = 接管：其后清空选区不再恢复旧作用域。
+#[test]
+fn test_manual_scope_change_cancels_cross_track_restore() {
+    let mut root = create_root();
+    root.set_midi_document(two_track_doc());
+    root.set_current_track(0, false);
+    root.right_sidebar
+        .event_list
+        .set_scope(EventListScope::Track(1));
+    root.sync_event_list_selection_from_editor();
+    assert!(root.editor.arrange_select_all_notes());
+    root.sync_event_list_selection_from_editor();
+    assert_eq!(
+        root.right_sidebar.event_list.scope(),
+        EventListScope::Global
+    );
+    assert!(
+        root.handle_right_sidebar_action(RightSidebarAction::EventListScopeChanged(
+            EventListScopeTarget::Track(0)
+        ))
+    );
+    root.editor.editor_state.data.arrange_selection.clear();
+    root.sync_event_list_selection_from_editor();
+    assert!(
+        matches!(
+            root.right_sidebar.event_list.scope(),
+            EventListScope::Track(0)
+        ),
+        "手动接管后取消选区不得恢复旧作用域"
+    );
+}
+
+/// 列表拖拽同步卷帘后，检测器不反向跳转作用域、不递增代次（基线已刷新）。
+#[test]
+fn test_list_drag_selection_does_not_trigger_scope_jump() {
+    let mut root = create_root();
+    root.set_midi_document(multi_note_doc());
+    root.set_current_track(0, false);
+    root.right_sidebar
+        .event_list
+        .set_scope(EventListScope::Global);
+    root.sync_event_list_selection_from_editor();
+    let targets = vec![note_target(480, 960, 60), note_target(1440, 1920, 64)];
+    assert!(root.handle_right_sidebar_action(selection_changed(targets, true, true)));
+    root.sync_event_list_selection_from_editor();
+    assert_eq!(
+        root.right_sidebar.event_list.scope(),
+        EventListScope::Global,
+        "列表拖拽不得触发作用域跳转（会打断框选）"
+    );
+    assert_eq!(root.state.event_list_selection_sync.epoch, 0);
+    assert_eq!(
+        root.state.event_list_selection_sync.snapshot.len(),
+        2,
+        "列表拖拽后基线快照应已刷新为新选区"
+    );
+}
+
+/// 以 Root 字段组装面板模型输入（与视图层 content() 同形）。
+fn panel_input<'a>(
+    root: &'a Root,
+    with_snapshot: bool,
+) -> crate::right_sidebar::event_list::EventListModelInput<'a> {
+    crate::right_sidebar::event_list::EventListModelInput {
+        data: &root.editor.editor_state.data,
+        tracks: root.sidebar.tracks.as_slice(),
+        tracks_revision: root.sidebar.tracks.revision(),
+        language: root.settings.display.language,
+        ppq: root.editor.editor_state.view.ppq,
+        current_track: root.editor.current_track(),
+        selected_notes: with_snapshot.then_some(&root.state.event_list_selection_sync.snapshot),
+        selection_epoch: root.state.event_list_selection_sync.epoch,
+        reveal_row: root.right_sidebar.event_list.reveal_row(),
+    }
+}
+
+/// 面板模型行标记随卷帘快照 overlay：首次构建无标记、快照到来后行被点亮，
+/// 再次构建命中缓存返回同一 Arc（零克隆）；代次透传。
+#[test]
+fn test_panel_model_rows_follow_editor_selection_snapshot() {
+    let mut root = create_root();
+    root.set_midi_document(multi_note_doc());
+    root.set_current_track(0, false);
+    root.sync_event_list_selection_from_editor();
+    let plain = root
+        .right_sidebar
+        .event_list
+        .panel_model(panel_input(&root, false));
+    assert!(plain.rows.iter().all(|row| !row.selected));
+    root.editor.selection_insert(1);
+    root.sync_event_list_selection_from_editor();
+    let marked = root
+        .right_sidebar
+        .event_list
+        .panel_model(panel_input(&root, true));
+    let flagged: Vec<bool> = marked.rows.iter().map(|row| row.selected).collect();
+    assert_eq!(flagged.iter().filter(|&&f| f).count(), 1, "仅命中行应点亮");
+    assert_eq!(marked.selection_epoch, 1);
+    let again = root
+        .right_sidebar
+        .event_list
+        .panel_model(panel_input(&root, true));
+    assert!(
+        std::sync::Arc::ptr_eq(&again, &marked),
+        "标记无变化时应命中缓存返回同一模型（零克隆）"
+    );
+}
+
+/// 350 音符单轨：深处音符被单选时列表跳页并给出页内显露行。
+#[test]
+fn test_editor_selection_deep_note_jumps_page_and_reveal_row() {
+    let mut document = two_track_doc();
+    document.notes[0] = ChunkedList::from_sorted(
+        (0..350u32)
+            .map(|i| NoteEvent::new(i * 10, i * 10 + 5, 60, 100, 0))
+            .collect::<Vec<_>>(),
+    );
+    let mut root = create_root();
+    root.set_midi_document(document);
+    root.set_current_track(0, false);
+    root.right_sidebar
+        .event_list
+        .set_scope(EventListScope::Global);
+    root.sync_event_list_selection_from_editor();
+    root.editor.selection_insert(320);
+    root.sync_event_list_selection_from_editor();
+    assert!(matches!(
+        root.right_sidebar.event_list.scope(),
+        EventListScope::Track(0)
+    ));
+    assert_eq!(
+        root.right_sidebar.event_list.page(),
+        1,
+        "应跳到目标行所在页"
+    );
+    assert_eq!(
+        root.right_sidebar.event_list.reveal_row(),
+        Some(20),
+        "应请求显露页内第 20 行（320 = 1*300 + 20）"
+    );
+}

@@ -1,13 +1,14 @@
 //! 事件列表模型层：缓存键、作用域解析、分页归并编排与面板模型组装。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use lumino_core::i18n::{Language, render, tr_in};
 use lumino_editor_state::EditorData;
+use lumino_midi_model::NoteEvent;
 use lumino_ui_egui::chrome::{
     EventListFilterItemModel, EventListFilterKind, EventListNoteRef, EventListPanelModel,
-    EventListRowModel, EventListScopeChoiceModel, EventListScopeModel,
+    EventListRowModel, EventListScopeChoiceModel, EventListScopeModel, EventListSelectionNote,
 };
 
 use super::EVENT_PAGE_SIZE;
@@ -24,6 +25,8 @@ use super::state::{
     CachedEventPage, EventListCacheKey, EventListFilter, EventListScope, EventListState,
 };
 use crate::sidebar::Track;
+
+mod selection;
 
 /// 页面展示模型缓存上限：仅保留最近访问的若干页，避免连续翻页导致内存增长；
 /// 页游标条目本身保留，被淘汰的页可按游标重建。
@@ -44,6 +47,12 @@ pub struct EventListModelInput<'a> {
     pub ppq: u16,
     /// 当前音轨索引（自动跟随以它为准，也是作用域失效回退目标）
     pub current_track: usize,
+    /// 卷帘统一选区快照（按值集合）：非空时当前页行的 `selected` 标记以此为准。
+    pub selected_notes: Option<&'a HashSet<EventListSelectionNote>>,
+    /// 卷帘选区外部变化代次（透传到模型，UI 侧据此丢弃临时选中区间）。
+    pub selection_epoch: u64,
+    /// 待滚动显露的页内行号（选区同步定位时由状态层给出；透传到模型）。
+    pub reveal_row: Option<usize>,
 }
 
 impl EventListState {
@@ -74,7 +83,7 @@ impl EventListState {
         };
 
         if let Some(cached) = self.fast_cached_page(&cache_key) {
-            return cached;
+            return self.apply_selection_overlay(cached, &cache_key, input);
         }
 
         crate::profiling::tracy_span!("ui.event_list.rebuild_page");
@@ -118,6 +127,9 @@ impl EventListState {
             total_pages,
             total_rows,
             view_key: cache_key.view_key(page),
+            selected_notes: input.selected_notes,
+            selection_epoch: input.selection_epoch,
+            reveal_row: input.reveal_row,
         };
         let model = Arc::new(build_panel_model(&input, meta, merged_rows, &bar_lookup));
         self.store_cached_page(&cache_key, page, &model, next_cursors);
@@ -135,6 +147,16 @@ impl EventListState {
             .pages
             .get(&page)
             .and_then(|cached| cached.model.as_ref().map(Arc::clone))
+    }
+
+    /// 选区标记 overlay（实现见 [`selection`] 子模块）。
+    fn apply_selection_overlay(
+        &self,
+        cached: Arc<EventListPanelModel>,
+        cache_key: &EventListCacheKey,
+        input: EventListModelInput<'_>,
+    ) -> Arc<EventListPanelModel> {
+        selection::apply_selection_overlay(self, cached, cache_key, input)
     }
 
     /// 更新缓存键 / 统计，并返回目标页之前最近的已缓存页及其下一页游标。
@@ -212,6 +234,16 @@ impl EventListState {
                 }
             }
         }
+    }
+
+    /// 定位指定音符在当前作用域 + 过滤下的行位置（实现见 [`selection`]）。
+    pub fn page_and_row_of_note(
+        &self,
+        input: EventListModelInput<'_>,
+        track: u16,
+        target: NoteEvent,
+    ) -> Option<(usize, usize)> {
+        selection::page_and_row_of_note(self, input, track, target)
     }
 
     /// 按需准备并取出当前作用域的 PC / 文本 / 标记派生源。
@@ -305,13 +337,16 @@ fn track_id_to_u16(track_id: usize) -> u16 {
 }
 
 /// 单次面板组装的元信息（作用域、过滤与分页统计）。
-struct PanelModelMeta {
+struct PanelModelMeta<'a> {
     scope: EventListScope,
     filter: EventListFilter,
     page: usize,
     total_pages: usize,
     total_rows: usize,
     view_key: u64,
+    selected_notes: Option<&'a HashSet<EventListSelectionNote>>,
+    selection_epoch: u64,
+    reveal_row: Option<usize>,
 }
 
 fn build_panel_model(
@@ -327,6 +362,9 @@ fn build_panel_model(
         total_pages,
         total_rows,
         view_key,
+        selected_notes,
+        selection_epoch,
+        reveal_row,
     } = meta;
     let lang = input.language;
     let model_scope = match scope {
@@ -336,7 +374,7 @@ fn build_panel_model(
     };
     let row_models = rows
         .into_iter()
-        .map(|row| row_from_merged(row, bar_lookup, lang))
+        .map(|row| row_from_merged(row, bar_lookup, lang, selected_notes))
         .collect::<Vec<EventListRowModel>>();
     let empty_hint = if input.data.document.is_none() {
         Some(tr_in("请先打开工程", lang).to_string())
@@ -361,7 +399,7 @@ fn build_panel_model(
 
     EventListPanelModel {
         scope: model_scope,
-        scope_choices: build_scope_choices(input.tracks, lang),
+        scope_choices: Arc::new(build_scope_choices(input.tracks, lang)),
         filter_items: build_filter_items(filter, lang),
         filter_active: filter.any_enabled(),
         filter_title: tr_in("筛选", lang).to_string(),
@@ -380,10 +418,17 @@ fn build_panel_model(
         has_prev: page > 0,
         has_next: page + 1 < total_pages,
         view_key,
+        selection_epoch,
+        reveal_row,
     }
 }
 
-fn row_from_merged(row: MergedRow, bar_lookup: &BarLookup, lang: Language) -> EventListRowModel {
+fn row_from_merged(
+    row: MergedRow,
+    bar_lookup: &BarLookup,
+    lang: Language,
+    selected_notes: Option<&HashSet<EventListSelectionNote>>,
+) -> EventListRowModel {
     let MergedRow {
         tick,
         kind,
@@ -423,6 +468,10 @@ fn row_from_merged(row: MergedRow, bar_lookup: &BarLookup, lang: Language) -> Ev
         } => format_time_signature_detail(numerator, denominator),
         EventPayload::KeySignature { sharps, is_minor } => format_key_signature(sharps, is_minor),
     };
+    let selected = match (selected_notes, note_ref) {
+        (Some(set), Some(note)) => set.contains(&EventListSelectionNote { track, note }),
+        _ => false,
+    };
     EventListRowModel {
         position,
         kind: kind_label(kind, lang).to_string(),
@@ -430,6 +479,7 @@ fn row_from_merged(row: MergedRow, bar_lookup: &BarLookup, lang: Language) -> Ev
         tick,
         track,
         note: note_ref,
+        selected,
     }
 }
 

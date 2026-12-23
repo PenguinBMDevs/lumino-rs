@@ -144,6 +144,10 @@ impl Root {
         // 补放本地编辑临界区期间延迟的远端音符操作（每帧一次；临界区结束后应用）
         self.drain_deferred_remote_ops();
 
+        // 事件列表 ↔ 卷帘选区双向同步检测（每帧一次；指纹无变化时 O(1) 早退，
+        // 必须排在视图构建之前且晚于一切选区变更入口）
+        self.sync_event_list_selection_from_editor();
+
         // 清理过期 Toast（每帧调用，低成本 O(N) retain）
         self.toast.cleanup_expired(now);
 
