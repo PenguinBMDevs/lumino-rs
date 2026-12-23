@@ -36,7 +36,12 @@ pub(super) fn selected_rows(ctx: &Context) -> Vec<usize> {
     rows::selected_rows(ctx)
 }
 
-pub(super) fn show(ui: &mut Ui, rect: Rect, model: &EventListPanelModel) {
+pub(super) fn show(
+    ui: &mut Ui,
+    rect: Rect,
+    model: &EventListPanelModel,
+    icons: &mut crate::icons::IconCache,
+) {
     crate::profiling::tracy_span!("egui.right_panel.event_list");
     // `rect` 为手柄右侧内容区，背景已由 `right_panel::show` 绘制。
     if rect.width() <= 1.0 || rect.height() <= 1.0 {
@@ -81,9 +86,9 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, model: &EventListPanelModel) {
     }
     write_flag(ui.ctx(), SCOPE_OPEN_STATE, scope_open);
     write_flag(ui.ctx(), FILTER_OPEN_STATE, filter_open);
-    // 行右键菜单最后绘制（覆盖背板需晚于表格命中），状态由生产侧持有。
+    // 行右键菜单最后绘制（独立图层需晚于表格命中），状态由生产侧持有。
     if let Some(menu) = &model.context_menu {
-        menu::draw(ui, rect, menu);
+        menu::draw(ui, rect, menu, icons);
     }
 }
 

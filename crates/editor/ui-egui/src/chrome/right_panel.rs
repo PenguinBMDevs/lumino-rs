@@ -194,7 +194,7 @@ pub fn show(ui: &mut egui::Ui, rect: Rect, panel: &RightSidebarPanelModel, icons
         RightSidebarPanelModel::ImageToMidi(model) => i2m::show(ui, rect, model),
         RightSidebarPanelModel::Materials(model) => materials::show(ui, rect, model, icons),
         RightSidebarPanelModel::PianoWaterfall(model) => waterfall::show(ui, rect, model),
-        RightSidebarPanelModel::EventList(model) => event_list::show(ui, rect, model),
+        RightSidebarPanelModel::EventList(model) => event_list::show(ui, rect, model, icons),
     }
     // 内容区整块占用：点击 / 滚轮只给 egui。拖拽手柄（内容区左侧 6px）由
     // `show_handle` 单独占用并发信号，不在本矩形内。

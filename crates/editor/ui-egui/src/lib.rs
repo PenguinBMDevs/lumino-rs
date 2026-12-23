@@ -26,6 +26,7 @@ pub mod chrome;
 pub mod cloud_browser;
 pub mod cloud_connect;
 pub mod collaboration;
+pub mod context_menu;
 pub mod curve_preview;
 pub mod custom_precision;
 pub mod dialog;

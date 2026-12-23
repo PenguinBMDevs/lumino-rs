@@ -43,7 +43,7 @@
 | 消息层 `lumino-message` | `RightSidebarAction` 新增 `EventListContextMenuOpened/Closed/ItemClicked`；条目复用 `PianoRollContextMenuItem` 单一来源（文案 / 启用规则同源） |
 | ui-editor | `paste_notes_from_clipboard_at(Option<f32>)` + `paste_binary_payload_at` / `paste_json_payload_at` 显式锚点；`parse_clipboard_notes` / Domino 路径锚点参数化 |
 | ui-egui 模型 | `EventListContextMenuModel`（坐标 + 条目快照）挂 `EventListPanelModel.context_menu` |
-| ui-egui 渲染 | `rows.rs` 副键命中与选区载荷计算（菜单打开时抑制行点击收集）；新 `event_list/menu.rs` 背板 + 竖排面板（仿素材库菜单：贴边翻转、Esc 关闭）；内联测试抽到 `rows/tests.rs` 控行数 |
+| ui-egui 渲染 | `rows.rs` 副键命中与选区载荷计算（菜单打开时抑制行点击收集）；菜单绘制经通用模板 `crate::context_menu`（见 §5 后续统一）；内联测试抽到 `rows/tests.rs` 控行数 |
 | 生产状态 | `EventListState.context_menu`（条目 / 锚点打开时快照）；菜单不进页缓存键，`panel_model` 尾部 overlay 叠加（与选区 overlay 同纪律） |
 | handler | `event_list/menu.rs`：打开时复用 `on_event_list_selection_changed(from_drag=false)` 同步选区；项点击分发 Cut/Copy/DeletePressed/BatchEdit 与卷帘菜单同路径，Paste 走显式锚点；列表来源操作后刷新同步基线（不让检测器误判为卷帘外部变化而跳作用域） |
 
@@ -54,3 +54,15 @@
   bands 右键打开 / 条目分发 / 背板关闭 2 例，均 ≤40 行。
 - 受影响四 crate（lumino-message / lumino-ui-editor / lumino-ui-egui /
   lumino-ui）nextest 全量、clippy `-D warnings`、fmt 通过（数字见交付记录）。
+
+## 5. 后续统一：通用右键菜单模板（同日）
+
+初版事件列表菜单与卷帘菜单在图层、配色、键盘、关闭语义上不一致；
+已抽通用模板 `crates/editor/ui-egui/src/context_menu.rs`（+ `geometry.rs`
+/ `render.rs`）统一：调用方传锚点 + 可用区 + 分组条目快照 + 模式
+（文字行 / 图标列双模式）+ 盐值，模板负责前景图层、实测宽、贴边翻转、
+hover/按下底色、禁用光标与说明、↑↓Enter 焦点环、溢出滚轮滚动条、
+外点/Esc 关闭与占用登记。已迁移：钢琴卷帘（原 geometry/render 删除，
+piano 模块降为条目适配器）、侧栏轨菜单、侧栏面板菜单、素材菜单、
+事件列表菜单，各自 bands 测试全绿。标题栏菜单栏（含子菜单）按决策
+延后收编，模板 doc comment 已登记。
