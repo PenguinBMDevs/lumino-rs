@@ -48,13 +48,18 @@ impl Host {
             return handle_arrangement_message(self, message);
         }
 
-        // 在 route_message 前，捕获面板右键菜单打开时的鼠标位置
-        if matches!(
-            &message,
-            message::Message::Sidebar(sidebar::Event::PanelContextMenuOpened)
-        ) && let Some(pos) = self.window_ctx.cursor_position
-        {
-            self.root.sidebar.set_panel_context_menu_pos(pos.x, pos.y);
+        // 在 route_message 前，捕获右键菜单打开时的鼠标位置（面板空白菜单与
+        // 音轨行菜单同口径；菜单已打开时再次右键同样走这里刷新快照）。
+        if let Some(pos) = self.window_ctx.cursor_position {
+            match &message {
+                message::Message::Sidebar(sidebar::Event::PanelContextMenuOpened) => {
+                    self.root.sidebar.set_panel_context_menu_pos(pos.x, pos.y);
+                }
+                message::Message::Sidebar(sidebar::Event::TrackContextMenuOpened(_)) => {
+                    self.root.sidebar.set_track_context_menu_pos(pos.x, pos.y);
+                }
+                _ => {}
+            }
         }
 
         // 关于页 logo 彩蛋（UI-007）：在 route_message 前把本次点击的指针位置写入

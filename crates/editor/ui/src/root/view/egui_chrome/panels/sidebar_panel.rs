@@ -159,6 +159,10 @@ pub(crate) fn track_menu(sidebar: &crate::sidebar::Sidebar) -> Option<SidebarTra
     let track_id = sidebar.track_context_menu.target_track_id?;
     Some(SidebarTrackMenuModel {
         track_id,
+        pos: sidebar
+            .track_context_menu
+            .mouse_pos
+            .map(|(x, y)| egui::pos2(x, y)),
         entries: TRACK_MENU_ITEMS.iter().map(|item| entry(*item)).collect(),
     })
 }

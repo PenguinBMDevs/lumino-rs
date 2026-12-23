@@ -233,6 +233,11 @@ fn show_rows(
                 let menu_open = model.context_menu.is_some();
                 let hit = show_row(ui, rect, index, row, cols, selected, menu_open);
                 if menu_open {
+                    // 菜单打开期间主键点击/拖动不处理（外点关闭由模板负责），
+                    // 但副键必须放行：在别行继续右键要在新位置重开（与卷帘一致）。
+                    if hit.secondary {
+                        interactions.secondary = Some(index);
+                    }
                     continue;
                 }
                 if hit.clicked {

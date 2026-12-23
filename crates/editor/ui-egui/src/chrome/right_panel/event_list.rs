@@ -87,8 +87,9 @@ pub(super) fn show(
     write_flag(ui.ctx(), SCOPE_OPEN_STATE, scope_open);
     write_flag(ui.ctx(), FILTER_OPEN_STATE, filter_open);
     // 行右键菜单最后绘制（独立图层需晚于表格命中），状态由生产侧持有。
+    // 坐标基为行区 body（与打开快照同基），可用区为整面板。
     if let Some(menu) = &model.context_menu {
-        menu::draw(ui, rect, menu, icons);
+        menu::draw(ui, body, rect, menu, icons);
     }
 }
 

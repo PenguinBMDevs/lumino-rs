@@ -332,6 +332,9 @@ pub struct PendingTrackDeletionMeta {
 pub struct TrackContextMenuState {
     /// 当前菜单关联的音轨 ID（None 表示菜单未打开）
     pub target_track_id: Option<usize>,
+    /// 菜单打开时的鼠标位置（窗口逻辑坐标，Host 在打开前捕获；
+    /// 菜单落点 = 该位置东南 16px，与钢琴卷帘右键菜单一致）
+    pub mouse_pos: Option<(f32, f32)>,
 }
 
 /// 音轨列表面板空白区域右键菜单状态

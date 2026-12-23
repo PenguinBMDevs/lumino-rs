@@ -6,9 +6,9 @@ use lumino_message::{PanelContextMenuItem, TrackContextMenuItem};
 impl Sidebar {
     /// 处理打开音轨选项卡右键菜单
     pub(super) fn handle_track_context_menu_opened(&mut self, id: usize) {
-        self.track_context_menu = TrackContextMenuState {
-            target_track_id: Some(id),
-        };
+        // 只写目标、保留 Host 先行写入的 mouse_pos（菜单已打开时再次右键
+        // 其他行即靠这条路径刷新目标与光标快照）。
+        self.track_context_menu.target_track_id = Some(id);
         // 互斥：关闭面板空白菜单。否则右键流程会把 panel_context_menu.is_open
         // 置位并被音轨菜单遮住，选完端口/通道后残留「找回删除音轨」浮层。
         self.panel_context_menu.reset();

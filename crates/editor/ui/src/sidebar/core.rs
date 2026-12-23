@@ -408,6 +408,12 @@ impl Sidebar {
         self.panel_context_menu.mouse_pos = Some((x, y));
     }
 
+    /// 设置音轨右键菜单位置（由 Host 在 process_message 中捕获鼠标位置后调用；
+    /// 必须先于打开事件：打开处理器只写目标、保留本位置，重复右键即刷新）
+    pub fn set_track_context_menu_pos(&mut self, x: f32, y: f32) {
+        self.track_context_menu.mouse_pos = Some((x, y));
+    }
+
     /// 分配新的音轨 ID，跳过 `reserved_track_ids` 中已占用的 ID
     ///
     /// 用户需求：删除音轨后保留轨道编号为占用状态，新建音轨不能复用被删除音轨的编号。

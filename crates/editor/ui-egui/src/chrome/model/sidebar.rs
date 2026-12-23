@@ -196,10 +196,12 @@ pub struct SidebarMenuEntry {
 }
 
 /// 音轨行右键菜单（顺序即生产 `TrackContextMenuItem` 的顺序）。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SidebarTrackMenuModel {
     /// 目标音轨 ID。
     pub track_id: usize,
+    /// 打开时的光标位置（窗口逻辑坐标；`None` = 宿主未捕获，回退目标行左上）。
+    pub pos: Option<egui::Pos2>,
     /// 五个条目：删除 / 重命名 / 设置颜色 / 设置通道 / 设置端口。
     pub entries: Vec<SidebarMenuEntry>,
 }

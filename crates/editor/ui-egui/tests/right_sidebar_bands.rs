@@ -5,6 +5,8 @@
 //! 作用范围与第 4 个图标。
 
 mod common;
+#[path = "right_sidebar_bands/event_list_menu_reopen.rs"]
+mod event_list_menu_reopen;
 
 use std::cell::RefCell;
 use std::rc::Rc;

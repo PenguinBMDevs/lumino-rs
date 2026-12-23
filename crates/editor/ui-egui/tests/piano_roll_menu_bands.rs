@@ -209,6 +209,51 @@ fn outside_click_closes_and_canvas_is_blocked() {
     );
 }
 
+/// 模板内置重开：在菜单面板上再次右键，菜单移到本次光标东南原地重开
+/// （目标/条目不变、不产生关闭或条目动作），且锚点在调用方位置不变时
+/// 持续生效（下一帧仍在新位置）。回归门禁：此前只有面板外右键经宿主
+/// 换目标重开，面板本体上右键无任何反应。
+#[test]
+fn secondary_click_on_panel_reopens_at_cursor() {
+    let menu = model(ContextMenuTarget::Notes);
+    let (mut h, actions) = common::piano_menu_harness(menu);
+    let layout = common::menu_layout_of(&h);
+    let on_panel = common::menu_row_center(&layout, 1);
+    let mut input = egui::RawInput::default();
+    input.events.push(egui::Event::PointerMoved(on_panel));
+    input.events.push(egui::Event::PointerButton {
+        pos: on_panel,
+        button: egui::PointerButton::Secondary,
+        pressed: true,
+        modifiers: Default::default(),
+    });
+    input.events.push(egui::Event::PointerButton {
+        pos: on_panel,
+        button: egui::PointerButton::Secondary,
+        pressed: false,
+        modifiers: Default::default(),
+    });
+    *h.input_mut() = input;
+    h.run();
+    let expected = egui::pos2(on_panel.x + 16.0, on_panel.y + 16.0);
+    assert_eq!(
+        common::menu_layout_of(&h).panel.min,
+        expected,
+        "面板内重开应把面板左上角移到光标东南 16px"
+    );
+    assert!(
+        actions.borrow().is_empty(),
+        "模板内置重开不得产生条目/关闭动作：{:?}",
+        actions.borrow()
+    );
+    h.run();
+    assert_eq!(
+        common::menu_layout_of(&h).panel.min,
+        expected,
+        "重开锚点应在后续帧持续生效"
+    );
+}
+
 #[test]
 fn drawn_shape_menu_is_single_column() {
     // DEC-001：已 Bake 图形 5 项只读单列。

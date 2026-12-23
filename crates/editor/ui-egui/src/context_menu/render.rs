@@ -17,7 +17,22 @@ use crate::icons::IconCache;
 /// 图标列模式的图标边长。
 const ICON_COLUMN_ICON: f32 = 36.0;
 
+/// 淡入衰减：预乘颜色四分量同比缩放（alpha=1 时原色返回）。
+fn faded(color: Color32, alpha: f32) -> Color32 {
+    if alpha >= 0.999 {
+        return color;
+    }
+    let a = alpha.clamp(0.0, 1.0);
+    Color32::from_rgba_premultiplied(
+        (f32::from(color.r()) * a) as u8,
+        (f32::from(color.g()) * a) as u8,
+        (f32::from(color.b()) * a) as u8,
+        (f32::from(color.a()) * a) as u8,
+    )
+}
+
 /// 绘制整块面板；返回本帧被点击的行下标（摊平序）。
+/// `alpha` 为打开/重开淡入进度（1 = 终态原色）。
 pub(super) fn panel(
     ui: &egui::Ui,
     req: &MenuRequest<'_>,
@@ -25,25 +40,26 @@ pub(super) fn panel(
     layout: &MenuLayout,
     focus_row: Option<usize>,
     icons: &mut IconCache,
+    alpha: f32,
 ) -> Option<usize> {
     let painter = ui.painter().with_clip_rect(req.available);
     painter.rect(
         layout.panel,
         CornerRadius::same(8),
-        PANEL_BG,
+        faded(PANEL_BG, alpha),
         Stroke::new(0.0, Color32::TRANSPARENT),
         StrokeKind::Inside,
     );
 
-    draw_separators(ui, layout);
-    let clicked = draw_rows(ui, req, flat, layout, icons);
-    draw_focus(ui, layout, focus_row);
-    draw_scrollbar(ui, layout);
+    draw_separators(ui, layout, alpha);
+    let clicked = draw_rows(ui, req, flat, layout, icons, alpha);
+    draw_focus(ui, layout, focus_row, alpha);
+    draw_scrollbar(ui, layout, alpha);
     clicked
 }
 
 /// 组间分隔线（随滚动一起移动）。
-fn draw_separators(ui: &egui::Ui, layout: &MenuLayout) {
+fn draw_separators(ui: &egui::Ui, layout: &MenuLayout, alpha: f32) {
     let painter = ui.painter().with_clip_rect(layout.content);
     let sep_h = layout.params.separator_h;
     for group in layout.groups.iter().skip(1) {
@@ -56,7 +72,7 @@ fn draw_separators(ui: &egui::Ui, layout: &MenuLayout) {
                 egui::pos2(layout.content.left() + 2.0, y),
                 egui::pos2(layout.content.right() - 2.0, y),
             ],
-            Stroke::new(1.0, SEPARATOR),
+            Stroke::new(1.0, faded(SEPARATOR, alpha)),
         );
     }
 }
@@ -68,6 +84,7 @@ fn draw_rows(
     flat: &[&super::MenuItemSpec],
     layout: &MenuLayout,
     icons: &mut IconCache,
+    alpha: f32,
 ) -> Option<usize> {
     let reserve_icons = req.mode == MenuMode::Text && flat.iter().any(|spec| spec.icon.is_some());
     let mut clicked = None;
@@ -93,15 +110,22 @@ fn draw_rows(
             .with_clip_rect(req.available);
         if spec.selected {
             // 当前值行：主题强调色填充（优先于悬停/按下，与数值选择器旧网格一致）。
-            painter.rect_filled(rect, CornerRadius::same(4), crate::theme::accent_strong());
+            painter.rect_filled(
+                rect,
+                CornerRadius::same(4),
+                faded(crate::theme::accent_strong(), alpha),
+            );
         } else if pressed {
-            painter.rect_filled(rect, CornerRadius::same(4), ROW_PRESSED);
+            painter.rect_filled(rect, CornerRadius::same(4), faded(ROW_PRESSED, alpha));
         } else if hovered {
-            painter.rect_filled(rect, CornerRadius::same(4), ROW_HOVER);
+            painter.rect_filled(rect, CornerRadius::same(4), faded(ROW_HOVER, alpha));
         }
-        let tint = Some(if spec.enabled { TEXT } else { ICON_DISABLED });
+        let tint = Some(faded(
+            if spec.enabled { TEXT } else { ICON_DISABLED },
+            alpha,
+        ));
         match req.mode {
-            MenuMode::Text => draw_text_row(&painter, rect, spec, reserve_icons, icons),
+            MenuMode::Text => draw_text_row(&painter, rect, spec, reserve_icons, icons, alpha),
             MenuMode::IconColumn => {
                 if let Some(icon) = spec.icon {
                     let icon_rect =
@@ -115,7 +139,7 @@ fn draw_rows(
         } else {
             egui::CursorIcon::NotAllowed
         });
-        let response = apply_tooltip(req.mode, spec, response);
+        let response = apply_tooltip(req.mode, spec, response, alpha);
         if spec.enabled && response.clicked() {
             clicked = Some(row);
         }
@@ -130,6 +154,7 @@ fn draw_text_row(
     spec: &super::MenuItemSpec,
     reserve_icons: bool,
     icons: &mut IconCache,
+    alpha: f32,
 ) {
     let mut label_x = rect.left() + ROW_PAD;
     if reserve_icons {
@@ -142,12 +167,15 @@ fn draw_text_row(
                 painter,
                 icon,
                 icon_rect,
-                Some(if spec.enabled { TEXT } else { ICON_DISABLED }),
+                Some(faded(
+                    if spec.enabled { TEXT } else { ICON_DISABLED },
+                    alpha,
+                )),
             );
         }
         label_x += ICON + ICON_GAP;
     }
-    let color = if spec.enabled { TEXT } else { TEXT_DISABLED };
+    let color = faded(if spec.enabled { TEXT } else { TEXT_DISABLED }, alpha);
     let galley = painter.layout_no_wrap(spec.label.clone(), FontId::proportional(TEXT_SIZE), color);
     // 面板固定深色：启用项 near-white、禁用项置灰，galley 覆盖色与版面色一致。
     painter.galley(
@@ -163,20 +191,19 @@ fn apply_tooltip(
     mode: MenuMode,
     spec: &super::MenuItemSpec,
     response: egui::Response,
+    alpha: f32,
 ) -> egui::Response {
     if !spec.enabled && !spec.hint.is_empty() {
         let hint = spec.hint.clone();
+        let fill = faded(Color32::from_rgba_premultiplied(20, 20, 26, 245), alpha);
+        let text = faded(Color32::from_rgb(150, 150, 158), alpha);
         return response.on_hover_ui(|ui| {
             egui::Frame::new()
-                .fill(Color32::from_rgba_premultiplied(20, 20, 26, 245))
+                .fill(fill)
                 .inner_margin(egui::Margin::symmetric(6, 3))
                 .corner_radius(CornerRadius::same(4))
                 .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new(hint)
-                            .size(11.0)
-                            .color(Color32::from_rgb(150, 150, 158)),
-                    );
+                    ui.label(egui::RichText::new(hint).size(11.0).color(text));
                 });
         });
     }
@@ -187,7 +214,7 @@ fn apply_tooltip(
 }
 
 /// 键盘聚焦框（只在用过方向键且焦点行完整可见时出现）。
-fn draw_focus(ui: &egui::Ui, layout: &MenuLayout, focus_row: Option<usize>) {
+fn draw_focus(ui: &egui::Ui, layout: &MenuLayout, focus_row: Option<usize>, alpha: f32) {
     let Some(row) = focus_row else {
         return;
     };
@@ -198,13 +225,13 @@ fn draw_focus(ui: &egui::Ui, layout: &MenuLayout, focus_row: Option<usize>) {
     ui.painter().with_clip_rect(layout.content).rect_stroke(
         rect.shrink(1.0),
         CornerRadius::same(4),
-        Stroke::new(1.5, FOCUS_RING),
+        Stroke::new(1.5, faded(FOCUS_RING, alpha)),
         StrokeKind::Inside,
     );
 }
 
 /// 内容高于视口时在右缘画细滚动条。
-fn draw_scrollbar(ui: &egui::Ui, layout: &MenuLayout) {
+fn draw_scrollbar(ui: &egui::Ui, layout: &MenuLayout, alpha: f32) {
     let max = layout.max_scroll();
     if max <= 0.0 {
         return;
@@ -215,7 +242,7 @@ fn draw_scrollbar(ui: &egui::Ui, layout: &MenuLayout) {
         egui::pos2(right, layout.content.bottom()),
     );
     let painter = ui.painter().with_clip_rect(layout.panel);
-    painter.rect_filled(track, CornerRadius::same(2), SCROLL_TRACK);
+    painter.rect_filled(track, CornerRadius::same(2), faded(SCROLL_TRACK, alpha));
 
     let ratio = layout.content.height() / layout.content_height;
     let thumb_h = (track.height() * ratio).max(24.0).min(track.height());
@@ -225,5 +252,21 @@ fn draw_scrollbar(ui: &egui::Ui, layout: &MenuLayout) {
         egui::pos2(track.left(), top),
         Vec2::new(track.width(), thumb_h),
     );
-    painter.rect_filled(thumb, CornerRadius::same(2), SCROLL_THUMB);
+    painter.rect_filled(thumb, CornerRadius::same(2), faded(SCROLL_THUMB, alpha));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::faded;
+    use egui::Color32;
+
+    #[test]
+    fn faded_scales_premultiplied_and_keeps_terminal_color() {
+        let panel = Color32::from_rgba_premultiplied(15, 15, 20, 245);
+        assert_eq!(faded(panel, 1.0), panel, "终态必须原色返回");
+        let half = faded(panel, 0.5);
+        assert_eq!(half.a(), 122, "245*0.5 取整应为 122，实际 {half:?}");
+        assert_eq!(half.r(), 7, "15*0.5 取整应为 7，实际 {half:?}");
+        assert_eq!(faded(panel, 0.0), Color32::TRANSPARENT);
+    }
 }

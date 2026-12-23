@@ -82,7 +82,7 @@ pub(super) fn show_model(
         ))
     };
 
-    // 右键菜单（由生产状态驱动）：行菜单锚在该行上，空白菜单锚在触发点。
+    // 右键菜单（由生产状态驱动）：行菜单与空白菜单都锚打开时的光标快照。
     if let Some(menu_model) = &model.context_menu
         && let Some(anchor) = row_anchor(menu_model.track_id)
     {

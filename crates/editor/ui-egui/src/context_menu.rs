@@ -5,6 +5,11 @@
 //! 底色、禁用光标与说明、键盘焦点环、溢出滚轮滚动条、外点/Esc 关闭与
 //! 占用登记。菜单打开状态（位置/条目/可用性快照）仍归各调用方持有。
 //!
+//! 内置重开：菜单打开期间在可用区内任意位置再次右键单击，模板把锚点
+//! 移到本次光标处原地重开（目标/条目不变，焦点与滚动归零），随后淡入
+//! 动画（与首次打开同一路径）。面板外点选其他目标的换目标重开仍由各
+//! 子控件既有路径负责；模板不重定向目标。
+//!
 //! 延后收编：标题栏菜单栏（带子菜单展开与悬停切换语义）暂未迁入，
 //! 后续可在本模板的行渲染之上外挂子菜单展开逻辑。
 //!
@@ -13,6 +18,7 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::time::Duration;
 
 use egui::{Color32, FontId, Pos2, Rect, Vec2};
 
@@ -36,10 +42,12 @@ pub(crate) const ICON_GAP: f32 = 8.0;
 pub(crate) const PADDING: f32 = 8.0;
 /// 组间分隔线占位（1px 线 + 上下各 4px）。
 pub(crate) const SEPARATOR_H: f32 = 9.0;
-/// 弹出位置相对锚点的偏移（钢琴卷帘光标锚定）。
+/// 弹出位置相对光标锚点的偏移（全部右键菜单统一：面板左上角落在光标东南 16px）。
 pub(crate) const OFFSET: f32 = 16.0;
 /// 菜单文字字号。
 pub(crate) const TEXT_SIZE: f32 = 12.0;
+/// 打开 / 重开淡入动画时长（秒；与开关动画同档 120ms）。
+pub(crate) const OPEN_ANIM_SECS: f64 = 0.12;
 /// 图标列模式的单列行宽（按钮宽，与既有侧栏/素材菜单一致）。
 const ICON_COLUMN_WIDTH: f32 = 40.0;
 
@@ -132,7 +140,8 @@ pub struct MenuRequest<'a> {
     pub mode: MenuMode,
     /// 盐值：图层 id / 焦点状态 / 布局缓存的命名空间（同一浮层跨帧必须一致）。
     pub salt: &'static str,
-    /// 锚点到面板左上角的偏移（钢琴卷帘 16；贴边锚定的菜单 4~8）。
+    /// 锚点到面板左上角的偏移（右键菜单统一用 [`OFFSET`]：光标东南 16px；
+    /// 仅数值选择器这类非右键子弹层按行锚定，可传其他值）。
     pub offset: f32,
     /// 面板矩形记录键（`None` = 不记录）。
     pub panel_record_key: Option<&'static str>,
@@ -149,7 +158,9 @@ pub enum MenuOutcome {
     Closed,
 }
 
-/// 键盘焦点与滚动位置（位置 / 条目指纹变了就归零；同一打开态保持）。
+/// 键盘焦点、滚动位置与模板内置重开状态（位置 / 条目指纹变了整项归零；
+/// 同一打开态保持；产出点击/关闭结果的帧由调用方清掉本项，防同指纹
+/// 重开时残留上次的锚点覆盖）。
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 struct MenuFocus {
     fingerprint: u64,
@@ -158,6 +169,11 @@ struct MenuFocus {
     keyboard: bool,
     /// 内容滚动偏移（像素）。
     scroll: f32,
+    /// 内置重开锚点覆盖（本次右键光标；调用方位置不变时生效，
+    /// 调用方位置一变指纹即变、整项归零，覆盖自动失效）。
+    anchor_override: Option<Pos2>,
+    /// 本次打开 / 重开的时刻（egui 时间，秒；淡入动画起点）。
+    opened_at: f64,
 }
 
 fn focus_id(salt: &str) -> egui::Id {
@@ -183,17 +199,43 @@ fn fingerprint(salt: &str, position: Pos2, flat: &[&MenuItemSpec]) -> u64 {
     hasher.finish()
 }
 
-fn load_focus(ctx: &egui::Context, salt: &str, key: u64) -> MenuFocus {
+fn load_focus(ctx: &egui::Context, salt: &str, key: u64, now: f64) -> MenuFocus {
     ctx.data(|d| d.get_temp::<MenuFocus>(focus_id(salt)))
         .filter(|focus| focus.fingerprint == key)
         .unwrap_or(MenuFocus {
             fingerprint: key,
+            opened_at: now,
             ..MenuFocus::default()
         })
 }
 
 fn store_focus(ctx: &egui::Context, salt: &str, focus: &MenuFocus) {
     ctx.data_mut(|d| d.insert_temp(focus_id(salt), *focus));
+}
+
+fn clear_focus(ctx: &egui::Context, salt: &str) {
+    ctx.data_mut(|d| d.remove_temp::<MenuFocus>(focus_id(salt)));
+}
+
+/// 淡入进度（ease-out 三次）：打开 / 重开后 [`OPEN_ANIM_SECS`] 内 0→1。
+fn anim_alpha(now: f64, opened_at: f64) -> f32 {
+    let t = ((now - opened_at) / OPEN_ANIM_SECS).clamp(0.0, 1.0) as f32;
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// 内置重开探测：可用区内的副键单击（按下+松开整次在区内）。
+///
+/// 只认松开帧的 `secondary_clicked`；开菜单的那一次右键在本帧菜单出现
+/// 之前已被下层消费，不会被本帧重放（与外点关闭同理）。
+fn secondary_reopen_pos(ctx: &egui::Context, available: Rect) -> Option<Pos2> {
+    ctx.input(|input| {
+        input
+            .pointer
+            .secondary_clicked()
+            .then(|| input.pointer.interact_pos())
+            .flatten()
+            .filter(|pos| available.contains(*pos))
+    })
 }
 
 /// 本帧菜单几何（供测试与诊断取用；盐值与 `show` 的请求一致）。
@@ -337,15 +379,26 @@ pub fn show(ui: &egui::Ui, icons: &mut IconCache, req: &MenuRequest<'_>) -> Opti
         record_rect(ui.ctx(), key.to_owned(), req.available);
     }
 
+    let now = ui.input(|i| i.time);
     let key = fingerprint(req.salt, req.position, &flat);
-    let mut focus = load_focus(ui.ctx(), req.salt, key);
+    let mut focus = load_focus(ui.ctx(), req.salt, key, now);
+    // 内置重开：可用区内再次右键 → 锚点移至本次光标、焦点归零、动画重启。
+    // 调用方状态（目标/条目）不变；面板外点选其他目标仍由子控件路径换目标。
+    if let Some(pos) = secondary_reopen_pos(ui.ctx(), req.available) {
+        focus.anchor_override = Some(pos);
+        focus.row = 0;
+        focus.keyboard = false;
+        focus.scroll = 0.0;
+        focus.opened_at = now;
+    }
+    let anchor = focus.anchor_override.unwrap_or(req.position);
     let params = match req.mode {
         MenuMode::Text => MenuGeometryParams::TEXT,
         MenuMode::IconColumn => MenuGeometryParams::ICON_COLUMN,
     };
     let width = row_width(ui, req.mode, &flat);
     let mut layout = place(
-        req.position,
+        anchor,
         req.available,
         width,
         &group_rows,
@@ -371,9 +424,14 @@ pub fn show(ui: &egui::Ui, icons: &mut IconCache, req: &MenuRequest<'_>) -> Opti
     // 独立图层：菜单覆盖区域内不再命中下层控件（与钢琴卷帘 / 标题栏下拉一致），
     // 同时登记占用矩形兜底首帧 sizing pass 的点击穿透。
     let focus_row = focus.keyboard.then_some(focus.row);
+    let alpha = anim_alpha(now, focus.opened_at);
+    if alpha < 1.0 {
+        // 动画期间节奏重绘（静止界面上淡入不会靠输入事件推进）。
+        ui.ctx().request_repaint_after(Duration::from_millis(16));
+    }
     let mut clicked = None;
     crate::chrome::floating_panel(ui.ctx(), req.salt, layout.panel, |ui| {
-        clicked = render::panel(ui, req, &flat, &layout, focus_row, icons);
+        clicked = render::panel(ui, req, &flat, &layout, focus_row, icons, alpha);
         None
     });
 
@@ -384,8 +442,38 @@ pub fn show(ui: &egui::Ui, icons: &mut IconCache, req: &MenuRequest<'_>) -> Opti
     if outcome.is_none() && (escape || clicked_outside(ui.ctx(), req.available, layout.panel)) {
         outcome = Some(MenuOutcome::Closed);
     }
-    store_focus(ui.ctx(), req.salt, &focus);
+    // 本次会话以点击/关闭收尾即清暂存：防同指纹再次打开时残留上次重开锚点。
+    if outcome.is_some() {
+        clear_focus(ui.ctx(), req.salt);
+    } else {
+        store_focus(ui.ctx(), req.salt, &focus);
+    }
     ui.ctx()
         .data_mut(|d| d.insert_temp(layout_id(req.salt), layout));
     outcome
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OPEN_ANIM_SECS, anim_alpha};
+
+    #[test]
+    fn anim_alpha_eases_out_over_open_window() {
+        assert_eq!(anim_alpha(10.0, 10.0), 0.0, "打开帧必须全透明起步");
+        let mid = anim_alpha(10.0 + OPEN_ANIM_SECS * 0.5, 10.0);
+        assert!(
+            (mid - 0.875).abs() < 0.001,
+            "半程 ease-out 应为 0.875，实际 {mid}"
+        );
+        assert_eq!(
+            anim_alpha(10.0 + OPEN_ANIM_SECS, 10.0),
+            1.0,
+            "窗口结束必须到达终态"
+        );
+        assert_eq!(
+            anim_alpha(9.0, 10.0),
+            0.0,
+            "时钟回绕/未来起点不得溢出为负不可见增益"
+        );
+    }
 }

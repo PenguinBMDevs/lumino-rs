@@ -11,7 +11,10 @@ use std::sync::Arc;
 use egui::{Event, PointerButton, Pos2, RawInput};
 use egui_kittest::Harness;
 use lumino_ui_egui::chrome::sidebar::{self, SidebarPanelAction};
-use lumino_ui_egui::chrome::{SidebarGroup, SidebarModel, SidebarPanel, menu};
+use lumino_ui_egui::chrome::{
+    SidebarGroup, SidebarMenuEntry, SidebarModel, SidebarPanel, SidebarTrackMenuModel, menu,
+};
+use lumino_ui_egui::icons::Icon;
 use lumino_ui_egui::layout;
 
 fn model() -> SidebarModel {
@@ -148,6 +151,45 @@ fn right_click_opens_track_menu_and_blank_opens_panel_menu() {
         actions.borrow().last(),
         Some(&sidebar::SidebarPanelAction::OpenPanelMenu),
         "右键空白应打开面板菜单"
+    );
+}
+
+/// 菜单已打开（目标为音轨 3）时在别行继续右键：必须按新行重开（换目标），
+/// 新落点由宿主按本次光标重新快照。回归门禁：打开态门禁会吞掉这次右键。
+#[test]
+fn right_click_while_track_menu_open_retargets_to_new_row() {
+    let mut model = model();
+    model.context_menu = Some(SidebarTrackMenuModel {
+        track_id: 3,
+        pos: Some(row_center(1)),
+        entries: vec![SidebarMenuEntry {
+            icon: Icon::ContextMenuDelete,
+            label: "删除".to_owned(),
+        }],
+    });
+    let (mut h, actions) = common::sidebar_harness(model);
+    let target = row_center(0);
+    let mut input = RawInput::default();
+    input.events.push(Event::PointerMoved(target));
+    input.events.push(Event::PointerButton {
+        pos: target,
+        button: PointerButton::Secondary,
+        pressed: true,
+        modifiers: Default::default(),
+    });
+    input.events.push(Event::PointerButton {
+        pos: target,
+        button: PointerButton::Secondary,
+        pressed: false,
+        modifiers: Default::default(),
+    });
+    *h.input_mut() = input;
+    h.run();
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&sidebar::SidebarPanelAction::OpenTrackMenu(7)),
+        "菜单打开时右键第 1 行应按新行（音轨 7）重开，实际：{:?}",
+        actions.borrow()
     );
 }
 

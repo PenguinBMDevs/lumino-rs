@@ -264,6 +264,22 @@ fn test_track_context_menu_opened_closes_panel_menu() {
     );
 }
 
+/// 打开必须保留 Host 先行写入的光标快照（菜单已打开时再次右键靠它刷新落点）
+#[test]
+fn test_track_context_menu_opened_preserves_mouse_pos() {
+    let mut sidebar = Sidebar::new();
+    sidebar.set_track_context_menu_pos(120.0, 140.0);
+
+    sidebar.update(Event::TrackContextMenuOpened(1));
+
+    assert_eq!(sidebar.track_context_menu.target_track_id, Some(1));
+    assert_eq!(
+        sidebar.track_context_menu.mouse_pos,
+        Some((120.0, 140.0)),
+        "打开处理器不得覆盖 Host 捕获的光标位置"
+    );
+}
+
 /// 关闭右键菜单后目标音轨被清空
 #[test]
 fn test_track_context_menu_closed_clears_target() {

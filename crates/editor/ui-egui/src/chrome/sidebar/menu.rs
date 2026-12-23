@@ -2,14 +2,14 @@
 //!
 //! 菜单由生产状态驱动（`SidebarModel::context_menu` / `panel_menu`）；
 //! 本文件只负责把模型条目快照成模板请求并映射回 `SidebarMenuAction`。
-//! 面板宽按文案实测、右对齐到内容右缘（轨菜单 −8 / 面板菜单 −4），
-//! 键盘焦点 / 外点关闭 / Esc / 贴边翻转全部由模板统一。
+//! 位置统一为光标快照 + 模板 `OFFSET`（东南 16px），面板宽按文案实测，
+//! 贴边翻转钳入内容区；键盘焦点 / 外点关闭 / Esc 全部由模板统一。
 
-use egui::{Pos2, Rect};
+use egui::Rect;
 
 use super::super::{SidebarMenuEntry, SidebarPanelMenuModel, SidebarTrackMenuModel};
 use super::panel_action::{self, SidebarMenuAction};
-use crate::context_menu::{MenuItemSpec, MenuMode, MenuOutcome, MenuRequest};
+use crate::context_menu::{MenuItemSpec, MenuMode, MenuOutcome, MenuRequest, OFFSET};
 use crate::icons::IconCache;
 
 fn specs(entries: &[SidebarMenuEntry], record_prefix: &str) -> Vec<Vec<MenuItemSpec>> {
@@ -25,11 +25,10 @@ fn specs(entries: &[SidebarMenuEntry], record_prefix: &str) -> Vec<Vec<MenuItemS
     ]
 }
 
-/// 音轨行菜单：右对齐到面板内容右边界 −8，纵向对齐到该行上方 +8。
+/// 音轨行菜单：锚点为打开时光标快照（东南 `OFFSET`，与钢琴卷帘一致）。
 ///
 /// `content` = 面板内容矩形（同时作模板可用区：贴边翻转钳入其内），
-/// `anchor` = 目标行矩形。右对齐手法：锚点取右缘 −8 处、offset 8，
-/// 模板钳位上界把面板右缘顶齐到右缘 −8。
+/// `anchor` = 目标行矩形（仅宿主未捕获光标时作位置回退）。
 pub(super) fn track_menu(
     ui: &egui::Ui,
     content: Rect,
@@ -39,12 +38,12 @@ pub(super) fn track_menu(
 ) -> Option<SidebarMenuAction> {
     let groups = specs(&model.entries, "sidebar-track-menu");
     let req = MenuRequest {
-        position: Pos2::new(content.right() - 8.0, anchor.top()),
+        position: model.pos.unwrap_or(anchor.min),
         available: content,
         groups: &groups,
         mode: MenuMode::Text,
         salt: "lumino.sidebar.track-menu",
-        offset: 8.0,
+        offset: OFFSET,
         panel_record_key: None,
         backdrop_record_key: None,
     };
@@ -58,7 +57,7 @@ pub(super) fn track_menu(
     }
 }
 
-/// 面板空白菜单：右对齐、纵向贴触发点 +4（触发点为窗口坐标）。
+/// 面板空白菜单：锚点为触发时光标位置（东南 `OFFSET`，与钢琴卷帘一致）。
 pub(super) fn panel_menu(
     ui: &egui::Ui,
     content: Rect,
@@ -67,12 +66,12 @@ pub(super) fn panel_menu(
 ) -> Option<SidebarMenuAction> {
     let groups = specs(&model.entries, "sidebar-panel-menu");
     let req = MenuRequest {
-        position: Pos2::new(content.right() - 4.0, model.pos.y),
+        position: model.pos,
         available: content,
         groups: &groups,
         mode: MenuMode::Text,
         salt: "lumino.sidebar.panel-menu",
-        offset: 4.0,
+        offset: OFFSET,
         panel_record_key: None,
         backdrop_record_key: None,
     };

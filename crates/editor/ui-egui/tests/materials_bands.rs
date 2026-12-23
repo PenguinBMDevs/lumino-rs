@@ -201,6 +201,36 @@ fn right_press_opens_context_menu_with_local_position() {
     assert!((y + content.top() - center.y).abs() < 1.0, "y={y}");
 }
 
+/// 菜单已打开时在别条素材上继续右键：必须按新条目重开（换目标与坐标）；
+/// 主键按下仍不得开始拖出（只由模板外点关闭处理）。回归门禁：打开态门禁
+/// 曾把整行交互（含这次右键）一并吞掉。
+#[test]
+fn right_press_while_menu_open_reopens_on_new_item() {
+    let mut model = panel();
+    model.context_menu = Some(MaterialContextMenuModel {
+        index: 0,
+        can_edit: true,
+        x: 40.0,
+        y: 60.0,
+    });
+    let (mut harness, actions) = harness(chrome(model));
+    let center = rect(&harness, "material:item:2");
+    press(&mut harness, center, egui::PointerButton::Secondary);
+    let action = actions.borrow().last().cloned();
+    let Some(RightSidebarAction::MaterialContextMenuOpened { index, .. }) = action else {
+        panic!("菜单打开时右键别条素材应重开，实际：{:?}", actions.borrow());
+    };
+    assert_eq!(index, 2, "重开目标应换成新右键的素材");
+    press(&mut harness, center, egui::PointerButton::Primary);
+    assert!(
+        !actions
+            .borrow()
+            .iter()
+            .any(|a| matches!(a, RightSidebarAction::MaterialDragStarted(_))),
+        "菜单打开期间主键按下不得开始拖出"
+    );
+}
+
 /// 右键菜单项：可编辑时逐项回传；内置素材（置灰）无动作。
 #[test]
 fn context_menu_items_dispatch() {

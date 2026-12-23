@@ -4,8 +4,8 @@
 //! - 内容内边距 8、列间距 8；标题 14px、小标题 12px；
 //! - 「添加素材」全宽主色按钮（`primary.weak` 底 / 悬停 `primary.base`）；
 //! - 素材条目 `background.weaker` 底、圆角 4、内边距 `[6,8]`，名称 12px；
-//! - 右键上下文菜单 56×144（40px 图标按钮 ×3、圆角 8、近黑底），在鼠标
-//!   右下方展开，贴近面板右/下缘时翻转到另一侧；
+//! - 右键上下文菜单为模板文字行式（实测宽），落在鼠标东南 16px，
+//!   贴近面板右/下缘时翻转到另一侧；
 //! - 悬停提示显示名称 / 作者 / 位置 / 轨道数 / 来源。
 
 use egui::{Align2, CornerRadius, FontId, Id, Layout, Margin, Pos2, Rect, Sense, Stroke, Vec2};
@@ -281,10 +281,12 @@ fn draw_item(
     }
 
     // 有效素材：按下即开始拖出；右键打开上下文菜单。无效素材不可交互。
-    if !item.valid || !menu_closed {
+    // 菜单打开期间：主键按下仍不开始拖出（先由模板外点关闭处理），但副键
+    // 必须放行——在别条素材上继续右键要在新位置重开并换目标（与卷帘一致）。
+    if !item.valid {
         return;
     }
-    if widgets::pressed_in(ui, rect, egui::PointerButton::Primary) {
+    if menu_closed && widgets::pressed_in(ui, rect, egui::PointerButton::Primary) {
         push_action(
             ui.ctx(),
             RightSidebarAction::MaterialDragStarted(item.index),

@@ -1,6 +1,6 @@
 //! 左侧栏右键菜单：菜单项点击 / 背景关闭 / 占用登记。
 //!
-//! 形态为模板文字行式（实测宽）：菜单右对齐 −8（音轨）/ −4（面板），
+//! 形态为模板文字行式（实测宽）：落点为光标快照东南 16px（与钢琴卷帘一致），
 //! 条目矩形以模板记录键为准（`sidebar-track-menu:item:{i}` 等）。
 
 mod common;
@@ -95,6 +95,7 @@ fn clicking_track_menu_item_reports_track_and_index() {
         let (mut h, actions) = harness(SidebarModel {
             context_menu: Some(SidebarTrackMenuModel {
                 track_id: 3,
+                pos: Some(Pos2::new(90.0, 110.0)),
                 entries: entries(),
             }),
             ..base()
@@ -114,6 +115,7 @@ fn clicking_outside_track_menu_closes_it() {
     let (mut h, actions) = harness(SidebarModel {
         context_menu: Some(SidebarTrackMenuModel {
             track_id: 3,
+            pos: Some(Pos2::new(90.0, 110.0)),
             entries: entries(),
         }),
         ..base()
@@ -156,6 +158,7 @@ fn escape_closes_track_menu() {
     let (mut h, actions) = harness(SidebarModel {
         context_menu: Some(SidebarTrackMenuModel {
             track_id: 3,
+            pos: Some(Pos2::new(90.0, 110.0)),
             entries: entries(),
         }),
         ..base()
@@ -178,6 +181,50 @@ fn escape_closes_track_menu() {
     );
 }
 
+/// 模板内置重开（适配器零改动受益）：菜单打开时在面板本体上再次右键，
+/// 菜单移到本次光标东南原地重开，不产生条目/关闭动作。
+/// 回归门禁：此前只有面板外右键能经行命中换行重开，面板上右键无反应。
+#[test]
+fn secondary_click_on_track_panel_reopens_at_cursor() {
+    let (mut h, actions) = harness(SidebarModel {
+        context_menu: Some(SidebarTrackMenuModel {
+            track_id: 3,
+            pos: Some(Pos2::new(90.0, 110.0)),
+            entries: entries(),
+        }),
+        ..base()
+    });
+    // 面板内边距角（避开条目行命中区本身）：面板范围 x106.., y126..。
+    let on_panel = Pos2::new(110.0, 130.0);
+    let mut input = RawInput::default();
+    input.events.push(Event::PointerMoved(on_panel));
+    input.events.push(Event::PointerButton {
+        pos: on_panel,
+        button: egui::PointerButton::Secondary,
+        pressed: true,
+        modifiers: Default::default(),
+    });
+    input.events.push(Event::PointerButton {
+        pos: on_panel,
+        button: egui::PointerButton::Secondary,
+        pressed: false,
+        modifiers: Default::default(),
+    });
+    *h.input_mut() = input;
+    h.run();
+    assert!(
+        actions.borrow().is_empty(),
+        "模板内置重开不得产生条目/关闭动作：{:?}",
+        actions.borrow()
+    );
+    let expected = Pos2::new(110.0 + 16.0, 130.0 + 16.0);
+    let blocked = menu::take_blocked(&h.ctx);
+    assert!(
+        blocked.iter().any(|r| r.min == expected),
+        "面板应重开到光标东南 16px {expected:?}，占用表: {blocked:?}"
+    );
+}
+
 /// 菜单本体必须被 egui 的**图层**独占，并且**同步登记占用表**。
 ///
 /// `layer_id_at` 是稳定态的主判定；但 `Area` 第一次出现的帧是 sizing pass
@@ -188,6 +235,7 @@ fn menu_rect_is_owned_by_foreground_layer() {
     let (h, _) = harness(SidebarModel {
         context_menu: Some(SidebarTrackMenuModel {
             track_id: 3,
+            pos: Some(Pos2::new(90.0, 110.0)),
             entries: entries(),
         }),
         ..base()
@@ -200,8 +248,16 @@ fn menu_rect_is_owned_by_foreground_layer() {
         "菜单本体必须由独立图层独占命中（否则同一次点击会穿透到画布）"
     );
     // 首帧兜底：图层的 sizing pass 期间 `layer_id_at` 不可用，占用表必须顶上。
+    let blocked = menu::take_blocked(&h.ctx);
     assert!(
-        menu::take_blocked(&h.ctx).iter().any(|r| r.contains(probe)),
+        blocked.iter().any(|r| r.contains(probe)),
         "菜单必须登记占用表，否则 Area 首帧会漏点击"
+    );
+    // 落点统一口径：面板左上角 = 光标快照 + 东南 16px（与钢琴卷帘一致）。
+    assert!(
+        blocked
+            .iter()
+            .any(|r| r.min == Pos2::new(90.0 + 16.0, 110.0 + 16.0)),
+        "菜单面板应锚在光标东南 16px，占用表: {blocked:?}"
     );
 }

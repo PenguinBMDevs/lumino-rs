@@ -306,6 +306,34 @@ mod tests {
         }
     }
 
+    /// 菜单已打开时继续右键：分发层不得设开态门禁，必须按新位置重开。
+    #[test]
+    fn right_press_while_menu_open_reopens_at_new_position() {
+        let mut editor = editor();
+        editor
+            .context_menu
+            .open(Point::new(100.0, 100.0), ContextMenuTarget::Notes);
+        let mut state = GridInteractionState::default();
+
+        let message = dispatch(
+            &editor,
+            &mut state,
+            CanvasEvent::Press {
+                local: (600.0, 320.0),
+                button: CanvasButton::Right,
+            },
+        );
+        match message {
+            Some(Message::PianoRollContextMenu(PianoRollContextMenuAction::Open {
+                position,
+                ..
+            })) => {
+                assert_eq!((position.x, position.y), (600.0, 320.0));
+            }
+            other => panic!("菜单打开时右键应按新位置重开，实际：{other:?}"),
+        }
+    }
+
     /// 滚轮：标尺区缩放 X，网格区滚动，键盘区缩放 Y。
     #[test]
     fn wheel_routes_by_region() {

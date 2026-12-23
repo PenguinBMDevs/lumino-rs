@@ -8,7 +8,7 @@ use egui::{Pos2, Rect, Ui};
 
 use super::super::super::model::{EventListContextMenuModel, EventListMenuItemKind};
 use super::super::{RightSidebarAction, push_action};
-use crate::context_menu::{MenuItemSpec, MenuMode, MenuOutcome, MenuRequest};
+use crate::context_menu::{MenuItemSpec, MenuMode, MenuOutcome, MenuRequest, OFFSET};
 use crate::icons::{Icon, IconCache};
 
 fn kind_key(kind: EventListMenuItemKind) -> &'static str {
@@ -32,9 +32,13 @@ fn kind_icon(kind: EventListMenuItemKind) -> Icon {
 }
 
 /// 绘制右键菜单；条目点击 / 关闭（背板 / Esc）经动作通道回传生产侧。
+///
+/// `origin` = 行区（body）矩形：菜单坐标（`menu.x/y`）在打开时按它快照，
+/// 绘制原点必须与快照基一致；`available` = 整面板（外点关闭与翻转范围）。
 pub(super) fn draw(
     ui: &mut Ui,
-    rect: Rect,
+    origin: Rect,
+    available: Rect,
     menu: &EventListContextMenuModel,
     icons: &mut IconCache,
 ) {
@@ -53,12 +57,12 @@ pub(super) fn draw(
             .collect::<Vec<_>>(),
     ];
     let req = MenuRequest {
-        position: Pos2::new(rect.left() + menu.x, rect.top() + menu.y),
-        available: rect,
+        position: Pos2::new(origin.left() + menu.x, origin.top() + menu.y),
+        available,
         groups: &groups,
         mode: MenuMode::Text,
         salt: "lumino.event-list.ctx",
-        offset: 4.0,
+        offset: OFFSET,
         panel_record_key: Some("event-list:ctx:panel"),
         backdrop_record_key: Some("event-list:ctx:backdrop"),
     };

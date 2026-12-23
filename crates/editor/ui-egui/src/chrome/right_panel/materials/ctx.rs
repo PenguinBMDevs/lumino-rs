@@ -10,7 +10,7 @@ use super::super::super::model::{
     MaterialContextMenuItem, MaterialContextMenuModel, MaterialsPanelModel,
 };
 use super::super::{RightSidebarAction, push_action};
-use crate::context_menu::{MenuItemSpec, MenuMode, MenuOutcome, MenuRequest};
+use crate::context_menu::{MenuItemSpec, MenuMode, MenuOutcome, MenuRequest, OFFSET};
 use crate::icons::{Icon, IconCache};
 
 /// 条目集（图标 / 记录键 / 模型文案字段三元组，顺序即绘制顺序）。
@@ -32,7 +32,7 @@ const ENTRIES: &[(MaterialContextMenuItem, Icon, &str)] = &[
     ),
 ];
 
-/// 右键上下文菜单：图标列面板 + 背板关闭（行为与钢琴卷帘菜单一致）。
+/// 右键上下文菜单：光标东南 `OFFSET` 落点 + 背板关闭（与钢琴卷帘菜单一致）。
 pub(super) fn draw(
     ui: &mut egui::Ui,
     content: Rect,
@@ -69,7 +69,7 @@ pub(super) fn draw(
         groups: &groups,
         mode: MenuMode::Text,
         salt: "lumino.right-sidebar.materials-ctx",
-        offset: 4.0,
+        offset: OFFSET,
         panel_record_key: None,
         backdrop_record_key: Some("material:ctx:backdrop"),
     };

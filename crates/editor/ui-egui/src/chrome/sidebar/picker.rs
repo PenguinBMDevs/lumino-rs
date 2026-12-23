@@ -184,8 +184,9 @@ fn draw_swatches(
 
 /// 端口 / 通道选择器（模板文字行式单列）；返回本帧动作。
 ///
-/// 右对齐手法：锚点取内容右缘 −8 处，模板 `place` 的钳位上界
-/// （`right − panel_w − offset`）会把面板右缘顶齐到右缘 −8。
+/// 它由菜单项主键点击触发（非右键坐标），锚目标行而非光标，不适用右键
+/// 菜单「光标东南 OFFSET」统一口径。右对齐手法：锚点取内容右缘 −8 处，
+/// 模板 `place` 的钳位上界（`right − panel_w − offset`）把右缘顶齐 −8。
 pub(super) fn numeric_picker(
     ui: &egui::Ui,
     content: Rect,
