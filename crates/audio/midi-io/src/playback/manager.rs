@@ -129,11 +129,21 @@ fn run_playback_thread(
         // 仅在播放/暂停（仍需要定时推进）时启用高精度 1ms 定时循环；
         // 空闲时阻塞等待命令，避免空转烧满一个核。
         if engine.is_playing() {
-            // 更新引擎并发送 MIDI 消息
-            let messages = crate::profiling::tracy_zone!("playback_update", { engine.update() });
-            crate::profiling::tracy_zone!("playback_flush", {
-                commands::flush_midi_messages(messages, &mut midi_output);
-            });
+            let output_disabled = midi_output.is_none();
+            if output_disabled {
+                // 无输出模式（None / 输出尚未就绪）：不生成 MIDI 消息，只推进时钟、
+                // 循环回绕与自动停止；避免为不可达的输出构建数十万条消息。
+                crate::profiling::tracy_zone!("playback_clock_only", {
+                    engine.update_clock_only();
+                });
+            } else {
+                // 更新引擎并发送 MIDI 消息
+                let messages =
+                    crate::profiling::tracy_zone!("playback_update", { engine.update() });
+                crate::profiling::tracy_zone!("playback_flush", {
+                    commands::flush_midi_messages(messages, &mut midi_output);
+                });
+            }
 
             // 无阻塞播放回调：构造帧快照并 try_send 到 UI channel，
             // 同时触发用户注册的回调（轻量非阻塞）。
@@ -160,14 +170,19 @@ fn run_playback_thread(
                 }
             });
 
-            // 高精度定时等待：sleep 大部分时间，最后自旋等待精确唤醒。
-            // Windows 默认定时器分辨率为 15.6ms，纯 sleep(1ms) 实际睡 15.6ms，
-            // 导致事件突发（15ms 的音符被一次性发送）。
-            // 混合策略：sleep(700μs) + spin(300μs) 实现接近 1ms 的精度。
-            let target = std::time::Instant::now() + Duration::from_millis(1);
-            thread::sleep(Duration::from_micros(700));
-            while std::time::Instant::now() < target {
-                std::hint::spin_loop();
+            if output_disabled {
+                // 无输出模式不需要 1ms 调度精度：普通短睡即可，避免无谓自旋 CPU。
+                thread::sleep(Duration::from_millis(4));
+            } else {
+                // 高精度定时等待：sleep 大部分时间，最后自旋等待精确唤醒。
+                // Windows 默认定时器分辨率为 15.6ms，纯 sleep(1ms) 实际睡 15.6ms，
+                // 导致事件突发（15ms 的音符被一次性发送）。
+                // 混合策略：sleep(700μs) + spin(300μs) 实现接近 1ms 的精度。
+                let target = std::time::Instant::now() + Duration::from_millis(1);
+                thread::sleep(Duration::from_micros(700));
+                while std::time::Instant::now() < target {
+                    std::hint::spin_loop();
+                }
             }
         } else {
             // 空闲分支：阻塞等待命令（50ms 超时兜底，处理 Seek/Pause 后残留引擎状态）

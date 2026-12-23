@@ -31,17 +31,24 @@ pub(super) fn page(root: &Root) -> AudioPageModel {
         SynthBackend::Kdmapi => 1,
         SynthBackend::Maestro => 2,
         SynthBackend::System => 3,
+        SynthBackend::None => 4,
     };
-    let output_hint = if synth.backend == SynthBackend::Maestro {
-        match language {
+    let output_hint = match synth.backend {
+        SynthBackend::Maestro => match language {
             Language::ZhCn => "Maestro 模式使用独立合成器宿主，音色库/参数在 Maestro 设置中配置",
             Language::EnUs => {
                 "Maestro mode uses the external synthesizer host; SoundFonts and synth settings live in Maestro"
             }
         }
-        .to_owned()
-    } else {
-        translations.kdmapi_hint.to_owned()
+        .to_owned(),
+        SynthBackend::None => match language {
+            Language::ZhCn => "无输出模式：禁用所有 MIDI/音频播放输出，仅保留播放时钟与可视化",
+            Language::EnUs => {
+                "No output: disables all MIDI and audio playback outputs; playback clock and visuals still run"
+            }
+        }
+        .to_owned(),
+        _ => translations.kdmapi_hint.to_owned(),
     };
     rows.push(row(
         AudioField::OutputType,
@@ -53,6 +60,7 @@ pub(super) fn page(root: &Root) -> AudioPageModel {
                 output_type_name(OutputType::Kdmapi, language),
                 output_type_name(OutputType::Maestro, language),
                 output_type_name(OutputType::System, language),
+                output_type_name(OutputType::None, language),
             ],
             output_type,
         ),
@@ -70,6 +78,7 @@ pub(super) fn page(root: &Root) -> AudioPageModel {
         SynthBackend::Lgs => pages::lgs_rows(root, translations, &mut rows),
         SynthBackend::Maestro => pages::maestro_rows(root, translations, &mut rows),
         SynthBackend::System => pages::system_rows(root, translations, &mut rows),
+        SynthBackend::None => {}
         _ => {}
     }
 
@@ -420,6 +429,10 @@ fn output_type_name(output: OutputType, language: Language) -> String {
         OutputType::System => match language {
             Language::ZhCn => "系统 MIDI",
             Language::EnUs => "System MIDI",
+        },
+        OutputType::None => match language {
+            Language::ZhCn => "无 (None)",
+            Language::EnUs => "None",
         },
     }
     .to_owned()

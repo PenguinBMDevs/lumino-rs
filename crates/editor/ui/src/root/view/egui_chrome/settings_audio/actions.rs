@@ -34,11 +34,13 @@ fn combo_message(root: &Root, field: &AudioField, index: &usize) -> Option<Messa
     let settings = &root.settings;
     Some(match field {
         AudioField::OutputType => {
-            let output = match index {
+            let output = match *index {
                 0 => OutputType::Builtin,
                 1 => OutputType::Kdmapi,
                 2 => OutputType::Maestro,
-                _ => OutputType::System,
+                3 => OutputType::System,
+                4 => OutputType::None,
+                _ => return None,
             };
             Message::Settings(Event::OutputTypeChanged(output))
         }

@@ -32,6 +32,12 @@ impl MidiManager {
             }
         } else {
             match preferred {
+                SynthBackend::None => BackendInitResult {
+                    api: None,
+                    output: None,
+                    backend: SynthBackend::None,
+                    notice: None,
+                },
                 SynthBackend::Kdmapi => Self::init_kdmapi_output(ui_config.system_output_device_id),
                 SynthBackend::System
                 | SynthBackend::XSynth
@@ -74,7 +80,7 @@ impl MidiManager {
                 SynthBackend::Lgs => manager.start_lgs_async_init(ui_config),
                 SynthBackend::Maestro => manager.start_maestro_async_init(ui_config),
                 // `software_pending` 已限定，理论不可达
-                SynthBackend::System | SynthBackend::Kdmapi => true,
+                SynthBackend::System | SynthBackend::Kdmapi | SynthBackend::None => true,
             };
             if !started {
                 // 提前 bail（无音色库/文件缺失）：立即回退 System（保留 bail 产生的提示）
@@ -210,6 +216,12 @@ impl MidiManager {
             tracing::debug!("MIDI 播放输出: 软件合成后端初始化中，延迟创建");
             return None;
         }
+        // 无输出模式：所有播放输出均已禁用，不创建也不回退 System。
+        if self.active_backend == SynthBackend::None || self.preferred_backend == SynthBackend::None
+        {
+            tracing::debug!("MIDI 播放输出: 无输出模式，跳过创建");
+            return None;
+        }
 
         // DEBT-05 #122：若后台布局重建在途，先等它归还 API，否则策略 1 会因
         // `api == None` 失败（表现为"装载后播放无声"）。
@@ -237,6 +249,7 @@ impl MidiManager {
         // OutputConnection 是自包含的，不需要父 Api 保持存活
         // （midir::MidiOutputConnection 持有自己的 OS 句柄）
         let strategy2_result = match self.active_backend {
+            SynthBackend::None => None,
             SynthBackend::XSynth | SynthBackend::Lgs | SynthBackend::Maestro
                 if self.api.is_some() =>
             {

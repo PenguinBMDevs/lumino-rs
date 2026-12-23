@@ -44,6 +44,7 @@ fn backend_label(backend: SynthBackend) -> String {
         SynthBackend::Maestro => "Maestro".to_string(),
         SynthBackend::Kdmapi => "KDMAPI".to_string(),
         SynthBackend::System => tr!("系统 MIDI").to_string(),
+        SynthBackend::None => tr!("无 (None)").to_string(),
     }
 }
 

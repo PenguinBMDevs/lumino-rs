@@ -220,6 +220,8 @@ fn lookup_project_core_3(zh: &str) -> Option<&'static str> {
 
         "系统 MIDI" => Some("System MIDI"),
 
+        "无 (None)" => Some("None"),
+
         // ── crates/core/core/src/storage/config/autoscroll.rs（自动滚动模式显示名）──
         "固定指示线 (卷帘滚动)" => Some("Fixed indicator (scrolls the roll)"),
 

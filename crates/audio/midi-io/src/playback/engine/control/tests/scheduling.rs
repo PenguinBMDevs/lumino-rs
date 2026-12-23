@@ -137,10 +137,62 @@ fn late_notes_are_skipped_not_replayed() {
             _ => None,
         })
         .collect();
-
+    assert!(
+        !note_on_keys.contains(&60),
+        "迟到超过阈值的音符必须跳过，实际 NoteOn={note_on_keys:?}"
+    );
+    assert!(
+        note_on_keys.contains(&64),
+        "迟到边界内的新鲜音符必须照常发出，实际 NoteOn={note_on_keys:?}"
+    );
     assert_eq!(
         note_on_keys,
         vec![64],
         "迟到音符（key=60）必须被跳过，只允许边界内的新音符（key=64）发声"
+    );
+}
+
+/// 无输出模式：只推进时钟，不推进游标/不生成消息；挂回输出时重定位到当前 tick。
+#[test]
+fn clock_only_advances_without_messages_and_resync_skips_old_notes() {
+    let playback = Arc::new(Mutex::new(Playback::new(480)));
+    let mut engine = PlaybackEngine::new(Arc::clone(&playback));
+    engine.set_document(
+        doc_with_current_track(vec![
+            DocNoteEvent::new(10, 20, 60, 100, 0),
+            DocNoteEvent::new(1500, 1600, 64, 100, 0),
+        ]),
+        0,
+    );
+    engine.play();
+    playback.lock().seek(500.0);
+
+    engine.update_clock_only();
+    assert_eq!(engine.state(), PlaybackState::Playing);
+    assert!(
+        (engine.last_processed_tick - 500.0).abs() < 1.0,
+        "无输出时钟必须推进到当前 tick"
+    );
+    assert_eq!(
+        engine.track_states[0].note_cursor, 0,
+        "无输出模式不应为不可达输出推进音符游标"
+    );
+
+    engine.resync_output();
+    assert!(
+        engine.track_states[0].note_cursor >= 1,
+        "挂回输出时必须把游标追齐到当前 tick，跳过旧音符"
+    );
+    let messages = engine.update();
+    let note_on_keys: Vec<u8> = messages
+        .iter()
+        .filter_map(|msg| match msg {
+            MidiMessage::NoteOn { key, .. } => Some(*key),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !note_on_keys.contains(&60),
+        "无输出期间错过的旧音符不得在挂回输出后补发，实际 {note_on_keys:?}"
     );
 }

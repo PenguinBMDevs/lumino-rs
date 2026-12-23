@@ -88,6 +88,10 @@ impl RunnerInner {
             tracing::info!("Runner: 软件合成后端初始化中，播放输出延迟到就绪后创建");
             return;
         }
+        if self.midi_state.midi.active_backend() == SynthBackend::None {
+            tracing::info!("Runner: 无输出模式，跳过播放输出创建");
+            return;
+        }
         match self.midi_state.midi.create_additional_output() {
             Some(output) => {
                 self.window_state
@@ -291,6 +295,13 @@ fn tick_gpu_buffer_status(inner: &mut RunnerInner) {
 /// 切换后端 / 修改音频设置后必须调用：旧连接已被丢弃，若不重连，
 /// PlaybackManager 会继续向死连接发送事件，表现为「切换后无声 / 无响应」。
 fn reconnect_playback_output(inner: &mut RunnerInner) {
+    if inner.midi_state.midi.active_backend() == SynthBackend::None {
+        if inner.midi_output_retry.clear() {
+            inner.window_state.window.ui_mut().set_status_message(None);
+        }
+        tracing::info!("MIDI: 无输出模式，播放引擎保持无输出");
+        return;
+    }
     match inner.midi_state.midi.create_additional_output() {
         Some(output) => {
             inner
@@ -318,6 +329,10 @@ fn tick_midi_output_retry(inner: &mut RunnerInner) {
 
     // 返工 #149：软件后端初始化中不算失败（创建被有意延迟），不消耗重试次数
     if inner.midi_state.midi.software_backend_pending() {
+        return;
+    }
+    if inner.midi_state.midi.active_backend() == SynthBackend::None {
+        inner.midi_output_retry.clear();
         return;
     }
 

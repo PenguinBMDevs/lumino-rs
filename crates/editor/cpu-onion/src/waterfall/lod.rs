@@ -184,7 +184,20 @@ impl WaterfallLod {
         coverage_level_for_zoom(&self.coverage, zoom_x)
     }
 
+    /// 覆盖层某层某 bin 的整行单元（长度 = 键数；越界返回 `None`）。
+    ///
+    /// 覆盖光栅逐行采样热路径用：一次取整段切片，避免每个 key 重复做
+    /// `bin * keys + key` 乘法与多层边界检查。
+    #[inline]
+    pub(crate) fn coverage_cells(&self, level: usize, bin: usize) -> Option<&[TopTrackCell]> {
+        let data = self.coverage.get(level)?;
+        let keys = self.key_count as usize;
+        let start = bin.saturating_mul(keys);
+        data.cells.get(start..start.saturating_add(keys))
+    }
+
     /// 覆盖层某层某单元的轨道（`bin` / `key` 越界返回 `None`）。
+    #[cfg(test)]
     #[inline]
     pub(crate) fn coverage_track(&self, level: usize, bin: usize, key: usize) -> Option<usize> {
         let data = self.coverage.get(level)?;

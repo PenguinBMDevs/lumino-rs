@@ -114,8 +114,12 @@ impl CpuWaterfallState {
         crate::profiling::tracy_span!("ui.cpu_waterfall.state_update");
         let doc_gen = request.params.document_gen;
         let key_count = request.params.key_count.max(1);
-        self.poll_pending(doc_gen, key_count);
-        let want_lod = request_wants_lod(document, &request.params);
+        crate::profiling::tracy_zone!("ui.cpu_waterfall.poll_pending", {
+            self.poll_pending(doc_gen, key_count);
+        });
+        let want_lod = crate::profiling::tracy_zone!("ui.cpu_waterfall.request_wants_lod", {
+            request_wants_lod(document, &request.params)
+        });
 
         let mut pending = false;
         if self.built_gen != Some(doc_gen) || self.snapshot.is_none() || self.index.is_none() {
@@ -176,7 +180,9 @@ impl CpuWaterfallState {
         let pixels = Arc::clone(&renderer.frame().pixels);
         let (width, height) = (renderer.frame().width, renderer.frame().height);
         let (view, texture_created) =
-            self.ensure_texture(device, epoch, (width.max(1), height.max(1)));
+            crate::profiling::tracy_zone!("ui.cpu_waterfall.ensure_texture", {
+                self.ensure_texture(device, epoch, (width.max(1), height.max(1)))
+            });
         if (changed || texture_created)
             && let Some(texture) = self.texture.as_ref()
         {
@@ -226,7 +232,9 @@ impl CpuWaterfallState {
         let full = pending.full;
         let elapsed_ms = pending.started.elapsed().as_millis();
         self.pending = None;
-        self.install_result(result, full);
+        crate::profiling::tracy_zone!("ui.cpu_waterfall.install_result", {
+            self.install_result(result, full);
+        });
         tracing::debug!(
             doc_gen = doc_gen,
             key_count,
@@ -268,7 +276,9 @@ impl CpuWaterfallState {
         key_count: u16,
         want_lod: bool,
     ) -> bool {
-        let snapshot = Arc::new(document.clone());
+        let snapshot = crate::profiling::tracy_zone!("ui.cpu_waterfall.snapshot_clone", {
+            Arc::new(document.clone())
+        });
         let notes = note_count(&snapshot);
         let workers = worker_count();
         if notes >= ASYNC_BUILD_MIN_NOTES
@@ -437,6 +447,8 @@ fn upload_frame(
     {
         return;
     }
+    crate::profiling::tracy_plot!("ui.cpu_waterfall.upload_rows", height as f64);
+    crate::profiling::tracy_plot!("ui.cpu_waterfall.upload_bytes", pixels.len() as f64);
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture,

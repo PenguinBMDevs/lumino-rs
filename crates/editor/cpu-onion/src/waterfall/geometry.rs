@@ -66,6 +66,46 @@ pub(crate) struct KeyColumn {
     pub(crate) is_black: bool,
 }
 
+/// 黑键列的一段像素及其底层白键（覆盖光栅预计算用，黑键列可能跨两个白键）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BlackOverlaySpan {
+    pub(crate) x0: i32,
+    pub(crate) x1: i32,
+    /// 底层白键（`NO_KEY` = 该段没有白键列）。
+    pub(crate) white_key: u16,
+}
+
+/// 按 `white_at_x` 的连续段把黑键列 `[x0, x1)` 切成若干 `BlackOverlaySpan`。
+fn push_black_overlays(
+    overlays: &mut Vec<BlackOverlaySpan>,
+    white_at_x: &[u16],
+    x0: usize,
+    x1: usize,
+) {
+    if x1 <= x0 || x0 >= white_at_x.len() {
+        return;
+    }
+    let x1 = x1.min(white_at_x.len());
+    let mut start = x0;
+    let mut current = white_at_x[x0];
+    for (x, &white) in white_at_x.iter().enumerate().take(x1).skip(x0 + 1) {
+        if white != current {
+            overlays.push(BlackOverlaySpan {
+                x0: start as i32,
+                x1: x as i32,
+                white_key: current,
+            });
+            start = x;
+            current = white;
+        }
+    }
+    overlays.push(BlackOverlaySpan {
+        x0: start as i32,
+        x1: x1 as i32,
+        white_key: current,
+    });
+}
+
 /// 键列 / 键盘 / 像素采样布局缓存（尺寸或键数变化时重建）。
 #[derive(Debug)]
 pub(crate) struct KeyLayout {
@@ -75,8 +115,8 @@ pub(crate) struct KeyLayout {
     keyboard_y: f32,
     note_rows: u32,
     columns: Vec<KeyColumn>,
-    /// 每个像素列归属的白键（`NO_KEY` = 无）——覆盖 LOD 采样热路径用。
-    white_at_x: Vec<u16>,
+    /// 每个黑键列按底层白键切分后的像素段（按 key 索引；白键为空）。
+    black_overlays: Vec<Vec<BlackOverlaySpan>>,
 }
 
 impl KeyLayout {
@@ -134,6 +174,17 @@ impl KeyLayout {
                 *slot = key as u16;
             }
         }
+        // 黑键列可能跨两个白键：按 white_at_x 的连续相同白键切段，供覆盖光栅整段 SIMD 填充。
+        let mut black_overlays: Vec<Vec<BlackOverlaySpan>> =
+            (0..MAX_NOTE_KEYS).map(|_| Vec::new()).collect();
+        for (key, column) in columns.iter().enumerate().take(keys) {
+            if !column.is_black {
+                continue;
+            }
+            let x0 = column.px0.clamp(0, width as i32) as usize;
+            let x1 = column.px1.clamp(0, width as i32) as usize;
+            push_black_overlays(&mut black_overlays[key], &white_at_x, x0, x1);
+        }
 
         Self {
             width,
@@ -142,7 +193,7 @@ impl KeyLayout {
             keyboard_y,
             note_rows,
             columns,
-            white_at_x,
+            black_overlays,
         }
     }
 
@@ -177,9 +228,12 @@ impl KeyLayout {
         &self.columns
     }
 
-    /// 每个像素列归属的白键（`NO_KEY` = 无）——覆盖 LOD 采样热路径用。
-    pub(crate) fn white_keys(&self) -> &[u16] {
-        &self.white_at_x
+    /// 黑键列的预计算像素段（按底层白键切分；白键 key 返回空切片）。
+    pub(crate) fn black_overlays(&self, key: usize) -> &[BlackOverlaySpan] {
+        self.black_overlays
+            .get(key)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     /// 音符像素矩形 `(x0, x1, y0, y1)`（未裁剪；无面积返回 `None`）。
@@ -304,7 +358,7 @@ mod tests {
     #[test]
     fn white_key_table_covers_white_columns_and_black_columns_overlap() {
         let layout = KeyLayout::new(1000, 400, 128);
-        assert_eq!(layout.white_keys().first().copied(), Some(0));
+        assert_eq!(layout.black_overlays(0).len(), 0, "白键无覆盖段");
         let white = layout.column(0).expect("key 0");
         let black = layout.column(1).expect("key 1");
         assert!(black.is_black);
@@ -312,15 +366,14 @@ mod tests {
             black.px0 < white.px1 && black.px1 > white.px0,
             "黑键列必须与相邻白键列重叠"
         );
-        // 重叠像素的白键归属仍是底层白键，覆盖层据此比较轨道先后。
-        let overlap_x = black.px0.max(white.px0) as usize;
-        assert_eq!(
-            layout.white_keys().get(overlap_x).copied(),
-            Some(0),
-            "黑键覆盖列下的像素必须仍记录底层白键"
-        );
-        let boundary_x = (1000.0_f32 / 75.0).ceil() as usize;
-        assert_ne!(layout.white_keys().get(boundary_x).copied(), Some(NO_KEY));
+        // 重叠像素的底层白键归属仍是左侧白键（key 0），覆盖层据此比较轨道先后。
+        let overlap_x = black.px0.max(white.px0);
+        let spans = layout.black_overlays(1);
+        let span = spans
+            .iter()
+            .find(|span| span.x0 <= overlap_x && overlap_x < span.x1)
+            .expect("黑键左段必须覆盖重叠像素");
+        assert_eq!(span.white_key, 0, "重叠像素底层白键必须是 key 0");
     }
 
     #[test]
@@ -328,5 +381,38 @@ mod tests {
         let layout = KeyLayout::new(1000, 400, 999);
         assert_eq!(layout.key_count(), 256);
         assert_eq!(layout.columns().len(), 256);
+    }
+
+    #[test]
+    fn black_overlays_cover_black_columns_with_underlying_white() {
+        for &(width, height, key_count) in &[
+            (1000u32, 400u32, 128u16),
+            (1672, 1002, 256),
+            (7, 120, 168),
+            (37, 300, 61),
+        ] {
+            let layout = KeyLayout::new(width, height, key_count);
+            for (key, column) in layout.columns().iter().enumerate().take(key_count as usize) {
+                let spans = layout.black_overlays(key);
+                if !column.is_black {
+                    assert!(spans.is_empty(), "白键 key={key} 不应有黑键覆盖段");
+                    continue;
+                }
+                let x0 = column.px0.clamp(0, width as i32);
+                let x1 = column.px1.clamp(0, width as i32);
+                if x1 <= x0 {
+                    assert!(spans.is_empty());
+                    continue;
+                }
+                let mut cursor = x0;
+                for span in spans {
+                    assert_eq!(span.x0, cursor, "黑键段必须连续覆盖");
+                    assert!(span.x1 > span.x0);
+                    assert!(span.x1 <= x1, "段不得越出黑键列");
+                    cursor = span.x1;
+                }
+                assert_eq!(cursor, x1, "黑键段必须覆盖整个黑键列");
+            }
+        }
     }
 }

@@ -120,6 +120,7 @@ pub fn synth_backend_name(
             Kdmapi => "KDMAPI",
             Maestro => "Maestro",
             System => "系统 MIDI",
+            crate::storage::config::SynthBackend::None => "无 (None)",
         },
         Language::EnUs => match backend {
             XSynth => "Built-in",
@@ -127,6 +128,7 @@ pub fn synth_backend_name(
             Kdmapi => "KDMAPI",
             Maestro => "Maestro",
             System => "System MIDI",
+            crate::storage::config::SynthBackend::None => "None",
         },
     }
 }

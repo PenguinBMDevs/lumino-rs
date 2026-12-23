@@ -44,7 +44,10 @@ impl SettingsPanel {
                     OutputType::Builtin => {
                         if matches!(
                             self.synth.backend,
-                            SynthBackend::Kdmapi | SynthBackend::Maestro | SynthBackend::System
+                            SynthBackend::Kdmapi
+                                | SynthBackend::Maestro
+                                | SynthBackend::System
+                                | SynthBackend::None
                         ) {
                             SynthBackend::XSynth
                         } else {
@@ -54,6 +57,7 @@ impl SettingsPanel {
                     OutputType::Kdmapi => SynthBackend::Kdmapi,
                     OutputType::Maestro => SynthBackend::Maestro,
                     OutputType::System => SynthBackend::System,
+                    OutputType::None => SynthBackend::None,
                 };
             }
             Event::AudioEngineChanged(kind) => {
@@ -390,5 +394,24 @@ impl SettingsPanel {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumino_core::storage::config::UiConfig;
+
+    #[test]
+    fn output_type_none_maps_to_backend_none_and_back_restores_xsynth() {
+        let mut panel = SettingsPanel::new(&UiConfig::default());
+        panel.update(Event::OutputTypeChanged(OutputType::None));
+        assert_eq!(panel.synth.backend, SynthBackend::None);
+        panel.update(Event::OutputTypeChanged(OutputType::Builtin));
+        assert_eq!(
+            panel.synth.backend,
+            SynthBackend::XSynth,
+            "从无输出切回内置合成器应默认落到 XSynth"
+        );
     }
 }

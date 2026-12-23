@@ -89,6 +89,7 @@ pub(crate) fn write_output_region(
     {
         return;
     }
+    crate::profiling::tracy_plot!("cpu_onion.write_output.rows", (y1 - y0) as f64);
     let span = x1 - x0;
     // P2 诊断：上一帧像素仍被持有（如 `CpuOnionState.frame` 或渲染线程在途帧）时
     // `Arc::make_mut` 会整帧克隆 5MB 输出缓冲——用 plot 量化是否仍在发生。

@@ -61,8 +61,8 @@ impl Root {
 
     /// 更新播放状态（应在主循环中定期调用）
     ///
-    /// 通过无阻塞播放回调（`try_recv_frame`）从播放线程拉取最新帧，
-    /// 不再 `lock(playback)`，消除 UI 帧渲染与播放线程的锁争用。
+    /// 状态切换（Pause/Stop/自动停止）仍以播放线程快照 `last_frame` 为准；
+    /// 播放位置则直接读取播放器实时时钟，避免被播放线程的重计算节奏拖慢。
     pub fn update_playback(&mut self) -> Option<f32> {
         if let Some(manager) = &self.playback.manager {
             // 读取 `last_frame` 缓存（而非消费有界通道 `try_recv_frame`）：
@@ -70,22 +70,19 @@ impl Root {
             // （Pause/Stop/自动停止）帧在 `try_send` 满时会被丢弃，导致 UI 永远
             // 收不到「已暂停/已停止」信号、按钮卡在「播放中」。`last_frame` 缓存
             // 每次推送都会写入，永不丢帧，是播放状态唯一可靠的真相源。
-            if let Some(frame) = manager.last_frame() {
-                // 仅在引擎真正停止（播到轨尾自动停止 / 显式 Stop）时复位 `is_playing`。
-                //
-                // 关键：不在此处把 `is_playing` 置 true，也不因 Playing 帧把它翻回 true。
-                // 播放/暂停/停止的「意图状态」由 `do_play/do_pause/do_stop` 同步设置，
-                // 这里只做「自动停止」这一件 UI 无法预知的复位。
-                // 否则在「Pause 命令已发出、但播放线程尚未处理、帧仍为 Playing」的窗口内，
-                // 旧 Playing 帧会把刚置 false 的 `is_playing` 翻回 true，造成
-                // 「按空格声音已停、按钮却仍显示播放、需再按一次才更新」的竞态。
-                if frame.state == crate::playback::PlaybackState::Stopped {
-                    self.toolbar.is_playing = false;
-                }
-                Some(frame.tick)
-            } else {
-                None
+            let frame = manager.last_frame()?;
+            // 仅在此处做「自动停止」复位；Play/Pause/Stop 的意图状态由命令侧同步设置，
+            // 不能用旧的 Playing 帧翻回 `is_playing`（见既有竞态说明）。
+            if frame.state == crate::playback::PlaybackState::Stopped {
+                self.toolbar.is_playing = false;
             }
+            // 播放中/暂停中读取播放器实时时钟，而不是只读播放线程快照 `frame.tick`。
+            //
+            // 播放线程在密集 MIDI 下 `PlaybackEngine::update()` 可能单次耗时数百毫秒，
+            // 快照帧速率随之降到几 Hz；若 UI 进度只跟快照，瀑布流/播放头 0.3s 才跳一次，
+            // 观感卡顿（UI 本身仍 60fps）。`Playback::current_tick()` 按墙钟计算且只在
+            // 读取起止短暂持锁，每帧读取即可得到连续平滑的播放位置。
+            Some(manager.current_tick())
         } else {
             None
         }

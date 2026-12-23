@@ -358,6 +358,38 @@ mod tests {
         );
     }
 
+    /// 无输出模式：不初始化任何音频/MIDI 后端，播放输出创建也必须返回 None。
+    #[test]
+    fn test_none_backend_disables_all_outputs() {
+        let config = UiConfig {
+            preferred_backend: SynthBackend::None,
+            ..UiConfig::default()
+        };
+
+        let mut manager = MidiManager::from_config(&config);
+        assert_eq!(manager.active_backend(), SynthBackend::None);
+        assert!(
+            !manager.software_backend_pending(),
+            "无输出模式不应启动异步后端"
+        );
+        assert!(
+            manager.create_additional_output().is_none(),
+            "无输出模式不得创建播放输出"
+        );
+
+        // 运行期从任意后端重初始化到 None：清空 API/输出且不回退 System。
+        let mut manager = MidiManager::default();
+        manager.mark_for_reinit();
+        manager.reinit_if_needed(&config);
+        assert_eq!(manager.active_backend(), SynthBackend::None);
+        assert!(manager.api.is_none(), "无输出模式不得保留合成器 API");
+        assert!(manager.output.is_none(), "无输出模式不得保留主输出连接");
+        assert!(
+            manager.create_additional_output().is_none(),
+            "切换后不得再创建播放输出"
+        );
+    }
+
     /// 返工 #149：软件后端初始化在途时，任何路径都不得创建播放输出
     /// （避免触碰 System/WinMM 占位连接）。
     #[test]

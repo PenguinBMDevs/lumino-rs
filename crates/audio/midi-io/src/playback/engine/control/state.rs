@@ -69,11 +69,7 @@ impl PlaybackEngine {
         // 编辑期间在最后音符后追加音符会扩展该值，播放停止点随之后移。
         // 注意：循环播放（looping）由 `handle_loop_wrap` 处理回绕，此处不介入。
         if !self.looping {
-            let end_tick = self
-                .document
-                .as_ref()
-                .map(|doc| doc.tracks_max_end_tick())
-                .unwrap_or(0);
+            let end_tick = self.document_end_tick;
             if end_tick > 0 && current_tick >= end_tick as f32 {
                 // 播到尾自动停止必须走引擎级 `stop()`（重置全部游标/队列/进度），
                 // 只停时钟（`playback.stop()`）会留下尾部游标：UI 指示线回到 0，
@@ -185,6 +181,23 @@ impl PlaybackEngine {
             // REND-002：本轨事件映射到该轨端口对应的全局通道。
             let port = doc.track_port(track_idx as u16);
             let state = &mut self.track_states[track_idx];
+            if state.note_cursor < notes.len() {
+                let stale = notes
+                    .get(state.note_cursor)
+                    .is_some_and(|note| note.start_tick < note_floor_u);
+                if stale {
+                    // 迟到窗口已把这段前缀全部判丢弃；直接二分跳过，避免逐音符空转
+                    // （密集黑乐谱被引擎追上落后时，前缀可达数十万音符）。
+                    state.note_cursor = notes.partition_point(note_floor_u).max(state.note_cursor);
+                }
+            }
+            while state
+                .pending_offs
+                .peek()
+                .is_some_and(|off| off.end_tick < tick_start_u)
+            {
+                state.pending_offs.pop();
+            }
 
             loop {
                 let next_on_tick = notes
@@ -313,6 +326,44 @@ impl PlaybackEngine {
                 Self::push_midi_message_from_event(&midi_event.message, messages);
             }
             self.midi_event_cursor += 1;
+        }
+    }
+
+    /// 无输出模式（`midi_output == None`）下的轻量时钟推进。
+    ///
+    /// 不生成、不发送任何 MIDI 消息，只读取墙钟、处理循环回绕与轨尾自动停止。
+    /// 挂接真实输出时由 [`Self::resync_output`] 将游标与控制状态追齐到当前 tick。
+    pub(crate) fn update_clock_only(&mut self) {
+        let (current_tick, is_playing) = {
+            let Some(playback) = self.lock_playback() else {
+                return;
+            };
+            (
+                playback.current_tick(),
+                playback.state() == PlaybackState::Playing,
+            )
+        };
+        if !is_playing {
+            self.last_processed_tick = current_tick;
+            return;
+        }
+        self.last_processed_tick = current_tick;
+        if self.looping
+            && let Some((_, loop_end)) = self.loop_range
+            && current_tick >= loop_end
+        {
+            let loop_start = self.loop_range.map_or(0.0, |(start, _)| start);
+            if let Some(mut playback) = self.lock_playback() {
+                playback.seek(loop_start);
+            }
+            self.last_processed_tick = loop_start;
+            return;
+        }
+        if !self.looping {
+            let end_tick = self.document_end_tick;
+            if end_tick > 0 && current_tick >= end_tick as f32 {
+                self.stop();
+            }
         }
     }
 

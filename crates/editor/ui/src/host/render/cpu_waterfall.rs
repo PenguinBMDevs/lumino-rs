@@ -29,7 +29,10 @@ impl Host {
     /// CPU 后端下的瀑布流入口统一调度（由 `ensure_piano_waterfall_keyboard` 分派）。
     pub(crate) fn update_cpu_waterfall(&mut self) {
         crate::profiling::tracy_span!("ui.cpu_waterfall.update");
-        let Some(request) = self.collect_cpu_waterfall_request() else {
+        let request = crate::profiling::tracy_zone!("ui.cpu_waterfall.collect_request", {
+            self.collect_cpu_waterfall_request()
+        });
+        let Some(request) = request else {
             self.clear_cpu_waterfall_views();
             return;
         };
@@ -44,7 +47,9 @@ impl Host {
             self.cpu_waterfall_state
                 .update(&device, &queue, epoch, document, &request)
         };
-        self.apply_cpu_waterfall_outcome(&request, outcome.view, epoch);
+        crate::profiling::tracy_zone!("ui.cpu_waterfall.apply_view", {
+            self.apply_cpu_waterfall_outcome(&request, outcome.view, epoch);
+        });
         if outcome.pending {
             self.window_ctx.window.request_redraw();
         }

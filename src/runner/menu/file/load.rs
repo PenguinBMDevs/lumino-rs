@@ -145,6 +145,10 @@ impl RunnerInner {
             tracing::info!("Playback MIDI output connected");
         } else if self.midi_state.midi.software_backend_pending() {
             tracing::info!("MIDI: 软件合成后端初始化中，播放输出将在就绪后自动接线");
+        } else if self.midi_state.midi.active_backend()
+            == lumino_core::storage::config::SynthBackend::None
+        {
+            tracing::info!("MIDI: 无输出模式，跳过播放输出连接");
         } else {
             tracing::warn!("Failed to create playback MIDI output connection");
         }

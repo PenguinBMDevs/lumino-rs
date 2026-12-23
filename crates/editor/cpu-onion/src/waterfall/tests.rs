@@ -323,7 +323,10 @@ fn active_keys_on_full_render_match_direct_query() {
     assert_eq!(out[60], 0);
     let _ = opaque_argb(MAIN_TRACK_RGB);
     let layout = KeyLayout::new(100, 100, 128);
-    assert_eq!(layout.white_keys().first().copied(), Some(0));
+    assert!(
+        !layout.black_overlays(1).is_empty(),
+        "黑键 C# 必须有预计算覆盖段"
+    );
 }
 
 #[test]
@@ -482,6 +485,44 @@ fn active_black_key_uses_black_base_blend() {
     let pixel = renderer.frame().pixel(x, y).expect("pixel");
     assert_eq!(&pixel[..3], &expected, "黑键活跃混合必须以黑底 0 计算");
     assert_eq!(pixel[3], 255);
+}
+
+#[test]
+fn coverage_black_key_overlap_respects_track_order() {
+    // 黑键 61 列左半段覆盖在白色 60 上：后画的高轨胜出（与 Exact 覆盖顺序一致）。
+    let layout = KeyLayout::new(400, 300, 128);
+    let span = layout
+        .black_overlays(61)
+        .iter()
+        .find(|span| span.white_key == 60)
+        .copied()
+        .expect("C# 左半段应覆盖白键 C");
+    let x = ((span.x0 + span.x1) / 2) as u32;
+    let y = layout.note_rows().saturating_sub(10);
+    for (black_track, white_track) in [(0usize, 1usize), (1, 0)] {
+        let document = doc(
+            &[
+                (black_track, NoteEvent::new(0, 2000, 61, 100, 0)),
+                (white_track, NoteEvent::new(0, 2000, 60, 100, 0)),
+            ],
+            480,
+        );
+        let index = TrackIndex::build(&document);
+        let lod = WaterfallLod::build_with_index(&document, &index, 1, 128);
+        let mut renderer = CpuWaterfallRenderer::new(true);
+        let p = params(400, 300, 128, 0.1, 0.0, 9);
+        renderer.update(&document, &index, Some(&lod), &p);
+        let style = WaterfallStyle::new(document.track_count(), 9);
+        let winner = white_track.max(black_track);
+        let expected = style.overlay_rgb(winner);
+        let pixel = renderer.frame().pixel(x, y).expect("overlap pixel");
+        assert_eq!(
+            &pixel[..3],
+            &expected,
+            "黑键覆盖像素必须由更高轨胜出（black={black_track}, white={white_track}）"
+        );
+        assert_eq!(pixel[3], 255);
+    }
 }
 
 #[test]

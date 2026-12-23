@@ -242,12 +242,14 @@ impl CpuWaterfallRenderer {
         let height = self.height;
         let target_scroll = params.scroll_x.max(0.0).round() as i64;
         let frame_scroll = target_scroll as f32;
-        let visible_range =
-            layout.tick_range_for_rows(0, layout.note_rows(), params.zoom_x, frame_scroll);
-        let mode = match lod {
-            Some(lod) => lod.select_mode(index, params.zoom_x, visible_range, key.key_count),
-            None => WaterfallLodMode::Exact,
-        };
+        let mode = crate::profiling::tracy_zone!("cpu_onion.waterfall.select_mode", {
+            let visible_range =
+                layout.tick_range_for_rows(0, layout.note_rows(), params.zoom_x, frame_scroll);
+            match lod {
+                Some(lod) => lod.select_mode(index, params.zoom_x, visible_range, key.key_count),
+                None => WaterfallLodMode::Exact,
+            }
+        });
         if self.last_mode != Some(mode) {
             full = true;
         }
@@ -304,18 +306,26 @@ impl CpuWaterfallRenderer {
             target_scroll,
         } = input;
         let frame_scroll = target_scroll as f32;
-        self.frame.fill(0);
+        // 覆盖/热力档按列铺满整行（白键列先铺满全宽）并把无效 tick 行清零，
+        // 整帧零填充只有 Exact 逐音符光栅需要（省约 7.5MB/次写入）。
+        if matches!(mode, WaterfallLodMode::Exact) {
+            crate::profiling::tracy_zone!("cpu_onion.waterfall.full.clear", {
+                self.frame.fill(0);
+            });
+        }
         let note_rows = layout.note_rows().min(layout.height());
-        self.draw_note_rows(RowDrawInput {
-            document,
-            index,
-            lod,
-            layout,
-            params,
-            mode,
-            frame_scroll,
-            row_min: 0,
-            row_max: note_rows,
+        crate::profiling::tracy_zone!("cpu_onion.waterfall.draw_note_rows", {
+            self.draw_note_rows(RowDrawInput {
+                document,
+                index,
+                lod,
+                layout,
+                params,
+                mode,
+                frame_scroll,
+                row_min: 0,
+                row_max: note_rows,
+            });
         });
         let tk = frame_scroll / params.zoom_x;
         compute_active_tracks(
@@ -336,6 +346,9 @@ impl CpuWaterfallRenderer {
         self.last_frame_key = Some(FrameKey::from_params(params));
         self.last_mode = Some(mode);
         self.last_scroll_px = Some(target_scroll);
+        crate::profiling::tracy_plot!("cpu_onion.waterfall.full_redraw", 1.0);
+        crate::profiling::tracy_plot!("cpu_onion.waterfall.dy", 0.0);
+        crate::profiling::tracy_plot!("cpu_onion.waterfall.rows_drawn", note_rows as f64);
     }
 
     /// 绘制行带 `[row_min, row_max)`（Exact / 覆盖 / 热力图共用入口）。
@@ -426,19 +439,26 @@ impl CpuWaterfallRenderer {
         }
         crate::profiling::tracy_span!("cpu_onion.waterfall.advance_rows");
         let dy_px = dy as u32;
-        shift_note_rows(&mut self.frame, layout, dy_px);
-        clear_rows(&mut self.frame, layout, 0, dy_px);
+        crate::profiling::tracy_zone!("cpu_onion.waterfall.shift_rows", {
+            shift_note_rows(&mut self.frame, layout, dy_px);
+            // 覆盖/热力档会整行重写顶部行（无效 tick 行自行清零），只有 Exact 需要显式清屏。
+            if matches!(mode, WaterfallLodMode::Exact) {
+                clear_rows(&mut self.frame, layout, 0, dy_px);
+            }
+        });
         let frame_scroll = target_scroll as f32;
-        self.draw_note_rows(RowDrawInput {
-            document,
-            index,
-            lod,
-            layout,
-            params,
-            mode,
-            frame_scroll,
-            row_min: 0,
-            row_max: dy_px,
+        crate::profiling::tracy_zone!("cpu_onion.waterfall.draw_note_rows", {
+            self.draw_note_rows(RowDrawInput {
+                document,
+                index,
+                lod,
+                layout,
+                params,
+                mode,
+                frame_scroll,
+                row_min: 0,
+                row_max: dy_px,
+            });
         });
         let tk = frame_scroll / params.zoom_x;
         let mut next_active = [NO_TRACK; 256];
@@ -452,7 +472,8 @@ impl CpuWaterfallRenderer {
             &mut next_active,
         );
         self.active_scratch = scratch;
-        if next_active != self.active_keys {
+        let keyboard_redrawn = next_active != self.active_keys;
+        if keyboard_redrawn {
             self.active_keys = next_active;
             draw_keyboard(
                 &mut self.frame,
@@ -465,6 +486,13 @@ impl CpuWaterfallRenderer {
         self.last_scroll_px = Some(target_scroll);
         self.last_frame_key = Some(FrameKey::from_params(params));
         self.last_mode = Some(mode);
+        crate::profiling::tracy_plot!("cpu_onion.waterfall.full_redraw", 0.0);
+        crate::profiling::tracy_plot!("cpu_onion.waterfall.dy", dy as f64);
+        crate::profiling::tracy_plot!("cpu_onion.waterfall.rows_drawn", dy_px as f64);
+        crate::profiling::tracy_plot!(
+            "cpu_onion.waterfall.keyboard_redraw",
+            if keyboard_redrawn { 1.0 } else { 0.0 }
+        );
         true
     }
 }

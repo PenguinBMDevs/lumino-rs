@@ -95,8 +95,12 @@ pub(crate) fn render_exact_rows(ctx: ExactRenderCtx<'_>) {
     };
     let track_count = document.notes.len();
     let mut candidates = Vec::new();
-    let occupancy = index.occupancy_candidates(tick_lo, tick_hi, &mut candidates);
+    let occupancy = crate::profiling::tracy_zone!("cpu_onion.waterfall.exact_occupancy", {
+        index.occupancy_candidates(tick_lo, tick_hi, &mut candidates)
+    });
     let mut ordered: Vec<OrderedNote> = Vec::new();
+    let mut drawn_tracks = 0usize;
+    let mut drawn_notes = 0usize;
     let mut draw_track = |track: usize| {
         if track >= track_count {
             return;
@@ -105,7 +109,8 @@ pub(crate) fn render_exact_rows(ctx: ExactRenderCtx<'_>) {
         if notes.is_empty() {
             return;
         }
-        draw_track_notes(frame, &track_ctx, track, notes, &mut ordered);
+        drawn_tracks += 1;
+        drawn_notes += draw_track_notes(frame, &track_ctx, track, notes, &mut ordered);
     };
     if occupancy.is_some() {
         for &track in &candidates {
@@ -116,19 +121,26 @@ pub(crate) fn render_exact_rows(ctx: ExactRenderCtx<'_>) {
             draw_track(track);
         }
     }
+    crate::profiling::tracy_plot!(
+        "cpu_onion.waterfall.exact_occupancy",
+        if occupancy.is_some() { 1.0 } else { 0.0 }
+    );
+    crate::profiling::tracy_plot!("cpu_onion.waterfall.exact_tracks", drawn_tracks as f64);
+    crate::profiling::tracy_plot!("cpu_onion.waterfall.exact_notes", drawn_notes as f64);
 }
 
-/// 绘制单条候选轨在当前行带内的音符。
+/// 绘制单条候选轨在当前行带内的音符；返回处理（绘制调用）的音符数。
 fn draw_track_notes(
     frame: &mut [u32],
     ctx: &TrackDrawCtx<'_>,
     track: usize,
     notes: &ChunkedList<NoteEvent>,
     ordered: &mut Vec<OrderedNote>,
-) {
+) -> usize {
     crate::profiling::tracy_span!("cpu_onion.waterfall.track");
     let (lo, hi) = notes.window_range(ctx.tick_lo, ctx.tick_hi.saturating_add(1), LOOKBACK_TICKS);
     let long_notes = ctx.index.long_notes(track);
+    let mut drawn_notes = 0usize;
     if long_notes.is_empty() {
         // 常见路径：无长音符时窗口迭代本身即按 (start_tick, 源顺序) 有序，无需排序。
         for (_, note) in notes.iter_window(lo, hi) {
@@ -136,8 +148,9 @@ fn draw_track_notes(
                 continue;
             }
             draw_note_pixels(frame, &ctx.raster, track, note);
+            drawn_notes += 1;
         }
-        return;
+        return drawn_notes;
     }
 
     ordered.clear();
@@ -151,6 +164,7 @@ fn draw_track_notes(
             note: *note,
         });
     }
+    drawn_notes += ordered.len();
     for note in long_notes {
         if note.start_tick > ctx.tick_hi {
             break;
@@ -163,11 +177,13 @@ fn draw_track_notes(
             order: source_index_of(notes, note),
             note: *note,
         });
+        drawn_notes += 1;
     }
     ordered.sort_unstable_by_key(|item| (item.start, item.order));
     for item in ordered.iter() {
         draw_note_pixels(frame, &ctx.raster, track, &item.note);
     }
+    drawn_notes
 }
 
 /// 长音符在轨道 `ChunkedList` 中的源顺序（同 tick 组内按字段匹配；重复同值取首个，
@@ -230,6 +246,8 @@ pub(crate) fn clear_rows(frame: &mut [u32], layout: &KeyLayout, row_min: u32, ro
 /// 可见音符区整体向下平移 `dy` 像素（新内容从顶部进入），键盘行不动。
 ///
 /// 仅处理 `0 < dy < note_rows`；其余情况由调用方走整帧重绘。
+/// 只做内存移动，不清空顶部行：Exact 由调用方 `clear_rows` 清空，覆盖/热力
+/// 两档会把顶部行整行重写（无效 tick 行由各自路径清零）。
 pub(crate) fn shift_note_rows(frame: &mut [u32], layout: &KeyLayout, dy: u32) {
     let width = layout.width() as usize;
     let note_rows = (layout.note_rows() as usize).min(layout.height() as usize);
@@ -244,5 +262,4 @@ pub(crate) fn shift_note_rows(frame: &mut [u32], layout: &KeyLayout, dy: u32) {
     let move_px = keep_rows * width;
     let dst_start = dy * width;
     frame.copy_within(0..move_px, dst_start);
-    frame[..dst_start].fill(0);
 }

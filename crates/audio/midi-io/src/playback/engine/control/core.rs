@@ -58,6 +58,8 @@ pub struct PlaybackEngine {
     pub(crate) midi_events: Vec<MidiTrackEvent>,
     /// MIDI 文档（当前轨与其他轨统一从此流式读取）
     pub(crate) document: Option<Arc<MidiDocument>>,
+    /// 文档全部音轨的最大结束 tick（`set_document` 时缓存，避免每帧 O(音轨数) 遍历）
+    pub(crate) document_end_tick: u32,
     /// 每个非当前音轨的事件读取状态
     pub(crate) track_states: Vec<TrackEventState>,
     /// 当前音轨索引（当前轨从 document 流式读取，与 self.notes 解耦）
@@ -99,6 +101,7 @@ impl PlaybackEngine {
             playback,
             midi_events: Vec::new(),
             document: None,
+            document_end_tick: 0,
             track_states: Vec::new(),
             current_track: 0,
             last_processed_tick: 0.0,
@@ -176,6 +179,7 @@ impl PlaybackEngine {
             // 编辑快照：保留游标，仅钳制越界（与 track_states 同口径）。
             self.sysex_cursor = self.sysex_cursor.min(self.sys_ex.len());
         }
+        self.document_end_tick = doc.tracks_max_end_tick();
         self.document = Some(doc);
         // 文档快照变化（编辑 / 换文档 / 换当前轨）→ 回绕缓存失效
         self.loop_wrap_cache = None;

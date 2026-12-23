@@ -22,6 +22,8 @@ pub enum OutputType {
     Maestro,
     /// 系统 MIDI (WinMM)
     System,
+    /// 无输出：禁用所有播放输出，仅保留播放时钟与可视化
+    None,
 }
 
 /// 设置面板事件

@@ -369,6 +369,17 @@ impl MidiManager {
     /// 按目标后端执行初始化（异步后端未能启动时立即回退 System）。
     fn start_backend_init(&mut self, target: SynthBackend, ui_config: &UiConfig) {
         match target {
+            SynthBackend::None => {
+                // 无输出模式：释放所有音频/MIDI 输出，且不回退 System。
+                self.api = None;
+                self.output = None;
+                self.fallback_api = None;
+                self.pending_init = None;
+                self.maestro_stats = None;
+                self.pending_backend_notice = None;
+                self.active_backend = SynthBackend::None;
+                tracing::info!("MIDI: 已切换到无输出模式（禁用所有播放输出）");
+            }
             SynthBackend::XSynth => {
                 // 返工 #149：软件后端初始化期间不触碰 System(WinMM)——不再做 System
                 // 快速启动占位；仅当异步未启动（提前 bail：无音色库/文件缺失）时立即回退。

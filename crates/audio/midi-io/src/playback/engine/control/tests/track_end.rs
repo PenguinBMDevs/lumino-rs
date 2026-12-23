@@ -33,6 +33,25 @@ fn test_playback_stops_at_track_end_marker() {
 }
 
 #[test]
+fn test_playback_stops_at_track_end_marker_in_clock_only_mode() {
+    let playback = Arc::new(Mutex::new(Playback::new(480)));
+    let mut engine = PlaybackEngine::new(Arc::clone(&playback));
+    engine.set_document(
+        doc_with_current_track(vec![DocNoteEvent::new(0, 960, 60, 100, 0)]),
+        0,
+    );
+    engine.play();
+    engine.seek_playback(960.0);
+    engine.update_clock_only();
+    assert_eq!(
+        engine.state(),
+        PlaybackState::Stopped,
+        "无输出模式同样必须在轨尾自动停止"
+    );
+    assert_eq!(engine.current_tick(), 0.0);
+}
+
+#[test]
 fn test_playback_stops_at_track_end_marker_when_extended_by_edit() {
     let playback = Arc::new(Mutex::new(Playback::new(480)));
     let mut engine = PlaybackEngine::new(Arc::clone(&playback));

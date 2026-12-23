@@ -160,7 +160,10 @@ impl PlaybackKeyState {
         if need_full_rebuild {
             self.rebuild_active_notes(data, track_count, notes_gen, tick, tick_u32);
         } else {
-            self.scan_incremental(data, track_count, tick_u32);
+            // 同一 u32 tick 内（亚 tick 变化）活跃集合不会变化，直接沿用上一帧颜色。
+            if tick_u32 != self.scan.last_tick as u32 {
+                self.scan_incremental(data, track_count, tick_u32);
+            }
         }
 
         self.scan.last_tick = tick;
@@ -262,13 +265,15 @@ impl PlaybackKeyState {
 
     /// 增量扫描新进入活跃的音符，并清理已结束的音符
     ///
-    /// 从 `scan_idx` 记录的游标继续，把 `[start, end)` 区间内仍活跃的音符 push 进
-    /// `active_notes`；随后 retain 掉已结束的音符（活跃音符数通常 < 几百）。
+    /// 从 `scan_idx` 记录的游标继续，把本帧新进入的音符 push 进 `active_notes`；
+    /// 随后 retain 掉已结束的音符（活跃音符数通常 < 几百）。
+    ///
+    /// 性能（224M 音符 / 25k 轨实测）：每帧对每轨做一次 `partition_point` 的随机内存
+    /// 访问合计约 16ms/帧；改为从缓存游标顺序前进（每轨只读 `start_tick <= tick` 的
+    /// 新音符，游标停在首个未来音符），整帧避免 25k 次二分。
     ///
     /// 文档不可用时直接返回：与 `rebuild_active_notes` 同理，该分支不可达。
     fn scan_incremental(&mut self, data: &EditorData, track_count: usize, tick_u32: u32) {
-        // 增量扫描：从上次位置继续，把新进入活跃的音符 push 进 active_notes
-        // 注意：scan_idx 长度可能 < track_count（首次扫描前未初始化），用 max 兜底
         let Some(doc) = data.document.as_ref() else {
             return;
         };
@@ -283,17 +288,22 @@ impl PlaybackKeyState {
                 continue;
             }
             let color = onion_track_color(track_idx);
-            let start = self.scan.scan_idx[track_idx];
-            // 等价于旧 `partition_point(|n| n.start_tick <= tick_u32)`
-            let end = notes.partition_point(tick_u32.wrapping_add(1));
-            self.scan.scan_idx[track_idx] = end;
-            // 仅扫描 [start, end) 区间——新进入活跃的音符
-            for n in notes.iter().skip(start).take(end.saturating_sub(start)) {
+            let mut idx = self.scan.scan_idx[track_idx];
+            let len = notes.len();
+            while idx < len {
+                let Some(n) = notes.get(idx) else {
+                    break;
+                };
+                if n.start_tick > tick_u32 {
+                    break;
+                }
                 if n.end_tick() > tick_u32 {
                     let offset = (n.key as usize) * 4;
                     self.scan.active_notes.push((n.end_tick(), offset, color));
                 }
+                idx += 1;
             }
+            self.scan.scan_idx[track_idx] = idx;
         }
 
         // 清理已结束的音符（活跃音符数通常 < 几百，retain O(几百)）

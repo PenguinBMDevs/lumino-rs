@@ -19,6 +19,7 @@ workspace = true
 lumino-midi-model = { workspace = true }
 lumino-extras = { workspace = true }
 tokio = { workspace = true }
+rayon = { workspace = true }
 # Tracy 客户端（optional，由 `tracy` feature 开启；与工作区同一版本）
 tracy-client = { workspace = true, optional = true }
 

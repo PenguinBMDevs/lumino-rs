@@ -38,6 +38,10 @@ pub enum SynthBackend {
     Lgs,
     /// Maestro 合成器宿主（AUD-009；经 maestro-api-rs 运行时加载）
     Maestro,
+    /// 无输出模式：禁用所有播放输出（不初始化音频合成器与 MIDI 输出连接，
+    /// 播放线程只走时钟，供纯可视化播放/性能排查使用）
+    #[serde(rename = "none", alias = "None")]
+    None,
 }
 
 /// 框选框显示模式
@@ -106,6 +110,7 @@ impl std::fmt::Display for SynthBackend {
             SynthBackend::System => write!(f, "{}", tr!("系统 MIDI")),
             SynthBackend::Lgs => write!(f, "LGS (GPU)"),
             SynthBackend::Maestro => write!(f, "Maestro"),
+            SynthBackend::None => write!(f, "{}", tr!("无 (None)")),
         }
     }
 }

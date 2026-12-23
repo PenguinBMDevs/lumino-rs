@@ -67,7 +67,19 @@ pub(crate) fn handle_command(
     last_frame: &Arc<Mutex<Option<PlaybackFrame>>>,
 ) {
     match cmd {
-        Command::SetMidiOutput(output) => *midi_output = Some(output),
+        Command::SetMidiOutput(output) => {
+            // 从无输出模式挂回输出：引擎游标在无输出期间未推进，先重定位到
+            // 当前 tick 并下发控制状态追齐消息，避免积压区间被一次性补发。
+            let was_none = midi_output.is_none();
+            *midi_output = Some(output);
+            if was_none && engine.state() != PlaybackState::Stopped {
+                engine.resync_output();
+                let chase = engine.take_pending_chase();
+                if !chase.is_empty() {
+                    flush_midi_messages(&chase, midi_output);
+                }
+            }
+        }
         Command::ClearMidiOutput => *midi_output = None,
         Command::ClearMidiOutputAck(ack) => {
             // 先 drop 旧连接，再回执——调用方（重初始化前释放）据此确认端口已可重开。

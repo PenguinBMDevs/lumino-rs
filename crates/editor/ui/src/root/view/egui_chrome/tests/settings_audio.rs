@@ -31,6 +31,7 @@ fn audio_page_reflects_backend_and_maps_actions() {
     assert_lgs_page(&mut root);
     assert_maestro_page(&mut root);
     assert_system_page(&mut root);
+    assert_none_page(&mut root);
     assert_audio_actions(&mut root);
 }
 fn assert_xsynth_page(root: &mut Root) {
@@ -114,8 +115,40 @@ fn assert_system_page(root: &mut Root) {
     );
 }
 
+fn assert_none_page(root: &mut Root) {
+    // None：只保留顶层输出类型选择（禁用所有播放输出），不显示后端专属行。
+    root.settings.synth.backend = SynthBackend::None;
+    let values = settings_model(root);
+    let SettingsPageModel::Audio(page) = values.page else {
+        panic!("音频页");
+    };
+    let fields: Vec<AudioField> = page.rows.iter().map(|row| row.field).collect();
+    assert!(fields.contains(&AudioField::OutputType));
+    assert!(!fields.contains(&AudioField::SoundfontPath));
+    assert!(!fields.contains(&AudioField::Engine));
+    assert!(!fields.contains(&AudioField::WinmmOutput));
+    assert!(!fields.contains(&AudioField::MaestroHint));
+    let row = page
+        .rows
+        .iter()
+        .find(|row| row.field == AudioField::OutputType)
+        .expect("应有输出类型行");
+    match &row.control {
+        AudioControlModel::Combo { options, selected } => {
+            assert_eq!(options.len(), 5, "输出类型含 无 (None) 共 5 项");
+            assert_eq!(*selected, 4, "无输出模式应选中第 5 项");
+            assert!(
+                options[4].contains("None"),
+                "无输出项文案应包含 None: {}",
+                options[4]
+            );
+        }
+        other => panic!("输出类型应为下拉框: {other:?}"),
+    }
+}
+
 fn assert_audio_actions(root: &mut Root) {
-    // 动作 → 生产 Message（AUD-009：2 = Maestro，3 = System）。
+    // 动作 → 生产 Message（AUD-009：2 = Maestro，3 = System，4 = None）。
     assert!(matches!(
         root.settings_action_message(&SettingsAction::AudioCombo {
             field: AudioField::OutputType,
@@ -134,6 +167,23 @@ fn assert_audio_actions(root: &mut Root) {
             crate::settings::Event::OutputTypeChanged(OutputType::System)
         ))
     ));
+    assert!(matches!(
+        root.settings_action_message(&SettingsAction::AudioCombo {
+            field: AudioField::OutputType,
+            index: 4,
+        }),
+        Some(Message::Settings(
+            crate::settings::Event::OutputTypeChanged(OutputType::None)
+        ))
+    ));
+    assert!(
+        root.settings_action_message(&SettingsAction::AudioCombo {
+            field: AudioField::OutputType,
+            index: 5,
+        })
+        .is_none(),
+        "越界输出类型下标不得映射"
+    );
     assert!(matches!(
         root.settings_action_message(&SettingsAction::AudioCombo {
             field: AudioField::Engine,

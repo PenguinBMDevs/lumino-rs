@@ -199,6 +199,10 @@ fn apply_device_settings(root: &mut Root, event: crate::settings::Event) {
             // 进入内置软件合成器时自动扫描音频播放输出设备
             root.scan_audio_outputs();
         }
+        crate::settings::Event::OutputTypeChanged(OutputType::None)
+        | crate::settings::Event::SynthBackendChanged(SynthBackend::None) => {
+            tracing::info!("Root: 已切换到无输出模式（禁用所有播放输出）");
+        }
         crate::settings::Event::RunGpuCompatibilityCheck => {
             tracing::info!("设置页请求执行 GPU 兼容性检查");
             crate::event::emit(crate::event::Event::Window(

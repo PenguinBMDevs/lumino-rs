@@ -3785,6 +3785,7 @@ dependencies = [
  "lumino-extras",
  "lumino-midi-loader",
  "lumino-midi-model",
+ "rayon",
  "tokio",
  "tracy-client",
 ]

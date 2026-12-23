@@ -25,6 +25,18 @@ impl PlaybackEngine {
         self.percussion = chase_percussion;
     }
 
+    /// 输出重建后：从无输出切回有输出时，把全部轨游标与控制器状态追齐当前 tick。
+    ///
+    /// 无输出模式下引擎不执行 `update()`，游标停留在进入无输出前的旧位置；
+    /// 直接恢复 `update()` 会把积压区间当成正常事件扫描/补发，因此必须先重定位。
+    pub(crate) fn resync_output(&mut self) {
+        let tick = self.current_tick();
+        self.reset_cursors_to(tick);
+        let (chase_messages, chase_percussion) = self.compute_chase(tick);
+        self.pending_chase = chase_messages;
+        self.percussion = chase_percussion;
+    }
+
     /// 将各音轨读取状态定位到指定 tick 位置
     pub(crate) fn reset_cursors_to(&mut self, tick: f32) {
         let Some(doc) = self.document.as_ref() else {
