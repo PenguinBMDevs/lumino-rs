@@ -306,6 +306,8 @@ mod tests {
                 egui::Pos2::ZERO,
                 egui::vec2(4.0, 4.0),
             )],
+            selected_note_rects: Vec::new(),
+            clip: None,
         }
     }
 

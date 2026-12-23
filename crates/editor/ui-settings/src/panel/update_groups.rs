@@ -332,6 +332,9 @@ impl SettingsPanel {
                 // 统一 parse + clamp，非法输入不生效。
                 self.editing.autosave_interval_mins = s;
             }
+            Event::EventListAutoFitSelectionChanged(enabled) => {
+                self.editing.event_list_auto_fit_selection = enabled;
+            }
             Event::AutomationLineThicknessChanged(v) => {
                 self.editing.automation_line_thickness = v.clamp(1.0, 10.0);
             }

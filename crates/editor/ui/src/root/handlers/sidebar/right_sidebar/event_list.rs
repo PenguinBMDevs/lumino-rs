@@ -1,13 +1,51 @@
 //! 右侧栏事件列表面板动作处理器
 //!
 //! 负责面板互斥切换、作用范围/筛选/翻页状态更新，以及列表行点击后的跳转：
-//! 切到目标文档音轨、按值选中目标音符、定位播放头并把目标 tick 滚动到视口中心。
+//! 切到目标文档音轨、按值选中目标音符、定位播放头并把目标 tick 滚动到视口中心；
+//! 拖动框选行时只同步当前轨音符到卷帘选区，绝不触发切轨。
 
-use lumino_message::{EventListFilterField as MessageFilterField, EventListScopeTarget};
+use lumino_message::{
+    EventListFilterField as MessageFilterField, EventListNoteTarget, EventListScopeTarget,
+};
 use lumino_midi_model::NoteEvent;
+use lumino_ui_core::constants::editor::zoom::{MAX_ZOOM_X, MAX_ZOOM_Y, MIN_ZOOM_X, MIN_ZOOM_Y};
 
 use crate::right_sidebar::event_list::{EventListFilterField as StateFilterField, EventListScope};
 use crate::root::Root;
+
+/// 自动适配视图时内容区四周保留的最小边距（像素）。
+const FIT_PADDING_PX: f32 = 16.0;
+/// 判断音符是否完全在画面内时的容差（像素）。
+const FIT_EPSILON: f32 = 0.5;
+
+/// 选中音符包围盒（文档坐标，`max_tick` 为开区间 `end_tick`）。
+#[derive(Debug, Clone, Copy)]
+struct NoteBounds {
+    min_tick: f32,
+    max_tick: f32,
+    max_key: u16,
+    min_key: u16,
+}
+
+impl NoteBounds {
+    /// 从单个音符构造包围盒。
+    fn from_note(note: &NoteEvent) -> Self {
+        Self {
+            min_tick: note.start_tick as f32,
+            max_tick: note.end_tick as f32,
+            max_key: note.key as u16,
+            min_key: note.key as u16,
+        }
+    }
+
+    /// 合并另一个音符到包围盒。
+    fn include(&mut self, note: &NoteEvent) {
+        self.min_tick = self.min_tick.min(note.start_tick as f32);
+        self.max_tick = self.max_tick.max(note.end_tick as f32);
+        self.max_key = self.max_key.max(note.key as u16);
+        self.min_key = self.min_key.min(note.key as u16);
+    }
+}
 
 /// 事件列表按钮：互斥切换右侧栏面板（已在事件列表 → 收起；否则切到事件列表）。
 pub(super) fn on_event_list_clicked(root: &mut Root) -> bool {
@@ -105,28 +143,212 @@ pub(super) fn on_event_list_jump(
     true
 }
 
-/// 按值定位当前轨音符并替换选中集合（同 tick 窗口内按值匹配，避免全量扫描）。
-fn select_note_by_value(root: &mut Root, note_event: NoteEvent) {
-    let found = {
-        let notes = root.editor.editor_state.data.current_track_notes();
-        let (lo, hi) = notes.window_range(
-            note_event.start_tick,
-            note_event.start_tick.saturating_add(1),
-            0,
-        );
-        let mut found = None;
-        for (index, event) in notes.iter_window(lo, hi) {
-            if *event == note_event {
-                found = Some(index);
-                break;
-            }
-        }
-        found
+/// 事件列表行选中变化（拖动框选）：只把选中行中的**当前轨**音符同步为卷帘多选。
+///
+/// 除非单点行跳转，拖拽不得切换音轨；非当前轨音符与非音符行一律忽略。若选区中
+/// 没有当前轨音符，保持卷帘选区不变（与单点非音符事件一致）。
+///
+/// 开启「批量选中自动缩放视图」且本次来自拖动框选时，若选中音符不在画面内，
+/// 自动缩放并滚动视口使其可见；单点仍走默认跳转，不触发自动适配。
+pub(super) fn on_event_list_selection_changed(
+    root: &mut Root,
+    targets: &[EventListNoteTarget],
+    from_drag: bool,
+) -> bool {
+    let current_track = root.editor.current_track();
+    let Some(current_track_u16) = u16::try_from(current_track).ok() else {
+        return true;
     };
+    let note_events: Vec<NoteEvent> = targets
+        .iter()
+        .filter(|target| target.track == Some(current_track_u16))
+        .map(|target| target.note)
+        .collect();
+    if note_events.is_empty() {
+        return true;
+    }
+    root.editor.selection_clear();
+    let mut bounds: Option<NoteBounds> = None;
+    for note_event in note_events {
+        let indices = find_note_indices_by_value(root, note_event);
+        if indices.is_empty() {
+            continue;
+        }
+        let acc = bounds.get_or_insert_with(|| NoteBounds::from_note(&note_event));
+        acc.include(&note_event);
+        for index in indices {
+            root.editor.selection_insert(index);
+        }
+    }
+    tracing::debug!(
+        "Root: 事件列表选区同步当前卷帘音轨 {current_track}，选中音符 {} 个",
+        root.editor.selected_notes_count()
+    );
+    if from_drag
+        && root.settings.editing.event_list_auto_fit_selection
+        && let Some(bounds) = bounds
+    {
+        reveal_note_bounds(root, bounds);
+    }
+    true
+}
+
+/// 选中音符不在画面内时，自动缩放并滚动视口使其可见（只缩小不放大）。
+///
+/// 返回是否实际调整了视口。
+fn reveal_note_bounds(root: &mut Root, bounds: NoteBounds) -> bool {
+    if root.editor.editor_state.is_vertical_roll {
+        fit_bounds_vertical(&mut root.editor, bounds)
+    } else {
+        fit_bounds_horizontal(&mut root.editor, bounds)
+    }
+}
+
+/// 横向卷帘：把选中音符包围盒适配进内容区（必要时缩小 X/Y 缩放并居中滚动）。
+fn fit_bounds_horizontal(editor: &mut crate::editor::Editor, bounds: NoteBounds) -> bool {
+    let canvas_w = editor.editor_state.canvas.size_x;
+    let canvas_h = editor.editor_state.canvas.size_y;
+    let keyboard_w = editor.editor_state.view.keyboard_width;
+    let ruler_h = editor.editor_state.view.ruler_height;
+    let zoom_x = editor.editor_state.view.zoom_x;
+    let zoom_y = editor.editor_state.view.zoom_y;
+    let scroll_x = editor.editor_state.view.scroll_x;
+    let scroll_y = editor.editor_state.view.scroll_y;
+    let visible_key_count = editor.editor_state.view.visible_key_count;
+    let viewport_w = (canvas_w - keyboard_w).max(0.0);
+    let viewport_h = (canvas_h - ruler_h).max(0.0);
+    if viewport_w <= 0.0 || viewport_h <= 0.0 || zoom_x <= 0.0 || zoom_y <= 0.0 {
+        return false;
+    }
+    let max_key_index = visible_key_count.saturating_sub(1) as f32;
+    let left = bounds.min_tick * zoom_x + keyboard_w - scroll_x;
+    let right = bounds.max_tick * zoom_x + keyboard_w - scroll_x;
+    let top = (max_key_index - bounds.max_key as f32) * zoom_y - scroll_y + ruler_h;
+    let bottom = (max_key_index - bounds.min_key as f32 + 1.0) * zoom_y - scroll_y + ruler_h;
+    if left >= keyboard_w - FIT_EPSILON
+        && right <= canvas_w + FIT_EPSILON
+        && top >= ruler_h - FIT_EPSILON
+        && bottom <= canvas_h + FIT_EPSILON
+    {
+        return false;
+    }
+    let padding = FIT_PADDING_PX.min(viewport_w / 4.0).min(viewport_h / 4.0);
+    let avail_w = (viewport_w - 2.0 * padding).max(1.0);
+    let avail_h = (viewport_h - 2.0 * padding).max(1.0);
+    let tick_span = (bounds.max_tick - bounds.min_tick).max(1.0);
+    let key_span = (bounds.max_key as f32 - bounds.min_key as f32 + 1.0).max(1.0);
+    let fit_zoom_x = (avail_w / tick_span).clamp(MIN_ZOOM_X, MAX_ZOOM_X);
+    let fit_zoom_y = (avail_h / key_span).clamp(MIN_ZOOM_Y, MAX_ZOOM_Y);
+    let target_zoom_x = zoom_x.min(fit_zoom_x);
+    let target_zoom_y = zoom_y.min(fit_zoom_y);
+    if (target_zoom_x - zoom_x).abs() > f32::EPSILON {
+        editor.set_zoom_x(target_zoom_x, 0.5);
+    }
+    if (target_zoom_y - zoom_y).abs() > f32::EPSILON {
+        editor.set_zoom_y(target_zoom_y, 0.5);
+    }
+    let zoom_x = editor.editor_state.view.zoom_x;
+    let zoom_y = editor.editor_state.view.zoom_y;
+    let center_tick = (bounds.min_tick + bounds.max_tick) / 2.0;
+    editor.set_scroll_x(
+        center_tick * zoom_x - viewport_w / 2.0,
+        keyboard_w,
+        canvas_w,
+        zoom_x,
+    );
+    let height = key_span * zoom_y;
+    let scroll_y = (max_key_index - bounds.max_key as f32) * zoom_y - (viewport_h - height) / 2.0;
+    editor.set_scroll_y(scroll_y);
+    tracing::debug!(
+        "Root: 事件列表批量选区自动适配横向视图 tick=[{}, {}] key=[{}, {}]",
+        bounds.min_tick,
+        bounds.max_tick,
+        bounds.min_key,
+        bounds.max_key
+    );
+    true
+}
+
+/// 纵向卷帘：时间轴在 Y、音高轴在 X，按转置后的内容区适配并居中。
+fn fit_bounds_vertical(editor: &mut crate::editor::Editor, bounds: NoteBounds) -> bool {
+    let canvas_w = editor.editor_state.canvas.size_x;
+    let canvas_h = editor.editor_state.canvas.size_y;
+    let keyboard_h = editor.editor_state.view.keyboard_width;
+    let zoom_x = editor.editor_state.view.zoom_x;
+    let zoom_y = editor.editor_state.view.zoom_y;
+    let scroll_x = editor.editor_state.view.scroll_x;
+    let scroll_y = editor.editor_state.view.scroll_y;
+    let grid_bottom = (canvas_h - keyboard_h).max(0.0);
+    let viewport_w = canvas_w.max(0.0);
+    let viewport_h = grid_bottom;
+    if viewport_w <= 0.0 || viewport_h <= 0.0 || zoom_x <= 0.0 || zoom_y <= 0.0 {
+        return false;
+    }
+    let y_top = grid_bottom - bounds.max_tick * zoom_x + scroll_x;
+    let y_bottom = grid_bottom - bounds.min_tick * zoom_x + scroll_x;
+    let x_left = bounds.min_key as f32 * zoom_y - scroll_y;
+    let x_right = (bounds.max_key as f32 + 1.0) * zoom_y - scroll_y;
+    if x_left >= -FIT_EPSILON
+        && x_right <= viewport_w + FIT_EPSILON
+        && y_top >= -FIT_EPSILON
+        && y_bottom <= viewport_h + FIT_EPSILON
+    {
+        return false;
+    }
+    let padding = FIT_PADDING_PX.min(viewport_w / 4.0).min(viewport_h / 4.0);
+    let avail_w = (viewport_w - 2.0 * padding).max(1.0);
+    let avail_h = (viewport_h - 2.0 * padding).max(1.0);
+    let tick_span = (bounds.max_tick - bounds.min_tick).max(1.0);
+    let key_span = (bounds.max_key as f32 - bounds.min_key as f32 + 1.0).max(1.0);
+    let fit_zoom_x = (avail_h / tick_span).clamp(MIN_ZOOM_X, MAX_ZOOM_X);
+    let fit_zoom_y = (avail_w / key_span).clamp(MIN_ZOOM_Y, MAX_ZOOM_Y);
+    let target_zoom_x = zoom_x.min(fit_zoom_x);
+    let target_zoom_y = zoom_y.min(fit_zoom_y);
+    if (target_zoom_x - zoom_x).abs() > f32::EPSILON {
+        editor.set_vertical_time_zoom(target_zoom_x, 0.5);
+    }
+    if (target_zoom_y - zoom_y).abs() > f32::EPSILON {
+        editor.set_vertical_keyboard_zoom(target_zoom_y, 0.5);
+    }
+    let zoom_x = editor.editor_state.view.zoom_x;
+    let zoom_y = editor.editor_state.view.zoom_y;
+    let center_tick = (bounds.min_tick + bounds.max_tick) / 2.0;
+    editor.set_vertical_time_scroll(center_tick * zoom_x - grid_bottom / 2.0);
+    let center_key = (bounds.min_key as f32 + bounds.max_key as f32 + 1.0) / 2.0;
+    editor.set_vertical_keyboard_scroll(center_key * zoom_y - viewport_w / 2.0);
+    tracing::debug!(
+        "Root: 事件列表批量选区自动适配纵向视图 tick=[{}, {}] key=[{}, {}]",
+        bounds.min_tick,
+        bounds.max_tick,
+        bounds.min_key,
+        bounds.max_key
+    );
+    true
+}
+
+/// 按值定位当前轨音符并替换选中集合（取首个匹配，保持单行点击语义）。
+fn select_note_by_value(root: &mut Root, note_event: NoteEvent) {
+    let found = find_note_indices_by_value(root, note_event)
+        .into_iter()
+        .next();
     root.editor.selection_clear();
     if let Some(index) = found {
         root.editor.selection_insert(index);
     }
+}
+
+/// 在当前轨同 tick 窗口内按值查找全部匹配下标（避免全量扫描）。
+fn find_note_indices_by_value(root: &Root, note_event: NoteEvent) -> Vec<usize> {
+    let notes = root.editor.editor_state.data.current_track_notes();
+    let (lo, hi) = notes.window_range(
+        note_event.start_tick,
+        note_event.start_tick.saturating_add(1),
+        0,
+    );
+    notes
+        .iter_window(lo, hi)
+        .filter_map(|(index, event)| (*event == note_event).then_some(index))
+        .collect()
 }
 
 /// 把目标 tick 滚动到视口中心（纵向卷帘按转置后的时间轴处理）。

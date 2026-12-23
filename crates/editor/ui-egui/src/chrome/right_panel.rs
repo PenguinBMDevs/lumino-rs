@@ -110,6 +110,13 @@ pub enum RightSidebarAction {
         /// 关联音符摘要。
         note: Option<EventListNoteRef>,
     },
+    /// 事件列表行选中变化（拖动框选）：携带选中行中的音符，用于同步卷帘多选。
+    EventListSelectionChanged {
+        /// 选中行关联的音符目标（非音符行忽略，可为空）。
+        notes: Vec<super::model::EventListSelectionNote>,
+        /// 是否来自拖动框选（true=批量拖动；false=单点）。
+        from_drag: bool,
+    },
 }
 
 // 记录 / 取走本帧要回传给生产的动作（一帧只保留第一个）。

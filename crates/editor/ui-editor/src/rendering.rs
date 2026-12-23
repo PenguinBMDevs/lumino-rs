@@ -8,6 +8,7 @@
 
 mod ghost;
 mod ghost_positions;
+mod selected_rects;
 #[cfg(test)]
 mod tests;
 mod visible_notes;

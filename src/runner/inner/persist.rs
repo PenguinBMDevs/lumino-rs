@@ -127,6 +127,7 @@ impl RunnerInner {
             || new.display.velocity_curve_style != old.velocity_curve_style
             || new.display.velocity_color_enabled != old.velocity_color_enabled
             || new.display.playback_key_colors_enabled != old.playback_key_colors_enabled
+            || new.editing.event_list_auto_fit_selection != old.event_list_auto_fit_selection
             || new.editing.track_add_behavior != old.track_add_behavior
             || new.editing.history_total_limit != old.history_total_limit
             || new.editing.history_entry_limit != old.history_entry_limit
@@ -498,6 +499,7 @@ fn persist_editor_fields(
             config.ui.onion_skin_backend = new.onion_skin.backend;
         }
         config.ui.playback_key_colors_enabled = new.display.playback_key_colors_enabled;
+        config.ui.event_list_auto_fit_selection = new.editing.event_list_auto_fit_selection;
         config.ui.track_add_behavior = new.editing.track_add_behavior;
         config.ui.selected_palette = new.display.selected_palette.clone();
         config.ui.history_total_limit = new.editing.history_total_limit;

@@ -151,6 +151,9 @@ fn lookup_audio_2(zh: &str) -> Option<&'static str> {
         "文件读取完成 ({file_size_mb} MB)，开始解析..." => {
             Some("File read complete ({file_size_mb} MB), parsing...")
         }
+        "正在提取音符... (内存: {inner_rss} MB)" => {
+            Some("Extracting notes... (memory: {inner_rss} MB)")
+        }
         "正在提取音符并构建缓存... (内存: {inner_rss} MB)" => {
             Some("Extracting notes and building cache... (memory: {inner_rss} MB)")
         }

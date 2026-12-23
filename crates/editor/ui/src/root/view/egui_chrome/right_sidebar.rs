@@ -9,13 +9,13 @@
 use lumino_core::i18n::main_translations;
 use lumino_core::{tr, trf};
 use lumino_message::{
-    EventListFilterField as MessageFilterField, EventListScopeTarget, I2mConfigField,
-    I2mSelectField as MessageSelectField, RightSidebarAction as SidebarAction,
+    EventListFilterField as MessageFilterField, EventListNoteTarget, EventListScopeTarget,
+    I2mConfigField, I2mSelectField as MessageSelectField, RightSidebarAction as SidebarAction,
 };
 use lumino_ui_egui::chrome::right_panel::RightSidebarAction as PanelAction;
 use lumino_ui_egui::chrome::{
-    EventListFilterKind, EventListScopeModel, I2mControlModel, I2mConvertModel, I2mField,
-    I2mPanelModel, I2mRowModel, I2mSelectField, RightSidebarModel, RightSidebarPanelKind,
+    EventListFilterKind, EventListNoteRef, EventListScopeModel, I2mControlModel, I2mConvertModel,
+    I2mField, I2mPanelModel, I2mRowModel, I2mSelectField, RightSidebarModel, RightSidebarPanelKind,
     RightSidebarPanelModel, RightSidebarRailItem, WATERFALL_TEXTURE_ID, WaterfallPanelModel,
 };
 use lumino_ui_egui::layout;
@@ -367,20 +367,35 @@ pub(super) fn action_message(action: &PanelAction) -> Option<Message> {
             Message::RightSidebar(SidebarAction::EventListJump {
                 tick: *tick,
                 track: *track,
-                note: note.as_ref().map(|note_ref| {
-                    lumino_midi_model::NoteEvent::new_with_release(
-                        note_ref.start_tick,
-                        note_ref.end_tick,
-                        note_ref.key,
-                        note_ref.velocity,
-                        note_ref.release_velocity,
-                        note_ref.channel,
-                    )
-                }),
+                note: note.as_ref().map(note_event_from_ref),
+            })
+        }
+        PanelAction::EventListSelectionChanged { notes, from_drag } => {
+            Message::RightSidebar(SidebarAction::EventListSelectionChanged {
+                notes: notes
+                    .iter()
+                    .map(|target| EventListNoteTarget {
+                        track: target.track,
+                        note: note_event_from_ref(&target.note),
+                    })
+                    .collect(),
+                from_drag: *from_drag,
             })
         }
         _ => return None,
     })
+}
+
+/// egui 侧音符摘要 → MIDI 模型音符值（逐字段保真转换）。
+fn note_event_from_ref(note: &EventListNoteRef) -> lumino_midi_model::NoteEvent {
+    lumino_midi_model::NoteEvent::new_with_release(
+        note.start_tick,
+        note.end_tick,
+        note.key,
+        note.velocity,
+        note.release_velocity,
+        note.channel,
+    )
 }
 
 /// 事件列表筛选项：egui 侧枚举 → 生产消息枚举（逐项一一对应）。

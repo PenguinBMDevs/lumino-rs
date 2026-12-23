@@ -136,6 +136,15 @@ fn ui_page_reflects_settings_and_maps_actions() {
         Some(Message::Settings(Event::VelocityColorEnabledChanged(true)))
     ));
     assert!(matches!(
+        root.settings_action_message(&SettingsAction::UiToggle {
+            field: UiField::EventListAutoFitSelection,
+            checked: true,
+        }),
+        Some(Message::Settings(Event::EventListAutoFitSelectionChanged(
+            true
+        )))
+    ));
+    assert!(matches!(
         root.settings_action_message(&SettingsAction::UiText {
             field: UiField::AutoScrollFixed,
             value: "120".to_owned(),
@@ -205,6 +214,7 @@ fn assert_ui_page_fields(page: &UiPageModel) {
         UiField::VelocityCurveStyle,
         UiField::VelocityColorEnabled,
         UiField::PlaybackKeyColors,
+        UiField::EventListAutoFitSelection,
         UiField::AutomationLineThickness,
         UiField::MonitorRefreshInterval,
         UiField::FirstScreenOpacity,

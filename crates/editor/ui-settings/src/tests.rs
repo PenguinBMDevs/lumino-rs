@@ -135,6 +135,31 @@ fn test_velocity_color_enabled_default_and_event() {
     assert!(panel.display.velocity_color_enabled);
 }
 
+// ── 事件列表批量选中自动适配视图（默认关闭，存在性能开销）──
+
+/// 面板初始化镜像 `UiConfig::event_list_auto_fit_selection`（默认关闭），事件可即时切换。
+#[test]
+fn test_event_list_auto_fit_selection_default_and_event() {
+    let panel = SettingsPanel::new(&UiConfig::default());
+    assert!(
+        !panel.editing.event_list_auto_fit_selection,
+        "事件列表批量选中自动适配视图默认关闭"
+    );
+
+    let config = UiConfig {
+        event_list_auto_fit_selection: true,
+        ..UiConfig::default()
+    };
+    let mut panel = SettingsPanel::new(&config);
+    assert!(
+        panel.editing.event_list_auto_fit_selection,
+        "必须镜像 UiConfig"
+    );
+
+    panel.update(Event::EventListAutoFitSelectionChanged(false));
+    assert!(!panel.editing.event_list_auto_fit_selection);
+}
+
 // `MENU_INDEX_ABOUT` 的菜单表绑定校验已迁到真实消费侧
 // （`lumino-ui/src/root/view/egui_chrome/dialogs.rs` 的
 // `settings_labels` 单测：索引 9 必须等于「关于」）；本 crate 不再持有

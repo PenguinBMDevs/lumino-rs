@@ -224,6 +224,31 @@ fn test_velocity_color_enabled_default_and_legacy() {
     );
 }
 
+/// 事件列表批量选中自动适配视图：默认关闭，旧配置缺字段时回填为关闭。
+#[test]
+fn test_event_list_auto_fit_selection_default_and_legacy() {
+    assert!(
+        !UiConfig::default().event_list_auto_fit_selection,
+        "事件列表批量选中自动适配视图默认应为关闭"
+    );
+
+    let mut value = serde_json::to_value(UiConfig::default()).expect("UiConfig 应能序列化为 JSON");
+    let removed = value
+        .as_object_mut()
+        .expect("序列化结果应为对象")
+        .remove("event_list_auto_fit_selection");
+    assert!(
+        removed.is_some(),
+        "默认配置应写出 event_list_auto_fit_selection 字段"
+    );
+
+    let restored: UiConfig = serde_json::from_value(value).expect("缺少新字段的旧配置应能反序列化");
+    assert!(
+        !restored.event_list_auto_fit_selection,
+        "旧配置缺字段应按默认关闭回填"
+    );
+}
+
 /// 文件菜单「最近打开」：新字段可往返；旧配置缺 `recent_files` 时落为空列表。
 #[test]
 fn test_recent_files_roundtrip_and_legacy_default() {

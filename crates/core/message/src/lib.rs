@@ -109,7 +109,8 @@ pub use port_soundfonts::{PortSoundfontsAction, PortSoundfontsUnsupportedAction}
 pub use project_settings::ProjectSettingsAction;
 pub use recover_track::RecoverTrackAction;
 pub use right_sidebar::{
-    EventListFilterField, EventListScopeTarget, I2mConfigField, I2mSelectField, RightSidebarAction,
+    EventListFilterField, EventListNoteTarget, EventListScopeTarget, I2mConfigField,
+    I2mSelectField, RightSidebarAction,
 };
 pub use save_confirm::SaveConfirmAction;
 pub use settings_dialog::SettingsDialogAction;

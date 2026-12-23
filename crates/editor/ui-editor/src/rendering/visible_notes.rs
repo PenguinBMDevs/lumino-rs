@@ -20,7 +20,7 @@ use crate::EditState;
 /// 长音符（起点在视口左侧、长度延伸进视口）。取 1M tick（≈ 2600 小节 @
 /// 1920ppq 或 34 分钟 @ 120bpm 480ppq）——工程上音符长度不超过此值，
 /// 超出则视口外左侧部分本就不渲染，影响可忽略。
-const NOTES_WINDOW_LOOKBACK: u32 = 1_000_000;
+pub(super) const NOTES_WINDOW_LOOKBACK: u32 = 1_000_000;
 
 impl Editor {
     /// 收集当前视口内可见的音符数据（tick, key, length）

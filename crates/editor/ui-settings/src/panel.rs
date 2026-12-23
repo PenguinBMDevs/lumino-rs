@@ -84,6 +84,7 @@ impl SettingsPanel {
             | Event::InterceptNotificationChanged(_)
             | Event::AutosaveEnabledChanged(_)
             | Event::AutosaveIntervalMinsChanged(_)
+            | Event::EventListAutoFitSelectionChanged(_)
             | Event::AutomationLineThicknessChanged(_)
             | Event::TempoMaxBpmChanged(_)
             | Event::TempoMaxBpmCustomOpen

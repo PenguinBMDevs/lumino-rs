@@ -247,6 +247,15 @@ fn push_interaction_rows(
         selected: selection_selected,
         width: 200.0,
     });
+    rows.push(UiRow::Checkbox {
+        field: UiField::EventListAutoFitSelection,
+        label: tr!("事件列表批量选中自动缩放视图（默认关闭）").to_string(),
+        hint: tr!(
+            "在事件列表中拖动框选音符后，如果选中音符不在画面内，自动缩放并滚动卷帘显示它们；单点行仍使用默认跳转。开启会增加性能开销"
+        )
+        .to_string(),
+        checked: settings.editing.event_list_auto_fit_selection,
+    });
     rows.push(UiRow::Section {
         title: translations.piano_roll.to_owned(),
         hint: String::new(),

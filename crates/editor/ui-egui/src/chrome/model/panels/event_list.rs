@@ -75,6 +75,15 @@ pub struct EventListNoteRef {
     pub channel: u8,
 }
 
+/// 事件列表选中行携带的音符目标（拖动框选后同步卷帘多选用）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EventListSelectionNote {
+    /// 音符所在文档音轨（`None` = 无音轨）。
+    pub track: Option<u16>,
+    /// 音符摘要。
+    pub note: EventListNoteRef,
+}
+
 /// 事件列表中的一行。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventListRowModel {

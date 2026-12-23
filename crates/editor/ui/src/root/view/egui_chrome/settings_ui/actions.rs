@@ -130,6 +130,9 @@ fn toggle_message(field: &UiField, checked: &bool) -> Option<Message> {
         UiField::PlaybackKeyColors => {
             Message::Settings(Event::PlaybackKeyColorsEnabledChanged(*checked))
         }
+        UiField::EventListAutoFitSelection => {
+            Message::Settings(Event::EventListAutoFitSelectionChanged(*checked))
+        }
         UiField::AutosaveEnabled => Message::Settings(Event::AutosaveEnabledChanged(*checked)),
         UiField::InterceptNotification => {
             Message::Settings(Event::InterceptNotificationChanged(*checked))

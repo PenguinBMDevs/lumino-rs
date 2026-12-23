@@ -17,8 +17,9 @@ use lumino_ui_egui::chrome::right_panel::RightSidebarAction;
 use lumino_ui_egui::chrome::{
     self, ChromeModel, EventListFilterItemModel, EventListFilterKind, EventListNoteRef,
     EventListPanelModel, EventListRowModel, EventListScopeChoiceModel, EventListScopeModel,
-    I2mControlModel, I2mConvertModel, I2mField, I2mPanelModel, I2mRowModel, RightSidebarModel,
-    RightSidebarPanelKind, RightSidebarPanelModel, StatusbarModel, WaterfallPanelModel,
+    EventListSelectionNote, I2mControlModel, I2mConvertModel, I2mField, I2mPanelModel, I2mRowModel,
+    RightSidebarModel, RightSidebarPanelKind, RightSidebarPanelModel, StatusbarModel,
+    WaterfallPanelModel,
 };
 
 fn statusbar() -> StatusbarModel {
@@ -424,6 +425,15 @@ fn event_list_model() -> EventListPanelModel {
     }
 }
 
+fn event_list_row_rect(harness: &Harness<'static>, index: usize) -> egui::Rect {
+    let key = format!("event-list:row:{index}");
+    lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, &key).expect("应记录事件行矩形")
+}
+
+fn selected_event_list_rows(harness: &Harness<'static>) -> Vec<usize> {
+    lumino_ui_egui::chrome::right_panel::event_list_selected_rows(&harness.ctx)
+}
+
 fn event_list_chrome(model: EventListPanelModel) -> ChromeModel {
     ChromeModel {
         right_sidebar: Some(RightSidebarModel {
@@ -483,13 +493,9 @@ fn event_list_row_click_dispatches_note_ref() {
 #[test]
 fn event_list_row_click_selects_single_row_and_jumps() {
     let (mut harness, actions) = harness(event_list_chrome(event_list_model()));
-    let row0 = lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:row:0")
-        .expect("应记录第 0 行");
+    let row0 = event_list_row_rect(&harness, 0);
     click(&mut harness, row0.center());
-    assert_eq!(
-        lumino_ui_egui::chrome::right_panel::event_list_selected_rows(&harness.ctx),
-        vec![0]
-    );
+    assert_eq!(selected_event_list_rows(&harness), vec![0]);
     assert_eq!(
         actions.borrow().last(),
         Some(&RightSidebarAction::EventListRowClicked {
@@ -498,37 +504,49 @@ fn event_list_row_click_selects_single_row_and_jumps() {
             note: event_list_model().rows[0].note,
         })
     );
-    let row1 = lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:row:1")
-        .expect("应记录第 1 行");
+    let row1 = event_list_row_rect(&harness, 1);
     click(&mut harness, row1.center());
-    assert_eq!(
-        lumino_ui_egui::chrome::right_panel::event_list_selected_rows(&harness.ctx),
-        vec![1]
-    );
+    assert_eq!(selected_event_list_rows(&harness), vec![1]);
 }
 
-/// 从第 0 行向下拖到第 2 行：连续框选 0..=2，拖拽过程不触发跳转动作。
+/// 从第 0 行向下拖到第 2 行：连续框选 0..=2，拖拽过程只同步音符多选、不触发跳转。
 #[test]
 fn event_list_row_drag_selects_contiguous_range() {
-    let (mut harness, actions) = harness(event_list_chrome(event_list_model()));
-    let row0 = lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:row:0")
-        .expect("应记录第 0 行");
-    let row2 = lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:row:2")
-        .expect("应记录第 2 行");
+    let model = event_list_model();
+    let note = |index: usize| EventListSelectionNote {
+        track: model.rows[index].track,
+        note: model.rows[index].note.expect("测试行应为音符"),
+    };
+    let expected = vec![note(0), note(2)];
+    let (mut harness, actions) = harness(event_list_chrome(model));
+    let (row0, row2) = (
+        event_list_row_rect(&harness, 0),
+        event_list_row_rect(&harness, 2),
+    );
     press(&mut harness, row0.center());
     move_to(&mut harness, row2.center());
     assert_eq!(
-        lumino_ui_egui::chrome::right_panel::event_list_selected_rows(&harness.ctx),
+        selected_event_list_rows(&harness),
         vec![0, 1, 2],
         "拖拽中应实时框选连续行"
     );
-    release(&mut harness, row2.center());
     assert_eq!(
-        lumino_ui_egui::chrome::right_panel::event_list_selected_rows(&harness.ctx),
-        vec![0, 1, 2],
-        "松手后选中范围应保留"
+        actions.borrow().last(),
+        Some(&RightSidebarAction::EventListSelectionChanged {
+            notes: expected,
+            from_drag: true,
+        }),
+        "拖拽框选应同步选中行中的音符（跳过非音符行）并标记来自拖动"
     );
-    assert!(actions.borrow().is_empty(), "拖拽框选不应触发跳转动作");
+    release(&mut harness, row2.center());
+    assert_eq!(selected_event_list_rows(&harness), vec![0, 1, 2]);
+    assert!(
+        actions
+            .borrow()
+            .iter()
+            .all(|action| matches!(action, RightSidebarAction::EventListSelectionChanged { .. })),
+        "拖拽过程不得触发逐行跳转"
+    );
 }
 
 /// 下一页按钮回传 `EventListPageMoved(1)`；`has_next = false` 时置灰且不发。

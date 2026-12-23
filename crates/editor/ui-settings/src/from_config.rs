@@ -66,6 +66,7 @@ impl EditingSettings {
             automation_line_thickness: ui_config.automation_line_thickness,
             tempo_max_bpm: ui_config.tempo_max_bpm,
             track_add_behavior: ui_config.track_add_behavior,
+            event_list_auto_fit_selection: ui_config.event_list_auto_fit_selection,
         }
     }
 }

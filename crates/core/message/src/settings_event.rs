@@ -125,6 +125,8 @@ pub enum Event {
     OnionSkinBackendChanged(OnionSkinBackend),
     /// 播放时键盘颜色指示是否启用
     PlaybackKeyColorsEnabledChanged(bool),
+    /// 事件列表拖动框选时自动缩放视图显示选中音符开关
+    EventListAutoFitSelectionChanged(bool),
     /// 添加音轨行为变更
     TrackAddBehaviorChanged(TrackAddBehavior),
     /// 调色板名称变更

@@ -281,3 +281,61 @@ fn overlay_priority_none_when_idle() {
         "两者都不激活时不渲染悬浮层"
     );
 }
+
+// ===== 选中音符逐音符描边矩形 =====
+
+#[test]
+fn selected_note_screen_rects_returns_each_selected_note_separately() {
+    use crate::note::Note;
+    use crate::tests::test_helpers;
+
+    let mut editor = crate::Editor::new();
+    test_helpers::seed_notes(
+        &mut editor,
+        1,
+        0,
+        &[Note::new(0.0, 60, 480.0), Note::new(480.0, 64, 480.0)],
+    );
+    assert!(editor.selected_note_screen_rects().is_empty());
+    editor.editor_state.interaction.selected_notes.insert(0);
+    editor.editor_state.interaction.selected_notes.insert(1);
+    let rects = editor.selected_note_screen_rects();
+    assert_eq!(rects.len(), 2, "多选应返回每个选中音符各自的矩形");
+    let view = &editor.editor_state.view;
+    assert_eq!(
+        rects[0],
+        (
+            view.tick_to_x(0.0),
+            view.tick_to_x(480.0),
+            view.key_to_y(60),
+            view.key_to_y(60) + view.zoom_y
+        )
+    );
+    assert_eq!(
+        rects[1],
+        (
+            view.tick_to_x(480.0),
+            view.tick_to_x(960.0),
+            view.key_to_y(64),
+            view.key_to_y(64) + view.zoom_y
+        )
+    );
+}
+
+#[test]
+fn selected_note_screen_rects_follow_selection_drag_ghost() {
+    use crate::note::Note;
+    use crate::tests::test_helpers;
+
+    let mut editor = crate::Editor::new();
+    test_helpers::seed_notes(&mut editor, 1, 0, &[Note::new(0.0, 60, 480.0)]);
+    editor.editor_state.interaction.selected_notes.insert(0);
+    editor.editor_state.interaction.edit_state = EditState::DraggingSelection {
+        drag_state: drag_state_with_selected(&[0], 1, 120, 3),
+    };
+    let rects = editor.selected_note_screen_rects();
+    assert_eq!(rects.len(), 1);
+    let view = &editor.editor_state.view;
+    assert_eq!(rects[0].0, view.tick_to_x(120.0), "描边应跟随拖动 ghost");
+    assert_eq!(rects[0].2, view.key_to_y(63), "描边应跟随 key ghost");
+}

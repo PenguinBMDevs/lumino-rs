@@ -33,6 +33,17 @@ fn test_config_diff_detects_velocity_color_toggle() {
     assert!(diff.is_some(), "力度颜色显示开关变化必须产生 diff");
 }
 
+/// 事件列表批量选中自动适配视图开关变化必须进入 diff（漏接会导致重启丢值）。
+#[test]
+fn test_config_diff_detects_event_list_auto_fit_toggle() {
+    let config = UiConfig::default();
+    let mut panel = SettingsPanel::new(&config);
+    panel.editing.event_list_auto_fit_selection = !config.event_list_auto_fit_selection;
+
+    let diff = RunnerInner::config_diff(&panel, &config, &config.theme, false);
+    assert!(diff.is_some(), "事件列表自动适配视图开关变化必须产生 diff");
+}
+
 /// 合成器后端切换必须进入 diff，并标记 `synth_changed`
 #[test]
 fn test_config_diff_detects_synth_backend_switch() {

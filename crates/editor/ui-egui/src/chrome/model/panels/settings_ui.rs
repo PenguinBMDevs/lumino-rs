@@ -164,6 +164,8 @@ pub enum UiField {
     VelocityColorEnabled,
     /// 播放时键盘颜色指示。
     PlaybackKeyColors,
+    /// 事件列表拖动框选时自动缩放视图显示选中音符。
+    EventListAutoFitSelection,
     /// 自动化曲线连线粗细。
     AutomationLineThickness,
     /// 底边栏监控刷新间隔。

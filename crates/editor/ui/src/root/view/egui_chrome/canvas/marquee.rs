@@ -1,9 +1,8 @@
-//! 框选框：生产状态 → egui 模型。
+//! 框选框与选中音符描边：生产状态 → egui 模型。
 //!
-//! 与 上一代 `selection_box::draw` 同语义：
 //! 1. 拖拽中（`EditState::Selecting`）显示半透明选框；
 //!    弹簧模式取动画位置，Direct 模式取实时位置；
-//! 2. 已选音符显示包围盒（Selecting 状态下不重复画）；
+//! 2. 已选音符逐音符描边高亮，不画整体包围盒（多选时每个音符各自描边）；
 //! 3. 全部矩形裁剪到卷帘内容区（键盘列 / 标尺 / 窗口外不显示）。
 
 use lumino_core::storage::config::SelectionBoxMode;
@@ -57,19 +56,23 @@ impl Root {
             );
         }
 
-        // 2) 选中音符的包围盒（Selecting 状态下只画上面的拖拽框）。
-        let selected = &editor.editor_state.interaction.selected_notes;
-        if !selected.is_empty()
-            && !matches!(
-                editor.editor_state.interaction.edit_state,
-                lumino_ui_editor::EditState::Selecting { .. }
-            )
-        {
-            for (min_x, max_x, min_y, max_y) in editor.get_selection_box_rects() {
-                push_local(min_x, max_x, min_y, max_y);
+        // 2) 选中音符：逐音符描边矩形（不再生成整体包围盒）。
+        let mut selected_note_rects = Vec::new();
+        for (min_x, max_x, min_y, max_y) in editor.selected_note_screen_rects() {
+            let rect = egui::Rect::from_min_max(
+                egui::pos2(min_x + offset.x, min_y + offset.y),
+                egui::pos2(max_x + offset.x, max_y + offset.y),
+            );
+            let visible = rect.intersect(content);
+            if visible.width() > 0.0 && visible.height() > 0.0 {
+                selected_note_rects.push(rect);
             }
         }
 
-        MarqueeModel { rects }
+        MarqueeModel {
+            rects,
+            selected_note_rects,
+            clip: Some(content),
+        }
     }
 }

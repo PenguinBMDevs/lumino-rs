@@ -182,6 +182,14 @@ fn lookup_ui_kit_3(zh: &str) -> Option<&'static str> {
                 "When enabled, the current note position is highlighted on the piano keyboard during playback, using extra memory",
             )
         }
+        "事件列表批量选中自动缩放视图（默认关闭）" => {
+            Some("Auto-fit view for event-list range selection (off by default)")
+        }
+        "在事件列表中拖动框选音符后，如果选中音符不在画面内，自动缩放并滚动卷帘显示它们；单点行仍使用默认跳转。开启会增加性能开销" => {
+            Some(
+                "When dragging to select notes in the event list, if the selected notes are off-screen, zoom and scroll the piano roll to show them; single-row clicks keep the default jump. Enabling adds performance overhead",
+            )
+        }
         "默认第一屏" => Some("Empty state"),
 
         "主区域没有打开任何面板时显示品牌占位" => {

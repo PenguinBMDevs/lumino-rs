@@ -63,6 +63,13 @@ pub enum RightSidebarAction {
         /// 目标音符（None = 非音符事件）
         note: Option<NoteEvent>,
     },
+    /// 事件列表行选中变化（拖动框选）：同步卷帘音符多选
+    EventListSelectionChanged {
+        /// 选中行关联的音符目标（非音符行忽略，可为空）
+        notes: Vec<EventListNoteTarget>,
+        /// 是否来自拖动框选（true=批量拖动，可触发自动适配视图；false=单点）
+        from_drag: bool,
+    },
     /// 面板内点击"添加素材"按钮（展开/收起下拉菜单）
     MaterialAddClicked,
     /// 下拉菜单："从 web 下载"（占位实现，仅记录日志）
@@ -91,6 +98,15 @@ pub enum RightSidebarAction {
     MaterialDeleteConfirmed(usize),
     /// 取消删除素材确认
     MaterialDeleteCancelled,
+}
+
+/// 事件列表选中行携带的音符目标（同步卷帘多选用）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EventListNoteTarget {
+    /// 音符所在文档音轨（None = 无音轨）
+    pub track: Option<u16>,
+    /// 音符值
+    pub note: NoteEvent,
 }
 
 /// 事件列表作用范围目标

@@ -4,7 +4,9 @@ use crate::right_sidebar::RightSidebarPanel;
 use crate::right_sidebar::event_list::EventListScope;
 use crate::root::Root;
 use lumino_core::storage::config::UiConfig;
-use lumino_message::{EventListFilterField, EventListScopeTarget, RightSidebarAction};
+use lumino_message::{
+    EventListFilterField, EventListNoteTarget, EventListScopeTarget, RightSidebarAction,
+};
 use lumino_midi_model::{ChunkedList, MidiDocument, NoteEvent, TrackManager};
 
 fn create_root() -> Root {
@@ -231,6 +233,125 @@ fn test_event_list_jump_without_note_keeps_track_and_selection() {
     assert!((root.editor.playback_position - 960.0).abs() < f32::EPSILON);
 }
 
+/// 两轨文档：轨 0 有 3 个音符，轨 1 有 1 个不同音高的音符。
+fn multi_note_doc() -> MidiDocument {
+    let mut document = two_track_doc();
+    document.notes[0] = ChunkedList::from_sorted(vec![
+        NoteEvent::new(480, 960, 60, 100, 0),
+        NoteEvent::new(960, 1440, 62, 100, 0),
+        NoteEvent::new(1440, 1920, 64, 100, 0),
+    ]);
+    document
+}
+
+#[test]
+fn test_event_list_selection_syncs_current_track_note_multi_selection() {
+    let mut root = create_root();
+    root.set_midi_document(multi_note_doc());
+    root.set_current_track(0, false);
+    root.editor.selection_insert(1);
+
+    let targets = vec![
+        EventListNoteTarget {
+            track: Some(0),
+            note: NoteEvent::new(480, 960, 60, 100, 0),
+        },
+        EventListNoteTarget {
+            track: Some(0),
+            note: NoteEvent::new(1440, 1920, 64, 100, 0),
+        },
+        EventListNoteTarget {
+            track: None,
+            note: NoteEvent::new(0, 10, 50, 80, 0),
+        },
+    ];
+    assert!(
+        root.handle_right_sidebar_action(RightSidebarAction::EventListSelectionChanged {
+            notes: targets,
+            from_drag: true,
+        })
+    );
+    assert_eq!(root.editor.current_track(), 0);
+    assert_eq!(
+        root.editor.get_selected_indices(),
+        vec![0, 2],
+        "应替换旧选区并选中目标轨上的匹配音符，忽略无轨目标"
+    );
+}
+
+#[test]
+fn test_event_list_selection_prefers_current_track_when_present() {
+    let mut root = create_root();
+    root.set_midi_document(multi_note_doc());
+    root.set_current_track(1, false);
+
+    let targets = vec![
+        EventListNoteTarget {
+            track: Some(0),
+            note: NoteEvent::new(480, 960, 60, 100, 0),
+        },
+        EventListNoteTarget {
+            track: Some(1),
+            note: NoteEvent::new(480, 960, 72, 90, 0),
+        },
+    ];
+    assert!(
+        root.handle_right_sidebar_action(RightSidebarAction::EventListSelectionChanged {
+            notes: targets,
+            from_drag: true,
+        })
+    );
+    assert_eq!(root.editor.current_track(), 1, "当前轨参与选区时不应切轨");
+    assert_eq!(root.editor.get_selected_indices(), vec![0]);
+    let selected = root
+        .editor
+        .editor_state
+        .data
+        .current_track_notes()
+        .iter_window(0, 1)
+        .next()
+        .map(|(_, note)| *note);
+    assert_eq!(selected, Some(NoteEvent::new(480, 960, 72, 90, 0)));
+}
+
+#[test]
+fn test_event_list_selection_never_switches_track_or_clears_on_other_track() {
+    let mut root = create_root();
+    root.set_midi_document(multi_note_doc());
+    root.set_current_track(1, false);
+    root.editor.selection_insert(0);
+
+    // 只包含轨 0 音符：拖拽不得切轨，也不得改动当前轨（轨 1）选区。
+    let targets = vec![
+        EventListNoteTarget {
+            track: Some(0),
+            note: NoteEvent::new(1440, 1920, 64, 100, 0),
+        },
+        EventListNoteTarget {
+            track: Some(0),
+            note: NoteEvent::new(480, 960, 60, 100, 0),
+        },
+    ];
+    assert!(
+        root.handle_right_sidebar_action(RightSidebarAction::EventListSelectionChanged {
+            notes: targets,
+            from_drag: true,
+        })
+    );
+    assert_eq!(root.editor.current_track(), 1, "列表拖拽不得触发音轨跳转");
+    assert_eq!(root.editor.get_selected_indices(), vec![0]);
+
+    // 空选区（仅非音符行）同样保持当前轨与选区不变。
+    assert!(
+        root.handle_right_sidebar_action(RightSidebarAction::EventListSelectionChanged {
+            notes: Vec::new(),
+            from_drag: true,
+        })
+    );
+    assert_eq!(root.editor.current_track(), 1);
+    assert_eq!(root.editor.get_selected_indices(), vec![0]);
+}
+
 #[test]
 fn test_event_list_jump_scrolls_target_tick_toward_center() {
     let mut root = create_root();
@@ -280,4 +401,114 @@ fn test_event_list_jump_vertical_roll_scrolls_time_axis() {
         (root.editor.editor_state.view.scroll_x - expected).abs() < 0.01,
         "纵向卷帘应沿转置后的时间轴居中目标 tick"
     );
+}
+
+/// 自动适配测试基线：横向卷帘画布/视口参数与开启开关。
+fn auto_fit_root() -> Root {
+    let mut root = create_root();
+    root.set_midi_document(multi_note_doc());
+    root.set_current_track(0, false);
+    root.settings.editing.event_list_auto_fit_selection = true;
+    root.editor.editor_state.canvas.size_x = 1000.0;
+    root.editor.editor_state.canvas.size_y = 600.0;
+    root.editor.editor_state.view.keyboard_width = 120.0;
+    root.editor.editor_state.view.total_ticks = 100_000;
+    root.editor.editor_state.view.zoom_y = 20.0;
+    root
+}
+
+fn note_target(start: u32, end: u32, key: u8) -> EventListNoteTarget {
+    EventListNoteTarget {
+        track: Some(0),
+        note: NoteEvent::new(start, end, key, 100, 0),
+    }
+}
+
+fn selection_changed(notes: Vec<EventListNoteTarget>, from_drag: bool) -> RightSidebarAction {
+    RightSidebarAction::EventListSelectionChanged { notes, from_drag }
+}
+
+/// 批量选中自动适配视图：默认关闭；开启后拖拽选区把画面外音符缩小并居中显示。
+#[test]
+fn test_event_list_auto_fit_scrolls_and_zooms_offscreen_selection() {
+    let mut root = auto_fit_root();
+    root.settings.editing.event_list_auto_fit_selection = false;
+    root.editor.editor_state.view.zoom_x = 1.0;
+    root.editor.editor_state.view.scroll_x = 20_000.0;
+    let targets = vec![note_target(480, 960, 60), note_target(1440, 1920, 64)];
+    // 默认关闭：拖拽同步选区但不调整视口。
+    assert!(root.handle_right_sidebar_action(selection_changed(targets.clone(), true)));
+    assert_eq!(root.editor.editor_state.view.scroll_x, 20_000.0);
+    assert_eq!(root.editor.editor_state.view.zoom_x, 1.0);
+    // 开启后：缩小并居中到选中音符（tick 480..1920，key 60..64）。
+    root.settings.editing.event_list_auto_fit_selection = true;
+    assert!(root.handle_right_sidebar_action(selection_changed(targets, true)));
+    let view = &root.editor.editor_state.view;
+    assert!(
+        (view.zoom_x - 848.0 / 1440.0).abs() < 1e-4,
+        "应缩小到容纳选中 tick 范围"
+    );
+    assert!((view.scroll_x - (1200.0 * view.zoom_x - 440.0)).abs() < 0.01);
+    assert!(
+        (view.scroll_y - 1022.0).abs() < 0.01,
+        "选中音高范围应纵向居中"
+    );
+    assert_eq!(root.editor.get_selected_indices(), vec![0, 2]);
+}
+
+/// 自动适配仅限拖动框选：单点不触发；选区已在画面内时也不改动视口。
+#[test]
+fn test_event_list_auto_fit_ignores_single_click_and_visible_selection() {
+    let mut root = auto_fit_root();
+    root.editor.editor_state.view.zoom_x = 0.1;
+    root.editor.editor_state.view.scroll_x = 20_000.0;
+    let targets = vec![note_target(480, 960, 60)];
+    // 单点（from_drag=false）：即使音符在画面外也不自动适配视图。
+    assert!(root.handle_right_sidebar_action(selection_changed(targets.clone(), false)));
+    assert_eq!(
+        root.editor.editor_state.view.scroll_x, 20_000.0,
+        "单点不得自动缩放"
+    );
+    // 选中音符已在画面内：拖动时不调整视口。
+    root.editor.editor_state.view.scroll_x = 0.0;
+    root.editor.editor_state.view.scroll_y = 1022.0;
+    let before = (
+        root.editor.editor_state.view.zoom_x,
+        root.editor.editor_state.view.scroll_x,
+        root.editor.editor_state.view.scroll_y,
+    );
+    assert!(root.handle_right_sidebar_action(selection_changed(targets, true)));
+    assert_eq!(
+        (
+            root.editor.editor_state.view.zoom_x,
+            root.editor.editor_state.view.scroll_x,
+            root.editor.editor_state.view.scroll_y,
+        ),
+        before
+    );
+}
+
+/// 纵向卷帘：自动适配时沿转置后的时间轴与音高轴居中选中音符。
+#[test]
+fn test_event_list_auto_fit_vertical_roll_scrolls_time_and_key() {
+    let mut root = auto_fit_root();
+    root.editor.editor_state.is_vertical_roll = true;
+    root.editor.editor_state.view.zoom_x = 0.1;
+    root.editor.editor_state.view.scroll_x = 5_000.0;
+    let targets = vec![note_target(480, 960, 60), note_target(1440, 1920, 64)];
+    assert!(root.handle_right_sidebar_action(selection_changed(targets, true)));
+    let view = &root.editor.editor_state.view;
+    assert!(
+        (view.zoom_x - 0.1).abs() < 1e-6,
+        "当前缩放已能容纳 tick 范围"
+    );
+    assert!(
+        (view.zoom_y - 20.0).abs() < 1e-6,
+        "当前缩放已能容纳音高范围"
+    );
+    assert!(
+        (view.scroll_x - 0.0).abs() < 0.01,
+        "时间轴应滚回可见选中 tick"
+    );
+    assert!((view.scroll_y - 750.0).abs() < 0.01, "音高轴应居中选中 key");
 }

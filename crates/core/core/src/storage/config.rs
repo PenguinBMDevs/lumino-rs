@@ -196,6 +196,12 @@ pub struct UiConfig {
     /// 播放时键盘颜色指示（默认关闭以节省内存和性能）
     #[serde(default)]
     pub playback_key_colors_enabled: bool,
+    /// 事件列表拖动框选时自动缩放并滚动视图以显示选中音符（默认关闭）
+    ///
+    /// 仅作用于列表的拖动批量选中；单点行仍使用默认跳转。开启后每次选区
+    /// 变化都可能调整视口并触发重绘，存在性能开销，因此默认关闭。
+    #[serde(default)]
+    pub event_list_auto_fit_selection: bool,
     /// 添加音轨时的行为（自动跳转到新音轨 / 保持当前音轨）
     #[serde(default)]
     pub track_add_behavior: TrackAddBehavior,
@@ -351,6 +357,7 @@ impl Default for UiConfig {
             velocity_color_enabled: true,
             onion_skin_backend: OnionSkinBackend::Gpu,
             playback_key_colors_enabled: false,
+            event_list_auto_fit_selection: false,
             track_add_behavior: TrackAddBehavior::default(),
             selected_palette: String::new(),
             history_total_limit: default_history_total_limit(),

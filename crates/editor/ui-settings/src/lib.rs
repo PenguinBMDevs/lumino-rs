@@ -125,6 +125,8 @@ pub struct EditingSettings {
     pub tempo_max_bpm: f64,
     /// 添加音轨行为
     pub track_add_behavior: TrackAddBehavior,
+    /// 事件列表拖动框选时自动缩放视图显示选中音符（默认关闭，存在性能开销）
+    pub event_list_auto_fit_selection: bool,
 }
 
 /// 界面显示设置（HiDPI/256键/力度样式/语言/键色/调色板）

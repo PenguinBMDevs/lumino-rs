@@ -685,6 +685,7 @@ mod help;
 mod history;
 mod key_colors;
 mod load_confirm;
+mod marquee_outline;
 mod memory_monitor;
 mod menu;
 mod mixer;

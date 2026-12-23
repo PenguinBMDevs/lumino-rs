@@ -2,7 +2,7 @@
 //!
 //! 行选中属于列表视图瞬态状态，保存在 egui 临时内存中；`view_key` 变化（翻页、
 //! 作用域 / 筛选 / 语言 / 数据版本变化）时自动清空。单击行仍回传跳转动作，
-//! 拖拽只更新选中范围并保持实时描边，不触发逐行跳转。
+//! 拖拽更新选中范围、保持实时描边并回传选中音符同步卷帘多选，不触发逐行跳转。
 
 use std::ops::RangeInclusive;
 
@@ -11,7 +11,7 @@ use egui::{
     StrokeKind, Ui, UiBuilder, Vec2,
 };
 
-use super::super::super::model::{EventListPanelModel, EventListRowModel};
+use super::super::super::model::{EventListPanelModel, EventListRowModel, EventListSelectionNote};
 use super::super::{RightSidebarAction, push_action, record_rect};
 use super::{left_text, right_text};
 use crate::theme;
@@ -198,7 +198,7 @@ fn show_rows(ui: &mut Ui, rows_rect: Rect, model: &EventListPanelModel, cols: Co
             }
         });
     let scroll_offset = output.state.unclamped_offset().y;
-    update_selection_from_pointer(
+    let from_drag = update_selection_from_pointer(
         ui,
         &mut selection_state,
         interactions,
@@ -206,13 +206,49 @@ fn show_rows(ui: &mut Ui, rows_rect: Rect, model: &EventListPanelModel, cols: Co
         count,
         scroll_offset,
     );
-    let selection_changed = selection_state != before;
-    if dirty || selection_changed {
+    let state_changed = selection_state != before;
+    let selection_changed = selection_state.selection != before.selection;
+    if dirty || state_changed {
         save_selection(ui.ctx(), &selection_state);
     }
     if selection_changed {
         ui.ctx().request_repaint();
+        if let Some(selection) = selection_state.selection {
+            let notes = selection_notes(rows, selection);
+            push_action(
+                ui.ctx(),
+                RightSidebarAction::EventListSelectionChanged { notes, from_drag },
+            );
+        }
     }
+}
+
+/// 提取选中范围中的音符目标（跳过非音符行，按锚点 → 焦点顺序，供跨轨时优先锚点轨）。
+fn selection_notes(
+    rows: &[EventListRowModel],
+    selection: RowSelection,
+) -> Vec<EventListSelectionNote> {
+    let mut notes = Vec::new();
+    let mut push_index = |index: usize| {
+        if let Some(row) = rows.get(index)
+            && let Some(note) = row.note
+        {
+            notes.push(EventListSelectionNote {
+                track: row.track,
+                note,
+            });
+        }
+    };
+    if selection.anchor <= selection.focus {
+        for index in selection.anchor..=selection.focus {
+            push_index(index);
+        }
+    } else {
+        for index in (selection.focus..=selection.anchor).rev() {
+            push_index(index);
+        }
+    }
+    notes
 }
 
 /// 读取选中态；内容版本或行数变化时清空。
@@ -244,6 +280,8 @@ fn save_selection(ctx: &Context, state: &SelectionState) {
 }
 
 /// 合并本帧行交互与拖拽指针位置：单击选中单行；拖拽按按下行到当前行连续框选。
+///
+/// 返回本次选区更新是否来自拖动框选（单击为 false）。
 fn update_selection_from_pointer(
     ui: &Ui,
     state: &mut SelectionState,
@@ -251,7 +289,8 @@ fn update_selection_from_pointer(
     rows_rect: Rect,
     count: usize,
     scroll_offset: f32,
-) {
+) -> bool {
+    let mut from_drag = false;
     if let Some(index) = interactions.drag_started {
         let anchor = ui
             .input(|input| input.pointer.press_origin())
@@ -259,6 +298,7 @@ fn update_selection_from_pointer(
             .unwrap_or(index);
         state.selection = Some(RowSelection::new(anchor));
         state.dragging = true;
+        from_drag = true;
     } else if let Some(index) = interactions.clicked {
         state.selection = Some(RowSelection::new(index));
         state.dragging = false;
@@ -267,13 +307,16 @@ fn update_selection_from_pointer(
         if let Some(pos) = ui.input(|input| input.pointer.interact_pos())
             && let Some(index) = row_index_at(pos, rows_rect, count, scroll_offset)
             && let Some(selection) = state.selection.as_mut()
+            && selection.focus != index
         {
             selection.focus = index;
+            from_drag = true;
         }
         if !ui.input(|input| input.pointer.primary_down()) {
             state.dragging = false;
         }
     }
+    from_drag
 }
 
 /// 指针位置 → 当前页行下标：纵坐标钳制在可见行区域，避免拖出列表后选中未显示行。
@@ -396,6 +439,39 @@ mod tests {
         assert_eq!(row_index_at(Pos2::new(20.0, 50.0), rect, 8, 22.0), Some(1));
         assert_eq!(row_index_at(Pos2::new(20.0, 300.0), rect, 8, 22.0), Some(5));
         assert_eq!(row_index_at(Pos2::new(20.0, 100.0), rect, 0, 0.0), None);
+    }
+
+    #[test]
+    fn test_selection_notes_skips_non_note_rows_and_orders_from_anchor() {
+        use crate::chrome::model::EventListNoteRef;
+
+        let row = |tick: u32, key: u8, has_note: bool| EventListRowModel {
+            position: String::new(),
+            kind: String::new(),
+            detail: String::new(),
+            tick,
+            track: Some(1),
+            note: has_note.then_some(EventListNoteRef {
+                start_tick: tick,
+                end_tick: tick + 10,
+                key,
+                velocity: 100,
+                release_velocity: 0,
+                channel: 0,
+            }),
+        };
+        let rows = vec![row(0, 60, true), row(10, 61, false), row(20, 62, true)];
+        let selection = RowSelection {
+            anchor: 2,
+            focus: 0,
+        };
+        let notes = selection_notes(&rows, selection);
+        assert_eq!(
+            notes.iter().map(|note| note.note.key).collect::<Vec<_>>(),
+            vec![62, 60],
+            "向上拖拽应按锚点到焦点顺序收集，并跳过非音符行"
+        );
+        assert!(notes.iter().all(|note| note.track == Some(1)));
     }
 
     #[test]

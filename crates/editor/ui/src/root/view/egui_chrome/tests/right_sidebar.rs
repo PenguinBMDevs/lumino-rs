@@ -4,9 +4,9 @@ use super::*;
 use lumino_message::{EventListScopeTarget, RightSidebarAction as SidebarAction};
 use lumino_ui_egui::chrome::right_panel::RightSidebarAction as PanelAction;
 use lumino_ui_egui::chrome::{
-    EventListFilterKind, EventListNoteRef, EventListScopeModel, I2mControlModel, I2mField,
-    I2mSelectField, MaterialContextMenuItem, MaterialMenuKind, MaterialsPanelModel,
-    RightSidebarPanelKind, RightSidebarPanelModel,
+    EventListFilterKind, EventListNoteRef, EventListScopeModel, EventListSelectionNote,
+    I2mControlModel, I2mField, I2mSelectField, MaterialContextMenuItem, MaterialMenuKind,
+    MaterialsPanelModel, RightSidebarPanelKind, RightSidebarPanelModel,
 };
 
 use crate::Message;
@@ -543,4 +543,50 @@ fn event_list_row_click_actions_map_to_jump_messages() {
             note: None,
         }))
     ));
+}
+
+#[test]
+fn event_list_selection_actions_map_to_note_targets() {
+    let root = root();
+    let action = PanelAction::EventListSelectionChanged {
+        notes: vec![
+            EventListSelectionNote {
+                track: Some(1),
+                note: EventListNoteRef {
+                    start_tick: 480,
+                    end_tick: 960,
+                    key: 72,
+                    velocity: 90,
+                    release_velocity: 5,
+                    channel: 2,
+                },
+            },
+            EventListSelectionNote {
+                track: Some(2),
+                note: EventListNoteRef {
+                    start_tick: 960,
+                    end_tick: 1200,
+                    key: 60,
+                    velocity: 100,
+                    release_velocity: 0,
+                    channel: 0,
+                },
+            },
+        ],
+        from_drag: true,
+    };
+    let Some(Message::RightSidebar(SidebarAction::EventListSelectionChanged { notes, from_drag })) =
+        root.right_sidebar_action_message(&action)
+    else {
+        panic!("选中变化动作应映射为消息");
+    };
+    assert!(from_drag, "拖动框选标记应原样映射到生产消息");
+    assert_eq!(notes.len(), 2);
+    assert_eq!((notes[0].track, notes[0].note.key), (Some(1), 72));
+    assert_eq!(
+        (notes[0].note.start_tick, notes[0].note.end_tick),
+        (480, 960)
+    );
+    assert_eq!(notes[1].track, Some(2));
+    assert_eq!((notes[1].note.key, notes[1].note.channel), (60, 0));
 }
