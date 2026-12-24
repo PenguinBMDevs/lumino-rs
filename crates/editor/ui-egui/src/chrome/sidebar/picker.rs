@@ -234,6 +234,8 @@ pub(super) fn numeric_picker(
             },
         }),
         Some(MenuOutcome::Closed) => Some(closed),
+        // 本选择器无子菜单条目，该结果不可达。
+        Some(MenuOutcome::SubmenuClicked { .. }) => None,
         None => None,
     }
 }

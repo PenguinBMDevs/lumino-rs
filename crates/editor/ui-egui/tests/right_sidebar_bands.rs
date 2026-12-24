@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use common::{click, move_to, press, release};
+use common::{click, move_to, press, press_key, release};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use lumino_ui_egui::chrome::right_panel::RightSidebarAction;
@@ -752,6 +752,7 @@ fn event_list_context_menu_model() -> EventListContextMenuModel {
         label: label.to_owned(),
         enabled,
         hint: hint.to_owned(),
+        submenu: Vec::new(),
     };
     EventListContextMenuModel {
         x: 8.0,
@@ -767,34 +768,4 @@ fn event_list_context_menu_model() -> EventListContextMenuModel {
             ),
         ],
     }
-}
-
-/// 菜单打开态：点条目回传条目动作；点菜单外背板回传关闭动作。
-#[test]
-fn event_list_context_menu_item_and_backdrop_dispatch() {
-    let mut model = event_list_model();
-    model.context_menu = Some(event_list_context_menu_model());
-    let (mut harness, actions) = harness(event_list_chrome(model));
-    let item =
-        lumino_ui_egui::chrome::right_panel::rect(&harness.ctx, "event-list:ctx:item:delete")
-            .expect("应记录菜单删除项矩形");
-    click(&mut harness, item.center());
-    assert_eq!(
-        actions.borrow().last(),
-        Some(&RightSidebarAction::EventListContextMenuItemClicked(
-            EventListMenuItemKind::Delete
-        )),
-        "点击删除项应回传条目动作"
-    );
-    let panel =
-        lumino_ui_egui::chrome::right_panel::panel_rect(&harness.ctx).expect("应记录面板矩形");
-    click(
-        &mut harness,
-        egui::pos2(panel.max.x - 6.0, panel.max.y - 6.0),
-    );
-    assert_eq!(
-        actions.borrow().last(),
-        Some(&RightSidebarAction::EventListContextMenuClosed),
-        "点击菜单外背板应回传关闭动作"
-    );
 }

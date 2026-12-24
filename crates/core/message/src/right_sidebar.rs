@@ -93,6 +93,9 @@ pub enum RightSidebarAction {
     EventListContextMenuClosed,
     /// 点击事件列表右键菜单项（条目集与卷帘菜单共用同一来源）
     EventListContextMenuItemClicked(PianoRollContextMenuItem),
+    /// 点击事件列表右键菜单「插入」子菜单项（在前方 / 在后方插入）。
+    /// 本轮仅入口占位：处理器只关菜单，不执行真实插入（语义后续定）。
+    EventListContextMenuInsertClicked(EventListInsertPosition),
     /// 面板内点击"添加素材"按钮（展开/收起下拉菜单）
     MaterialAddClicked,
     /// 下拉菜单："从 web 下载"（占位实现，仅记录日志）
@@ -121,6 +124,15 @@ pub enum RightSidebarAction {
     MaterialDeleteConfirmed(usize),
     /// 取消删除素材确认
     MaterialDeleteCancelled,
+}
+
+/// 事件列表「插入」子菜单位置（相对被右键的选中行）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventListInsertPosition {
+    /// 在选中行前方插入
+    Before,
+    /// 在选中行后方插入
+    After,
 }
 
 /// 事件列表选中行携带的音符目标（同步卷帘多选用）

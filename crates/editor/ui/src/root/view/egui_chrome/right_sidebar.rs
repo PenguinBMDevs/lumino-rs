@@ -15,10 +15,10 @@ use lumino_message::{
 };
 use lumino_ui_egui::chrome::right_panel::RightSidebarAction as PanelAction;
 use lumino_ui_egui::chrome::{
-    EventListFilterKind, EventListMenuItemKind, EventListNoteRef, EventListScopeModel,
-    I2mControlModel, I2mConvertModel, I2mField, I2mPanelModel, I2mRowModel, I2mSelectField,
-    RightSidebarModel, RightSidebarPanelKind, RightSidebarPanelModel, RightSidebarRailItem,
-    WATERFALL_TEXTURE_ID, WaterfallPanelModel,
+    EventListFilterKind, EventListInsertPosition, EventListMenuItemKind, EventListNoteRef,
+    EventListScopeModel, I2mControlModel, I2mConvertModel, I2mField, I2mPanelModel, I2mRowModel,
+    I2mSelectField, RightSidebarModel, RightSidebarPanelKind, RightSidebarPanelModel,
+    RightSidebarRailItem, WATERFALL_TEXTURE_ID, WaterfallPanelModel,
 };
 use lumino_ui_egui::layout;
 
@@ -414,8 +414,12 @@ pub(super) fn action_message(action: &PanelAction) -> Option<Message> {
         PanelAction::EventListContextMenuClosed => {
             Message::RightSidebar(SidebarAction::EventListContextMenuClosed)
         }
+        // 插入家族不走条目通道（父项不回传、子项走专属插入动作），`?` 在此返回 None。
         PanelAction::EventListContextMenuItemClicked(kind) => Message::RightSidebar(
-            SidebarAction::EventListContextMenuItemClicked(event_list_menu_item(*kind)),
+            SidebarAction::EventListContextMenuItemClicked(event_list_menu_item(*kind)?),
+        ),
+        PanelAction::EventListContextMenuInsertClicked(position) => Message::RightSidebar(
+            SidebarAction::EventListContextMenuInsertClicked(event_list_insert_position(*position)),
         ),
         _ => return None,
     })
@@ -433,14 +437,28 @@ fn note_event_from_ref(note: &EventListNoteRef) -> lumino_midi_model::NoteEvent 
     )
 }
 
-/// 事件列表菜单项：egui 侧枚举 → 卷帘菜单共用枚举（逐项一一对应）。
-fn event_list_menu_item(kind: EventListMenuItemKind) -> PianoRollContextMenuItem {
+/// 事件列表菜单项：egui 侧枚举 → 卷帘菜单共用枚举（叶子项逐项对应）。
+/// 插入父项/子项不在条目通道内（见调用处），返回 `None`。
+fn event_list_menu_item(kind: EventListMenuItemKind) -> Option<PianoRollContextMenuItem> {
     match kind {
-        EventListMenuItemKind::Cut => PianoRollContextMenuItem::Cut,
-        EventListMenuItemKind::Copy => PianoRollContextMenuItem::Copy,
-        EventListMenuItemKind::Paste => PianoRollContextMenuItem::Paste,
-        EventListMenuItemKind::Delete => PianoRollContextMenuItem::Delete,
-        EventListMenuItemKind::BatchEdit => PianoRollContextMenuItem::BatchEdit,
+        EventListMenuItemKind::Cut => Some(PianoRollContextMenuItem::Cut),
+        EventListMenuItemKind::Copy => Some(PianoRollContextMenuItem::Copy),
+        EventListMenuItemKind::Paste => Some(PianoRollContextMenuItem::Paste),
+        EventListMenuItemKind::Delete => Some(PianoRollContextMenuItem::Delete),
+        EventListMenuItemKind::BatchEdit => Some(PianoRollContextMenuItem::BatchEdit),
+        EventListMenuItemKind::Insert
+        | EventListMenuItemKind::InsertBefore
+        | EventListMenuItemKind::InsertAfter => None,
+    }
+}
+
+/// 事件列表「插入」位置：egui 侧枚举 → 生产消息枚举（逐项一一对应）。
+fn event_list_insert_position(
+    position: EventListInsertPosition,
+) -> lumino_message::EventListInsertPosition {
+    match position {
+        EventListInsertPosition::Before => lumino_message::EventListInsertPosition::Before,
+        EventListInsertPosition::After => lumino_message::EventListInsertPosition::After,
     }
 }
 

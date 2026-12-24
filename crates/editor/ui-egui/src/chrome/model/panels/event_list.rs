@@ -170,8 +170,23 @@ pub enum EventListMenuItemKind {
     Paste,
     /// 删除选中音符。
     Delete,
+    /// 「插入」子菜单父项（点击/悬停展开子菜单，本身不回传点击）。
+    Insert,
+    /// 在选中行前方插入（子菜单项；回传插入位置动作而非条目动作）。
+    InsertBefore,
+    /// 在选中行后方插入（子菜单项；回传插入位置动作而非条目动作）。
+    InsertAfter,
     /// 打开批量编辑面板（作用于已同步的编辑器选区）。
     BatchEdit,
+}
+
+/// 事件列表「插入」子菜单位置（相对被右键的选中行；与生产消息层镜像）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventListInsertPosition {
+    /// 在选中行前方插入
+    Before,
+    /// 在选中行后方插入
+    After,
 }
 
 /// 右键菜单中的一项（文案与可用性由生产侧在打开时快照）。
@@ -185,6 +200,8 @@ pub struct EventListMenuItemModel {
     pub enabled: bool,
     /// 置灰原因说明（可用时为空；作为悬停提示展示）。
     pub hint: String,
+    /// 子菜单项（一级，仅「插入」父项非空；子项自身的该字段应为空）。
+    pub submenu: Vec<EventListMenuItemModel>,
 }
 
 /// 事件列表右键上下文菜单（面板局部坐标快照）。

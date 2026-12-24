@@ -53,6 +53,8 @@ pub(super) fn track_menu(
             index,
         }),
         Some(MenuOutcome::Closed) => Some(SidebarMenuAction::CloseTrackMenu),
+        // 本菜单无子菜单条目，该结果不可达。
+        Some(MenuOutcome::SubmenuClicked { .. }) => None,
         None => None,
     }
 }
@@ -78,6 +80,8 @@ pub(super) fn panel_menu(
     match crate::context_menu::show(ui, icons, &req) {
         Some(MenuOutcome::Clicked(index)) => Some(SidebarMenuAction::PanelItem(index)),
         Some(MenuOutcome::Closed) => Some(SidebarMenuAction::ClosePanelMenu),
+        // 本菜单无子菜单条目，该结果不可达。
+        Some(MenuOutcome::SubmenuClicked { .. }) => None,
         None => None,
     }
 }

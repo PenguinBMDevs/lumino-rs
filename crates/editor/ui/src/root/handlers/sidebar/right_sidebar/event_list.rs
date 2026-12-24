@@ -45,6 +45,14 @@ pub(super) fn on_event_list_context_menu_item_clicked(
     menu::on_event_list_context_menu_item_clicked(root, item)
 }
 
+/// 右键菜单「插入」子菜单项点击（实现见 [`menu`] 子模块；本轮仅入口占位）。
+pub(super) fn on_event_list_context_menu_insert_clicked(
+    root: &mut Root,
+    position: lumino_message::EventListInsertPosition,
+) -> bool {
+    menu::on_event_list_context_menu_insert_clicked(root, position)
+}
+
 /// 自动适配视图时内容区四周保留的最小边距（像素）。
 const FIT_PADDING_PX: f32 = 16.0;
 /// 判断音符是否完全在画面内时的容差（像素）。

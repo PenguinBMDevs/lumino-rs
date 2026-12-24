@@ -11,7 +11,7 @@ use super::{
     TEXT_SIZE,
 };
 use crate::chrome::right_panel::record_rect;
-use crate::icons::IconCache;
+use crate::icons::{Icon, IconCache};
 
 /// 图标列模式的图标边长。
 const ICON_COLUMN_ICON: f32 = 36.0;
@@ -30,35 +30,117 @@ fn faded(color: Color32, alpha: f32) -> Color32 {
     )
 }
 
-/// 绘制整块面板；返回本帧被点击的行下标（摊平序）。
-/// `alpha` 为打开/重开淡入进度（1 = 终态原色）。
+/// 本帧绘制命中汇总（主面板 + 子面板）。
+#[derive(Debug, Default)]
+pub(super) struct PanelHit {
+    /// 被点中的叶子行（摊平序）。
+    pub clicked: Option<usize>,
+    /// 被点中的子项（父项摊平序, 子项序）。
+    pub submenu_clicked: Option<(usize, usize)>,
+    /// 被点击的主菜单父项（摊平序；只展开不回传条目点击）。
+    pub parent_clicked: Option<usize>,
+}
+
+/// 子面板绘制参数（几何与子项由 `super::submenu::state` 构建）。
+pub(super) struct SubmenuDraw<'a> {
+    /// 父项下标（摊平序）。
+    pub parent: usize,
+    /// 子项条目。
+    pub specs: &'a [&'a super::MenuItemSpec],
+    /// 子面板布局。
+    pub layout: &'a MenuLayout,
+    /// 子菜单键盘焦点行（用过方向键且子菜单展开时）。
+    pub focus_row: Option<usize>,
+}
+
+/// 单列行绘制的命中汇总。
+#[derive(Debug, Default)]
+struct RowsHit {
+    clicked: Option<usize>,
+    parent_clicked: Option<usize>,
+}
+
+/// 面板背景（主/子面板同口径：主题底 + 1px 边框，边框是同色底时的唯一分界）。
+fn draw_panel_bg(painter: &egui::Painter, rect: Rect, palette: &MenuPalette, alpha: f32) {
+    painter.rect(
+        rect,
+        CornerRadius::same(8),
+        faded(palette.panel_bg, alpha),
+        Stroke::new(1.0, faded(palette.border, alpha)),
+        StrokeKind::Inside,
+    );
+}
+
+/// 绘制参数包（焦点行 / 子面板 / 淡入进度）。
+pub(super) struct PanelPaint<'a> {
+    /// 主菜单键盘焦点行（用过方向键时）。
+    pub focus_row: Option<usize>,
+    /// 展开中的子菜单（无则 `None`）。
+    pub submenu: Option<&'a SubmenuDraw<'a>>,
+    /// 打开/重开淡入进度（1 = 终态原色）。
+    pub alpha: f32,
+}
+
+/// 绘制整块面板（+ 展开时的子面板，与主面板同套配色/行渲染）。
 pub(super) fn panel(
     ui: &egui::Ui,
     req: &MenuRequest<'_>,
     flat: &[&super::MenuItemSpec],
     layout: &MenuLayout,
-    focus_row: Option<usize>,
+    paint: &PanelPaint<'_>,
     icons: &mut IconCache,
-    alpha: f32,
-) -> Option<usize> {
+) -> PanelHit {
     // 配色每帧从当前主题派生：切主题即时生效，菜单打开期间也跟随。
     let palette = MenuPalette::current();
+    let alpha = paint.alpha;
     let painter = ui.painter().with_clip_rect(req.available);
-    painter.rect(
-        layout.panel,
-        CornerRadius::same(8),
-        faded(palette.panel_bg, alpha),
-        // 主题底与画布/侧栏底可能同色（深色 card_bg == 卷帘底），
-        // 1px 边框是面板轮廓的唯一分界（与标题栏菜单浮层同口径）。
-        Stroke::new(1.0, faded(palette.border, alpha)),
-        StrokeKind::Inside,
-    );
+    draw_panel_bg(&painter, layout.panel, &palette, alpha);
 
     draw_separators(ui, layout, &palette, alpha);
-    let clicked = draw_rows(ui, req, flat, layout, icons, &palette, alpha);
-    draw_focus(ui, layout, focus_row, &palette, alpha);
+    let open_parent = paint.submenu.map(|sub| sub.parent);
+    let main_hit = draw_rows(
+        ui,
+        req,
+        flat,
+        layout,
+        icons,
+        &RowPaint {
+            palette: &palette,
+            alpha,
+            open_parent,
+            id_tag: "row",
+        },
+    );
+    let mut hit = PanelHit {
+        clicked: main_hit.clicked,
+        submenu_clicked: None,
+        parent_clicked: main_hit.parent_clicked,
+    };
+    if let Some(sub) = paint.submenu {
+        // 子面板与主面板同一套配色/行渲染（风格一致的唯一保证：同一函数画两块）。
+        draw_panel_bg(&painter, sub.layout.panel, &palette, alpha);
+        record_rect(ui.ctx(), format!("{}:submenu", req.salt), sub.layout.panel);
+        let sub_hit = draw_rows(
+            ui,
+            req,
+            sub.specs,
+            sub.layout,
+            icons,
+            &RowPaint {
+                palette: &palette,
+                alpha,
+                open_parent: None,
+                id_tag: "subrow",
+            },
+        );
+        if let Some(child) = sub_hit.clicked {
+            hit.submenu_clicked = Some((sub.parent, child));
+        }
+        draw_focus(ui, sub.layout, sub.focus_row, &palette, alpha);
+    }
+    draw_focus(ui, layout, paint.focus_row, &palette, alpha);
     draw_scrollbar(ui, layout, &palette, alpha);
-    clicked
+    hit
 }
 
 /// 组间分隔线（随滚动一起移动）。
@@ -80,6 +162,20 @@ fn draw_separators(ui: &egui::Ui, layout: &MenuLayout, palette: &MenuPalette, al
     }
 }
 
+/// 行绘制参数包（色板 / 淡入 / 展开中父行）。
+struct RowPaint<'a> {
+    /// 本帧主题色板。
+    palette: &'a MenuPalette,
+    /// 打开/重开淡入进度。
+    alpha: f32,
+    /// 当前展开子菜单的父行（主画布调用时传入）：其底色保持悬停态，
+    /// 指针移进子面板后父行不“失焦”。
+    open_parent: Option<usize>,
+    /// 命中 Id 标签（主面板 "row" / 子面板 "subrow"）：同盐同行号若同 Id，
+    /// 主行与子项的 hover/click 状态会在 egui 里互相串扰。
+    id_tag: &'static str,
+}
+
 /// 逐行绘制并注册命中；只对落在视口内的部分创建交互。
 fn draw_rows(
     ui: &egui::Ui,
@@ -87,11 +183,13 @@ fn draw_rows(
     flat: &[&super::MenuItemSpec],
     layout: &MenuLayout,
     icons: &mut IconCache,
-    palette: &MenuPalette,
-    alpha: f32,
-) -> Option<usize> {
+    paint: &RowPaint<'_>,
+) -> RowsHit {
+    let palette = paint.palette;
+    let alpha = paint.alpha;
+    let open_parent = paint.open_parent;
     let reserve_icons = req.mode == MenuMode::Text && flat.iter().any(|spec| spec.icon.is_some());
-    let mut clicked = None;
+    let mut hit = RowsHit::default();
     for (row, spec) in flat.iter().enumerate() {
         let rect = super::geometry::item_rect(layout, row);
         if let Some(key) = &spec.record_key {
@@ -103,7 +201,7 @@ fn draw_rows(
         }
         let response = ui.interact(
             visible,
-            egui::Id::unique((req.salt, "row", row)),
+            egui::Id::unique((req.salt, paint.id_tag, row)),
             egui::Sense::click(),
         );
         let pressed = spec.enabled && response.is_pointer_button_down_on();
@@ -125,7 +223,8 @@ fn draw_rows(
                 CornerRadius::same(4),
                 faded(palette.row_pressed, alpha),
             );
-        } else if hovered {
+        } else if hovered || open_parent == Some(row) {
+            // 展开中的父行保持悬停底：指针在子面板里时父行仍须“亮着”。
             painter.rect_filled(rect, CornerRadius::same(4), faded(palette.row_hover, alpha));
         }
         // 图标 tint：选中行落在强调色填充上，必须用填充对比色（黑/白随亮度翻转），
@@ -159,10 +258,15 @@ fn draw_rows(
         });
         let response = apply_tooltip(req.mode, spec, response, palette, alpha);
         if spec.enabled && response.clicked() {
-            clicked = Some(row);
+            // 父项点击只展开（不回传条目点击）；叶子行点击回传下标。
+            if spec.submenu.is_empty() {
+                hit.clicked = Some(row);
+            } else {
+                hit.parent_clicked = Some(row);
+            }
         }
     }
-    clicked
+    hit
 }
 
 /// 文字行：图标槽（任一行有图标时整列预留）+ 标签。
@@ -202,6 +306,20 @@ fn draw_text_row(
         galley,
         color,
     );
+    // 父项行尾展开指示（现成 submenu-expand-indicator，与行图标同色同尺寸；
+    // 行宽测算已为它预留 ICON + ICON_GAP，见 `row_width`）。
+    if !spec.submenu.is_empty() {
+        let chevron = Rect::from_center_size(
+            egui::pos2(rect.right() - ROW_PAD - ICON * 0.5, rect.center().y),
+            Vec2::splat(ICON),
+        );
+        icons.paint_tinted(
+            painter,
+            Icon::AngleRight,
+            chevron,
+            Some(faded(icon_color, alpha)),
+        );
+    }
 }
 
 /// 行悬停提示：置灰项优先说明原因（自定义深框，与钢琴卷帘一致）；

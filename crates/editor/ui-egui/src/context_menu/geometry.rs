@@ -168,7 +168,63 @@ pub fn place(
     };
     let y = y.min((available.bottom() - panel_h).max(available.top()));
     let panel = Rect::from_min_size(Pos2::new(x, y), Vec2::new(panel_w, panel_h));
+    build_layout(panel, width, content_height, group_rows, params, scroll)
+}
 
+/// 子菜单面板放置（纯几何）：紧贴主面板右侧、顶部对齐父行；
+/// 右侧放不下时翻到主面板左侧；底部放不下时上移钳入可用区。
+/// 无行间隙的紧贴保证指针斜移时不穿出「父行 ∪ 子面板」区域。
+pub fn submenu_place(
+    parent_panel: Rect,
+    parent_row: Rect,
+    available: Rect,
+    width: f32,
+    rows: usize,
+    params: MenuGeometryParams,
+) -> MenuLayout {
+    let panel_w = width + params.pad * 2.0;
+    let panel_h = (params.group_height(rows) + params.pad * 2.0)
+        .min(available.height())
+        .max(0.0);
+    // 两侧避让：右侧够放贴右、左侧够放贴左；都放不下时选空间大的一侧
+    // 钳入可用区（必然与主面板重叠，取重叠较小侧；后续绘制在主面板之上）。
+    let space_right = available.right() - parent_panel.right();
+    let space_left = parent_panel.left() - available.left();
+    let max_x = (available.right() - panel_w).max(available.left());
+    let x = if panel_w <= space_right {
+        parent_panel.right()
+    } else if panel_w <= space_left {
+        parent_panel.left() - panel_w
+    } else if space_right >= space_left {
+        max_x
+    } else {
+        available.left()
+    };
+    let y = parent_row.top().clamp(
+        available.top(),
+        (available.bottom() - panel_h).max(available.top()),
+    );
+    let panel = Rect::from_min_size(Pos2::new(x, y), Vec2::new(panel_w, panel_h));
+    build_layout(
+        panel,
+        width,
+        params.group_height(rows),
+        &[rows],
+        params,
+        0.0,
+    )
+}
+
+/// 由面板矩形组装布局（`place` 与 `submenu_place` 共用尾段）。
+fn build_layout(
+    panel: Rect,
+    width: f32,
+    content_height: f32,
+    group_rows: &[usize],
+    params: MenuGeometryParams,
+    scroll: f32,
+) -> MenuLayout {
+    let panel_h = panel.height();
     let viewport_h = (panel_h - params.pad * 2.0).max(0.0);
     let content = Rect::from_min_size(
         Pos2::new(panel.left() + params.pad, panel.top() + params.pad),
@@ -280,5 +336,65 @@ mod tests {
         let last_regular = item_rect(&layout, 1);
         let first_special = item_rect(&layout, 2);
         assert_eq!(first_special.top() - last_regular.bottom(), 9.0);
+    }
+
+    /// 子菜单默认右侧紧贴：左缘 = 主面板右缘、顶部对齐父行、高度 = 两行 + 内边距。
+    #[test]
+    fn submenu_place_docks_right_of_parent_aligned_with_row() {
+        let main = Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(160.0, 200.0));
+        let row = Rect::from_min_size(Pos2::new(108.0, 148.0), Vec2::new(144.0, 24.0));
+        let layout = submenu_place(main, row, available(), 120.0, 2, MenuGeometryParams::TEXT);
+        assert_eq!(
+            layout.panel.left(),
+            main.right(),
+            "子面板必须紧贴主面板右缘"
+        );
+        assert_eq!(layout.panel.top(), row.top(), "子面板顶部必须对齐父行");
+        assert_eq!(layout.panel.height(), 16.0 + 2.0 * 24.0);
+        assert_eq!(layout.content_height, 2.0 * 24.0);
+    }
+
+    /// 右侧放不下时翻到主面板左侧紧贴；贴底时上移钳入可用区、不得越界。
+    #[test]
+    fn submenu_place_flips_left_and_clamps_bottom() {
+        let main = Rect::from_min_size(Pos2::new(600.0, 500.0), Vec2::new(160.0, 90.0));
+        let row = Rect::from_min_size(Pos2::new(608.0, 560.0), Vec2::new(144.0, 24.0));
+        let layout = submenu_place(main, row, available(), 120.0, 2, MenuGeometryParams::TEXT);
+        assert_eq!(
+            layout.panel.right(),
+            main.left(),
+            "右侧无空间必须翻到主面板左侧紧贴"
+        );
+        assert!(
+            available().contains_rect(layout.panel),
+            "子面板不得越出可用区: {:?}",
+            layout.panel
+        );
+        assert_eq!(
+            layout.panel.bottom(),
+            available().bottom(),
+            "贴底父行应把子面板上移钳到可用区底缘"
+        );
+    }
+
+    /// 两侧都放不下时：选空间大的一侧钳入可用区（面板必在可用区内，
+    /// 重叠取较小侧）。事件列表窄面板（可用区 ≈ 主面板宽两倍）即此态。
+    #[test]
+    fn submenu_place_clamps_to_roomier_side_when_cramped() {
+        // 窄可用区（500 宽）两侧都放不下 416 宽的子面板：右侧空间 200 > 左侧
+        // 100 → 贴可用区右缘钳入；镜像主面板位置则贴左缘（取重叠较小侧）。
+        let narrow = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(500.0, 600.0));
+        let row = Rect::from_min_size(Pos2::new(108.0, 148.0), Vec2::new(184.0, 24.0));
+        let main = Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(200.0, 120.0));
+        let layout = submenu_place(main, row, narrow, 400.0, 2, MenuGeometryParams::TEXT);
+        assert_eq!(layout.panel.right(), narrow.right(), "应贴可用区右缘");
+        assert!(
+            narrow.contains_rect(layout.panel),
+            "钳入后不得越出可用区: {:?}",
+            layout.panel
+        );
+        let main = Rect::from_min_size(Pos2::new(200.0, 100.0), Vec2::new(200.0, 120.0));
+        let layout = submenu_place(main, row, narrow, 400.0, 2, MenuGeometryParams::TEXT);
+        assert_eq!(layout.panel.left(), narrow.left(), "应贴可用区左缘");
     }
 }

@@ -6,7 +6,8 @@
 
 use lumino_message::context_menu::{item_disabled_hint, item_enabled, item_label};
 use lumino_message::{
-    ContextMenuAvailability, ContextMenuTarget, EventListNoteTarget, PianoRollContextMenuItem,
+    ContextMenuAvailability, ContextMenuTarget, EventListInsertPosition, EventListNoteTarget,
+    PianoRollContextMenuItem,
 };
 use lumino_midi_model::NoteEvent;
 use lumino_ui_egui::chrome::{EventListMenuItemKind, EventListMenuItemModel};
@@ -49,6 +50,35 @@ fn menu_item(
         } else {
             item_disabled_hint(ContextMenuTarget::Notes, item, availability).to_string()
         },
+        submenu: Vec::new(),
+    }
+}
+
+/// 「插入」父项快照（子菜单入口）：恒启用（入口阶段无判据），子项为
+/// 在前方 / 在后方插入。真实插入语义定版前点击只关菜单（见下方处理器）。
+fn insert_menu_item() -> EventListMenuItemModel {
+    let child = |kind: EventListMenuItemKind, label: String| EventListMenuItemModel {
+        kind,
+        label,
+        enabled: true,
+        hint: String::new(),
+        submenu: Vec::new(),
+    };
+    EventListMenuItemModel {
+        kind: EventListMenuItemKind::Insert,
+        label: lumino_core::tr!("插入").to_string(),
+        enabled: true,
+        hint: String::new(),
+        submenu: vec![
+            child(
+                EventListMenuItemKind::InsertBefore,
+                lumino_core::tr!("在前方插入").to_string(),
+            ),
+            child(
+                EventListMenuItemKind::InsertAfter,
+                lumino_core::tr!("在后方插入").to_string(),
+            ),
+        ],
     }
 }
 
@@ -73,10 +103,16 @@ pub(super) fn on_event_list_context_menu_opened(
         // 与卷帘菜单同一判据：打开时探测一次系统剪贴板（快照随条目一起冻结）
         has_pasteable_notes: root.editor.has_pasteable_note_clipboard(),
     };
-    let items = MENU_ITEMS
+    let mut items: Vec<EventListMenuItemModel> = MENU_ITEMS
         .iter()
         .map(|&(item, kind)| menu_item(item, kind, availability))
         .collect();
+    // 「插入」父项固定在删除与批量编辑之间（批量编辑仍居末，作对话框入口）。
+    let batch_pos = items
+        .iter()
+        .position(|item| item.kind == EventListMenuItemKind::BatchEdit)
+        .unwrap_or(items.len());
+    items.insert(batch_pos, insert_menu_item());
     // 粘贴锚点 = 右键行音符结束 tick（全局位置）；非音符行回退演奏指示线。
     let anchor_tick = note.map(|n| n.end_tick);
     root.right_sidebar
@@ -127,5 +163,18 @@ pub(super) fn on_event_list_context_menu_item_clicked(
         }
         _ => {}
     }
+    true
+}
+
+/// 「插入」子菜单项点击：本轮仅入口占位——关菜单，不改选区与文档。
+///
+/// TODO(插入语义定版后): 在前方/后方插入的对象与落点 tick（右键行 tick？
+/// 选区首尾？）确认后，在此按 `position` 分发真实插入，并参照粘贴路径
+/// 刷新同步基线（`refresh_event_list_selection_baseline`）。
+pub(super) fn on_event_list_context_menu_insert_clicked(
+    root: &mut Root,
+    _position: EventListInsertPosition,
+) -> bool {
+    root.right_sidebar.event_list.close_context_menu();
     true
 }

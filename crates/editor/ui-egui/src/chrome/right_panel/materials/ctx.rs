@@ -88,6 +88,8 @@ pub(super) fn draw(
         Some(MenuOutcome::Closed) => {
             push_action(ui.ctx(), RightSidebarAction::MaterialContextMenuClosed);
         }
+        // 本菜单无子菜单条目，该结果不可达。
+        Some(MenuOutcome::SubmenuClicked { .. }) => {}
         None => {}
     }
 }

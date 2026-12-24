@@ -12,8 +12,11 @@
 //! 动画（与首次打开同一路径）。面板外点选其他目标的换目标重开仍由各
 //! 子控件既有路径负责；模板不重定向目标。
 //!
-//! 延后收编：标题栏菜单栏（带子菜单展开与悬停切换语义）暂未迁入，
-//! 后续可在本模板的行渲染之上外挂子菜单展开逻辑。
+//! 一级子菜单内置：条目 `submenu` 非空即父项，悬停 / 点击 / 键盘
+//! `Enter`·`→` 展开（子面板紧贴右侧、贴边翻转，配色与主面板同源），
+//! `Enter` 于子项确认、回车于父项只展开不回传；子项仅一层、不滚动。
+//!
+//! 延后收编：标题栏菜单栏（带悬停切换标签语义）暂未迁入。
 //!
 //! DEBT-22：本模块是全部右键菜单的唯一实现（绘制逻辑单份），
 //! 新增右键菜单必须经此模板，禁止再手写第五套背板/翻转/置灰逻辑。
@@ -30,8 +33,9 @@ use crate::icons::{Icon, IconCache};
 mod geometry;
 mod palette;
 mod render;
+mod submenu;
 
-pub use geometry::{GroupLayout, MenuGeometryParams, MenuLayout, item_rect, place};
+pub use geometry::{GroupLayout, MenuGeometryParams, MenuLayout, item_rect, place, submenu_place};
 pub(crate) use palette::MenuPalette;
 
 /// 文字行高（钢琴卷帘同款）。
@@ -86,6 +90,8 @@ pub struct MenuItemSpec {
     pub hint: String,
     /// 矩形记录键（bands 测试 / 诊断查询用；`None` = 不记录）。
     pub record_key: Option<String>,
+    /// 一级子菜单（非空 = 父项：行尾画展开指示，悬停/点击展开；子项不再展开）。
+    pub submenu: Vec<MenuItemSpec>,
 }
 
 impl MenuItemSpec {
@@ -98,7 +104,14 @@ impl MenuItemSpec {
             selected: false,
             hint,
             record_key: None,
+            submenu: Vec::new(),
         }
+    }
+
+    /// 设置一级子菜单后返回自身（仅文字模式生效）。
+    pub fn with_submenu(mut self, submenu: Vec<MenuItemSpec>) -> Self {
+        self.submenu = submenu;
+        self
     }
 
     /// 标记为当前值行（强调色填充底）后返回自身。
@@ -140,6 +153,13 @@ pub struct MenuRequest<'a> {
 pub enum MenuOutcome {
     /// 条目被点中 / 键盘确认（下标为分组摊平序）。
     Clicked(usize),
+    /// 子菜单项被点中 / 键盘确认（`parent`/`child` 均为摊平序下标）。
+    SubmenuClicked {
+        /// 父项下标（分组摊平序）。
+        parent: usize,
+        /// 子项下标（父项 `submenu` 内的顺序）。
+        child: usize,
+    },
     /// 应关闭（面板外主键点击 / Esc）。
     Closed,
 }
@@ -160,6 +180,10 @@ struct MenuFocus {
     anchor_override: Option<Pos2>,
     /// 本次打开 / 重开的时刻（egui 时间，秒；淡入动画起点）。
     opened_at: f64,
+    /// 当前展开的子菜单父项下标（摊平序；`None` = 全收起）。
+    open_submenu: Option<usize>,
+    /// 子菜单键盘焦点行（父项内下标）。
+    submenu_row: usize,
 }
 
 fn focus_id(salt: &str) -> egui::Id {
@@ -181,6 +205,13 @@ fn fingerprint(salt: &str, position: Pos2, flat: &[&MenuItemSpec]) -> u64 {
         spec.icon.hash(&mut hasher);
         spec.enabled.hash(&mut hasher);
         spec.selected.hash(&mut hasher);
+        spec.submenu.len().hash(&mut hasher);
+        for child in &spec.submenu {
+            child.label.hash(&mut hasher);
+            child.icon.hash(&mut hasher);
+            child.enabled.hash(&mut hasher);
+            child.selected.hash(&mut hasher);
+        }
     }
     hasher.finish()
 }
@@ -243,7 +274,13 @@ fn row_width(ui: &egui::Ui, mode: MenuMode, flat: &[&MenuItemSpec]) -> f32 {
                     // 仅借其度量版面：颜色取主题正文色，与最终绘制同源。
                     crate::theme::text(),
                 );
-                text = text.max(galley.size().x);
+                // 父项行尾另有展开指示位（图标 + 间距须提前让宽，防裁切）。
+                let slot = if spec.submenu.is_empty() {
+                    0.0
+                } else {
+                    ICON + ICON_GAP
+                };
+                text = text.max(galley.size().x + slot);
             }
             let icon_slot = if flat.iter().any(|spec| spec.icon.is_some()) {
                 ICON + ICON_GAP
@@ -281,8 +318,10 @@ fn apply_wheel(ctx: &egui::Context, layout: &MenuLayout, focus: &mut MenuFocus) 
 }
 
 /// 键盘导航：上下移动、回车触发；置灰行可停留但回车无效（与钢琴卷帘一致）。
+/// 子菜单展开时方向键改在子项内移动：`←` 收起、`Enter` 确认子项；
+/// 主菜单层 `Enter`/`→` 命中父项只展开不回传点击。
 ///
-/// 返回焦点行是否被方向键移动（只有移动时才需要把焦点行滚进视口；
+/// 返回主菜单焦点行是否被方向键移动（只有移动时才需要把焦点行滚进视口；
 /// 否则滚轮滚动会被"焦点行在视口外"误判成需要回滚）。
 fn apply_keyboard(
     ctx: &egui::Context,
@@ -293,26 +332,64 @@ fn apply_keyboard(
     if flat.is_empty() {
         return false;
     }
-    let (down, up, confirm) = ctx.input(|i| {
+    let (down, up, left, right, confirm) = ctx.input(|i| {
         (
             i.key_pressed(egui::Key::ArrowDown),
             i.key_pressed(egui::Key::ArrowUp),
+            i.key_pressed(egui::Key::ArrowLeft),
+            i.key_pressed(egui::Key::ArrowRight),
             // 只认回车：空格在编辑器里另有语义（播放 / 停止），不能拿来确认菜单。
             i.key_pressed(egui::Key::Enter),
         )
     });
-    if !(down || up || confirm) {
+    if !(down || up || left || right || confirm) {
         return false;
     }
     focus.keyboard = true;
     focus.row = focus.row.min(flat.len() - 1);
+    // 子菜单展开层：焦点在子项内，上下只在子项间走，不动主焦点行。
+    if let Some(parent) = focus.open_submenu
+        && let Some(children) = flat.get(parent).map(|spec| &spec.submenu)
+        && !children.is_empty()
+    {
+        if left {
+            focus.open_submenu = None;
+            focus.submenu_row = 0;
+        } else {
+            if down {
+                focus.submenu_row = (focus.submenu_row + 1).min(children.len() - 1);
+            }
+            if up {
+                focus.submenu_row = focus.submenu_row.saturating_sub(1);
+            }
+            if confirm
+                && let Some(child) = children.get(focus.submenu_row)
+                && child.enabled
+            {
+                *outcome = Some(MenuOutcome::SubmenuClicked {
+                    parent,
+                    child: focus.submenu_row,
+                });
+            }
+        }
+        return false;
+    }
     if down {
         focus.row = (focus.row + 1).min(flat.len() - 1);
     }
     if up {
         focus.row = focus.row.saturating_sub(1);
     }
-    if confirm
+    if let Some(spec) = flat.get(focus.row)
+        && spec.enabled
+        && !spec.submenu.is_empty()
+    {
+        // 父项：Enter/→ 只展开（再按 Enter 由上方子菜单层确认子项）。
+        if confirm || right {
+            focus.open_submenu = Some(focus.row);
+            focus.submenu_row = 0;
+        }
+    } else if confirm
         && let Some(spec) = flat.get(focus.row)
         && spec.enabled
     {
@@ -337,7 +414,13 @@ fn ensure_visible(layout: &MenuLayout, row: usize, scroll: &mut f32) {
 }
 
 /// 点击画布空白区域关闭（仅左键；与钢琴卷帘一致）。
-fn clicked_outside(ctx: &egui::Context, available: Rect, panel: Rect) -> bool {
+/// 子菜单展开时其面板同属菜单内，点击不算外点。
+fn clicked_outside(
+    ctx: &egui::Context,
+    available: Rect,
+    panel: Rect,
+    submenu: Option<Rect>,
+) -> bool {
     // 注意：**不能**用 `any_click()`——右键开菜单的那一次右键会被重放进本帧，
     // 菜单会「刚打开就被自己关掉」。
     ctx.input(|input| {
@@ -346,7 +429,11 @@ fn clicked_outside(ctx: &egui::Context, available: Rect, panel: Rect) -> bool {
             .primary_clicked()
             .then(|| input.pointer.interact_pos())
             .flatten()
-            .is_some_and(|pos| available.contains(pos) && !panel.contains(pos))
+            .is_some_and(|pos| {
+                available.contains(pos)
+                    && !panel.contains(pos)
+                    && !submenu.is_some_and(|rect| rect.contains(pos))
+            })
     })
 }
 
@@ -377,6 +464,8 @@ pub fn show(ui: &egui::Ui, icons: &mut IconCache, req: &MenuRequest<'_>) -> Opti
         focus.keyboard = false;
         focus.scroll = 0.0;
         focus.opened_at = now;
+        focus.open_submenu = None;
+        focus.submenu_row = 0;
     }
     let anchor = focus.anchor_override.unwrap_or(req.position);
     let params = match req.mode {
@@ -404,6 +493,24 @@ pub fn show(ui: &egui::Ui, icons: &mut IconCache, req: &MenuRequest<'_>) -> Opti
         ensure_visible(&layout, focus.row, &mut focus.scroll);
     }
     layout.set_scroll(focus.scroll);
+    // 悬停扫描赶在渲染前：本帧悬停父项、本帧子面板即展开（无一帧延迟）。
+    submenu::apply_hover(ui.ctx(), &flat, &layout, &mut focus);
+    let sub_state = submenu::state(
+        ui,
+        req.mode,
+        req.available,
+        &flat,
+        &layout,
+        params,
+        &mut focus,
+    );
+    let submenu_draw = sub_state.as_ref().map(|state| render::SubmenuDraw {
+        parent: state.parent,
+        specs: &state.specs,
+        layout: &state.layout,
+        focus_row: focus.keyboard.then_some(focus.submenu_row),
+    });
+    let submenu_panel = sub_state.as_ref().map(|state| state.layout.panel);
 
     if let Some(key) = req.panel_record_key {
         record_rect(ui.ctx(), key.to_owned(), layout.panel);
@@ -416,17 +523,34 @@ pub fn show(ui: &egui::Ui, icons: &mut IconCache, req: &MenuRequest<'_>) -> Opti
         // 动画期间节奏重绘（静止界面上淡入不会靠输入事件推进）。
         ui.ctx().request_repaint_after(Duration::from_millis(16));
     }
-    let mut clicked = None;
+    let mut hit = render::PanelHit::default();
+    let paint = render::PanelPaint {
+        focus_row,
+        submenu: submenu_draw.as_ref(),
+        alpha,
+    };
     crate::chrome::floating_panel(ui.ctx(), req.salt, layout.panel, |ui| {
-        clicked = render::panel(ui, req, &flat, &layout, focus_row, icons, alpha);
-        None
+        hit = render::panel(ui, req, &flat, &layout, &paint, icons);
+        // 子面板矩形作为附加区域纳入同一前景层（防边缘命中穿透，见 floating_panel）。
+        submenu_panel
     });
 
+    // 点击父项 = 展开（悬停已同帧处理，此为键盘/触摸路径的兜底）。
+    if let Some(parent) = hit.parent_clicked {
+        focus.open_submenu = Some(parent);
+    }
     if outcome.is_none() {
-        outcome = clicked.map(MenuOutcome::Clicked);
+        outcome = hit
+            .submenu_clicked
+            .map(|(parent, child)| MenuOutcome::SubmenuClicked { parent, child });
+        if outcome.is_none() {
+            outcome = hit.clicked.map(MenuOutcome::Clicked);
+        }
     }
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-    if outcome.is_none() && (escape || clicked_outside(ui.ctx(), req.available, layout.panel)) {
+    if outcome.is_none()
+        && (escape || clicked_outside(ui.ctx(), req.available, layout.panel, submenu_panel))
+    {
         outcome = Some(MenuOutcome::Closed);
     }
     // 本次会话以点击/关闭收尾即清暂存：防同指纹再次打开时残留上次重开锚点。

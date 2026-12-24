@@ -1,7 +1,7 @@
 //! 事件列表右键菜单处理器单测：打开同步 / 条目可用性 / 删除分发。
 
 use super::*;
-use lumino_message::PianoRollContextMenuItem;
+use lumino_message::{EventListInsertPosition, PianoRollContextMenuItem};
 use lumino_ui_egui::chrome::EventListMenuItemKind;
 
 fn menu_item(
@@ -92,7 +92,7 @@ fn set_plain_text_clipboard() {
 }
 
 /// 无选区打开（非音符行）且剪贴板无可粘贴音符：五项全置灰带说明，
-/// 锚点为空（回退演奏指示线）。
+/// 锚点为空（回退演奏指示线）。「插入」入口恒启用、不在此列（本轮仅入口）。
 #[test]
 fn test_event_list_context_menu_items_disabled_without_selection() {
     set_plain_text_clipboard();
@@ -203,5 +203,59 @@ fn test_event_list_context_menu_delete_removes_synced_notes() {
         root.editor.selected_notes_count(),
         0,
         "删除后编辑器选区应清空"
+    );
+}
+
+/// 打开菜单后的根（两轨文档 + 右键行音符已同步选区），供插入入口用例复用。
+fn root_with_open_menu() -> Root {
+    let mut root = create_root();
+    root.set_midi_document(two_track_doc());
+    root.set_current_track(0, false);
+    let note = NoteEvent::new(480, 960, 60, 100, 0);
+    assert!(
+        root.handle_right_sidebar_action(open_action(note)),
+        "打开菜单应成功"
+    );
+    root
+}
+
+/// 「插入」入口快照：父项恒启用、位于删除与批量编辑之间，子项为在前/在后；
+/// 点击子项本轮仅关菜单，文档与选区不变（占位语义）。
+#[test]
+fn test_event_list_insert_entry_snapshot_and_placeholder_click() {
+    let mut root = root_with_open_menu();
+    let menu = root
+        .right_sidebar
+        .event_list
+        .context_menu_model()
+        .expect("应有菜单模型");
+    let insert = menu_item(&menu, EventListMenuItemKind::Insert);
+    assert!(insert.enabled, "插入父项应恒启用（入口阶段）");
+    assert_eq!(insert.label, "插入");
+    assert_eq!(insert.submenu.len(), 2, "子菜单应有在前/在后两项");
+    assert_eq!(insert.submenu[0].kind, EventListMenuItemKind::InsertBefore);
+    assert_eq!(insert.submenu[0].label, "在前方插入");
+    assert_eq!(insert.submenu[1].kind, EventListMenuItemKind::InsertAfter);
+    assert_eq!(insert.submenu[1].label, "在后方插入");
+    // 顺序全表：Cut/Copy/Paste/Delete/Insert/BatchEdit（下标 3/4/5 锁插入位置）。
+    assert_eq!(menu.items[3].kind, EventListMenuItemKind::Delete);
+    assert_eq!(menu.items[4].kind, EventListMenuItemKind::Insert);
+    assert_eq!(menu.items[5].kind, EventListMenuItemKind::BatchEdit);
+    assert!(root.handle_right_sidebar_action(
+        RightSidebarAction::EventListContextMenuInsertClicked(EventListInsertPosition::Before)
+    ));
+    assert!(
+        root.right_sidebar.event_list.context_menu_model().is_none(),
+        "插入子项点击应关闭菜单"
+    );
+    assert_eq!(
+        root.editor.editor_state.data.current_track_notes().len(),
+        1,
+        "占位不得改文档"
+    );
+    assert_eq!(
+        root.editor.selected_notes_count(),
+        1,
+        "占位点击不得改动选区"
     );
 }

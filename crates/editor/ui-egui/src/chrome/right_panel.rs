@@ -139,6 +139,8 @@ pub enum RightSidebarAction {
     EventListContextMenuClosed,
     /// 点击事件列表右键菜单项。
     EventListContextMenuItemClicked(super::model::EventListMenuItemKind),
+    /// 点击事件列表右键菜单「插入」子菜单项（在前方 / 在后方）。
+    EventListContextMenuInsertClicked(super::model::EventListInsertPosition),
 }
 
 // 记录 / 取走本帧要回传给生产的动作（一帧只保留第一个）。

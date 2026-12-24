@@ -128,6 +128,8 @@ pub fn show(
             .copied()
             .map(PianoRollContextMenuAction::ItemClicked),
         Some(MenuOutcome::Closed) => Some(PianoRollContextMenuAction::Close),
+        // 本菜单无子菜单条目，该结果不可达（模板仅在父项有子菜单时产出）。
+        Some(MenuOutcome::SubmenuClicked { .. }) => None,
         None => None,
     }
 }
