@@ -21,11 +21,16 @@ impl Root {
         let canvas = &self.editor.editor_state.canvas;
         // 状态可用性只在菜单打开时计算：无选区时剪切/复制/删除/批量编辑是空操作，
         // 无刀源 / 无刀时两个刀条目同理。判据与生产侧入口保持一致。
+        // 例外：粘贴取打开时刻的剪贴板快照（state 里存的探测结果）——探测要读
+        // 系统剪贴板，不能随本函数每帧重建反复执行；其余布尔量仍实时读取，
+        // 与 test_context_menu_availability_follows_selection_and_knife 的
+        // 「打开期间选区变化即时反映」口径一致。
         let availability = ContextMenuAvailability {
             has_note_selection: self.editor.has_selection(),
             has_knife_source: self.editor.has_selection()
                 || self.editor.has_pending_shape_selection(),
             has_knife: self.editor.has_mould_knife(),
+            has_pasteable_notes: menu.has_pasteable_notes,
         };
         let model = PianoRollMenuModel {
             // canvas 局部坐标 → 窗口逻辑坐标

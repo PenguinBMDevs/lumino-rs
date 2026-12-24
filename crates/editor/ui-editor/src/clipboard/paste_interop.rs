@@ -377,6 +377,69 @@ impl Editor {
         tracing::info!("Editor: 已从 JSON 剪贴板多轨粘贴音符");
         true
     }
+
+    /// 二进制载荷是否含有可粘贴的音符（右键菜单「粘贴」置灰判据的二进制路径）。
+    ///
+    /// 只看载荷头：`parse_clipboard_header` 对 v2 还会校验分块表（`count` 与表长
+    /// 必须自洽），`count == 0` 的空载荷（本程序全选为空时的编码产物）视为
+    /// 没有可粘贴内容。载荷体深处损坏时头仍可能合法，此时菜单会亮起而点击落空
+    /// ——与深解码校验之间取舍的理由：菜单探测只在打开瞬间做一次，头校验已能
+    /// 挡住「空剪贴板 / 普通应用写入的杂数据」这两种真实场景。
+    pub(crate) fn binary_payload_has_pasteable_notes(bytes: &[u8]) -> bool {
+        parse_clipboard_header(bytes).is_ok_and(|meta| meta.count > 0)
+    }
+
+    /// JSON 载荷是否含有可粘贴的音符（右键菜单「粘贴」置灰判据的文本路径）。
+    ///
+    /// 与 [`Self::paste_json_payload_at`] 同判别：卷帘子格式复用
+    /// `parse_clipboard_notes` 的字段过滤结果（至少一条音符能落地）；走带
+    /// 子格式还要落点音轨在文档范围内（按目标轨分组非空才算可粘贴，与粘贴端
+    /// `by_track.is_empty()` 的返回口径一致），避免「菜单可用、点击全跳过」。
+    pub(crate) fn json_payload_has_pasteable_notes(&self, text: &str) -> bool {
+        let Some((origin_key, source_division, notes_value)) = self.parse_json_payload(text) else {
+            return false;
+        };
+        if notes_value.is_empty() {
+            return false;
+        }
+        let multi_track = self
+            .parse_json_payload_is_arrangement(text)
+            .unwrap_or(false);
+        if !multi_track {
+            return self
+                .parse_clipboard_notes(origin_key, source_division, &notes_value, 0.0)
+                .is_some_and(|(_, pasted)| !pasted.is_empty());
+        }
+
+        let current_track = self.editor_state.data.current_track;
+        let anchor_visual = self
+            .editor_state
+            .data
+            .visual_position_of(current_track)
+            .unwrap_or(current_track);
+        let max_visual = self
+            .editor_state
+            .data
+            .document
+            .as_ref()
+            .map(|d| d.track_count())
+            .unwrap_or(0);
+        notes_value.iter().any(|item| {
+            // 与粘贴端同一字段口径：tick / length / key 缺一即不是可落地音符
+            let has_note_fields = item.get("tick").and_then(|v| v.as_f64()).is_some()
+                && item.get("length").and_then(|v| v.as_f64()).is_some()
+                && item.get("key").and_then(|v| v.as_u64()).is_some();
+            if !has_note_fields {
+                return false;
+            }
+            let track_offset = item
+                .get("track")
+                .and_then(|t| t.as_i64())
+                .unwrap_or(0)
+                .max(0) as usize;
+            anchor_visual + track_offset < max_visual
+        })
+    }
 }
 
 /// 按目标文档轨分组批量插入（跨轨路由用）

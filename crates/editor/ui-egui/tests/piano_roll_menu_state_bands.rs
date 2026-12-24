@@ -1,7 +1,8 @@
 //! 钢琴卷帘右键菜单（egui 版）：按编辑状态置灰。
 //!
-//! 覆盖用户要求的三类状态门控：
+//! 覆盖用户要求的状态门控：
 //! - 无选中音符 → 剪切 / 复制 / 删除 / 批量编辑不可点；
+//! - 剪贴板无可粘贴音符 → 「粘贴」不可点（有粘贴内容时不依赖选区）；
 //! - 无刀源 → 「以选中内容为刀」不可点；
 //! - 无刀 → 「取消刀」不可点。
 //!
@@ -59,18 +60,30 @@ fn no_selection_greys_note_actions() {
     for row in [CUT_ROW, COPY_ROW, DELETE_ROW, BATCH_EDIT_ROW] {
         common::raw_input_click(&mut h, common::menu_row_center(&layout, row));
     }
+    // 空状态下粘贴同样不可点：剪贴板快照里没有可粘贴的音符内容。
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, PASTE_ROW));
     assert!(
         clicked(&actions).is_empty(),
-        "无选中音符时四项都不得产生动作：{:?}",
+        "无选中音符且剪贴板无可粘贴内容时五项都不得产生动作：{:?}",
         actions.borrow()
     );
 
-    // 粘贴不依赖选区，必须仍然可点（避免把置灰做成“整组禁用”）。
+    // 粘贴只依赖剪贴板快照、不依赖选区：无选区但有可粘贴内容时必须可点
+    // （避免把置灰做成“整组禁用”）。
+    let pasteable = model(
+        ContextMenuTarget::Notes,
+        ContextMenuAvailability {
+            has_pasteable_notes: true,
+            ..ContextMenuAvailability::default()
+        },
+    );
+    let (mut h, actions) = common::piano_menu_harness(pasteable);
+    let layout = common::menu_layout_of(&h);
     common::raw_input_click(&mut h, common::menu_row_center(&layout, PASTE_ROW));
     assert_eq!(
         clicked(&actions),
         vec![PianoRollContextMenuItem::Paste],
-        "粘贴不依赖音符选区：{:?}",
+        "粘贴不依赖音符选区，只看剪贴板快照：{:?}",
         actions.borrow()
     );
 }
@@ -83,6 +96,7 @@ fn note_selection_enables_note_actions() {
             has_note_selection: true,
             has_knife_source: true,
             has_knife: false,
+            has_pasteable_notes: true,
         },
     );
     let (mut h, actions) = common::piano_menu_harness(menu);

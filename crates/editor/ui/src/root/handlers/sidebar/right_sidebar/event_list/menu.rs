@@ -70,6 +70,8 @@ pub(super) fn on_event_list_context_menu_opened(
         has_note_selection: root.editor.has_selection(),
         has_knife_source: false,
         has_knife: false,
+        // 与卷帘菜单同一判据：打开时探测一次系统剪贴板（快照随条目一起冻结）
+        has_pasteable_notes: root.editor.has_pasteable_note_clipboard(),
     };
     let items = MENU_ITEMS
         .iter()

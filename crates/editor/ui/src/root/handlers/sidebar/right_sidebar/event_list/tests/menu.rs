@@ -77,10 +77,25 @@ fn test_event_list_context_menu_open_syncs_selection_and_anchor() {
     );
 }
 
-/// 无选区打开（非音符行）：剪切/复制/删除/批量编辑置灰带说明，粘贴始终可用，
+/// 把系统剪贴板置为纯文本（非音符内容）并等它可读回：
+/// 与 `clipboard_io` 同一纪律——正向建立成功后再做负向断言；
+/// 无显示环境下读写都失败时探测同样落「无」，两种路径终点一致。
+fn set_plain_text_clipboard() {
+    for attempt in 0..5 {
+        let _ = lumino_platform::clipboard::set_text("普通文本，不是音符");
+        if lumino_platform::clipboard::get_text().is_ok_and(|t| t == "普通文本，不是音符")
+        {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20 * (attempt + 1)));
+    }
+}
+
+/// 无选区打开（非音符行）且剪贴板无可粘贴音符：五项全置灰带说明，
 /// 锚点为空（回退演奏指示线）。
 #[test]
 fn test_event_list_context_menu_items_disabled_without_selection() {
+    set_plain_text_clipboard();
     let mut root = create_root();
     root.set_midi_document(two_track_doc());
     root.set_current_track(0, false);
@@ -101,16 +116,59 @@ fn test_event_list_context_menu_items_disabled_without_selection() {
         assert!(!item.enabled, "无选区时 {kind:?} 应置灰");
         assert!(!item.hint.is_empty(), "置灰项应带原因说明");
     }
+    let paste = menu_item(&menu, EventListMenuItemKind::Paste);
     assert!(
-        menu_item(&menu, EventListMenuItemKind::Paste).enabled,
-        "粘贴与选区无关应始终可用"
+        !paste.enabled,
+        "剪贴板没有可粘贴音符时粘贴应置灰（与卷帘菜单同一判据）"
     );
+    assert!(!paste.hint.is_empty(), "粘贴置灰应带原因说明");
     let taken = root
         .right_sidebar
         .event_list
         .close_context_menu()
         .expect("应有打开态菜单");
     assert_eq!(taken.anchor_tick, None, "非音符行锚点应回退指示线");
+}
+
+/// 剪贴板有可粘贴音符时粘贴可用（内容经生产复制路径写入系统剪贴板）。
+/// 仅 Windows：无显示环境里复制写不进剪贴板、正向建立不起来，与
+/// `clipboard_io` 用例同闸；该用例触碰系统剪贴板，由 nextest 的
+/// `clipboard-serial` 组串行（见 `.config/nextest.toml`）。
+#[cfg(windows)]
+#[test]
+fn test_event_list_context_menu_paste_enabled_with_clipboard_notes() {
+    use crate::message::EditorAction;
+
+    let mut root = create_root();
+    root.set_midi_document(two_track_doc());
+    root.set_current_track(0, false);
+    let note = NoteEvent::new(480, 960, 60, 100, 0);
+    assert!(root.handle_right_sidebar_action(open_action(note)));
+    root.right_sidebar.event_list.close_context_menu();
+
+    for attempt in 0..5 {
+        let _ = root.handle_editor_action(EditorAction::Copy);
+        if root.editor.has_pasteable_note_clipboard() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20 * (attempt + 1)));
+    }
+    assert!(
+        root.editor.has_pasteable_note_clipboard(),
+        "前置：复制后系统剪贴板应有可粘贴音符"
+    );
+
+    root.editor.selection_clear();
+    assert!(root.handle_right_sidebar_action(open_empty_action()));
+    let menu = root
+        .right_sidebar
+        .event_list
+        .context_menu_model()
+        .expect("应打开菜单");
+    assert!(
+        menu_item(&menu, EventListMenuItemKind::Paste).enabled,
+        "剪贴板有可粘贴音符时粘贴应可用（不依赖选区）"
+    );
 }
 
 /// 删除分发：删除同步选区中的音符并关闭菜单（与卷帘菜单删除同一路径）。

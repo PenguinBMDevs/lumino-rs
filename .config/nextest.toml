@@ -11,6 +11,14 @@ clipboard-serial = { max-threads = 1 }
 filter = 'test(/clipboard::tests::clipboard_io/)'
 test-group = 'clipboard-serial'
 
+# 事件列表右键菜单的粘贴可用性同样取决于系统剪贴板内容（无选区置灰用例会
+# 先写入纯文本），必须与上面的剪贴板 IO 用例互斥串行，否则并发写入会互相
+# 污染：正向的「剪贴板有音符」会让负向断言误红。整组 context_menu 用例一并
+# 纳入（同一文件、同一打开路径），代价只是几条毫秒级用例串行。
+[[profile.default.overrides]]
+filter = 'test(/test_event_list_context_menu/)'
+test-group = 'clipboard-serial'
+
 # 手动全仓 Miri 扫描（.github/workflows/miri.yml）专用：Miri 执行慢，
 # 放宽单测慢超时阈值并关闭 fail-fast，避免慢测被默认 60s 阈值误杀。
 [profile.miri]

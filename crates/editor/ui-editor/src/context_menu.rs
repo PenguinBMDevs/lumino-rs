@@ -17,20 +17,27 @@ pub struct PianoRollContextMenuState {
     pub position: Option<Point>,
     /// 菜单作用目标（决定渲染哪些条目）
     pub target: ContextMenuTarget,
+    /// 打开时刻的剪贴板快照：系统剪贴板是否有可粘贴的音符内容。
+    ///
+    /// 只有这一项取快照——它需要读系统剪贴板并解析载荷，不能随每帧模型
+    /// 重建反复探测；选区 / 刀是内存里的布尔量，仍在模型构建时实时读取。
+    pub has_pasteable_notes: bool,
 }
 
 impl PianoRollContextMenuState {
-    /// 打开菜单（指定位置与目标）
-    pub fn open(&mut self, position: Point, target: ContextMenuTarget) {
+    /// 打开菜单（指定位置、目标与剪贴板快照）
+    pub fn open(&mut self, position: Point, target: ContextMenuTarget, has_pasteable_notes: bool) {
         self.open = true;
         self.position = Some(position);
         self.target = target;
+        self.has_pasteable_notes = has_pasteable_notes;
     }
 
     /// 关闭菜单
     pub fn close(&mut self) {
         self.open = false;
         self.position = None;
+        self.has_pasteable_notes = false;
     }
 }
 

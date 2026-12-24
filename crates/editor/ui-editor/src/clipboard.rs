@@ -197,6 +197,34 @@ impl Editor {
             Err(_) => false,
         }
     }
+
+    /// 系统剪贴板里是否有可粘贴的音符内容（右键菜单「粘贴」置灰判据）。
+    ///
+    /// 判别顺序与 [`Self::paste_notes_from_clipboard_at`] 完全一致（二进制 →
+    /// Domino（开关开启时）→ JSON），任一路径命中即「有」；任一路读失败都按
+    /// 无继续下一路，最终无命中为「无」。打开菜单的瞬间调用一次取快照，不在
+    /// 每帧渲染路径调用——读系统剪贴板并解析大载荷的成本只付一次。
+    pub fn has_pasteable_note_clipboard(&self) -> bool {
+        #[cfg(windows)]
+        {
+            if crate::clipboard::sys::get_clipboard_binary()
+                .as_deref()
+                .is_some_and(Self::binary_payload_has_pasteable_notes)
+            {
+                return true;
+            }
+            if self.editor_state.domino_clipboard_enabled()
+                && crate::clipboard::sys::get_clipboard_domino()
+                    .as_deref()
+                    .is_some_and(|raw| {
+                        decode_domino_clipboard(raw).is_ok_and(|notes| !notes.is_empty())
+                    })
+            {
+                return true;
+            }
+        }
+        read_clipboard_text().is_ok_and(|text| self.json_payload_has_pasteable_notes(&text))
+    }
 }
 
 /// 仅写文本到系统剪贴板（经 lumino-platform：桌面 arboard / Android 待接入 JNI）

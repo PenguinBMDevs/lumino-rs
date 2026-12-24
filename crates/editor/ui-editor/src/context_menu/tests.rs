@@ -8,19 +8,21 @@ fn test_state_open_close() {
     assert!(state.position.is_none());
     assert_eq!(state.target, ContextMenuTarget::Notes, "默认目标为音符");
 
-    state.open(Point::new(100.0, 200.0), ContextMenuTarget::Notes);
+    state.open(Point::new(100.0, 200.0), ContextMenuTarget::Notes, true);
     assert!(state.open);
     assert_eq!(state.position, Some(Point::new(100.0, 200.0)));
+    assert!(state.has_pasteable_notes, "打开时的剪贴板快照应被记录");
 
     state.close();
     assert!(!state.open);
     assert!(state.position.is_none());
+    assert!(!state.has_pasteable_notes, "关闭后快照应清空");
 }
 
 #[test]
 fn test_state_open_records_target() {
     let mut state = PianoRollContextMenuState::default();
-    state.open(Point::new(10.0, 20.0), ContextMenuTarget::DrawnShape);
+    state.open(Point::new(10.0, 20.0), ContextMenuTarget::DrawnShape, false);
     assert_eq!(state.target, ContextMenuTarget::DrawnShape);
     // 关闭不清 target（保持不可见性，避免下次打开被覆盖）
     state.close();

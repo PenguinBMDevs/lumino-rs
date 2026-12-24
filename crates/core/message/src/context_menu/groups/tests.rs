@@ -72,6 +72,7 @@ fn full() -> ContextMenuAvailability {
         has_note_selection: true,
         has_knife_source: true,
         has_knife: true,
+        has_pasteable_notes: true,
     }
 }
 
@@ -111,18 +112,40 @@ fn test_notes_selection_items_follow_state() {
             "无状态时 {item:?} 必须置灰"
         );
     }
-    // 与选区无关的条目不能被误伤：粘贴 / 全选 / 形状列表 / 分享文本粘贴
-    for item in [
-        Item::Paste,
-        Item::SelectAll,
-        Item::ShapeList,
-        Item::PasteShapeText,
-    ] {
+    // 与选区无关的条目不能被误伤：全选 / 形状列表 / 分享文本粘贴
+    for item in [Item::SelectAll, Item::ShapeList, Item::PasteShapeText] {
         assert!(
             item_enabled(ContextMenuTarget::Notes, item, empty),
             "{item:?} 不依赖音符选区，必须保持可用"
         );
     }
+}
+
+#[test]
+fn test_paste_follows_clipboard_not_selection() {
+    // 无选区但剪贴板有可粘贴音符：粘贴可用，其余选区项仍置灰。
+    let pasteable = ContextMenuAvailability {
+        has_pasteable_notes: true,
+        ..ContextMenuAvailability::default()
+    };
+    assert!(item_enabled(
+        ContextMenuTarget::Notes,
+        Item::Paste,
+        pasteable
+    ));
+    assert!(!item_enabled(
+        ContextMenuTarget::Notes,
+        Item::Cut,
+        pasteable
+    ));
+
+    // 无选区且剪贴板无可粘贴内容：粘贴置灰，原因指向剪贴板状态。
+    let empty = ContextMenuAvailability::default();
+    assert!(!item_enabled(ContextMenuTarget::Notes, Item::Paste, empty));
+    assert_eq!(
+        item_disabled_hint(ContextMenuTarget::Notes, Item::Paste, empty),
+        lumino_core::tr!("当前剪贴板没有可粘贴的音符")
+    );
 }
 
 #[test]

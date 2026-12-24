@@ -162,6 +162,89 @@ fn test_paste_json_at_anchor_preserves_fields() {
     );
 }
 
+/// 二进制剪贴板头的可粘贴判据：有记录为真，空载荷与杂数据为假。
+/// 纯计算（只吃字节），不触碰系统剪贴板。
+#[test]
+fn test_binary_payload_has_pasteable_notes_follows_header_count() {
+    use lumino_midi_model::clipboard::{ClipRecord, encode_clipboard};
+
+    let one = encode_clipboard(
+        [ClipRecord::new(0, 480, 0, 100, 0, 0)].into_iter(),
+        1,
+        480,
+        0,
+        60,
+        0,
+    );
+    assert!(
+        Editor::binary_payload_has_pasteable_notes(&one),
+        "头 count > 0 应算可粘贴"
+    );
+
+    let empty = encode_clipboard(std::iter::empty(), 0, 480, 0, 60, 0);
+    assert!(
+        !Editor::binary_payload_has_pasteable_notes(&empty),
+        "头 count == 0 的空载荷不得算可粘贴"
+    );
+    assert!(
+        !Editor::binary_payload_has_pasteable_notes(b"not a lumino clip"),
+        "非 Lumino 载荷不得算可粘贴"
+    );
+    assert!(
+        !Editor::binary_payload_has_pasteable_notes(&[]),
+        "空字节不得算可粘贴"
+    );
+}
+
+/// JSON 载荷的可粘贴判据（卷帘子格式）：合法音符为真，纯文本 / 空列表 /
+/// 缺字段为假。纯计算，不触碰系统剪贴板。
+#[test]
+fn test_json_payload_has_pasteable_notes_roll_shape() {
+    let editor = Editor::default();
+
+    let valid = r#"{"origin_key":60,"division":480,"notes":[{"tick":0,"length":480,"key":2,"velocity":100,"channel":0}]}"#;
+    assert!(
+        editor.json_payload_has_pasteable_notes(valid),
+        "合法卷帘 JSON 应算可粘贴"
+    );
+    let empty_notes = r#"{"origin_key":60,"division":480,"notes":[]}"#;
+    assert!(
+        !editor.json_payload_has_pasteable_notes(empty_notes),
+        "notes 为空不得算可粘贴"
+    );
+    assert!(
+        !editor.json_payload_has_pasteable_notes("普通剪贴板文本"),
+        "纯文本不得算可粘贴"
+    );
+    let broken = r#"{"origin_key":60,"notes":[{"tick":0}]}"#;
+    assert!(
+        !editor.json_payload_has_pasteable_notes(broken),
+        "缺 length/key 的音符条目落不了地，不得算可粘贴"
+    );
+}
+
+/// JSON 载荷的可粘贴判据（走带子格式）：落点音轨必须在文档范围内，
+/// 与粘贴端分组非空口径一致。纯计算，不触碰系统剪贴板。
+#[test]
+fn test_json_payload_has_pasteable_notes_arrangement_bounds() {
+    use crate::note::Note;
+    use crate::tests::test_helpers::seed_notes;
+
+    let mut editor = Editor::default();
+    seed_notes(&mut editor, 2, 0, &[Note::from_raw(0.0, 60, 480.0, 100, 0)]);
+
+    let in_range = r#"{"type":"arrangement","origin_key":60,"division":480,"notes":[{"tick":0,"length":480,"key":0,"track":1}]}"#;
+    assert!(
+        editor.json_payload_has_pasteable_notes(in_range),
+        "相对偏移落点在 2 轨文档内应算可粘贴"
+    );
+    let out_of_range = r#"{"type":"arrangement","origin_key":60,"division":480,"notes":[{"tick":0,"length":480,"key":0,"track":5}]}"#;
+    assert!(
+        !editor.json_payload_has_pasteable_notes(out_of_range),
+        "全部音符落点都超出文档时粘贴端会全跳过，不得算可粘贴"
+    );
+}
+
 #[cfg(windows)]
 mod clipboard_io {
     use std::sync::{Mutex, MutexGuard};

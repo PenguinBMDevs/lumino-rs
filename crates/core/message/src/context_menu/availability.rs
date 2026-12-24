@@ -1,7 +1,8 @@
 //! 右键菜单条目的**状态可用性**
 //!
 //! 目标（[`ContextMenuTarget`]）只决定条目集；同一个条目在不同编辑状态下
-//! 也可能是空操作（例如没有选中音符时的剪切 / 复制 / 删除 / 批量编辑）。
+//! 也可能是空操作（例如没有选中音符时的剪切 / 复制 / 删除 / 批量编辑，
+//! 以及系统剪贴板里没有可粘贴音符内容时的粘贴）。
 //! 本模块把“状态是否允许”从分组表里拆出来，供渲染与键盘确认共用同一判据。
 
 use super::{ContextMenuTarget, PianoRollContextMenuItem as Item};
@@ -15,6 +16,8 @@ pub struct ContextMenuAvailability {
     pub has_knife_source: bool,
     /// 当前已设刀
     pub has_knife: bool,
+    /// 系统剪贴板里有可粘贴的音符内容（菜单打开时刻的快照，见调用方）
+    pub has_pasteable_notes: bool,
 }
 
 impl ContextMenuAvailability {
@@ -26,6 +29,9 @@ impl ContextMenuAvailability {
             (ContextMenuTarget::Notes, Item::Cut | Item::Copy | Item::Delete | Item::BatchEdit) => {
                 self.has_note_selection
             }
+            // 粘贴只看剪贴板里有没有可粘贴的音符内容，与选区无关；
+            // 其余目标的「粘贴」本就不适用（目标层置灰），不在此重复判定。
+            (ContextMenuTarget::Notes, Item::Paste) => self.has_pasteable_notes,
             (_, Item::MouldSetKnife) => self.has_knife_source,
             (_, Item::MouldClearKnife) => self.has_knife,
             _ => true,
@@ -38,6 +44,7 @@ impl ContextMenuAvailability {
             Item::Cut | Item::Copy | Item::Delete | Item::BatchEdit => {
                 lumino_core::tr!("请先选中音符")
             }
+            Item::Paste => lumino_core::tr!("当前剪贴板没有可粘贴的音符"),
             Item::MouldSetKnife => lumino_core::tr!("请先选中音符或待确认形状"),
             Item::MouldClearKnife => lumino_core::tr!("当前没有刀"),
             _ => lumino_core::tr!("该操作不适用于当前目标"),
@@ -105,10 +112,27 @@ mod tests {
     #[test]
     fn test_unrelated_items_ignore_state() {
         let none = ContextMenuAvailability::default();
-        assert!(none.allows(ContextMenuTarget::Notes, Item::Paste));
         assert!(none.allows(ContextMenuTarget::Notes, Item::SelectAll));
         assert!(none.allows(ContextMenuTarget::Notes, Item::ShapeList));
         assert!(none.allows(ContextMenuTarget::Notes, Item::PasteShapeText));
+    }
+
+    #[test]
+    fn test_paste_requires_pasteable_clipboard() {
+        let none = ContextMenuAvailability::default();
+        assert!(
+            !none.allows(ContextMenuTarget::Notes, Item::Paste),
+            "剪贴板没有可粘贴音符时粘贴必须不可用"
+        );
+
+        let pasteable = ContextMenuAvailability {
+            has_pasteable_notes: true,
+            ..ContextMenuAvailability::default()
+        };
+        assert!(
+            pasteable.allows(ContextMenuTarget::Notes, Item::Paste),
+            "剪贴板有可粘贴音符时粘贴必须可用（不依赖选区）"
+        );
     }
 
     #[test]
@@ -117,6 +141,10 @@ mod tests {
         assert_eq!(
             none.disabled_hint(Item::Cut),
             lumino_core::tr!("请先选中音符")
+        );
+        assert_eq!(
+            none.disabled_hint(Item::Paste),
+            lumino_core::tr!("当前剪贴板没有可粘贴的音符")
         );
         assert_eq!(
             none.disabled_hint(Item::MouldSetKnife),

@@ -157,7 +157,12 @@ fn open_piano_roll_menu(
             }
         }
     }
-    root.editor.context_menu.open(pos, target);
+    // 剪贴板快照只在打开瞬间探测一次：菜单存活期间选区 / 刀仍实时判定，
+    // 但反复读系统剪贴板不值得；外部在此期间改动剪贴板需重开菜单才生效。
+    let has_pasteable_notes = root.editor.has_pasteable_note_clipboard();
+    root.editor
+        .context_menu
+        .open(pos, target, has_pasteable_notes);
 }
 
 /// 菜单项分发：按职责域交给对应处理器，避免一个 match 继续膨胀。

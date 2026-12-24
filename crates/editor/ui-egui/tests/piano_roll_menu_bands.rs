@@ -15,6 +15,7 @@ fn full_availability() -> ContextMenuAvailability {
         has_note_selection: true,
         has_knife_source: true,
         has_knife: true,
+        has_pasteable_notes: true,
     }
 }
 

@@ -312,7 +312,7 @@ mod tests {
         let mut editor = editor();
         editor
             .context_menu
-            .open(Point::new(100.0, 100.0), ContextMenuTarget::Notes);
+            .open(Point::new(100.0, 100.0), ContextMenuTarget::Notes, false);
         let mut state = GridInteractionState::default();
 
         let message = dispatch(
