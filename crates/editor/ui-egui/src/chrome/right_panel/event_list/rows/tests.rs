@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::chrome::model::EventListRowAnchorModel;
+
 #[test]
 fn test_row_selection_range_normalizes_direction() {
     let down = RowSelection {
@@ -38,7 +40,11 @@ fn test_selection_notes_skips_non_note_rows_and_orders_from_anchor() {
     let row = |tick: u32, key: u8, has_note: bool| EventListRowModel {
         position: String::new(),
         kind: String::new(),
-        detail: String::new(),
+        cells: Vec::new(),
+        editable_kind: None,
+        allow_bend: true,
+        row_ref: EventListRowRef::Other,
+        anchor: EventListRowAnchorModel::default(),
         tick,
         track: Some(1),
         note: has_note.then_some(EventListNoteRef {
@@ -120,7 +126,11 @@ fn ctx_row(tick: u32, key: u8, has_note: bool, selected: bool) -> EventListRowMo
     EventListRowModel {
         position: String::new(),
         kind: String::new(),
-        detail: String::new(),
+        cells: Vec::new(),
+        editable_kind: None,
+        allow_bend: true,
+        row_ref: EventListRowRef::Other,
+        anchor: EventListRowAnchorModel::default(),
         tick,
         track: Some(1),
         note: has_note.then_some(EventListNoteRef {

@@ -9,7 +9,6 @@ use lumino_message::{
     ContextMenuAvailability, ContextMenuTarget, EventListInsertPosition, EventListNoteTarget,
     PianoRollContextMenuItem,
 };
-use lumino_midi_model::NoteEvent;
 use lumino_ui_egui::chrome::{EventListMenuItemKind, EventListMenuItemModel};
 
 use super::sync::refresh_event_list_selection_baseline;
@@ -87,12 +86,11 @@ fn insert_menu_item() -> EventListMenuItemModel {
 pub(super) fn on_event_list_context_menu_opened(
     root: &mut Root,
     notes: &[EventListNoteTarget],
-    _tick: u32,
-    _track: Option<u16>,
-    note: Option<NoteEvent>,
+    row: lumino_message::EventListContextMenuRow,
     x: f32,
     y: f32,
 ) -> bool {
+    let (note, anchor, shell) = (row.note, row.anchor, row.shell);
     if !notes.is_empty() {
         super::on_event_list_selection_changed(root, notes, false, false);
     }
@@ -113,11 +111,20 @@ pub(super) fn on_event_list_context_menu_opened(
         .position(|item| item.kind == EventListMenuItemKind::BatchEdit)
         .unwrap_or(items.len());
     items.insert(batch_pos, insert_menu_item());
+    // 空壳行右键：删除项改为丢弃空壳（无选区也可点），其余项口径不变。
+    if shell.is_some() {
+        for item in items.iter_mut() {
+            if item.kind == EventListMenuItemKind::Delete {
+                item.enabled = true;
+                item.hint = String::new();
+            }
+        }
+    }
     // 粘贴锚点 = 右键行音符结束 tick（全局位置）；非音符行回退演奏指示线。
     let anchor_tick = note.map(|n| n.end_tick);
     root.right_sidebar
         .event_list
-        .open_context_menu(x, y, anchor_tick, items);
+        .open_context_menu(x, y, anchor_tick, anchor, shell, items);
     true
 }
 
@@ -133,6 +140,14 @@ pub(super) fn on_event_list_context_menu_item_clicked(
     item: PianoRollContextMenuItem,
 ) -> bool {
     let menu = root.right_sidebar.event_list.close_context_menu();
+    // 空壳行删除 = 丢弃空壳（不触碰文档与编辑器选区）。
+    if item == PianoRollContextMenuItem::Delete
+        && let Some(shell_id) = menu.as_ref().and_then(|state| state.shell)
+    {
+        root.right_sidebar.event_list.remove_shell(shell_id);
+        refresh_event_list_selection_baseline(root);
+        return true;
+    }
     match item {
         PianoRollContextMenuItem::Cut => {
             let _ = root.handle_editor_action(EditorAction::Cut);
@@ -166,15 +181,23 @@ pub(super) fn on_event_list_context_menu_item_clicked(
     true
 }
 
-/// 「插入」子菜单项点击：本轮仅入口占位——关菜单，不改选区与文档。
-///
-/// TODO(插入语义定版后): 在前方/后方插入的对象与落点 tick（右键行 tick？
-/// 选区首尾？）确认后，在此按 `position` 分发真实插入，并参照粘贴路径
-/// 刷新同步基线（`refresh_event_list_selection_baseline`）。
+/// 「插入」子菜单项点击：在右键行快照锚点处建未定型空壳（同 tick 同轨、
+/// 前方偏置 -1 / 后方 +1）；只写会话壳表，不触碰文档与选区。用户随后单击
+/// 类型格定型、双击详情格填值，填满才物化（见 edit 子模块）。
 pub(super) fn on_event_list_context_menu_insert_clicked(
     root: &mut Root,
-    _position: EventListInsertPosition,
+    position: EventListInsertPosition,
 ) -> bool {
-    root.right_sidebar.event_list.close_context_menu();
+    let menu = root.right_sidebar.event_list.close_context_menu();
+    if let Some(anchor) = menu.as_ref().and_then(|state| state.anchor) {
+        let bias = match position {
+            EventListInsertPosition::Before => -1,
+            EventListInsertPosition::After => 1,
+        };
+        let fallback = u16::try_from(root.editor.current_track()).unwrap_or(0);
+        root.right_sidebar
+            .event_list
+            .create_shell(&anchor, bias, None, fallback);
+    }
     true
 }

@@ -9,7 +9,10 @@
 mod format;
 mod model;
 mod query;
+mod shell;
 mod state;
+
+pub(crate) use shell::ShellRow;
 
 #[cfg(test)]
 mod tests;

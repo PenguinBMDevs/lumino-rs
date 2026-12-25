@@ -44,15 +44,8 @@ impl Root {
                 from_drag,
                 drag_started,
             } => event_list::on_event_list_selection_changed(self, &notes, from_drag, drag_started),
-            EventListContextMenuOpened {
-                notes,
-                tick,
-                track,
-                note,
-                x,
-                y,
-            } => {
-                event_list::on_event_list_context_menu_opened(self, &notes, tick, track, note, x, y)
+            EventListContextMenuOpened { notes, row, x, y } => {
+                event_list::on_event_list_context_menu_opened(self, &notes, row, x, y)
             }
             EventListContextMenuClosed => event_list::on_event_list_context_menu_closed(self),
             EventListContextMenuItemClicked(item) => {
@@ -61,6 +54,14 @@ impl Root {
             EventListContextMenuInsertClicked(position) => {
                 event_list::on_event_list_context_menu_insert_clicked(self, position)
             }
+            EventListRowTypeChanged { target, anchor, to } => {
+                event_list::on_event_list_row_type_changed(self, target, anchor, to)
+            }
+            EventListDetailCellEdited {
+                target,
+                field,
+                value,
+            } => event_list::on_event_list_detail_cell_edited(self, target, field, value),
             MaterialAddClicked => on_material_add_clicked(self),
             MaterialDownloadFromWeb => on_material_download_from_web(self),
             MaterialImportFromLocal => on_material_import_from_local(self),

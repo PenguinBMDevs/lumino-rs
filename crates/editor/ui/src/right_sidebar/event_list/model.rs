@@ -7,26 +7,22 @@ use lumino_core::i18n::{Language, render, tr_in};
 use lumino_editor_state::EditorData;
 use lumino_midi_model::NoteEvent;
 use lumino_ui_egui::chrome::{
-    EventListFilterItemModel, EventListFilterKind, EventListNoteRef, EventListPanelModel,
-    EventListRowModel, EventListScopeChoiceModel, EventListScopeModel, EventListSelectionNote,
+    EventListFilterItemModel, EventListFilterKind, EventListPanelModel, EventListRowModel,
+    EventListScopeChoiceModel, EventListScopeModel, EventListSelectionNote,
 };
 
 use super::EVENT_PAGE_SIZE;
-use super::format::{
-    BarLookup, format_automation_detail, format_key_signature, format_note_detail,
-    format_program_change_detail, format_tempo_detail, format_text_event_detail,
-    format_time_signature_detail,
-};
-use super::query::{
-    AuxSources, EventKind, EventPayload, MergedPage, MergedRow, QuerySpec, build_sources,
-    merge_page,
-};
+use super::format::BarLookup;
+use super::query::{AuxSources, MergedPage, MergedRow, QuerySpec, build_sources, merge_page};
 use super::state::{
     CachedEventPage, EventListCacheKey, EventListFilter, EventListScope, EventListState,
 };
 use crate::sidebar::Track;
 
+mod row;
 mod selection;
+
+use row::row_from_merged;
 
 /// 页面展示模型缓存上限：仅保留最近访问的若干页，避免连续翻页导致内存增长；
 /// 页游标条目本身保留，被淘汰的页可按游标重建。
@@ -45,6 +41,8 @@ pub struct EventListModelInput<'a> {
     pub language: Language,
     /// 当前工程 PPQ（决定小节长度换算）
     pub ppq: u16,
+    /// 最大可编辑 key（`visible_key_count - 1`：128 键模式 127、256 键模式 255）。
+    pub max_key: u16,
     /// 当前音轨索引（自动跟随以它为准，也是作用域失效回退目标）
     pub current_track: usize,
     /// 卷帘统一选区快照（按值集合）：非空时当前页行的 `selected` 标记以此为准。
@@ -80,6 +78,7 @@ impl EventListState {
             scope,
             filter_bits: filter.bits(),
             document_key,
+            shell_gen: self.shell_gen(),
         };
 
         if let Some(cached) = self.fast_cached_page(&cache_key) {
@@ -270,6 +269,8 @@ impl EventListState {
         if input.data.document.is_none() || !spec.filter.any_enabled() {
             return aux;
         }
+        // 空壳按作用域预过滤（筛选类别不参与）；后续各分支的提前返回都保留它。
+        aux.shells = self.shells_for_scope(spec.scope, spec.conductor_track);
         if matches!(spec.scope, EventListScope::Global) {
             if spec.filter.program_change {
                 let mut pc_cache = self.pc_cache_borrow_mut();
@@ -387,9 +388,20 @@ fn build_panel_model(
         EventListScope::Conductor => EventListScopeModel::Conductor,
         EventListScope::Track(track_id) => EventListScopeModel::Track(track_id_to_u16(track_id)),
     };
+    let conductor_u16 =
+        conductor_track_id(input.tracks).and_then(|track| u16::try_from(track).ok());
     let row_models = rows
         .into_iter()
-        .map(|row| row_from_merged(row, bar_lookup, lang, selected_notes))
+        .map(|row| {
+            row_from_merged(
+                row,
+                bar_lookup,
+                lang,
+                selected_notes,
+                input.max_key,
+                conductor_u16,
+            )
+        })
         .collect::<Vec<EventListRowModel>>();
     let empty_hint = if input.data.document.is_none() {
         Some(tr_in("请先打开工程", lang).to_string())
@@ -421,6 +433,9 @@ fn build_panel_model(
         column_position: tr_in("位置", lang).to_string(),
         column_kind: tr_in("类型", lang).to_string(),
         column_detail: tr_in("详情", lang).to_string(),
+        type_note_label: tr_in("音符", lang).to_string(),
+        type_cc_label: "CC".to_string(),
+        type_bend_label: "Bend".to_string(),
         rows: row_models,
         empty_hint,
         page,
@@ -437,79 +452,6 @@ fn build_panel_model(
         reveal_row,
         // 菜单状态不进页模型构建；由 panel_model 尾部的 overlay 叠加。
         context_menu: None,
-    }
-}
-
-fn row_from_merged(
-    row: MergedRow,
-    bar_lookup: &BarLookup,
-    lang: Language,
-    selected_notes: Option<&HashSet<EventListSelectionNote>>,
-) -> EventListRowModel {
-    let MergedRow {
-        tick,
-        kind,
-        track,
-        payload,
-    } = row;
-    let position = bar_lookup.format(tick);
-    let mut note_ref = None;
-    let detail = match payload {
-        EventPayload::Note(note) => {
-            note_ref = Some(EventListNoteRef {
-                start_tick: note.start_tick,
-                end_tick: note.end_tick,
-                key: note.key,
-                velocity: note.velocity,
-                release_velocity: note.release_velocity,
-                channel: note.channel,
-            });
-            format_note_detail(
-                note.key,
-                note.velocity,
-                note.end_tick.saturating_sub(note.start_tick),
-            )
-        }
-        EventPayload::Automation { target, value } => format_automation_detail(&target, value),
-        EventPayload::ProgramChange { program, channel } => {
-            format_program_change_detail(program, channel)
-        }
-        EventPayload::TextEvent { meta_type, decoded } => {
-            format_text_event_detail(meta_type, &decoded)
-        }
-        EventPayload::Lyric { decoded } | EventPayload::Marker { decoded } => decoded,
-        EventPayload::Tempo { bpm } => format_tempo_detail(bpm),
-        EventPayload::TimeSignature {
-            numerator,
-            denominator,
-        } => format_time_signature_detail(numerator, denominator),
-        EventPayload::KeySignature { sharps, is_minor } => format_key_signature(sharps, is_minor),
-    };
-    let selected = match (selected_notes, note_ref) {
-        (Some(set), Some(note)) => set.contains(&EventListSelectionNote { track, note }),
-        _ => false,
-    };
-    EventListRowModel {
-        position,
-        kind: kind_label(kind, lang).to_string(),
-        detail,
-        tick,
-        track,
-        note: note_ref,
-        selected,
-    }
-}
-
-fn kind_label(kind: EventKind, lang: Language) -> &'static str {
-    match kind {
-        EventKind::Notes => tr_in("音符", lang),
-        EventKind::Automation => tr_in("自动化", lang),
-        EventKind::ProgramChange => tr_in("音色切换", lang),
-        EventKind::Text => tr_in("文本", lang),
-        EventKind::Tempo => tr_in("速度", lang),
-        EventKind::TimeSignature => tr_in("拍号", lang),
-        EventKind::KeySignature => tr_in("调号", lang),
-        EventKind::Markers => tr_in("标记", lang),
     }
 }
 

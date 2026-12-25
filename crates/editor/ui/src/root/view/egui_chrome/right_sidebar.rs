@@ -15,7 +15,8 @@ use lumino_message::{
 };
 use lumino_ui_egui::chrome::right_panel::RightSidebarAction as PanelAction;
 use lumino_ui_egui::chrome::{
-    EventListFilterKind, EventListInsertPosition, EventListMenuItemKind, EventListNoteRef,
+    EventListDetailField, EventListEditableKind, EventListFilterKind, EventListInsertPosition,
+    EventListMenuItemKind, EventListNoteRef, EventListRowAnchorModel, EventListRowRef,
     EventListScopeModel, I2mControlModel, I2mConvertModel, I2mField, I2mPanelModel, I2mRowModel,
     I2mSelectField, RightSidebarModel, RightSidebarPanelKind, RightSidebarPanelModel,
     RightSidebarRailItem, WATERFALL_TEXTURE_ID, WaterfallPanelModel,
@@ -119,6 +120,12 @@ pub(super) fn content(root: &Root) -> Option<RightSidebarPanelModel> {
                     tracks_revision: root.sidebar.tracks.revision(),
                     language: root.settings.display.language,
                     ppq: root.editor.editor_state.view.ppq,
+                    max_key: root
+                        .editor
+                        .editor_state
+                        .view
+                        .visible_key_count
+                        .saturating_sub(1),
                     current_track: root.editor.current_track(),
                     selected_notes: Some(&root.state.event_list_selection_sync.snapshot),
                     selection_epoch: root.state.event_list_selection_sync.epoch,
@@ -395,6 +402,8 @@ pub(super) fn action_message(action: &PanelAction) -> Option<Message> {
             tick,
             track,
             note,
+            anchor,
+            shell,
             x,
             y,
         } => Message::RightSidebar(SidebarAction::EventListContextMenuOpened {
@@ -405,9 +414,13 @@ pub(super) fn action_message(action: &PanelAction) -> Option<Message> {
                     note: note_event_from_ref(&target.note),
                 })
                 .collect(),
-            tick: *tick,
-            track: *track,
-            note: note.as_ref().map(note_event_from_ref),
+            row: lumino_message::EventListContextMenuRow {
+                tick: *tick,
+                track: *track,
+                note: note.as_ref().map(note_event_from_ref),
+                anchor: anchor.map(anchor_from_model),
+                shell: *shell,
+            },
             x: *x,
             y: *y,
         }),
@@ -421,6 +434,23 @@ pub(super) fn action_message(action: &PanelAction) -> Option<Message> {
         PanelAction::EventListContextMenuInsertClicked(position) => Message::RightSidebar(
             SidebarAction::EventListContextMenuInsertClicked(event_list_insert_position(*position)),
         ),
+        // 行引用为 Other（不可编辑行）时 UI 本不发，防御性返回 None。
+        PanelAction::EventListRowTypeChanged { target, anchor, to } => {
+            Message::RightSidebar(SidebarAction::EventListRowTypeChanged {
+                target: row_target_from_ref(*target)?,
+                anchor: anchor_from_model(*anchor),
+                to: editable_kind_from_model(*to),
+            })
+        }
+        PanelAction::EventListDetailCellEdited {
+            target,
+            field,
+            value,
+        } => Message::RightSidebar(SidebarAction::EventListDetailCellEdited {
+            target: row_target_from_ref(*target)?,
+            field: detail_field_from_model(*field),
+            value: *value,
+        }),
         _ => return None,
     })
 }
@@ -459,6 +489,75 @@ fn event_list_insert_position(
     match position {
         EventListInsertPosition::Before => lumino_message::EventListInsertPosition::Before,
         EventListInsertPosition::After => lumino_message::EventListInsertPosition::After,
+    }
+}
+
+/// 行排序锚：egui 侧模型 → 生产消息锚（逐字段对应）。
+fn anchor_from_model(anchor: EventListRowAnchorModel) -> lumino_message::EventListRowAnchor {
+    lumino_message::EventListRowAnchor {
+        tick: anchor.tick,
+        track: anchor.track,
+        channel: anchor.channel,
+        kind_rank: anchor.kind_rank,
+        secondary: anchor.secondary,
+        duration: anchor.duration,
+    }
+}
+
+/// 行编辑引用：egui 侧模型 → 生产消息引用；`Other`（不可编辑行）返回 `None`。
+fn row_target_from_ref(row_ref: EventListRowRef) -> Option<lumino_message::EventListRowTarget> {
+    match row_ref {
+        EventListRowRef::Note { track, note } => Some(lumino_message::EventListRowTarget::Note {
+            track,
+            note: note_event_from_ref(&note),
+        }),
+        EventListRowRef::Cc {
+            track,
+            channel,
+            tick,
+            controller,
+            value,
+        } => Some(lumino_message::EventListRowTarget::Cc {
+            track,
+            channel,
+            tick,
+            controller,
+            value,
+        }),
+        EventListRowRef::Bend {
+            track,
+            channel,
+            tick,
+            value,
+        } => Some(lumino_message::EventListRowTarget::Bend {
+            track,
+            channel,
+            tick,
+            value,
+        }),
+        EventListRowRef::Shell(id) => Some(lumino_message::EventListRowTarget::Shell(id)),
+        EventListRowRef::Other => None,
+    }
+}
+
+/// 可编辑类型：egui 侧枚举 → 生产消息枚举（逐项一一对应）。
+fn editable_kind_from_model(kind: EventListEditableKind) -> lumino_message::EventListRowKind {
+    match kind {
+        EventListEditableKind::Note => lumino_message::EventListRowKind::Note,
+        EventListEditableKind::Cc => lumino_message::EventListRowKind::Cc,
+        EventListEditableKind::Bend => lumino_message::EventListRowKind::Bend,
+    }
+}
+
+/// 详情格字段：egui 侧枚举 → 生产消息枚举（逐项一一对应）。
+fn detail_field_from_model(field: EventListDetailField) -> lumino_message::EventListDetailField {
+    match field {
+        EventListDetailField::Key => lumino_message::EventListDetailField::Key,
+        EventListDetailField::Velocity => lumino_message::EventListDetailField::Velocity,
+        EventListDetailField::Gate => lumino_message::EventListDetailField::Gate,
+        EventListDetailField::CcNumber => lumino_message::EventListDetailField::CcNumber,
+        EventListDetailField::CcValue => lumino_message::EventListDetailField::CcValue,
+        EventListDetailField::BendValue => lumino_message::EventListDetailField::BendValue,
     }
 }
 

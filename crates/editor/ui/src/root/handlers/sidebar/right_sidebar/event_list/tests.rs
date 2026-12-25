@@ -9,6 +9,7 @@ use lumino_message::{
 };
 use lumino_midi_model::{ChunkedList, MidiDocument, NoteEvent, TrackManager};
 
+mod edit;
 mod menu;
 
 fn create_root() -> Root {
@@ -694,6 +695,12 @@ fn panel_input<'a>(
         tracks_revision: root.sidebar.tracks.revision(),
         language: root.settings.display.language,
         ppq: root.editor.editor_state.view.ppq,
+        max_key: root
+            .editor
+            .editor_state
+            .view
+            .visible_key_count
+            .saturating_sub(1),
         current_track: root.editor.current_track(),
         selected_notes: with_snapshot.then_some(&root.state.event_list_selection_sync.snapshot),
         selection_epoch: root.state.event_list_selection_sync.epoch,

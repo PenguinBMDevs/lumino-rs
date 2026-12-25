@@ -273,6 +273,15 @@ fn lookup_view_4(zh: &str) -> Option<&'static str> {
         // ── 批量编辑对话框（`view/batch_edit_dialog.rs`）──
         "批量编辑" => Some("Batch Edit"),
 
+        // ── 事件列表右键菜单（插入子菜单与粘贴置灰原因）──
+        "插入" => Some("Insert"),
+
+        "在前方插入" => Some("Insert Before"),
+
+        "在后方插入" => Some("Insert After"),
+
+        "当前剪贴板没有可粘贴的音符" => Some("No pasteable notes on the clipboard"),
+
         "设置" => Some("Settings"),
 
         "音符力度:" => Some("Note velocity:"),

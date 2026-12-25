@@ -17,11 +17,12 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use lumino_ui_egui::chrome::right_panel::RightSidebarAction;
 use lumino_ui_egui::chrome::{
-    self, ChromeModel, EventListContextMenuModel, EventListFilterItemModel, EventListFilterKind,
-    EventListMenuItemKind, EventListMenuItemModel, EventListNoteRef, EventListPanelModel,
-    EventListRowModel, EventListScopeChoiceModel, EventListScopeModel, EventListSelectionNote,
-    I2mControlModel, I2mConvertModel, I2mField, I2mPanelModel, I2mRowModel, RightSidebarModel,
-    RightSidebarPanelKind, RightSidebarPanelModel, StatusbarModel, WaterfallPanelModel,
+    self, ChromeModel, EventListContextMenuModel, EventListDetailCellModel,
+    EventListFilterItemModel, EventListFilterKind, EventListMenuItemKind, EventListMenuItemModel,
+    EventListNoteRef, EventListPanelModel, EventListRowModel, EventListScopeChoiceModel,
+    EventListScopeModel, EventListSelectionNote, I2mControlModel, I2mConvertModel, I2mField,
+    I2mPanelModel, I2mRowModel, RightSidebarModel, RightSidebarPanelKind, RightSidebarPanelModel,
+    StatusbarModel, WaterfallPanelModel,
 };
 
 fn statusbar() -> StatusbarModel {
@@ -335,6 +336,16 @@ fn event_list_filter_items() -> Vec<EventListFilterItemModel> {
     ]
 }
 
+/// 测试用只读详情格（整文本一格）。
+fn text_cell(text: &str) -> EventListDetailCellModel {
+    EventListDetailCellModel {
+        text: text.to_owned(),
+        field: None,
+        min: 0,
+        max: 0,
+    }
+}
+
 fn event_list_model() -> EventListPanelModel {
     EventListPanelModel {
         scope: EventListScopeModel::Global,
@@ -358,11 +369,14 @@ fn event_list_model() -> EventListPanelModel {
         column_position: "位置".to_owned(),
         column_kind: "类型".to_owned(),
         column_detail: "详情".to_owned(),
+        type_note_label: "音符".to_owned(),
+        type_cc_label: "CC".to_owned(),
+        type_bend_label: "Bend".to_owned(),
         rows: vec![
             EventListRowModel {
                 position: "1:1:1".to_owned(),
                 kind: "音符".to_owned(),
-                detail: "C4 力度 100".to_owned(),
+                cells: vec![text_cell("C4 力度 100")],
                 tick: 384,
                 track: Some(1),
                 note: Some(EventListNoteRef {
@@ -374,20 +388,22 @@ fn event_list_model() -> EventListPanelModel {
                     channel: 0,
                 }),
                 selected: false,
+                ..Default::default()
             },
             EventListRowModel {
                 position: "2:1:1".to_owned(),
                 kind: "速度".to_owned(),
-                detail: "120 BPM".to_owned(),
+                cells: vec![text_cell("120 BPM")],
                 tick: 1536,
                 track: None,
                 note: None,
                 selected: false,
+                ..Default::default()
             },
             EventListRowModel {
                 position: "3:1:1".to_owned(),
                 kind: "音符".to_owned(),
-                detail: "E4 力度 90".to_owned(),
+                cells: vec![text_cell("E4 力度 90")],
                 tick: 1920,
                 track: Some(1),
                 note: Some(EventListNoteRef {
@@ -399,11 +415,12 @@ fn event_list_model() -> EventListPanelModel {
                     channel: 0,
                 }),
                 selected: false,
+                ..Default::default()
             },
             EventListRowModel {
                 position: "4:1:1".to_owned(),
                 kind: "音符".to_owned(),
-                detail: "G4 力度 80".to_owned(),
+                cells: vec![text_cell("G4 力度 80")],
                 tick: 2304,
                 track: Some(1),
                 note: Some(EventListNoteRef {
@@ -415,6 +432,7 @@ fn event_list_model() -> EventListPanelModel {
                     channel: 0,
                 }),
                 selected: false,
+                ..Default::default()
             },
         ],
         empty_hint: Some("没有符合筛选条件的事件".to_owned()),
@@ -568,7 +586,7 @@ fn event_list_reveal_row_scrolls_target_row_into_view() {
         .map(|i| EventListRowModel {
             position: format!("{i}"),
             kind: "音符".to_owned(),
-            detail: "C4".to_owned(),
+            cells: vec![text_cell("C4")],
             tick: i * 10,
             track: Some(1),
             note: Some(EventListNoteRef {
@@ -580,6 +598,7 @@ fn event_list_reveal_row_scrolls_target_row_into_view() {
                 channel: 0,
             }),
             selected: false,
+            ..Default::default()
         })
         .collect();
     model.view_key = 42;
@@ -729,6 +748,8 @@ fn event_list_row_secondary_click_opens_context_menu() {
         tick,
         track,
         note,
+        anchor,
+        shell,
         x,
         y,
     }) = borrowed.last()
@@ -739,6 +760,8 @@ fn event_list_row_secondary_click_opens_context_menu() {
     assert_eq!(notes.len(), 1, "未选行右键载荷应为该行自身音符");
     assert_eq!(notes[0].note.key, 60);
     assert!(*x > 0.0 && *y > 0.0, "坐标应为面板局部正值");
+    assert!(anchor.is_some(), "应携带右键行排序锚（夹具行锚为默认值）");
+    assert_eq!(*shell, None, "真实音符行不应带空壳 id");
     let jumped = actions
         .borrow()
         .iter()

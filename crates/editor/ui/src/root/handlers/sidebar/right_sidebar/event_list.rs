@@ -14,6 +14,7 @@ use crate::right_sidebar::event_list::{EventListFilterField as StateFilterField,
 use crate::root::Root;
 use crate::state::root_state::EventListDragViewBaseline;
 
+mod edit;
 mod menu;
 mod sync;
 
@@ -23,13 +24,11 @@ use sync::refresh_event_list_selection_baseline;
 pub(super) fn on_event_list_context_menu_opened(
     root: &mut Root,
     notes: &[EventListNoteTarget],
-    tick: u32,
-    track: Option<u16>,
-    note: Option<NoteEvent>,
+    row: lumino_message::EventListContextMenuRow,
     x: f32,
     y: f32,
 ) -> bool {
-    menu::on_event_list_context_menu_opened(root, notes, tick, track, note, x, y)
+    menu::on_event_list_context_menu_opened(root, notes, row, x, y)
 }
 
 /// 右键菜单关闭（实现见 [`menu`] 子模块）。
@@ -45,12 +44,32 @@ pub(super) fn on_event_list_context_menu_item_clicked(
     menu::on_event_list_context_menu_item_clicked(root, item)
 }
 
-/// 右键菜单「插入」子菜单项点击（实现见 [`menu`] 子模块；本轮仅入口占位）。
+/// 右键菜单「插入」子菜单项点击（实现见 [`menu`] 子模块；在锚点建空壳）。
 pub(super) fn on_event_list_context_menu_insert_clicked(
     root: &mut Root,
     position: lumino_message::EventListInsertPosition,
 ) -> bool {
     menu::on_event_list_context_menu_insert_clicked(root, position)
+}
+
+/// 单击类型格改型（实现见 [`edit`] 子模块）。
+pub(super) fn on_event_list_row_type_changed(
+    root: &mut Root,
+    target: lumino_message::EventListRowTarget,
+    anchor: lumino_message::EventListRowAnchor,
+    to: lumino_message::EventListRowKind,
+) -> bool {
+    edit::on_row_type_changed(root, target, anchor, to)
+}
+
+/// 详情格编辑提交（实现见 [`edit`] 子模块）。
+pub(super) fn on_event_list_detail_cell_edited(
+    root: &mut Root,
+    target: lumino_message::EventListRowTarget,
+    field: lumino_message::EventListDetailField,
+    value: i32,
+) -> bool {
+    edit::on_detail_cell_edited(root, target, field, value)
 }
 
 /// 自动适配视图时内容区四周保留的最小边距（像素）。

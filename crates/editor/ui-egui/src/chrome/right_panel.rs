@@ -12,7 +12,8 @@
 use egui::{Id, Rect};
 
 use super::model::{
-    EventListFilterKind, EventListNoteRef, EventListScopeModel, RightSidebarPanelModel,
+    EventListDetailField, EventListEditableKind, EventListFilterKind, EventListNoteRef,
+    EventListRowAnchorModel, EventListRowRef, EventListScopeModel, RightSidebarPanelModel,
 };
 use crate::icons::IconCache;
 
@@ -130,6 +131,10 @@ pub enum RightSidebarAction {
         track: Option<u16>,
         /// 右键行关联音符摘要（非音符行为 `None`）。
         note: Option<super::model::EventListNoteRef>,
+        /// 右键行排序锚（插入建壳落点/通道继承；行无效时为 `None`）。
+        anchor: Option<EventListRowAnchorModel>,
+        /// 右键行为空壳时的会话 id（删除菜单项据此丢弃空壳）。
+        shell: Option<u64>,
         /// 面板局部坐标 x。
         x: f32,
         /// 面板局部坐标 y。
@@ -141,6 +146,24 @@ pub enum RightSidebarAction {
     EventListContextMenuItemClicked(super::model::EventListMenuItemKind),
     /// 点击事件列表右键菜单「插入」子菜单项（在前方 / 在后方）。
     EventListContextMenuInsertClicked(super::model::EventListInsertPosition),
+    /// 单击类型格选了新类型（真实行转换删原事件转壳；空壳只设待填种类）。
+    EventListRowTypeChanged {
+        /// 目标行引用。
+        target: EventListRowRef,
+        /// 目标行排序锚（新空壳紧邻原位置用）。
+        anchor: EventListRowAnchorModel,
+        /// 选中的新类型。
+        to: EventListEditableKind,
+    },
+    /// 详情格编辑提交（真实行写回、空壳暂存待物化）。
+    EventListDetailCellEdited {
+        /// 目标行引用。
+        target: EventListRowRef,
+        /// 被编辑格子字段。
+        field: EventListDetailField,
+        /// 提交值（UI 已按格 min/max 钳制）。
+        value: i32,
+    },
 }
 
 // 记录 / 取走本帧要回传给生产的动作（一帧只保留第一个）。

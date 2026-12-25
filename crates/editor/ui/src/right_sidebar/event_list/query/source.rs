@@ -6,6 +6,7 @@ use std::sync::Arc;
 use lumino_midi_model::{ChunkedList, NoteEvent};
 use lumino_note_core::automation::AutomationLane;
 
+use super::super::ShellRow;
 use super::super::format::decode_text;
 use super::super::state::PcEventRow;
 use super::{EventKind, EventPayload};
@@ -14,15 +15,19 @@ use super::{EventKind, EventPayload};
 pub(super) struct Candidate {
     pub(super) tick: u32,
     pub(super) kind: EventKind,
-    secondary: u32,
-    duration: u32,
+    pub(super) secondary: u32,
+    pub(super) duration: u32,
     pub(super) track: Option<u16>,
+    /// 前后偏置（真实事件恒 0；空壳 -1 = 锚行前、1 = 锚行后，见 CandidateKey）。
+    pub(super) order_bias: i8,
     pub(super) source_index: usize,
     pub(super) cursor_index: usize,
     pub(super) payload: EventPayload,
 }
 
-/// 固定总序键：`(tick, type_rank, secondary, duration, track, source_index, cursor_index)`。
+/// 固定总序键：`(tick, type_rank, secondary, duration, track, order_bias, source_index, cursor_index)`。
+/// `order_bias` 对真实事件恒 0，故既有真实事件相对次序与改造前逐位一致；
+/// 空壳借 ±1 实现「紧邻锚行前/后」。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct CandidateKey {
     tick: u32,
@@ -30,18 +35,25 @@ struct CandidateKey {
     secondary: u32,
     duration: u32,
     track: Option<u16>,
+    order_bias: i8,
     source_index: usize,
     cursor_index: usize,
 }
 
 impl Candidate {
     fn sort_key(&self) -> CandidateKey {
+        // 空壳的 rank 取锚行 rank（保紧邻），不取 EventKind::Shell 的占位 0。
+        let kind_rank = match &self.payload {
+            EventPayload::Shell(shell) => shell.kind_rank,
+            _ => self.kind.type_rank(),
+        };
         CandidateKey {
             tick: self.tick,
-            kind_rank: self.kind.type_rank(),
+            kind_rank,
             secondary: self.secondary,
             duration: self.duration,
             track: self.track,
+            order_bias: self.order_bias,
             source_index: self.source_index,
             cursor_index: self.cursor_index,
         }
@@ -126,6 +138,10 @@ pub(crate) enum SourceRef<'a> {
         items: &'a [(u32, u16, Vec<u8>)],
         indices: Arc<Vec<usize>>,
     },
+    /// 会话空壳合成源（已按作用域过滤并按总序预排序）。
+    Shells {
+        rows: Arc<Vec<ShellRow>>,
+    },
 }
 
 fn note_candidate(
@@ -140,6 +156,7 @@ fn note_candidate(
         secondary: u32::from(note.key),
         duration: note.end_tick.saturating_sub(note.start_tick),
         track,
+        order_bias: 0,
         source_index,
         cursor_index,
         payload: EventPayload::Note(*note),
@@ -157,6 +174,7 @@ fn lyric_candidate(
         secondary: 0,
         duration: 0,
         track: Some(item.1),
+        order_bias: 0,
         source_index,
         cursor_index,
         payload: EventPayload::Lyric {
@@ -176,6 +194,7 @@ fn text_event_candidate(
         secondary: 0,
         duration: 0,
         track: Some(item.1),
+        order_bias: 0,
         source_index,
         cursor_index,
         payload: EventPayload::TextEvent {
@@ -196,6 +215,7 @@ fn marker_candidate(
         secondary: 0,
         duration: 0,
         track: Some(item.1),
+        order_bias: 0,
         source_index,
         cursor_index,
         payload: EventPayload::Marker {
@@ -211,6 +231,7 @@ impl SourceRef<'_> {
             SourceRef::Notes { list, .. } => list.len(),
             SourceRef::Automation { lane } => lane.events.len(),
             SourceRef::ProgramChange { rows } => rows.len(),
+            SourceRef::Shells { rows } => rows.len(),
             SourceRef::LyricsAll { items } | SourceRef::Markers { items } => items.len(),
             SourceRef::LyricsTrack { indices, .. } | SourceRef::MarkersTrack { indices, .. } => {
                 indices.len()
@@ -244,11 +265,13 @@ impl SourceRef<'_> {
                     secondary: u32::from(event.value),
                     duration: 0,
                     track: Some(lane.track),
+                    order_bias: 0,
                     source_index,
                     cursor_index,
                     payload: EventPayload::Automation {
                         target: lane.target.clone(),
                         value: event.value,
+                        channel: lane.channel,
                     },
                 })
             }
@@ -260,6 +283,7 @@ impl SourceRef<'_> {
                     secondary: u32::from(row.program),
                     duration: 0,
                     track: Some(row.track),
+                    order_bias: 0,
                     source_index,
                     cursor_index,
                     payload: EventPayload::ProgramChange {
@@ -294,6 +318,7 @@ impl SourceRef<'_> {
                     secondary: 0,
                     duration: 0,
                     track: *track,
+                    order_bias: 0,
                     source_index,
                     cursor_index,
                     payload: EventPayload::Tempo { bpm: item.1 },
@@ -307,6 +332,7 @@ impl SourceRef<'_> {
                     secondary: (u32::from(item.1) << 8) | u32::from(item.2),
                     duration: 0,
                     track: *track,
+                    order_bias: 0,
                     source_index,
                     cursor_index,
                     payload: EventPayload::TimeSignature {
@@ -324,6 +350,7 @@ impl SourceRef<'_> {
                     secondary: (sharps_order << 1) | u32::from(item.2),
                     duration: 0,
                     track: *track,
+                    order_bias: 0,
                     source_index,
                     cursor_index,
                     payload: EventPayload::KeySignature {
@@ -340,6 +367,20 @@ impl SourceRef<'_> {
             SourceRef::MarkersTrack { items, indices } => {
                 let item = items.get(*indices.get(cursor_index)?)?;
                 Some(marker_candidate(item, source_index, cursor_index))
+            }
+            SourceRef::Shells { rows } => {
+                let shell = rows.get(cursor_index)?;
+                Some(Candidate {
+                    tick: shell.tick,
+                    kind: EventKind::Shell,
+                    secondary: shell.secondary,
+                    duration: shell.duration,
+                    track: Some(shell.track),
+                    order_bias: shell.bias,
+                    source_index,
+                    cursor_index,
+                    payload: EventPayload::Shell(shell.clone()),
+                })
             }
         }
     }

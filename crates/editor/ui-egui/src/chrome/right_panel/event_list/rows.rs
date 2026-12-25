@@ -1,18 +1,21 @@
 //! 事件列表表格区：三列表头、虚拟化行绘制与行选中（单击 / 拉动框选）。
 //!
 //! 行选中属于列表视图瞬态状态，保存在 egui 临时内存中；`view_key` 变化（翻页、
-//! 作用域 / 筛选 / 语言 / 数据版本变化）时自动清空。单击行仍回传跳转动作，
-//! 拖拽更新选中范围、保持实时描边并回传选中音符同步卷帘多选，不触发逐行跳转。
+//! 作用域 / 筛选 / 语言 / 数据版本变化）时自动清空。单击行（位置区）仍回传跳转
+//! 动作，拖拽更新选中范围、保持实时描边并回传选中音符同步卷帘多选，不触发逐行
+//! 跳转。类型格单击改型、详情格双击编辑见 `cells` 子模块（编辑区内的主键不
+//! 跳转、也不从编辑区起框选）。
 
 use std::ops::RangeInclusive;
 
-use egui::{
-    Align, Context, CornerRadius, CursorIcon, Id, Layout, PointerButton, Pos2, Rect, Sense, Stroke,
-    StrokeKind, Ui, UiBuilder, Vec2,
-};
+use egui::{Align, Context, Id, Layout, Pos2, Rect, Stroke, Ui, UiBuilder, Vec2};
 
-use super::super::super::model::{EventListPanelModel, EventListRowModel, EventListSelectionNote};
-use super::super::{RightSidebarAction, push_action, record_rect};
+use super::super::super::model::{
+    EventListPanelModel, EventListRowModel, EventListRowRef, EventListSelectionNote,
+};
+use super::super::{RightSidebarAction, push_action};
+
+mod cells;
 use super::{left_text, right_text};
 use crate::theme;
 
@@ -102,7 +105,13 @@ pub(super) fn selected_rows(ctx: &Context) -> Vec<usize> {
         .unwrap_or_default()
 }
 
-pub(super) fn show_table(ui: &mut Ui, body: Rect, model: &EventListPanelModel) {
+pub(super) fn show_table(
+    ui: &mut Ui,
+    body: Rect,
+    available: Rect,
+    model: &EventListPanelModel,
+    icons: &mut crate::icons::IconCache,
+) {
     if body.width() <= 0.0 || body.height() <= 0.0 {
         return;
     }
@@ -157,6 +166,8 @@ pub(super) fn show_table(ui: &mut Ui, body: Rect, model: &EventListPanelModel) {
     if rows_rect.height() > 0.0 {
         show_rows(ui, body, rows_rect, model, columns);
     }
+    // 类型选择器在表格之后绘制（通用模板前景浮层；状态为视图瞬态）。
+    cells::draw_type_selector(ui, available, model, icons);
 }
 
 fn column_layout(left: f32, right: f32) -> ColumnLayout {
@@ -231,7 +242,25 @@ fn show_rows(
                         .as_ref()
                         .is_some_and(|range| range.contains(&index));
                 let menu_open = model.context_menu.is_some();
-                let hit = show_row(ui, rect, index, row, cols, selected, menu_open);
+                // 格编辑/类型选择器打开期间整行输入抑制（提交由格内处理）。
+                let suppressed = cells::cell_edit_active(ui.ctx(), model.view_key)
+                    || cells::type_selector_active(ui.ctx(), model.view_key);
+                let hit = cells::show_row(
+                    ui,
+                    rect,
+                    row,
+                    cols,
+                    selected,
+                    cells::RowPaintCtx {
+                        idx: index,
+                        menu_open,
+                        suppressed,
+                        view_key: model.view_key,
+                    },
+                );
+                if suppressed {
+                    continue;
+                }
                 if menu_open {
                     // 菜单打开期间主键点击/拖动不处理（外点关闭由模板负责），
                     // 但副键必须放行：在别行继续右键要在新位置重开（与卷帘一致）。
@@ -364,7 +393,11 @@ fn open_context_menu(
     let Some(row) = rows.get(index) else {
         return false;
     };
-    let (tick, track, note) = (row.tick, row.track, row.note);
+    let (tick, track, note, anchor) = (row.tick, row.track, row.note, row.anchor);
+    let shell = match row.row_ref {
+        EventListRowRef::Shell(id) => Some(id),
+        _ => None,
+    };
     let notes = context_menu_notes(rows, state.selection, index);
     let in_temp = state
         .selection
@@ -383,6 +416,8 @@ fn open_context_menu(
             tick,
             track,
             note,
+            anchor: Some(anchor),
+            shell,
             x: pointer.x - body.left(),
             y: pointer.y - body.top(),
         },
@@ -488,93 +523,6 @@ fn row_index_at(pos: Pos2, rows_rect: Rect, count: usize, scroll_offset: f32) ->
     let content_y = (y - rows_rect.top() + scroll_offset).max(0.0);
     let index = (content_y / ROW_H).floor() as usize;
     Some(index.min(count - 1))
-}
-
-struct RowHit {
-    clicked: bool,
-    drag_started: bool,
-    secondary: bool,
-}
-
-fn show_row(
-    ui: &mut Ui,
-    rect: Rect,
-    idx: usize,
-    row: &EventListRowModel,
-    cols: ColumnLayout,
-    selected: bool,
-    menu_open: bool,
-) -> RowHit {
-    record_rect(ui.ctx(), format!("event-list:row:{idx}"), rect);
-    let id = Id::unique(("lumino.event-list.row", idx));
-    let response = ui
-        .interact(rect, id, Sense::click_and_drag())
-        .on_hover_cursor(CursorIcon::PointingHand);
-    let stripe = if idx.is_multiple_of(2) {
-        theme::panel_bg()
-    } else {
-        theme::toolbar_bg()
-    };
-    let fill = if selected {
-        theme::selected_bg()
-    } else if response.hovered() {
-        theme::hover_bg()
-    } else {
-        stripe
-    };
-    ui.painter().rect_filled(rect, 0, fill);
-    if selected {
-        let stroke = Stroke::new(1.0, theme::accent());
-        ui.painter()
-            .rect_stroke(rect, CornerRadius::ZERO, stroke, StrokeKind::Inside);
-    }
-    let cy = rect.center().y;
-    right_text(
-        ui,
-        cols.pos_right,
-        cy,
-        &row.position,
-        theme::text_muted(),
-        cols.pos_w.max(1.0),
-    );
-    let text = theme::text();
-    left_text(
-        ui,
-        cols.kind_left,
-        cy,
-        &row.kind,
-        text,
-        cols.kind_w.max(1.0),
-    );
-    left_text(
-        ui,
-        cols.detail_left,
-        cy,
-        &row.detail,
-        text,
-        cols.detail_w.max(1.0),
-    );
-    let clicked = response.clicked();
-    if clicked && !menu_open {
-        let (tick, track, note) = (row.tick, row.track, row.note);
-        push_action(
-            ui.ctx(),
-            RightSidebarAction::EventListRowClicked { tick, track, note },
-        );
-    }
-    RowHit {
-        clicked,
-        drag_started: response.drag_started_by(PointerButton::Primary),
-        // 右键开菜单认按下帧：刷新帧抢先结算按下后，松开帧的 secondary_clicked
-        // 受持键漂移（6pt）/时长（0.8s）门槛约束会丢部分右键（与画布同口径）。
-        secondary: ui
-            .ctx()
-            .input(|i| i.pointer.button_pressed(PointerButton::Secondary))
-            && ui
-                .ctx()
-                .input(|i| i.pointer.interact_pos())
-                .is_some_and(|pos| rect.contains(pos)),
-    }
 }
 
 #[cfg(test)]

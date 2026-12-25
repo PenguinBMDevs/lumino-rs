@@ -85,15 +85,115 @@ pub struct EventListSelectionNote {
     pub note: EventListNoteRef,
 }
 
-/// 事件列表中的一行。
+/// 行编辑可选类型（单击类型格只能在三类间切换；与生产消息层镜像）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventListEditableKind {
+    /// 音符。
+    Note,
+    /// CC 控制器事件。
+    Cc,
+    /// 弯音（Pitch Bend）。
+    Bend,
+}
+
+/// 详情格字段（双击编辑按格回传；只读格的 `field` 为 `None`）。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EventListDetailField {
+    /// 音符音高。
+    #[default]
+    Key,
+    /// 音符力度。
+    Velocity,
+    /// 音符时长（tick）。
+    Gate,
+    /// CC 号。
+    CcNumber,
+    /// CC 值。
+    CcValue,
+    /// 弯音值（带符号口径）。
+    BendValue,
+}
+
+/// 详情列的一格（音符为 key/vel/gate、CC 为号/值、Bend 为一格；其它事件一格整文本）。
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventListDetailCellModel {
+    /// 格内显示文本（空壳未填格为空串）。
+    pub text: String,
+    /// 可编辑字段（只读格为 `None`，双击不进编辑）。
+    pub field: Option<EventListDetailField>,
+    /// 输入下限（提交钳制用；只读格无意义）。
+    pub min: i32,
+    /// 输入上限（提交钳制用；只读格无意义）。
+    pub max: i32,
+}
+
+/// 行编辑引用（真实行按值定位原事件；空壳按会话 id；其它事件为 `Other`）。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum EventListRowRef {
+    /// 真实音符行。
+    Note {
+        /// 文档音轨。
+        track: u16,
+        /// 音符摘要。
+        note: EventListNoteRef,
+    },
+    /// 真实 CC 行。
+    Cc {
+        /// 文档音轨。
+        track: u16,
+        /// MIDI 通道。
+        channel: u8,
+        /// 事件 tick。
+        tick: u32,
+        /// CC 号。
+        controller: u8,
+        /// 事件值。
+        value: u16,
+    },
+    /// 真实 Bend 行（value 为原始 0..=16383）。
+    Bend {
+        /// 文档音轨。
+        track: u16,
+        /// MIDI 通道。
+        channel: u8,
+        /// 事件 tick。
+        tick: u32,
+        /// 原始值。
+        value: u16,
+    },
+    /// 会话空壳行（id 由生产侧 EventListState 分配）。
+    Shell(u64),
+    /// 非三类事件行（类型格/详情格不可编辑）。
+    #[default]
+    Other,
+}
+
+/// 行排序锚（插入建壳/改型转壳紧邻原位置 + 通道继承；与生产消息层镜像）。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct EventListRowAnchorModel {
+    /// 锚行 tick。
+    pub tick: u32,
+    /// 锚行所属文档音轨（`None` = 全局/元事件）。
+    pub track: Option<u16>,
+    /// 锚行通道（物化时新事件继承）。
+    pub channel: u8,
+    /// 锚行类型排序 rank（与查询层 type_rank 同口径）。
+    pub kind_rank: u8,
+    /// 锚行次序分量（音符为 key、CC/PB 为值等）。
+    pub secondary: u32,
+    /// 锚行时长分量（音符为 gate，其余为 0）。
+    pub duration: u32,
+}
+
+/// 事件列表中的一行。
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct EventListRowModel {
     /// 位置列（如小节:拍:tick 或时间文本）。
     pub position: String,
     /// 类型列（如「音符」「速度」）。
     pub kind: String,
-    /// 详情列（如音高 / 力度 / 文本内容）。
-    pub detail: String,
+    /// 详情格（按类型分格；表头「详情」不拆，格间绘制分隔对齐）。
+    pub cells: Vec<EventListDetailCellModel>,
     /// 目标 tick（点击跳转）。
     pub tick: u32,
     /// 目标音轨（`None` = 全局事件 / 无音轨）。
@@ -102,6 +202,14 @@ pub struct EventListRowModel {
     pub note: Option<EventListNoteRef>,
     /// 该行音符当前是否被卷帘选区选中（生产侧按值匹配回填；非音符行恒为 `false`）。
     pub selected: bool,
+    /// 当前可编辑类型（真实三类行与已定型空壳为 `Some`；未定型空壳与其它行为 `None`）。
+    pub editable_kind: Option<EventListEditableKind>,
+    /// 该行轨是否允许 Bend 类型（指挥轨为 `false`，类型选择器据此隐藏 Bend）。
+    pub allow_bend: bool,
+    /// 行编辑引用（改型/改格时定位目标行）。
+    pub row_ref: EventListRowRef,
+    /// 排序锚（插入建壳、改型转壳时紧邻原行用）。
+    pub anchor: EventListRowAnchorModel,
 }
 
 /// 右侧栏「事件列表」面板模型。
@@ -125,6 +233,12 @@ pub struct EventListPanelModel {
     pub column_kind: String,
     /// 详情列表头。
     pub column_detail: String,
+    /// 类型选择器「音符」项文案。
+    pub type_note_label: String,
+    /// 类型选择器「CC」项文案。
+    pub type_cc_label: String,
+    /// 类型选择器「Bend」项文案。
+    pub type_bend_label: String,
     /// 当前页事件行（已按当前页截取）。
     pub rows: Vec<EventListRowModel>,
     /// 空态提示（无行时居中绘制）。

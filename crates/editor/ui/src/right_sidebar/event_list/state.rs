@@ -10,10 +10,13 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use lumino_editor_state::EditorData;
+use lumino_message::EventListRowAnchor;
 use lumino_ui_egui::chrome::{
     EventListContextMenuModel, EventListMenuItemModel, EventListPanelModel,
     EventListScopeChoiceModel,
 };
+
+use super::ShellRow;
 
 /// `PackedControlEvent::kind` 中音色切换（Program Change）的编码值。
 const PACKED_KIND_PROGRAM_CHANGE: u8 = 1;
@@ -271,6 +274,9 @@ pub(crate) struct EventListCacheKey {
     pub(crate) scope: EventListScope,
     pub(crate) filter_bits: u8,
     pub(crate) document_key: Option<usize>,
+    /// 空壳表修订代次：建壳/改型/填格/物化/丢弃都递增，使页缓存随壳变化重建
+    /// （壳不进文档、不 bump 文档三代次，故须独立入键）。
+    pub(crate) shell_gen: u64,
 }
 
 impl EventListCacheKey {
@@ -320,6 +326,10 @@ pub(crate) struct EventListContextMenuState {
     pub(crate) y: f32,
     /// 粘贴锚点：右键行音符结束 tick；非音符行右键为 `None`（回退演奏指示线）。
     pub(crate) anchor_tick: Option<u32>,
+    /// 右键行排序锚快照（「插入」建壳落点/通道继承用）。
+    pub(crate) anchor: Option<EventListRowAnchor>,
+    /// 右键行为空壳时的会话 id（删除项据此丢弃空壳；真实行为 `None`）。
+    pub(crate) shell: Option<u64>,
     /// 菜单条目（顺序即绘制顺序）。
     pub(crate) items: Vec<EventListMenuItemModel>,
 }
@@ -342,6 +352,14 @@ pub struct EventListState {
     scope_choices_cache: RefCell<Option<(ScopeChoicesKey, Arc<Vec<EventListScopeChoiceModel>>)>>,
     /// 行右键菜单状态（`None` = 关闭；不进页缓存键，模型构建后 overlay 叠加）。
     context_menu: RefCell<Option<EventListContextMenuState>>,
+    /// 会话空壳表（不进文档/不落盘；实现见 `shell` 子模块）。
+    shells: RefCell<Vec<ShellRow>>,
+    /// 空壳表修订代次（进页缓存键；任一壳变更递增）。
+    shell_gen: Cell<u64>,
+    /// 下一个空壳 id（会话内单调，首个为 1）。
+    next_shell_id: Cell<u64>,
+    /// 下一个空壳创建序号（同锚排序次序）。
+    next_shell_seq: Cell<u64>,
 }
 
 impl EventListState {
@@ -359,6 +377,10 @@ impl EventListState {
             pc_cache: RefCell::new(PcIndexCache::default()),
             scope_choices_cache: RefCell::new(None),
             context_menu: RefCell::new(None),
+            shells: RefCell::new(Vec::new()),
+            shell_gen: Cell::new(0),
+            next_shell_id: Cell::new(1),
+            next_shell_seq: Cell::new(0),
         }
     }
 
@@ -487,12 +509,16 @@ impl EventListState {
         x: f32,
         y: f32,
         anchor_tick: Option<u32>,
+        anchor: Option<EventListRowAnchor>,
+        shell: Option<u64>,
         items: Vec<EventListMenuItemModel>,
     ) {
         *self.context_menu.borrow_mut() = Some(EventListContextMenuState {
             x,
             y,
             anchor_tick,
+            anchor,
+            shell,
             items,
         });
     }
@@ -500,6 +526,40 @@ impl EventListState {
     /// 关闭右键菜单并返回先前状态（项点击需要先取锚点再关菜单）。
     pub(crate) fn close_context_menu(&self) -> Option<EventListContextMenuState> {
         self.context_menu.borrow_mut().take()
+    }
+
+    /// 只读借用空壳表。
+    pub(crate) fn shells_borrow(&self) -> Ref<'_, Vec<ShellRow>> {
+        self.shells.borrow()
+    }
+
+    /// 可变借用空壳表。
+    pub(crate) fn shells_borrow_mut(&self) -> RefMut<'_, Vec<ShellRow>> {
+        self.shells.borrow_mut()
+    }
+
+    /// 空壳表修订代次（页缓存键分量）。
+    pub(crate) fn shell_gen(&self) -> u64 {
+        self.shell_gen.get()
+    }
+
+    /// 递增空壳表修订代次（任一壳变更后调用，实现见 `shell` 子模块）。
+    pub(crate) fn bump_shell_gen(&self) {
+        self.shell_gen.set(self.shell_gen.get().saturating_add(1));
+    }
+
+    /// 分配下一个空壳 id（单调递增，首个为 1）。
+    pub(crate) fn next_shell_id(&self) -> u64 {
+        let id = self.next_shell_id.get().max(1);
+        self.next_shell_id.set(id.saturating_add(1));
+        id
+    }
+
+    /// 分配下一个空壳创建序号。
+    pub(crate) fn next_shell_seq(&self) -> u64 {
+        let seq = self.next_shell_seq.get();
+        self.next_shell_seq.set(seq.saturating_add(1));
+        seq
     }
 
     /// 当前菜单的 UI 模型（无菜单时 `None`）：坐标与条目下发，锚点不下发。

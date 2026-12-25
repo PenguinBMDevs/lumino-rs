@@ -17,6 +17,7 @@ use lumino_midi_model::{MidiDocument, NoteEvent};
 use lumino_note_core::automation::AutomationTarget;
 
 use super::EVENT_PAGE_SIZE;
+use super::ShellRow;
 use super::state::{EventListFilter, EventListScope, PcEventRow};
 use source::HeapEntry;
 pub(crate) use source::SourceRef;
@@ -25,6 +26,8 @@ pub(crate) use source::SourceRef;
 #[derive(Default)]
 pub(crate) struct AuxSources {
     pub(crate) pc_rows: Option<Arc<Vec<PcEventRow>>>,
+    /// 当前作用域可见空壳（模型层按壳表 + 作用域预过滤排序）。
+    pub(crate) shells: Option<Arc<Vec<ShellRow>>>,
     pub(crate) lyrics_indices: Option<Arc<Vec<usize>>>,
     pub(crate) text_event_indices: Option<Arc<Vec<usize>>>,
     pub(crate) markers_indices: Option<Arc<Vec<usize>>>,
@@ -49,6 +52,8 @@ pub(crate) enum EventKind {
     TimeSignature,
     KeySignature,
     Markers,
+    /// 会话空壳（排序 rank 取锚行 rank，见 source 的 sort_key 覆盖）。
+    Shell,
 }
 
 impl EventKind {
@@ -63,6 +68,8 @@ impl EventKind {
             EventKind::TimeSignature => 5,
             EventKind::KeySignature => 6,
             EventKind::Markers => 7,
+            // 空壳占位：真实排序 rank 由锚行 rank 覆盖（见 source::sort_key）。
+            EventKind::Shell => 0,
         }
     }
 }
@@ -74,7 +81,11 @@ pub(crate) enum EventPayload {
     Automation {
         target: AutomationTarget,
         value: u16,
+        /// lane 通道（行编辑物化继承用）。
+        channel: u8,
     },
+    /// 会话空壳快照（尚无真实事件对应）。
+    Shell(ShellRow),
     ProgramChange {
         program: u8,
         channel: u8,
@@ -108,6 +119,10 @@ pub(crate) struct MergedRow {
     pub(crate) kind: EventKind,
     /// 该事件自身所属文档音轨（全局 / Conductor 元事件可能指向 conductor 轨）。
     pub(crate) track: Option<u16>,
+    /// 排序次序分量（透传候选，供行锚构建：空壳插入/改型紧邻定位）。
+    pub(crate) secondary: u32,
+    /// 排序时长分量（音符为 gate，其余为 0）。
+    pub(crate) duration: u32,
     pub(crate) payload: EventPayload,
 }
 
@@ -313,6 +328,11 @@ pub(crate) fn build_sources<'a>(
             push_track_events(&mut sources, data, document, track_id, filter, &mut aux);
         }
     }
+    // 空壳合成源恒置末位（源序号稳定，缓存键含 shell_gen 变化即重建）；
+    // 筛选类别不参与过滤——未物化空壳只看作用域（见 shell 子模块）。
+    if let Some(shells) = aux.shells.take().filter(|rows| !rows.is_empty()) {
+        sources.push(SourceRef::Shells { rows: shells });
+    }
     sources
 }
 
@@ -351,6 +371,8 @@ pub(crate) fn merge_page(sources: &[SourceRef<'_>], start_cursors: &[usize]) -> 
             tick: entry.candidate.tick,
             kind: entry.candidate.kind,
             track: entry.candidate.track,
+            secondary: entry.candidate.secondary,
+            duration: entry.candidate.duration,
             payload: entry.candidate.payload,
         });
         if let Some(next) = sources[source_index].candidate_at(next_cursor, source_index) {

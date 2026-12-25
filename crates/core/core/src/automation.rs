@@ -119,6 +119,18 @@ impl AutomationTarget {
         }
     }
 
+    /// 该目标可编辑值的完整范围 `(min, max)`（供事件列表行编辑做范围钳制/校验）。
+    ///
+    /// 与 [`Self::max_value`] 同口径：所有目标的最小值恒为 `0`，最大值即
+    /// `max_value()` 的返回值；其中 CC 分支统一委托 [`cc_value_range`]（恒
+    /// `(0, 127)`），便于日后若出现 CC 特例在此收口、上下游只读本函数。
+    pub fn value_range(&self) -> (u16, u16) {
+        match self {
+            AutomationTarget::CC { controller } => cc_value_range(*controller),
+            _ => (0, self.max_value()),
+        }
+    }
+
     /// 默认值 / 中心值（用于绘制参考线）。
     pub fn default_value(&self) -> u16 {
         match self {
@@ -192,6 +204,20 @@ impl AutomationTarget {
     }
 }
 
+/// 某个 MIDI 控制器的可编辑值域 `(min, max)`。
+///
+/// 依据：MIDI CC 的数据字节恒为 7-bit，线上值域始终是 `0..=127`，与控制器
+/// 编号无关。开关型 CC（例如 CC64 以 `>= 64` 判踏板按下）是下游的语义
+/// 解释，不改变线上值域；CC0/CC32、CC6/CC38 等 14-bit 字节对也是每字节
+/// 独立 `0..=127`，两字节拼合的范围由上层解释、本函数不负责。
+///
+/// 参数 `controller` 保留以备未来若有特例在此收口，当前所有编号均返回
+/// `(0, 127)`。
+pub fn cc_value_range(controller: u8) -> (u16, u16) {
+    let _ = controller;
+    (0, 127)
+}
+
 /// 通用 MIDI CC 名称（标准 GM/GS 分配）。
 fn cc_name(cc: u8) -> &'static str {
     match cc {
@@ -225,5 +251,48 @@ fn cc_name(cc: u8) -> &'static str {
         100 => "RPN LSB",
         101 => "RPN MSB",
         _ => "",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AutomationTarget, cc_value_range};
+
+    /// 值域表口径：CC 恒 `(0, 127)`、PitchBend 与 14-bit RPN/NRPN 为 `(0, 16383)`、
+    /// 7-bit 的 RPN 0 为 `(0, 127)`（与 `max_value` 同口径、最小值恒 0）。
+    #[test]
+    fn test_cc_and_target_value_ranges() {
+        for cc in [0u8, 7, 64, 127] {
+            assert_eq!(
+                cc_value_range(cc),
+                (0, 127),
+                "CC {cc} 的值域应恒为 (0, 127)"
+            );
+        }
+        assert_eq!(
+            AutomationTarget::CC { controller: 7 }.value_range(),
+            (0, 127),
+            "CC 7 (Volume) 的目标值域应为 (0, 127)"
+        );
+        assert_eq!(
+            AutomationTarget::PitchBend.value_range(),
+            (0, 16383),
+            "PitchBend 的目标值域应为 (0, 16383)"
+        );
+        assert_eq!(
+            AutomationTarget::Rpn { parameter: 0 }.value_range(),
+            (0, 127),
+            "RPN 0 (PB Sensitivity) 的目标值域应为 (0, 127)"
+        );
+        assert_eq!(
+            AutomationTarget::Rpn { parameter: 1 }.value_range(),
+            (0, 16383),
+            "RPN 1 (Fine Tune) 的目标值域应为 (0, 16383)"
+        );
+        assert_eq!(
+            AutomationTarget::Nrpn { parameter: 5 }.value_range(),
+            (0, 16383),
+            "NRPN 的目标值域应为 (0, 16383)"
+        );
     }
 }

@@ -2,7 +2,7 @@
 
 use super::*;
 use lumino_message::{EventListInsertPosition, PianoRollContextMenuItem};
-use lumino_ui_egui::chrome::EventListMenuItemKind;
+use lumino_ui_egui::chrome::{EventListMenuItemKind, EventListRowRef};
 
 fn menu_item(
     menu: &lumino_ui_egui::chrome::EventListContextMenuModel,
@@ -17,9 +17,13 @@ fn menu_item(
 fn open_empty_action() -> RightSidebarAction {
     RightSidebarAction::EventListContextMenuOpened {
         notes: vec![],
-        tick: 0,
-        track: None,
-        note: None,
+        row: lumino_message::EventListContextMenuRow {
+            tick: 0,
+            track: None,
+            note: None,
+            anchor: None,
+            shell: None,
+        },
         x: 1.0,
         y: 2.0,
     }
@@ -31,9 +35,20 @@ fn open_action(note: NoteEvent) -> RightSidebarAction {
             track: Some(0),
             note,
         }],
-        tick: note.start_tick,
-        track: Some(0),
-        note: Some(note),
+        row: lumino_message::EventListContextMenuRow {
+            tick: note.start_tick,
+            track: Some(0),
+            note: Some(note),
+            anchor: Some(lumino_message::EventListRowAnchor {
+                tick: note.start_tick,
+                track: Some(0),
+                channel: note.channel,
+                kind_rank: 0,
+                secondary: u32::from(note.key),
+                duration: note.end_tick - note.start_tick,
+            }),
+            shell: None,
+        },
         x: 12.0,
         y: 34.0,
     }
@@ -207,7 +222,7 @@ fn test_event_list_context_menu_delete_removes_synced_notes() {
 }
 
 /// 打开菜单后的根（两轨文档 + 右键行音符已同步选区），供插入入口用例复用。
-fn root_with_open_menu() -> Root {
+pub(super) fn root_with_open_menu() -> Root {
     let mut root = create_root();
     root.set_midi_document(two_track_doc());
     root.set_current_track(0, false);
@@ -220,9 +235,9 @@ fn root_with_open_menu() -> Root {
 }
 
 /// 「插入」入口快照：父项恒启用、位于删除与批量编辑之间，子项为在前/在后；
-/// 点击子项本轮仅关菜单，文档与选区不变（占位语义）。
+/// 点击在前方插入在同 tick 同轨建未定型空壳（文档与选区不变）。
 #[test]
-fn test_event_list_insert_entry_snapshot_and_placeholder_click() {
+fn test_event_list_insert_entry_snapshot_and_creates_shell() {
     let mut root = root_with_open_menu();
     let menu = root
         .right_sidebar
@@ -232,15 +247,25 @@ fn test_event_list_insert_entry_snapshot_and_placeholder_click() {
     let insert = menu_item(&menu, EventListMenuItemKind::Insert);
     assert!(insert.enabled, "插入父项应恒启用（入口阶段）");
     assert_eq!(insert.label, "插入");
-    assert_eq!(insert.submenu.len(), 2, "子菜单应有在前/在后两项");
-    assert_eq!(insert.submenu[0].kind, EventListMenuItemKind::InsertBefore);
-    assert_eq!(insert.submenu[0].label, "在前方插入");
-    assert_eq!(insert.submenu[1].kind, EventListMenuItemKind::InsertAfter);
-    assert_eq!(insert.submenu[1].label, "在后方插入");
+    let subs = [
+        (EventListMenuItemKind::InsertBefore, "在前方插入"),
+        (EventListMenuItemKind::InsertAfter, "在后方插入"),
+    ];
+    for (child, (kind, label)) in insert.submenu.iter().zip(subs) {
+        assert_eq!(
+            (child.kind, child.label.as_str()),
+            (kind, label),
+            "子项应为在前/在后"
+        );
+    }
     // 顺序全表：Cut/Copy/Paste/Delete/Insert/BatchEdit（下标 3/4/5 锁插入位置）。
-    assert_eq!(menu.items[3].kind, EventListMenuItemKind::Delete);
-    assert_eq!(menu.items[4].kind, EventListMenuItemKind::Insert);
-    assert_eq!(menu.items[5].kind, EventListMenuItemKind::BatchEdit);
+    for (index, kind) in [
+        (3, EventListMenuItemKind::Delete),
+        (4, EventListMenuItemKind::Insert),
+        (5, EventListMenuItemKind::BatchEdit),
+    ] {
+        assert_eq!(menu.items[index].kind, kind, "插入应位于删除与批量编辑之间");
+    }
     assert!(root.handle_right_sidebar_action(
         RightSidebarAction::EventListContextMenuInsertClicked(EventListInsertPosition::Before)
     ));
@@ -251,11 +276,19 @@ fn test_event_list_insert_entry_snapshot_and_placeholder_click() {
     assert_eq!(
         root.editor.editor_state.data.current_track_notes().len(),
         1,
-        "占位不得改文档"
+        "建壳不得改文档"
     );
-    assert_eq!(
-        root.editor.selected_notes_count(),
-        1,
-        "占位点击不得改动选区"
+    assert_eq!(root.editor.selected_notes_count(), 1, "建壳不得改动选区");
+    let model = root
+        .right_sidebar
+        .event_list
+        .panel_model(panel_input(&root, false));
+    assert_eq!(model.rows.len(), 2, "前方插入应新增一行空壳");
+    assert!(
+        matches!(model.rows[0].row_ref, EventListRowRef::Shell(_)),
+        "前方空壳应在音符行之前: {:?}",
+        model.rows[0].row_ref
     );
+    assert_eq!(model.rows[0].tick, 480, "空壳落点 tick 应为右键行 tick");
+    assert!(model.rows[0].editable_kind.is_none(), "新空壳尚未定型");
 }

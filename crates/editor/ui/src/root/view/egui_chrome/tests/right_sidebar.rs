@@ -613,6 +613,15 @@ fn event_list_ctx_opened_action() -> PanelAction {
         tick: 480,
         track: Some(1),
         note: Some(note_ref),
+        anchor: Some(lumino_ui_egui::chrome::EventListRowAnchorModel {
+            tick: 480,
+            track: Some(1),
+            channel: 2,
+            kind_rank: 0,
+            secondary: 72,
+            duration: 480,
+        }),
+        shell: None,
         x: 12.0,
         y: 34.0,
     }
@@ -622,20 +631,20 @@ fn event_list_ctx_opened_action() -> PanelAction {
 fn event_list_context_menu_opened_maps_to_message() {
     let root = root();
     let action = event_list_ctx_opened_action();
-    let Some(Message::RightSidebar(SidebarAction::EventListContextMenuOpened {
-        notes,
-        tick,
-        track,
-        note,
-        x,
-        y,
-    })) = root.right_sidebar_action_message(&action)
+    let Some(Message::RightSidebar(SidebarAction::EventListContextMenuOpened { notes, row, x, y })) =
+        root.right_sidebar_action_message(&action)
     else {
         panic!("右键打开动作应映射为消息");
     };
-    assert_eq!((tick, track, x, y), (480, Some(1), 12.0, 34.0));
+    assert_eq!((row.tick, row.track, x, y), (480, Some(1), 12.0, 34.0));
     assert_eq!(
-        note,
+        row.anchor.map(|anchor| anchor.tick),
+        Some(480),
+        "排序锚应逐字段映射"
+    );
+    assert_eq!(row.shell, None, "真实行不应带空壳 id");
+    assert_eq!(
+        row.note,
         Some(lumino_midi_model::NoteEvent::new_with_release(
             480, 960, 72, 90, 5, 2
         )),

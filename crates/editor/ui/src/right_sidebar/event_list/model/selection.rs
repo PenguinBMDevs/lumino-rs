@@ -116,7 +116,7 @@ pub(super) fn page_and_row_of_note(
 
 /// 目标音符在归并总序中的行秩（其前面的行数）。
 ///
-/// 总序键为 `(tick, type_rank, secondary, duration, track, source_index, cursor)`，
+/// 总序键为 `(tick, type_rank, secondary, duration, track, bias, source_index, cursor)`，
 /// 且每个源内部已按该键排序（归并前提），故逐源独立计数可求和：
 /// - 目标轨自己的音符源：列表内同 tick 窗口中首个全等音符的绝对下标（游标序即键序）；
 /// - 其他轨音符源：更小 tick 全部 + 同 tick 中 `(key, duration, track)` 更小的；
@@ -191,6 +191,22 @@ pub(super) fn note_rank(sources: &[SourceRef<'_>], track: u16, target: NoteEvent
             }
             SourceRef::KeySignature { items, .. } => {
                 rank += items.partition_point(|item| item.0 < tick);
+            }
+            SourceRef::Shells { rows } => {
+                // 空壳与目标行同键比较：壳排序键为锚行键 + 前后偏置（seq 不入键，
+                // 同键多壳按创建序在源内保序，计数仍正确）。
+                let gate = target.end_tick.saturating_sub(target.start_tick);
+                let target_key = (tick, 0u8, u32::from(target.key), gate, Some(track), 0i8);
+                rank += rows.partition_point(|shell| {
+                    (
+                        shell.tick,
+                        shell.kind_rank,
+                        shell.secondary,
+                        shell.duration,
+                        Some(shell.track),
+                        shell.bias,
+                    ) < target_key
+                });
             }
         }
     }

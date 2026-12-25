@@ -12,7 +12,7 @@ use lumino_note_core::automation::{
 use lumino_ui_egui::chrome::{EventListFilterKind, EventListScopeModel};
 
 use super::format::{
-    BarLookup, decode_text, format_automation_detail, format_key_signature, format_note_detail,
+    BarLookup, decode_text, format_automation_detail, format_key_signature,
     format_program_change_detail, format_tempo_detail, format_text_event_detail,
     format_time_signature_detail, meta_type_label,
 };
@@ -21,6 +21,7 @@ use super::{
 };
 use crate::sidebar::Track;
 
+mod cache;
 mod scope_choices;
 
 fn make_document(track_count: usize) -> MidiDocument {
@@ -94,11 +95,17 @@ fn make_input<'a>(
         tracks_revision: 0,
         language: Language::ZhCn,
         ppq: 480,
+        max_key: 127,
         current_track,
         selected_notes: None,
         selection_epoch: 0,
         reveal_row: None,
     }
+}
+
+/// 只读详情行首格文本（PC/文本/歌词等单格行断言用）。
+fn detail_text(row: &lumino_ui_egui::chrome::EventListRowModel) -> &str {
+    row.cells.first().map_or("", |cell| cell.text.as_str())
 }
 
 fn data_with_document(document: MidiDocument) -> EditorData {
@@ -112,6 +119,19 @@ fn data_with_document(document: MidiDocument) -> EditorData {
 fn make_lane(track: u16, controller: u8, events: Vec<(u32, u16)>) -> AutomationLane {
     AutomationLane {
         target: AutomationTarget::CC { controller },
+        track,
+        channel: 0,
+        events: events
+            .into_iter()
+            .map(|(tick, value)| AutomationEvent::new(tick, value, SegmentShape::Step))
+            .collect(),
+    }
+}
+
+/// Bend lane（值域原始 0..=16383）。
+fn make_bend_lane(track: u16, events: Vec<(u32, u16)>) -> AutomationLane {
+    AutomationLane {
+        target: AutomationTarget::PitchBend,
         track,
         channel: 0,
         events: events
@@ -200,7 +220,6 @@ fn test_text_decode_and_meta_labels() {
 
 #[test]
 fn test_event_detail_formats() {
-    assert_eq!(format_note_detail(60, 100, 240), "key=60 vel=100 gate=240");
     let target = AutomationTarget::CC { controller: 7 };
     assert_eq!(format_automation_detail(&target, 64), "CC 7 (Volume) = 64");
     assert_eq!(format_program_change_detail(5, 0), "program=5 ch=1");
@@ -297,10 +316,18 @@ fn test_merge_notes_automation_and_program_change_with_filters() {
     let model = state.panel_model(make_input(&data, &tracks, 0));
     assert_eq!(model.total_rows, 5);
     let kinds: Vec<&str> = model.rows.iter().map(|row| row.kind.as_str()).collect();
-    assert_eq!(kinds, vec!["音符", "音符", "自动化", "音色切换", "自动化"]);
-    assert_eq!(model.rows[0].detail, "key=60 vel=100 gate=240");
-    assert_eq!(model.rows[2].detail, "CC 7 (Volume) = 64");
-    assert_eq!(model.rows[3].detail, "program=5 ch=1");
+    assert_eq!(kinds, vec!["音符", "音符", "CC", "音色切换", "CC"]);
+    // 详情分格：音符 key/vel/gate 三格、CC 号/值两格、PC 一格整文本。
+    let texts = |row: usize| -> Vec<&str> {
+        model.rows[row]
+            .cells
+            .iter()
+            .map(|cell| cell.text.as_str())
+            .collect()
+    };
+    assert_eq!(texts(0), vec!["60", "100", "240"]);
+    assert_eq!(texts(2), vec!["7", "64"]);
+    assert_eq!(texts(3), vec!["program=5 ch=1"]);
     assert_eq!(model.rows[0].track, Some(0));
     state.set_filter_field(EventListFilterField::ProgramChange, false);
     let filtered = state.panel_model(make_input(&data, &tracks, 0));
@@ -393,19 +420,29 @@ fn test_global_scope_aggregates_all_tracks_and_conductor() {
     document.lyrics = vec![(120, 0, b"la".to_vec()), (120, 1, b"other".to_vec())];
     document.text_events = vec![(300, 0, 0x01, b"hello".to_vec())];
     let mut data = data_with_document(document);
-    data.automation_lanes = vec![Arc::new(make_lane(1, 7, vec![(30, 64)]))];
+    // 自动化含 CC 与 Bend 两子类：两条 lane 并列（CC7@30、PB@40 raw 8292=+100）。
+    data.automation_lanes = vec![
+        Arc::new(make_lane(1, 7, vec![(30, 64)])),
+        Arc::new(make_bend_lane(1, vec![(40, 8292)])),
+    ];
     let tracks = [make_conductor(0), make_track(1, "Piano", "A01")];
     let mut state = EventListState::new();
     enable_all_filters(&mut state);
     state.set_scope(EventListScope::Global);
     let model = state.panel_model(make_input(&data, &tracks, 1));
     assert_eq!(model.scope, EventListScopeModel::Global);
-    assert_eq!(model.total_rows, 11);
+    assert_eq!(model.total_rows, 12);
     let kinds: HashSet<&str> = model.rows.iter().map(|row| row.kind.as_str()).collect();
-    for expected in ["音符", "自动化", "文本", "速度", "拍号", "调号", "标记"] {
+    for expected in ["音符", "CC", "Bend", "文本", "速度", "拍号", "调号", "标记"] {
         assert!(kinds.contains(expected), "全局视图应包含 {expected}");
     }
-    assert!(model.rows.iter().any(|row| row.detail == "other"));
+    let bend = model
+        .rows
+        .iter()
+        .find(|row| row.kind == "Bend")
+        .expect("应有 Bend 行");
+    assert_eq!(detail_text(bend), "100", "Bend 详情应为带符号值");
+    assert!(model.rows.iter().any(|row| detail_text(row) == "other"));
     assert!(
         model
             .rows
@@ -434,9 +471,9 @@ fn test_global_scope_aggregates_program_changes_from_all_tracks() {
     state.set_filter_field(EventListFilterField::ProgramChange, true);
     let model = state.panel_model(make_input(&data, &tracks, 1));
     assert_eq!(model.total_rows, 2);
-    assert_eq!(model.rows[0].detail, "program=1 ch=1");
+    assert_eq!(detail_text(&model.rows[0]), "program=1 ch=1");
     assert_eq!(model.rows[0].track, Some(0));
-    assert_eq!(model.rows[1].detail, "program=2 ch=1");
+    assert_eq!(detail_text(&model.rows[1]), "program=2 ch=1");
     assert_eq!(model.rows[1].track, Some(1));
 }
 
@@ -469,11 +506,26 @@ fn test_conductor_scope_filters_meta_and_own_track_events() {
     assert_eq!(model.scope, EventListScopeModel::Conductor);
     assert_eq!(model.total_rows, 10);
     assert!(model.rows.iter().all(|row| row.track == Some(0)));
-    assert!(model.rows.iter().any(|row| row.detail == "Text: hello"));
-    assert!(model.rows.iter().any(|row| row.detail == "program=1 ch=1"));
-    assert!(!model.rows.iter().any(|row| row.detail == "other"));
-    assert!(!model.rows.iter().any(|row| row.detail == "B"));
-    assert!(!model.rows.iter().any(|row| row.detail == "program=2 ch=1"));
+    assert!(
+        model
+            .rows
+            .iter()
+            .any(|row| detail_text(row) == "Text: hello")
+    );
+    assert!(
+        model
+            .rows
+            .iter()
+            .any(|row| detail_text(row) == "program=1 ch=1")
+    );
+    assert!(!model.rows.iter().any(|row| detail_text(row) == "other"));
+    assert!(!model.rows.iter().any(|row| detail_text(row) == "B"));
+    assert!(
+        !model
+            .rows
+            .iter()
+            .any(|row| detail_text(row) == "program=2 ch=1")
+    );
 }
 
 #[test]
@@ -522,8 +574,8 @@ fn test_track_scope_excludes_markers_and_other_track_text() {
     let model = state.panel_model(make_input(&data, &tracks, 0));
     assert_eq!(model.scope, EventListScopeModel::Track(0));
     assert_eq!(model.total_rows, 2);
-    assert_eq!(model.rows[0].detail, "track0");
-    assert_eq!(model.rows[1].detail, "Text: t0");
+    assert_eq!(detail_text(&model.rows[0]), "track0");
+    assert_eq!(detail_text(&model.rows[1]), "Text: t0");
     assert!(model.rows.iter().all(|row| row.track == Some(0)));
     assert!(model.rows.iter().all(|row| row.kind != "标记"));
 }
@@ -691,7 +743,7 @@ fn test_pc_index_cache_rebuilds_on_pc_index_gen_bump() {
 
     let first = state.panel_model(make_input(&data, &tracks, 0));
     assert_eq!(first.total_rows, 1);
-    assert_eq!(first.rows[0].detail, "program=1 ch=1");
+    assert_eq!(detail_text(&first.rows[0]), "program=1 ch=1");
 
     let document = data.document.as_mut().expect("测试文档应存在");
     document.control_events = ChunkedList::from_sorted(vec![
@@ -706,7 +758,7 @@ fn test_pc_index_cache_rebuilds_on_pc_index_gen_bump() {
         rebuilt
             .rows
             .iter()
-            .any(|row| row.detail == "program=2 ch=1")
+            .any(|row| detail_text(row) == "program=2 ch=1")
     );
     assert!(!Arc::ptr_eq(&first, &rebuilt));
 }
@@ -730,39 +782,4 @@ fn test_visited_pages_return_cached_arc() {
     state.move_page(-1);
     let page_zero_again = state.panel_model(make_input(&data, &tracks, 0));
     assert!(Arc::ptr_eq(&page_zero, &page_zero_again));
-}
-
-#[test]
-fn test_page_model_cache_is_bounded_and_evicted_pages_rebuild() {
-    let mut document = make_document(1);
-    let notes: Vec<NoteEvent> = (0..(EVENT_PAGE_SIZE as u32 * 30))
-        .map(|index| NoteEvent::new(index, index + 1, 60, 100, 0))
-        .collect();
-    document.notes[0] = ChunkedList::from_sorted(notes);
-    let data = data_with_document(document);
-    let tracks = [make_track(0, "Piano", "A01")];
-    let mut state = EventListState::new();
-    state.set_filter_field(EventListFilterField::Notes, true);
-    let first = state.panel_model(make_input(&data, &tracks, 0));
-    assert_eq!(first.total_pages, 30);
-    for _ in 1..30 {
-        state.move_page(1);
-        let _ = state.panel_model(make_input(&data, &tracks, 0));
-    }
-    let model_count = state
-        .cache_borrow()
-        .pages
-        .values()
-        .filter(|page| page.model.is_some())
-        .count();
-    assert!(
-        model_count <= super::model::MAX_CACHED_PAGE_MODELS,
-        "页面模型缓存应有界，实际 {model_count}"
-    );
-    assert_eq!(state.page(), 29);
-    state.set_scope(EventListScope::Track(0));
-    let rebuilt_first = state.panel_model(make_input(&data, &tracks, 0));
-    assert_eq!(rebuilt_first.page, 0);
-    assert_eq!(rebuilt_first.rows.len(), EVENT_PAGE_SIZE);
-    assert_eq!(rebuilt_first.rows[0].tick, 0);
 }

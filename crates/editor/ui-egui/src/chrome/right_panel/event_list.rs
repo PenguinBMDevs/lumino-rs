@@ -55,7 +55,7 @@ pub(super) fn show(
     let left = rect.left() + PAD_X;
     let right = (rect.right() - PAD_X).max(left);
     let body = Rect::from_min_max(Pos2::new(left, body_top), Pos2::new(right, footer_top));
-    rows::show_table(ui, body, model);
+    rows::show_table(ui, body, rect, model, icons);
     let footer = Rect::from_min_max(Pos2::new(rect.left(), footer_top), rect.max);
     show_footer(ui, footer, model);
     let mut scope_pop = None;

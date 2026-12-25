@@ -1,4 +1,5 @@
-//! 事件列表右键菜单：打开态继续右键重开 + 落点锚定（与钢琴卷帘一致）。
+//! 事件列表右键菜单与行编辑：打开态继续右键重开、落点锚定（与钢琴卷帘一致）、
+//! 类型格单击改型选择器与详情格双击编辑。
 //!
 //! 独立子模块：父文件 `right_sidebar_bands.rs` 已贴测试文件 800 行上限，
 //! 本文件经 `mod event_list_menu_reopen` 复用父级 harness 与模型工厂。
@@ -173,6 +174,123 @@ fn event_list_insert_submenu_child_click_dispatches_before() {
         )),
         "点击在前方插入应回传专属插入动作"
     );
+}
+
+/// 与父级 `harness` 同构但步长 5ms（双击窗口 300ms 内保两次点击，标题栏用例同法）。
+fn harness_fast(
+    model: ChromeModel,
+) -> (
+    egui_kittest::Harness<'static>,
+    std::rc::Rc<std::cell::RefCell<Vec<RightSidebarAction>>>,
+) {
+    let actions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let actions_w = actions.clone();
+    let mut icons = lumino_ui_egui::icons::IconCache::default();
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1600.0, 900.0))
+        .with_step_dt(0.005)
+        .with_accessibility_check(false)
+        .build_ui(move |ui| {
+            lumino_ui_egui::chrome::show_bands(ui, &model, &mut icons);
+            if let Some(action) = lumino_ui_egui::chrome::right_panel::take_action(ui.ctx()) {
+                actions_w.borrow_mut().push(action);
+            }
+        });
+    harness.run();
+    (harness, actions)
+}
+
+/// 可编辑音符行模型（首行改造成三格可编辑 + 行引用/锚，供行编辑用例）。
+fn editable_note_model() -> EventListPanelModel {
+    use lumino_ui_egui::chrome::{
+        EventListDetailField, EventListEditableKind, EventListRowAnchorModel, EventListRowRef,
+    };
+    let mut model = event_list_model();
+    let note = model.rows[0].note.expect("首行应为音符行");
+    let cell = |text: &str, field: EventListDetailField, max: i32| EventListDetailCellModel {
+        text: text.to_owned(),
+        field: Some(field),
+        min: 0,
+        max,
+    };
+    model.rows[0].cells = vec![
+        cell("60", EventListDetailField::Key, 127),
+        cell("100", EventListDetailField::Velocity, 127),
+        cell("384", EventListDetailField::Gate, i32::MAX),
+    ];
+    model.rows[0].editable_kind = Some(EventListEditableKind::Note);
+    model.rows[0].allow_bend = true;
+    model.rows[0].row_ref = EventListRowRef::Note { track: 1, note };
+    model.rows[0].anchor = EventListRowAnchorModel {
+        tick: 384,
+        track: Some(1),
+        channel: 0,
+        kind_rank: 0,
+        secondary: 60,
+        duration: 384,
+    };
+    model
+}
+
+/// 单击类型格：打开类型选择器（音符/CC/Bend），点 CC 回传改型动作且不跳转。
+#[test]
+fn event_list_kind_click_opens_selector_dispatches_cc() {
+    use lumino_ui_egui::chrome::{EventListEditableKind, EventListRowRef};
+    let (mut harness, actions) = harness(event_list_chrome(editable_note_model()));
+    let kind = ctx_rect(&harness, "event-list:row:0:kind").expect("应记录类型格矩形");
+    click(&mut harness, kind.center());
+    harness.run();
+    let cc = ctx_rect(&harness, "event-list:type-select:item:cc").expect("单击类型格应打开选择器");
+    let bend =
+        ctx_rect(&harness, "event-list:type-select:item:bend").expect("普通轨选择器应含 Bend 项");
+    assert!(bend.top() > cc.top(), "选择器项序应为音符/CC/Bend");
+    click(&mut harness, cc.center());
+    let borrowed = actions.borrow().clone();
+    let Some(RightSidebarAction::EventListRowTypeChanged { target, to, .. }) = borrowed.last()
+    else {
+        panic!("点 CC 应回传改型动作，实际: {borrowed:?}");
+    };
+    assert_eq!(*to, EventListEditableKind::Cc, "应回传改为 CC");
+    assert!(
+        matches!(target, EventListRowRef::Note { .. }),
+        "目标应为原音符行"
+    );
+    assert!(
+        !borrowed
+            .iter()
+            .any(|a| matches!(a, RightSidebarAction::EventListRowClicked { .. })),
+        "类型格单击不得触发行跳转"
+    );
+}
+
+/// 双击详情 key 格进输入：键入数字后 Enter 提交（UI 钳制到格上限 127）。
+#[test]
+fn event_list_detail_double_click_edits_key_cell() {
+    use lumino_ui_egui::chrome::EventListDetailField;
+    let (mut harness, actions) = harness_fast(event_list_chrome(editable_note_model()));
+    let cell = ctx_rect(&harness, "event-list:row:0:cell:0").expect("应记录 key 格矩形");
+    click(&mut harness, cell.center());
+    click(&mut harness, cell.center());
+    harness.run();
+    assert!(
+        ctx_rect(&harness, "event-list:row:0:cell-edit").is_some(),
+        "双击详情格应进入行内编辑（编辑器矩形未出现）"
+    );
+    for _ in 0..3 {
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::Text("9".to_owned()));
+        harness.run();
+    }
+    press_key(&mut harness, egui::Key::Enter);
+    let borrowed = actions.borrow().clone();
+    let Some(RightSidebarAction::EventListDetailCellEdited { field, value, .. }) = borrowed.last()
+    else {
+        panic!("Enter 应提交改格动作，实际: {borrowed:?}");
+    };
+    assert_eq!(*field, EventListDetailField::Key, "应提交 key 格");
+    assert_eq!(*value, 127, "键入 6099 应被格上限钳为 127");
 }
 
 /// 键盘路径：↓↓ 到「插入」父项、Enter 只展开（不回传动作），子菜单内

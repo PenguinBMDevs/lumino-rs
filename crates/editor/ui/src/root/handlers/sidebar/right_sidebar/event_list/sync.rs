@@ -251,6 +251,12 @@ fn reveal_first_selected_note(root: &mut Root, first: Option<(usize, NoteEvent)>
         tracks_revision: root.sidebar.tracks.revision(),
         language: root.settings.display.language,
         ppq: root.editor.editor_state.view.ppq,
+        max_key: root
+            .editor
+            .editor_state
+            .view
+            .visible_key_count
+            .saturating_sub(1),
         current_track: root.editor.current_track(),
         selected_notes: None,
         selection_epoch: 0,

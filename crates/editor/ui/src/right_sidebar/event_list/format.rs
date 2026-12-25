@@ -130,12 +130,8 @@ pub fn format_text_event_detail(meta_type: u8, decoded: &str) -> String {
     format!("{}: {decoded}", meta_type_label(meta_type))
 }
 
-/// 格式化音符详情。
-pub fn format_note_detail(key: u8, velocity: u8, gate_ticks: u32) -> String {
-    format!("key={key} vel={velocity} gate={gate_ticks}")
-}
-
-/// 格式化自动化事件详情：`"{目标显示名} = {值}"`。
+/// 格式化自动化事件详情：`"{目标显示名} = {值}"`（仅 RPN/NRPN 只读行用；
+/// CC/Bend 行改分格显示，不再拼此串）。
 pub fn format_automation_detail(target: &AutomationTarget, value: u16) -> String {
     format!("{} = {value}", target.display_name())
 }
