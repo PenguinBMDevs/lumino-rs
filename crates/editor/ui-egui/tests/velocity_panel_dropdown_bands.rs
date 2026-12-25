@@ -57,6 +57,7 @@ fn velocity_model() -> VelocityPanelModel {
         mode_label: "CC".to_owned(),
         mode_primary: false,
         cc_mode: true,
+        allow_bend: true,
         cc_selected: "1: Modulation Wheel".to_owned(),
         info: "1: Modulation Wheel".to_owned(),
         hlines: Vec::new(),

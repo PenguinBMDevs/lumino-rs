@@ -1,7 +1,7 @@
 # 速度编辑器（Conductor Track）— 进度跟踪
 
 ## Overview
-Conductor track (track 0) protections + tempo editor in velocity panel position with triple toggle (Tempo → Global Volume → CC events).
+Conductor track (track 0) protections + tempo editor in velocity panel position with dual toggle (Tempo ↔ CC events；本轨道不能用 Pitch Bend，不设 Bend 中间态）。
 
 ## ✅ 已完成
 
@@ -10,7 +10,7 @@ Conductor track (track 0) protections + tempo editor in velocity panel position 
 - [x] **Tempo editor in velocity panel**: `EditMode::Tempo` 变体，显示名"速度"
 - [x] **Tempo data model**: `TempoPoint { tick, bpm }` 加 `EditorData.tempo_points`
 - [x] **Tempo rendering**: `draw_tempo_graph()` 折线图 + BPM 标签
-- [x] **Toggle cycle**: 指挥轨道 Tempo → Cc(7) → Cc(selected_cc) → Tempo；普通轨道 Velocity ↔ Cc
+- [x] **Toggle cycle**: 指挥轨道 Tempo ↔ Cc(selected_cc) 两态切换（无 Cc(7) / Bend 中间态，旧三态环连点两击都停在 CC）；普通轨道 Velocity → Bend → Cc(selected_cc) → Velocity。指挥轨道 CC 下拉亦隐藏 Bend 选项，处理器再拦截绕过 UI 选入的 Bend
 - [x] **Tempo editing actions**: `TempoDragStart/Move/End/Add/Delete` 在 `VelocityAction` 中
 - [x] **Playback sync**: `update_playback_bpm()` 同步到播放管理器
 - [x] **Track switch auto-mode**: 选 conductor 自动切 Tempo，普通切 Velocity

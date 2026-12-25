@@ -89,17 +89,19 @@ impl VelocityHandler {
         }
     }
 
+    /// 当前选中音轨是否为 Conductor（按 id 查表，拖动排序后 conductor 可能不在首位）。
+    fn is_conductor_selected(root: &Root) -> bool {
+        root.sidebar
+            .tracks
+            .iter()
+            .find(|t| t.id == root.sidebar.selected_track)
+            .is_some_and(|t| t.is_conductor)
+    }
+
     /// 切换编辑模式（力度 / Bend / CC / Tempo），按音轨是否为 Conductor 决定环形顺序。
     fn handle_toggle_mode(root: &mut Root) {
+        let is_conductor = Self::is_conductor_selected(root);
         let panel = &mut root.editor.velocity_panel;
-        // 按 id 判定（拖动排序后 conductor 可能不在首位）
-        let is_conductor = root.sidebar.selected_track == 0
-            && root
-                .sidebar
-                .tracks
-                .iter()
-                .find(|t| t.id == 0)
-                .is_some_and(|t| t.is_conductor);
         panel.edit_mode = Self::next_edit_mode(panel.edit_mode, is_conductor, panel.selected_cc);
         tracing::debug!("力度面板: 切换模式为 {:?}", panel.edit_mode);
     }
@@ -107,6 +109,12 @@ impl VelocityHandler {
     /// 选择 Bend 或 CC 选项，并同步面板当前 CC 编号。
     fn handle_cc_option_selected(root: &mut Root, option: crate::editor::velocity::CcOption) {
         use crate::editor::velocity::CcOption;
+        // Conductor 不能用 Pitch Bend：egui 弹层已隐藏 Bend，此处再拦截
+        // 程序化 / 旧入口选入的 Bend，防止绕过 UI 进入 Bend 模式。
+        if matches!(option, CcOption::Bend) && Self::is_conductor_selected(root) {
+            tracing::debug!("力度面板: Conductor 轨道忽略 Bend 选择");
+            return;
+        }
         match option {
             CcOption::Bend => {
                 root.editor.velocity_panel.edit_mode = crate::editor::velocity::EditMode::Bend;
@@ -270,19 +278,13 @@ impl VelocityHandler {
             (EditMode::Velocity, false) => EditMode::Bend,
             (EditMode::Bend, false) => EditMode::Cc(selected_cc),
             (EditMode::Cc(_), false) => EditMode::Velocity,
-            // Conductor 音轨：Tempo → Cc(7) → Cc(selected_cc) → Tempo
-            (EditMode::Tempo, true) => EditMode::Cc(7),
-            (EditMode::Cc(7), true) => {
-                if selected_cc == 7 {
-                    EditMode::Tempo
-                } else {
-                    EditMode::Cc(selected_cc)
-                }
-            }
+            // Conductor 音轨：Tempo ↔ Cc(selected_cc) 两态切换。
+            // 本轨道不能用 Bend（Pitch Bend），故不设中间态——旧环经 Cc(7) 中转，
+            // 连点两击都停在 CC 域（Cc(7) → Cc(selected_cc)），即「点击两次都是 CC」。
+            (EditMode::Tempo, true) => EditMode::Cc(selected_cc),
             (EditMode::Cc(_), true) => EditMode::Tempo,
-            // Velocity → 不该在 Conductor 上出现，安全降级到 Tempo
-            (EditMode::Velocity, true) => EditMode::Tempo,
-            (EditMode::Bend, true) => EditMode::Tempo,
+            // Velocity / Bend 不该在 Conductor 上出现，安全降级到 Tempo
+            (EditMode::Velocity | EditMode::Bend, true) => EditMode::Tempo,
             (EditMode::Tempo, false) => EditMode::Bend,
         }
     }
@@ -316,5 +318,64 @@ impl MessageHandler for VelocityHandler {
             }
             other => Some(other),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Conductor 只有速度与 CC 两态：任意 CC（含旧中间态 Cc(7)）一击回 Tempo，
+    /// Tempo 一击直达 selected_cc，不再经 Cc(7) 中间态（旧行为连点两击都在 CC）。
+    #[test]
+    fn test_conductor_toggle_between_tempo_and_selected_cc_only() {
+        let to_cc = VelocityHandler::next_edit_mode(EditMode::Tempo, true, 1);
+        assert_eq!(
+            to_cc,
+            EditMode::Cc(1),
+            "Conductor：Tempo 应直达 selected_cc（1），不应先落 Cc(7)"
+        );
+        let back = VelocityHandler::next_edit_mode(to_cc, true, 1);
+        assert_eq!(back, EditMode::Tempo, "Conductor：Cc 应一击回 Tempo");
+        assert_eq!(
+            VelocityHandler::next_edit_mode(EditMode::Cc(7), true, 1),
+            EditMode::Tempo,
+            "Conductor：Cc(7) 不再是中间态，应一击回 Tempo"
+        );
+        assert_eq!(
+            VelocityHandler::next_edit_mode(EditMode::Tempo, true, 7),
+            EditMode::Cc(7),
+            "Conductor：selected_cc 为 7 时 Tempo 应直达 Cc(7)"
+        );
+    }
+
+    /// Conductor 不能用 Bend：残留的 Velocity/Bend 脏状态一击安全降级到 Tempo，
+    /// 绝不从切换环进入 Bend。
+    #[test]
+    fn test_conductor_bend_and_velocity_degrade_to_tempo() {
+        assert_eq!(
+            VelocityHandler::next_edit_mode(EditMode::Bend, true, 1),
+            EditMode::Tempo,
+            "Conductor：Bend 应降级回 Tempo"
+        );
+        assert_eq!(
+            VelocityHandler::next_edit_mode(EditMode::Velocity, true, 1),
+            EditMode::Tempo,
+            "Conductor：Velocity 应降级到 Tempo"
+        );
+    }
+
+    /// 普通音轨环不变：Velocity → Bend → Cc(selected_cc) → Velocity。
+    #[test]
+    fn test_normal_track_toggle_cycle_unchanged() {
+        let bend = VelocityHandler::next_edit_mode(EditMode::Velocity, false, 11);
+        assert_eq!(bend, EditMode::Bend, "普通轨：Velocity 应切到 Bend");
+        let cc = VelocityHandler::next_edit_mode(bend, false, 11);
+        assert_eq!(cc, EditMode::Cc(11), "普通轨：Bend 应切到 Cc(selected_cc)");
+        assert_eq!(
+            VelocityHandler::next_edit_mode(cc, false, 11),
+            EditMode::Velocity,
+            "普通轨：Cc 应切回 Velocity"
+        );
     }
 }

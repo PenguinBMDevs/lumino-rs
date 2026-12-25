@@ -31,6 +31,13 @@ impl Root {
         let mode = vp.edit_mode;
         let is_tempo = mode == EditMode::Tempo;
         let is_velocity = mode == EditMode::Velocity;
+        // Conductor 轨道不能用 Pitch Bend：CC 下拉隐藏 Bend 选项（按 id 查表，与处理器口径一致）。
+        let is_conductor = self
+            .sidebar
+            .tracks
+            .iter()
+            .find(|t| t.id == self.sidebar.selected_track)
+            .is_some_and(|t| t.is_conductor);
         let (mode_label, cc_mode, cc_selected, info) =
             velocity_panel_header(self, mode, vp.selected_cc);
         let hlines = velocity_hlines(mode, canvas.height(), vp.tempo_max_bpm);
@@ -56,6 +63,7 @@ impl Root {
             mode_label,
             mode_primary: is_tempo || is_velocity,
             cc_mode,
+            allow_bend: !is_conductor,
             cc_selected,
             info,
             hlines,

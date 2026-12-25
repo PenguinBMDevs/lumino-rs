@@ -57,6 +57,8 @@ pub struct VelocityPanelModel {
     pub mode_primary: bool,
     /// 是否显示 CC 下拉。
     pub cc_mode: bool,
+    /// 是否在 CC 下拉中提供 Bend（Pitch Bend）选项；Conductor 轨道为 false（本轨道不能用弯音）。
+    pub allow_bend: bool,
     /// 当前 CC 选中项文案。
     pub cc_selected: String,
     /// 右侧信息文字。
@@ -340,11 +342,7 @@ fn show_cc_popup(ui: &egui::Ui, model: &VelocityPanelModel, state: &mut ShowStat
                         egui::ScrollArea::vertical()
                             .max_height(220.0)
                             .show(ui, |ui| {
-                                let mut options = Vec::with_capacity(129);
-                                options.push(CcOption::Bend);
-                                for n in 0..=127u8 {
-                                    options.push(CcOption::Cc(n));
-                                }
+                                let options = cc_popup_options(model.allow_bend);
                                 let selected = model.cc_selected.as_str();
                                 for option in options {
                                     let label = option.to_string();
@@ -419,8 +417,45 @@ fn handle_data_area(ui: &egui::Ui, model: &VelocityPanelModel, state: &mut ShowS
     }
 }
 
+/// CC 下拉选项：允许 Bend 时 Bend 居首加 CC 0..=127（129 项）；
+/// Conductor 轨道（`allow_bend = false`）隐藏 Bend，只剩 CC 0..=127（128 项）。
+fn cc_popup_options(allow_bend: bool) -> Vec<CcOption> {
+    let mut options = Vec::with_capacity(if allow_bend { 129 } else { 128 });
+    if allow_bend {
+        options.push(CcOption::Bend);
+    }
+    options.extend((0..=127u8).map(CcOption::Cc));
+    options
+}
+
 /// 便于单测 / 探针：CC 下拉弹层是否展开。
 pub fn cc_menu_open(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(egui::Id::unique(CC_OPEN_ID)))
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 普通轨道下拉：Bend 居首，其后 CC 0..=127 全量。
+    #[test]
+    fn test_cc_popup_options_include_bend_when_allowed() {
+        let options = cc_popup_options(true);
+        assert_eq!(options.len(), 129, "允许 Bend 时应有 Bend + 128 个 CC");
+        assert_eq!(options.first(), Some(&CcOption::Bend), "Bend 应居下拉首位");
+        assert_eq!(options.last(), Some(&CcOption::Cc(127)), "末项应为 CC127");
+    }
+
+    /// Conductor 轨道下拉：不能用 Pitch Bend，隐藏 Bend，只剩 CC 0..=127。
+    #[test]
+    fn test_cc_popup_options_hide_bend_when_disallowed() {
+        let options = cc_popup_options(false);
+        assert_eq!(options.len(), 128, "隐藏 Bend 时应只剩 128 个 CC");
+        assert!(
+            options.iter().all(|o| matches!(o, CcOption::Cc(_))),
+            "Conductor 下拉不应出现 Bend 选项：{options:?}"
+        );
+        assert_eq!(options.first(), Some(&CcOption::Cc(0)), "首项应为 CC0");
+    }
 }

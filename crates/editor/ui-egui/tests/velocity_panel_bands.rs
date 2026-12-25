@@ -20,6 +20,7 @@ fn model() -> VelocityPanelModel {
         mode_label: "力度".to_owned(),
         mode_primary: true,
         cc_mode: false,
+        allow_bend: true,
         cc_selected: String::new(),
         info: "力度 0-127".to_owned(),
         hlines: vec![(10.0, "127".to_owned()), (100.0, "0".to_owned())],
