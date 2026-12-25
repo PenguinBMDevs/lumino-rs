@@ -2,7 +2,7 @@
 //!
 //! 菜单固定为一列：分组自上而下堆叠，组间画一条分隔线。
 //! - **常规组**：剪切 / 复制 / 粘贴 / 删除 / 全选 / 批量编辑 / 形状列表 / 从分享文本粘贴；
-//! - **目标组**：只有当前目标可用的动作（音符 = 设刀 / 取消刀；待确认图形 = 形状操作）。
+//! - **目标组**：只有当前目标可用的动作（音符 = 设刀 / 取消刀 / 在演奏指示线处插入 CC；待确认图形 = 形状操作）。
 //!
 //! 布局与条目集合均由 [`menu_groups`] 单一维护。
 //!
@@ -34,8 +34,13 @@ pub const REGULAR_ITEMS: &[Item] = &[
     Item::PasteShapeText,
 ];
 
-/// 音符目标的专属组：设刀 / 取消刀（DEBT-17 从常规组移出）
-const NOTES_ACTIONS: &[Item] = &[Item::MouldSetKnife, Item::MouldClearKnife];
+/// 音符目标的专属组：设刀 / 取消刀（DEBT-17 从常规组移出）+
+/// 在演奏指示线处插入 CC 事件（转事件列表填空行，不依赖选中状态）
+const NOTES_ACTIONS: &[Item] = &[
+    Item::MouldSetKnife,
+    Item::MouldClearKnife,
+    Item::InsertCcAtPlayhead,
+];
 
 /// 已 Bake 图形的只读组（DEC-001：不改参数、不重生成音符）
 const DRAWN_SHAPE_READ_ONLY: &[Item] = &[
@@ -117,6 +122,7 @@ const fn target_supports(target: ContextMenuTarget, item: Item) -> bool {
                 | Item::PasteShapeText
                 | Item::MouldSetKnife
                 | Item::MouldClearKnife
+                | Item::InsertCcAtPlayhead
         ),
         ContextMenuTarget::DrawnShape => matches!(
             item,

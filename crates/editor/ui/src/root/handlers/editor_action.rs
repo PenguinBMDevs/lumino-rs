@@ -206,6 +206,10 @@ fn handle_piano_roll_menu_item(
         PianoRollContextMenuItem::CopyShapeText | PianoRollContextMenuItem::PasteShapeText => {
             handle_menu_share(root, item)
         }
+        // 在演奏指示线处插入 CC：转事件列表建空白 CC 行（见事件列表处理器）。
+        PianoRollContextMenuItem::InsertCcAtPlayhead => {
+            super::sidebar::right_sidebar::insert_cc_shell_at_playhead(root);
+        }
     }
 }
 

@@ -4,7 +4,7 @@ use super::menu::root_with_open_menu;
 use super::*;
 use lumino_message::{
     EventListDetailField, EventListInsertPosition, EventListRowAnchor, EventListRowKind,
-    EventListRowTarget,
+    EventListRowTarget, EventListScopeTarget, PianoRollContextMenuAction, PianoRollContextMenuItem,
 };
 use lumino_note_core::automation::{AutomationEdit, AutomationTarget, SegmentShape};
 use lumino_ui_egui::chrome::EventListRowRef;
@@ -171,6 +171,23 @@ fn test_shell_cc_fill_materializes() {
         .map(|e| (e.tick, e.value))
         .collect();
     assert_eq!(events, vec![(480, 127)], "应物化 CC7@480 且值钳为 127");
+    // 审计：物化必须同步进 document.control_events（保存/导出权威源），
+    // 只进 lane 不算「真实应用到工程」。
+    let in_doc = data
+        .document
+        .as_ref()
+        .expect("document 应存在")
+        .control_events
+        .iter()
+        .any(|ev| {
+            let (controller, value) = ev.as_control_change();
+            ev.kind as usize == 0
+                && ev.track == 0
+                && ev.tick == 480
+                && controller == 7
+                && value == 127
+        });
+    assert!(in_doc, "物化 CC 必须落进 document.control_events");
     let view = root
         .right_sidebar
         .event_list
@@ -262,5 +279,138 @@ fn test_conductor_shell_bend_rejected() {
         kind_of(&root),
         Some(EventListRowKind::Cc),
         "指挥轨空壳仍可定型 CC"
+    );
+}
+
+/// 发出卷帘菜单「在演奏指示线处插入 CC」（压缩测试行数）。
+fn insert_cc_at_playhead(root: &mut Root) {
+    root.handle_piano_roll_context_menu(PianoRollContextMenuAction::ItemClicked(
+        PianoRollContextMenuItem::InsertCcAtPlayhead,
+    ));
+}
+
+/// 卷帘入口：指示线 1000 吸附到 960 建已定型 CC 壳、转入事件列表并跳页
+/// 显露该行；填满号+值后物化进 document（端到端真实应用）。
+#[test]
+fn test_insert_cc_at_playhead_creates_visible_shell_and_materializes() {
+    use crate::right_sidebar::RightSidebarPanel;
+    let mut root = root_with_open_menu();
+    root.editor.editor_state.view.snap_precision = 480.0;
+    root.editor.playback_position = 1000.0;
+    insert_cc_at_playhead(&mut root);
+    assert!(
+        root.right_sidebar
+            .is_panel_active(RightSidebarPanel::EventList),
+        "插入后应转入事件列表面板"
+    );
+    let shell_id = only_shell_id(&root);
+    let shell = root
+        .right_sidebar
+        .event_list
+        .shell_snapshot(shell_id)
+        .expect("壳应存在");
+    assert_eq!(shell.kind, Some(EventListRowKind::Cc), "应为已定型 CC 壳");
+    assert_eq!(shell.tick, 960, "落点应吸附演奏指示线到网格 960");
+    assert_eq!(shell.track, 0, "落点应为当前轨");
+    let reveal = root
+        .right_sidebar
+        .event_list
+        .reveal_row()
+        .expect("应已请求显露新壳行");
+    let view = root
+        .right_sidebar
+        .event_list
+        .panel_model(panel_input(&root, false));
+    assert!(
+        matches!(view.rows[reveal].row_ref, EventListRowRef::Shell(id) if id == shell_id),
+        "显露行应为新 CC 壳，实际: {:?}",
+        view.rows[reveal].row_ref
+    );
+    let target = EventListRowTarget::Shell(shell_id);
+    send(
+        &mut root,
+        cell_edited(target, EventListDetailField::CcNumber, 11),
+    );
+    send(
+        &mut root,
+        cell_edited(target, EventListDetailField::CcValue, 77),
+    );
+    let in_doc = root
+        .editor
+        .editor_state
+        .data
+        .document
+        .as_ref()
+        .expect("document 应存在")
+        .control_events
+        .iter()
+        .any(|ev| {
+            let (controller, value) = ev.as_control_change();
+            ev.kind as usize == 0 && ev.tick == 960 && controller == 11 && value == 77
+        });
+    assert!(in_doc, "填满后的 CC 壳必须真实落进 document");
+}
+
+/// 作用域停在指挥轨时插入普通轨 CC：手动接管切到当前轨否则壳不可见。
+/// （夹具 0 轨即指挥轨，故先切到 1 轨再插。）
+#[test]
+fn test_insert_cc_at_playhead_conductor_scope_switches_to_track() {
+    let mut root = root_with_open_menu();
+    root.set_current_track(1, false);
+    send(
+        &mut root,
+        RightSidebarAction::EventListScopeChanged(EventListScopeTarget::Conductor),
+    );
+    root.editor.playback_position = 480.0;
+    insert_cc_at_playhead(&mut root);
+    // only_shell_id 经面板模型取行：作用域不对时壳不在模型内会立刻失败。
+    let shell_id = only_shell_id(&root);
+    assert_eq!(
+        root.right_sidebar
+            .event_list
+            .shell_snapshot(shell_id)
+            .expect("壳应存在")
+            .track,
+        1,
+        "壳应落在当前轨 1"
+    );
+    assert_eq!(
+        root.right_sidebar.event_list.scope(),
+        EventListScope::Track(1),
+        "指挥轨作用域下应切到当前轨作用域"
+    );
+}
+
+/// 音符壳填满物化：新音符应真实写入 document 对应轨（审计补强）。
+#[test]
+fn test_shell_note_fill_materializes_into_document() {
+    let (_, anchor, _) = note_target();
+    let mut root = root_with_open_menu();
+    send(
+        &mut root,
+        RightSidebarAction::EventListContextMenuInsertClicked(EventListInsertPosition::After),
+    );
+    let shell = EventListRowTarget::Shell(only_shell_id(&root));
+    send(
+        &mut root,
+        type_changed(shell, anchor, EventListRowKind::Note),
+    );
+    send(&mut root, cell_edited(shell, EventListDetailField::Key, 61));
+    send(
+        &mut root,
+        cell_edited(shell, EventListDetailField::Velocity, 90),
+    );
+    send(
+        &mut root,
+        cell_edited(shell, EventListDetailField::Gate, 240),
+    );
+    let notes = root.editor.editor_state.data.track_notes(0);
+    assert_eq!(notes.len(), 2, "物化音符应使文档音符数 +1");
+    let expected = NoteEvent::new(480, 720, 61, 90, 0);
+    assert!(
+        notes
+            .iter_window(0, notes.len())
+            .any(|(_, ev)| *ev == expected),
+        "文档轨 0 应含物化音符 {expected:?}"
     );
 }

@@ -282,6 +282,8 @@ fn lookup_view_4(zh: &str) -> Option<&'static str> {
 
         "当前剪贴板没有可粘贴的音符" => Some("No pasteable notes on the clipboard"),
 
+        "在演奏指示线处插入 CC 事件" => Some("Insert CC Event at Playhead"),
+
         "设置" => Some("Settings"),
 
         "音符力度:" => Some("Note velocity:"),

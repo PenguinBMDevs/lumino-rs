@@ -82,6 +82,12 @@ impl Root {
     }
 }
 
+/// 钢琴卷帘右键菜单「在演奏指示线处插入 CC 事件」入口
+/// （由 `editor_action` 的卷帘菜单分发调用；实现见事件列表处理器）。
+pub(crate) fn insert_cc_shell_at_playhead(root: &mut Root) -> bool {
+    event_list::on_piano_roll_insert_cc_at_playhead(root)
+}
+
 // ── 面板切换 ──────────────────────────────────────────────
 
 fn on_image_to_midi_clicked(root: &mut Root) -> bool {

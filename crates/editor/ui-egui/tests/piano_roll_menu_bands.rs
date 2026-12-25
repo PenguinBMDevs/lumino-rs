@@ -80,6 +80,23 @@ fn knife_row_click_emits_knife() {
 }
 
 #[test]
+fn insert_cc_row_click_emits_insert_at_playhead() {
+    // 音符目标末行（常规 8 + 设刀/取消刀之后）：在演奏指示线处插入 CC。
+    let menu = model(ContextMenuTarget::Notes);
+    let (mut h, actions) = common::piano_menu_harness(menu);
+    let layout = common::menu_layout_of(&h);
+    common::raw_input_click(&mut h, common::menu_row_center(&layout, 10));
+    assert_eq!(
+        actions.borrow().last(),
+        Some(&PianoRollContextMenuAction::ItemClicked(
+            PianoRollContextMenuItem::InsertCcAtPlayhead
+        )),
+        "末行应为「在演奏指示线处插入 CC 事件」：{:?}",
+        actions.borrow()
+    );
+}
+
+#[test]
 fn disabled_regular_item_ignores_click() {
     // 待确认图形：常规组的剪切只作用于音符 → 置灰且点击无动作。
     let menu = model(ContextMenuTarget::PendingDrawnShape);
@@ -273,8 +290,8 @@ fn notes_menu_is_single_column() {
     let menu = model(ContextMenuTarget::Notes);
     let (h, _actions) = common::piano_menu_harness(menu);
     let layout = common::menu_layout_of(&h);
-    assert_eq!(layout.row_count(), 10, "8 常规 + 2 设刀");
-    assert_eq!(layout.panel.height(), 10.0 * 24.0 + 9.0 + 16.0);
+    assert_eq!(layout.row_count(), 11, "8 常规 + 2 设刀 + 1 插入 CC");
+    assert_eq!(layout.panel.height(), 11.0 * 24.0 + 9.0 + 16.0);
     assert_eq!(layout.max_scroll(), 0.0, "1080p 放得下，不滚动");
 }
 

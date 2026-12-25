@@ -36,8 +36,8 @@ fn test_groups_have_no_duplicate_items() {
 
 #[test]
 fn test_row_counts_are_stable() {
-    // 行数即单列高度：音符 10 行、已 Bake 5 行、待确认 27 行。
-    assert_eq!(flat_rows(ContextMenuTarget::Notes).len(), 10);
+    // 行数即单列高度：音符 11 行（常规 8 + 设刀/取消刀 + 插入 CC）、已 Bake 5 行、待确认 27 行。
+    assert_eq!(flat_rows(ContextMenuTarget::Notes).len(), 11);
     assert_eq!(flat_rows(ContextMenuTarget::DrawnShape).len(), 5);
     assert_eq!(flat_rows(ContextMenuTarget::PendingDrawnShape).len(), 27);
 }
@@ -112,8 +112,14 @@ fn test_notes_selection_items_follow_state() {
             "无状态时 {item:?} 必须置灰"
         );
     }
-    // 与选区无关的条目不能被误伤：全选 / 形状列表 / 分享文本粘贴
-    for item in [Item::SelectAll, Item::ShapeList, Item::PasteShapeText] {
+    // 与选区无关的条目不能被误伤：全选 / 形状列表 / 分享文本粘贴 /
+    // 在演奏指示线处插入 CC（落点是演奏指示线而非选区，无选区也可用）
+    for item in [
+        Item::SelectAll,
+        Item::ShapeList,
+        Item::PasteShapeText,
+        Item::InsertCcAtPlayhead,
+    ] {
         assert!(
             item_enabled(ContextMenuTarget::Notes, item, empty),
             "{item:?} 不依赖音符选区，必须保持可用"

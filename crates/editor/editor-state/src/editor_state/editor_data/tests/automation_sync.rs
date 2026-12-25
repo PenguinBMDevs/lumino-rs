@@ -73,6 +73,42 @@ fn cc_add_writes_to_document() {
     );
 }
 
+/// 落文档的自动化编辑必须点亮未保存标记；后续 Add 不得改写已有 lane 通道
+/// （力度面板恒传 channel 0，曾把整条 lane 已有事件改成 0 通道）。
+#[test]
+fn cc_add_marks_modified_and_keeps_lane_channel() {
+    let mut data = data_with_doc();
+    data.modified = false;
+    assert!(add_cc(&mut data, 100, 64), "首个 CC 应建 lane（channel 3）");
+    assert!(data.modified, "落文档的编辑必须点亮未保存标记");
+    let added = data.apply_automation_edit(AutomationEdit::Add {
+        track_idx: 0,
+        target: AutomationTarget::CC { controller: 7 },
+        channel: 0,
+        tick: 200,
+        value: 70,
+        shape: SegmentShape::Step,
+    });
+    assert!(added, "同 lane 第二点应插入成功");
+    let lane = data
+        .find_automation_lane(0, &AutomationTarget::CC { controller: 7 })
+        .expect("lane 应存在");
+    assert_eq!(
+        data.automation_lanes[lane].channel, 3,
+        "已有 lane 通道不得被改写"
+    );
+    let channels: Vec<u8> = data
+        .document
+        .as_ref()
+        .expect("document 应存在")
+        .control_events
+        .iter()
+        .filter(|ev| ev.kind as usize == KIND_CC)
+        .map(|ev| ev.channel)
+        .collect();
+    assert_eq!(channels, vec![3, 3], "文档内整条 lane 事件应保持原通道");
+}
+
 #[test]
 fn cc_move_updates_document() {
     let mut data = data_with_doc();

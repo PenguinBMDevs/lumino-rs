@@ -135,6 +135,10 @@ impl EditorData {
             self.bump_event_data_gen();
             if touches_document {
                 self.sync_automation_to_document();
+                // 同步进文档的改动必须点亮未保存标记，否则关闭工程时
+                // 保存确认会把已写入 document 的 CC/PB 事件静默丢弃
+                // （事件列表物化、力度面板编辑此前都漏此一步）。
+                self.mark_modified();
             }
         }
         changed
@@ -203,10 +207,15 @@ impl EditorData {
         // 同 tick 多事件；其他 target（CC 等）保持同 tick 唯一（替换）。
         // 排序为稳定排序，同 tick 保持创建顺序（与本地 anchors 一致）。
         let is_pitchbend = target == AutomationTarget::PitchBend;
+        let existed = self.find_automation_lane(track_idx, &target).is_some();
         let idx = self.find_or_create_automation_lane(track_idx, target);
         let lane = Arc::make_mut(&mut self.automation_lanes[idx]);
-        // 如果 lane 尚未设置 channel，更新为事件的 channel
-        lane.channel = channel;
+        // 通道只在建 lane 时定型：已有 lane 的通道以其既有事件为准。
+        // 无条件赋值会把整条 lane 的通道改成新插入点的通道（力度面板
+        // 恒传 0），已有事件随文档同步一并被改通道。
+        if !existed {
+            lane.channel = channel;
+        }
         if !is_pitchbend {
             lane.events.retain(|e| e.tick != tick);
         }

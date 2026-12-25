@@ -53,7 +53,7 @@ fn panel_size_follows_rows_and_single_column() {
     let pending = sample(ContextMenuTarget::PendingDrawnShape);
 
     // 高度 = 行数 × 24 + 组间分隔线 + 上下内边距
-    assert_eq!(notes.panel.height(), 10.0 * 24.0 + 9.0 + 16.0);
+    assert_eq!(notes.panel.height(), 11.0 * 24.0 + 9.0 + 16.0);
     assert_eq!(drawn.panel.height(), 5.0 * 24.0 + 16.0);
     assert_eq!(pending.panel.height(), 27.0 * 24.0 + 9.0 + 16.0);
     assert!(pending.panel.height() <= 800.0, "27 行仍在 1080p 可用区内");
@@ -62,8 +62,8 @@ fn panel_size_follows_rows_and_single_column() {
     assert_eq!(notes.panel.width(), PADDING * 2.0 + 160.0);
     assert_eq!(pending.panel.width(), PADDING * 2.0 + 160.0);
 
-    // 行数：音符 10（8 常规 + 2 设刀），已 Bake 5，待确认 27（8 常规 + 19 专属）。
-    assert_eq!(notes.row_count(), 10);
+    // 行数：音符 11（8 常规 + 2 设刀 + 1 插入 CC），已 Bake 5，待确认 27（8 常规 + 19 专属）。
+    assert_eq!(notes.row_count(), 11);
     assert_eq!(drawn.row_count(), 5);
     assert_eq!(pending.row_count(), 27);
     assert_eq!(notes.groups.len(), 2, "音符：常规组 + 设刀组");

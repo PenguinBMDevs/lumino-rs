@@ -52,6 +52,12 @@ pub(super) fn on_event_list_context_menu_insert_clicked(
     menu::on_event_list_context_menu_insert_clicked(root, position)
 }
 
+/// 钢琴卷帘菜单「在演奏指示线处插入 CC」（实现见 [`menu`] 子模块：
+/// 当前轨建已定型 CC 空壳并转入事件列表显露，用户填满后物化）。
+pub(super) fn on_piano_roll_insert_cc_at_playhead(root: &mut Root) -> bool {
+    menu::insert_cc_shell_at_playhead(root)
+}
+
 /// 单击类型格改型（实现见 [`edit`] 子模块）。
 pub(super) fn on_event_list_row_type_changed(
     root: &mut Root,

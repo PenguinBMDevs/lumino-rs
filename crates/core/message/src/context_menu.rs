@@ -106,6 +106,9 @@ pub enum PianoRollContextMenuItem {
     PasteShapeText,
     /// 退回抽屉（DEBT-14）：删除该待确认插入并把原图 + 参数回填抽屉
     ReturnToDrawer,
+    /// 在演奏指示线处插入 CC 事件（音符目标专用）：转入事件列表建空白
+    /// CC 行由用户填写，填满后物化为真实 CC 事件（不依赖选中音符）
+    InsertCcAtPlayhead,
 }
 
 mod availability;
@@ -151,6 +154,7 @@ pub fn item_label(item: PianoRollContextMenuItem) -> &'static str {
         PianoRollContextMenuItem::CopyShapeText => tr!("复制为分享文本"),
         PianoRollContextMenuItem::PasteShapeText => tr!("从分享文本粘贴"),
         PianoRollContextMenuItem::ReturnToDrawer => tr!("退回抽屉"),
+        PianoRollContextMenuItem::InsertCcAtPlayhead => tr!("在演奏指示线处插入 CC 事件"),
     }
 }
 

@@ -136,3 +136,17 @@ piano 模块降为条目适配器）、侧栏轨菜单、侧栏面板菜单、�
   （样式对齐力度面板 CC 弹层：前景 Area、220 高滚动 selectable 列表、
   `CcOption` 文案、当前号高亮），选中即回传 CcNumber 改格动作。
   右侧栏默认宽由 200 改为 350（仅右侧，左栏保持 200）。
+- 卷帘插入 CC（续）：钢琴卷帘右键菜单音符组末行新增「在演奏指示线处
+  插入 CC 事件」（无选中要求、恒启用），点击在当前轨的演奏指示线
+  吸附位建已定型 CC 空壳（通道 0，与力度面板新建点同口径），切换到
+  事件列表面板并跳页显露该行；作用域保证可见（全局/自动跟随/本轨/
+  指挥轨本轨保持，停在别轨或普通轨看指挥轨时手动接管切当前轨）。
+  定位走总序逐源计数 `page_and_row_of_shell`，与 `page_and_row_of_note`
+  同法。审计结论（列表新建事件是否真实进工程）：音符壳物化走
+  `insert_note` 直写文档；CC/Bend 壳物化走 `AutomationEdit::Add` 同步
+  进 `document.control_events`——链路成立，但审计修了三处：①自动化
+  编辑从不置未保存标记（`modified`），已在 `apply_automation_edit`
+  落文档分支补 `mark_modified()`；②`apply_automation_add` 无条件改写
+  lane 通道（力度面板恒传 0 会把整条 lane 已有事件改成 0 通道），已改
+  为仅新建 lane 时定型；③`note_rank` 别轨计数误取 `window_range().0`
+  （恒 0），改为 `.1`。回归均先红后绿（含文档级断言）。

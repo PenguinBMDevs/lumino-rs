@@ -16,7 +16,8 @@ use crate::titlebar::mode_toggle::AppMode;
 use lumino_core::storage::config::TrackAddBehavior;
 
 mod i2m;
-mod right_sidebar;
+// pub(crate)：卷帘菜单分发（editor_action）需调用本模块的插入 CC 入口。
+pub(crate) mod right_sidebar;
 
 #[cfg(test)]
 mod tests;

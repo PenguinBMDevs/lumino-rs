@@ -15,9 +15,9 @@ use lumino_ui_egui::chrome::{
     EventListPanelModel, EventListRowModel, EventListScopeChoiceModel, EventListSelectionNote,
 };
 
-use super::super::EVENT_PAGE_SIZE;
 use super::super::query::{QuerySpec, SourceRef, build_sources};
 use super::super::state::{EventListCacheKey, EventListState, ScopeChoicesKey};
+use super::super::{EVENT_PAGE_SIZE, ShellRow};
 use super::{build_scope_choices, conductor_track_id};
 use crate::right_sidebar::event_list::EventListModelInput;
 
@@ -114,6 +114,124 @@ pub(super) fn page_and_row_of_note(
     Some((rank / EVENT_PAGE_SIZE, rank % EVENT_PAGE_SIZE))
 }
 
+/// 定位指定空壳在当前作用域 + 过滤下的行位置：返回 `(页号, 页内行号)`。
+///
+/// 钢琴卷帘「在演奏指示线处插入 CC」建壳后跳页显露用（插入点 tick 可能
+/// 在当前页之外）。空壳不受筛选类别影响、只看作用域（见 `shell` 模块），
+/// 故这里不查 `filter.notes` 之类的类别开关；全部筛选关闭时派生源不含
+/// 空壳、返回 `None`（与面板实际显示一致，调用方不跳页）。
+/// 仅支持自动化 rank(1) 空壳（本调用方恒然），其余 rank 返回 `None`。
+pub(super) fn page_and_row_of_shell(
+    state: &EventListState,
+    input: EventListModelInput<'_>,
+    shell: &ShellRow,
+) -> Option<(usize, usize)> {
+    if shell.kind_rank != 1 {
+        return None;
+    }
+    let document_key = input
+        .data
+        .document
+        .as_ref()
+        .map(|document| document as *const _ as usize);
+    let scope = state.resolve_scope(&input);
+    let spec = QuerySpec {
+        scope,
+        filter: state.filter(),
+        conductor_track: conductor_track_id(input.tracks),
+    };
+    let aux = state.prepare_aux(&input, spec, document_key);
+    let document = input.data.document.as_ref()?;
+    let sources = build_sources(input.data, Some(document), spec, aux);
+    let rank = shell_rank(&sources, shell)?;
+    Some((rank / EVENT_PAGE_SIZE, rank % EVENT_PAGE_SIZE))
+}
+
+/// 自动化 rank(1) 空壳在归并总序中的行秩（其前面的行数），逐源 O(log n) 计数。
+///
+/// 总序键为 `(tick, type_rank, secondary, duration, track, bias, source_index, cursor)`，
+/// 空壳合成源恒置末位（源序号最大）。按源计数口径：
+/// - 音符源 rank 0 < 1：同 tick 全部在壳前，只数 `tick <= 壳.tick`；
+/// - 自动化 lane：`tick` 更小的全数；同 tick 按 `(值, 轨)` 与壳 `(0, 壳轨)` 比，
+///   值 0 且轨不大于壳轨者排在壳前（同键时自动化源序号小于空壳源）；
+/// - PC / 文本 / 速度 / 拍号 / 调号 / 标记 rank 均 > 1：只数 `tick` 更小的；
+/// - 空壳源：与壳全键（含偏置与创建序 `seq`）比较。
+fn shell_rank(sources: &[SourceRef<'_>], shell: &ShellRow) -> Option<usize> {
+    let tick = shell.tick;
+    let mut rank = 0usize;
+    let mut found = false;
+    for source in sources {
+        match source {
+            SourceRef::Notes { list, .. } => {
+                // window_range 返回 (首个 >=start 的下标, 首个 >=end 的下标)，
+                // 「tick <= 壳.tick 的音符数」是后者（.0 恒为 partition(0)=0）。
+                rank += list.window_range(0, tick.saturating_add(1), 0).1;
+            }
+            SourceRef::Automation { lane } => {
+                rank += lane.events.partition_point(|event| event.tick < tick);
+                if lane.track <= shell.track {
+                    rank += lane
+                        .events
+                        .iter()
+                        .filter(|event| event.tick == tick && event.value == 0)
+                        .count();
+                }
+            }
+            SourceRef::ProgramChange { rows } => {
+                rank += rows.partition_point(|row| row.tick < tick);
+            }
+            SourceRef::LyricsAll { items } | SourceRef::Markers { items } => {
+                rank += items.partition_point(|item| item.0 < tick);
+            }
+            SourceRef::LyricsTrack { items, indices }
+            | SourceRef::MarkersTrack { items, indices } => {
+                rank += indices.partition_point(|&index| items[index].0 < tick);
+            }
+            SourceRef::TextEventsAll { items } => {
+                rank += items.partition_point(|item| item.0 < tick);
+            }
+            SourceRef::TextEventsTrack { items, indices } => {
+                rank += indices.partition_point(|&index| items[index].0 < tick);
+            }
+            SourceRef::Tempo { items, .. } => {
+                rank += items.partition_point(|item| item.0 < tick);
+            }
+            SourceRef::TimeSignature { items, .. } => {
+                rank += items.partition_point(|item| item.0 < tick);
+            }
+            SourceRef::KeySignature { items, .. } => {
+                rank += items.partition_point(|item| item.0 < tick);
+            }
+            SourceRef::Shells { rows } => {
+                let key = (
+                    tick,
+                    shell.kind_rank,
+                    shell.secondary,
+                    shell.duration,
+                    shell.track,
+                    shell.bias,
+                    shell.seq,
+                );
+                rank += rows.partition_point(|row| {
+                    (
+                        row.tick,
+                        row.kind_rank,
+                        row.secondary,
+                        row.duration,
+                        row.track,
+                        row.bias,
+                        row.seq,
+                    ) < key
+                });
+                if rows.iter().any(|row| row.id == shell.id) {
+                    found = true;
+                }
+            }
+        }
+    }
+    found.then_some(rank)
+}
+
 /// 目标音符在归并总序中的行秩（其前面的行数）。
 ///
 /// 总序键为 `(tick, type_rank, secondary, duration, track, bias, source_index, cursor)`，
@@ -146,7 +264,10 @@ pub(super) fn note_rank(sources: &[SourceRef<'_>], track: u16, target: NoteEvent
                     rank += hit?;
                     found = true;
                 } else {
-                    rank += list.window_range(0, tick, 0).0;
+                    // 更小 tick 的全部音符数 = 首个 >=tick 的下标（.1）；
+                    // 此前误取 .0（恒为 partition(0)=0），全局作用域下跨轨
+                    // 行秩少算别轨在先音符，跳页定位偏前。
+                    rank += list.window_range(0, tick, 0).1;
                     let target_key = (
                         target.key,
                         target.end_tick.saturating_sub(target.start_tick),

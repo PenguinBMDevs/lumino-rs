@@ -7,12 +7,14 @@
 use lumino_message::context_menu::{item_disabled_hint, item_enabled, item_label};
 use lumino_message::{
     ContextMenuAvailability, ContextMenuTarget, EventListInsertPosition, EventListNoteTarget,
-    PianoRollContextMenuItem,
+    EventListRowAnchor, EventListRowKind, PianoRollContextMenuItem,
 };
 use lumino_ui_egui::chrome::{EventListMenuItemKind, EventListMenuItemModel};
 
 use super::sync::refresh_event_list_selection_baseline;
 use crate::message::EditorAction;
+use crate::right_sidebar::RightSidebarPanel;
+use crate::right_sidebar::event_list::{EventListModelInput, EventListScope};
 use crate::root::Root;
 
 /// 菜单条目集（与钢琴卷帘菜单共用同一来源枚举；顺序即绘制顺序）。
@@ -200,4 +202,105 @@ pub(super) fn on_event_list_context_menu_insert_clicked(
             .create_shell(&anchor, bias, None, fallback);
     }
     true
+}
+
+/// 钢琴卷帘菜单「在演奏指示线处插入 CC 事件」：在当前轨、演奏指示线吸附位
+/// 建已定型 CC 空壳（同「插入」语义：只写会话壳表，填满 CC 号+值才物化），
+/// 并切换到事件列表面板、保证壳在作用域内可见、跳页显露该行由用户填写。
+/// 通道取 0 与力度面板新建 CC 点同一口径（lane 通道在建 lane 时定型）。
+pub(super) fn insert_cc_shell_at_playhead(root: &mut Root) -> bool {
+    let track = root.editor.current_track();
+    let Some(track_u16) = u16::try_from(track).ok() else {
+        return true;
+    };
+    let tick = root
+        .editor
+        .editor_state
+        .view
+        .snap_tick(root.editor.playback_position.max(0.0))
+        .max(0.0) as u32;
+    let anchor = EventListRowAnchor {
+        tick,
+        track: Some(track_u16),
+        channel: 0,
+        // 自动化 rank，与查询层 type_rank 同口径（空壳同 tick 排序位置）。
+        kind_rank: 1,
+        secondary: 0,
+        duration: 0,
+    };
+    let shell_id = root.right_sidebar.event_list.create_shell(
+        &anchor,
+        0,
+        Some(EventListRowKind::Cc),
+        track_u16,
+    );
+    ensure_event_list_shows_track(root, track);
+    root.cancel_i2m_conversion();
+    root.right_sidebar
+        .switch_panel(RightSidebarPanel::EventList);
+    reveal_shell(root, shell_id);
+    tracing::debug!("Root: 卷帘在演奏指示线 {tick} 插入 CC 空壳 {shell_id} 并转入事件列表");
+    true
+}
+
+/// 保证新壳轨在事件列表当前作用域内可见：全局 / 自动跟随当前轨 / 已停在
+/// 本轨 / 指挥轨作用域且本轨即指挥轨时不打扰；其余（指挥轨作用域看普通轨、
+/// 单轨停在别轨）按手动接管口径切到本轨并清跨轨待恢复项。
+fn ensure_event_list_shows_track(root: &mut Root, track: usize) {
+    let event_list = &root.right_sidebar.event_list;
+    let shows = if event_list.auto_follow_current_track() {
+        root.editor.current_track() == track
+    } else {
+        match event_list.scope() {
+            EventListScope::Global => true,
+            EventListScope::Conductor => root
+                .sidebar
+                .tracks
+                .iter()
+                .find(|info| info.is_conductor)
+                .is_some_and(|info| info.id == track),
+            EventListScope::Track(other) => other == track,
+        }
+    };
+    if !shows {
+        root.right_sidebar
+            .event_list
+            .set_scope(EventListScope::Track(track));
+        let sync = &mut root.state.event_list_selection_sync;
+        sync.auto_global_active = false;
+        sync.saved_scope = None;
+    }
+}
+
+/// 把事件列表定位到新空壳所在页并请求滚动显露该行（总序行秩定位，
+/// 不逐页归并；见模型层 `page_and_row_of_shell`）。
+fn reveal_shell(root: &mut Root, shell_id: u64) {
+    let Some(shell) = root.right_sidebar.event_list.shell_snapshot(shell_id) else {
+        return;
+    };
+    let input = EventListModelInput {
+        data: &root.editor.editor_state.data,
+        tracks: root.sidebar.tracks.as_slice(),
+        tracks_revision: root.sidebar.tracks.revision(),
+        language: root.settings.display.language,
+        ppq: root.editor.editor_state.view.ppq,
+        max_key: root
+            .editor
+            .editor_state
+            .view
+            .visible_key_count
+            .saturating_sub(1),
+        current_track: root.editor.current_track(),
+        selected_notes: None,
+        selection_epoch: 0,
+        reveal_row: None,
+    };
+    if let Some((page, row)) = root
+        .right_sidebar
+        .event_list
+        .page_and_row_of_shell(input, &shell)
+    {
+        root.right_sidebar.event_list.set_page(page);
+        root.right_sidebar.event_list.set_reveal_row(Some(row));
+    }
 }

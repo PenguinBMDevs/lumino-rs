@@ -11,12 +11,12 @@ use lumino_ui_egui::chrome::{
     EventListScopeChoiceModel, EventListScopeModel, EventListSelectionNote,
 };
 
-use super::EVENT_PAGE_SIZE;
 use super::format::BarLookup;
 use super::query::{AuxSources, MergedPage, MergedRow, QuerySpec, build_sources, merge_page};
 use super::state::{
     CachedEventPage, EventListCacheKey, EventListFilter, EventListScope, EventListState,
 };
+use super::{EVENT_PAGE_SIZE, ShellRow};
 use crate::sidebar::Track;
 
 mod row;
@@ -256,6 +256,15 @@ impl EventListState {
         target: NoteEvent,
     ) -> Option<(usize, usize)> {
         selection::page_and_row_of_note(self, input, track, target)
+    }
+
+    /// 定位指定空壳在当前作用域 + 过滤下的行位置（实现见 [`selection`]）。
+    pub(crate) fn page_and_row_of_shell(
+        &self,
+        input: EventListModelInput<'_>,
+        shell: &ShellRow,
+    ) -> Option<(usize, usize)> {
+        selection::page_and_row_of_shell(self, input, shell)
     }
 
     /// 按需准备并取出当前作用域的 PC / 文本 / 标记派生源。
