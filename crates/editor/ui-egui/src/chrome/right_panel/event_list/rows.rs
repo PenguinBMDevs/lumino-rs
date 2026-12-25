@@ -565,7 +565,15 @@ fn show_row(
     RowHit {
         clicked,
         drag_started: response.drag_started_by(PointerButton::Primary),
-        secondary: response.secondary_clicked(),
+        // 右键开菜单认按下帧：刷新帧抢先结算按下后，松开帧的 secondary_clicked
+        // 受持键漂移（6pt）/时长（0.8s）门槛约束会丢部分右键（与画布同口径）。
+        secondary: ui
+            .ctx()
+            .input(|i| i.pointer.button_pressed(PointerButton::Secondary))
+            && ui
+                .ctx()
+                .input(|i| i.pointer.interact_pos())
+                .is_some_and(|pos| rect.contains(pos)),
     }
 }
 

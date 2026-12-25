@@ -30,7 +30,7 @@ pub(super) fn show_model(
     icons: &mut IconCache,
 ) {
     crate::profiling::tracy_span!("egui.sidebar.track_list");
-    let list_area = show_header(ui, content, model);
+    let (list_area, backdrop_secondary_pressed) = show_header(ui, content, model);
     // 指示线沿用列表区的左右边界与顶沿。
     let list_left = list_area.left();
     let list_right = list_area.right();
@@ -40,7 +40,14 @@ pub(super) fn show_model(
         reorder_started,
         reorder_dragging,
         reorder_ended,
+        secondary_pressed_on_row,
     } = show_rows(ui, list_area, model, icons);
+    // 面板空白右键认按下帧（与行右键同口径，理由见 row.rs）：候选在标题层按下时
+    // 记录、行按下时让位（行在内层后注册优先）——决策必须等行跑完才能定，
+    // 故不在 show_header 里直接发动作。
+    if backdrop_secondary_pressed && !secondary_pressed_on_row {
+        panel_action::push_action(ui.ctx(), SidebarPanelAction::OpenPanelMenu);
+    }
     push_reorder_actions(
         ui,
         list_top,
@@ -119,10 +126,13 @@ struct RowLayout {
     reorder_dragging: Option<usize>,
     /// 本次拖拽是否结束。
     reorder_ended: bool,
+    /// 本帧是否有行吃到副键按下（面板空白右键须让位，见 `show_model`）。
+    secondary_pressed_on_row: bool,
 }
 
-/// 标题、面板空白右键层与内容底色，返回列表区域（标题下沿到内容底部）。
-fn show_header(ui: &mut egui::Ui, content: Rect, model: &SidebarModel) -> Rect {
+/// 标题、面板空白右键层与内容底色，返回列表区域（标题下沿到内容底部）
+/// 与「本帧副键是否按在面板内容区内」的空白右键候选。
+fn show_header(ui: &mut egui::Ui, content: Rect, model: &SidebarModel) -> (Rect, bool) {
     let list_left = content.left() + 8.0;
     // 上一代 的滚动条不占布局宽度（内容溢出时覆盖在右侧 8px 上），
     // 因此行宽 = 面板内容宽 - 左右各 8px 内边距。
@@ -143,14 +153,20 @@ fn show_header(ui: &mut egui::Ui, content: Rect, model: &SidebarModel) -> Rect {
     );
 
     // 面板空白右键：行在内层会上移（egui 后注册者优先命中），因此这里先注册背景层。
-    let backdrop = ui.interact(
+    // 动作不在此发：副键按下先记为候选，等行跑完确认没有行吃到这次按下再发
+    // （决策次序见 `show_model`）。判定认按下帧，理由同 row.rs。
+    let _backdrop = ui.interact(
         content,
         egui::Id::unique("lumino.sidebar.panel-bg"),
         Sense::click(),
     );
-    if backdrop.secondary_clicked() {
-        panel_action::push_action(ui.ctx(), SidebarPanelAction::OpenPanelMenu);
-    }
+    let backdrop_secondary_pressed = ui
+        .ctx()
+        .input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary))
+        && ui
+            .ctx()
+            .input(|i| i.pointer.interact_pos())
+            .is_some_and(|pos| content.contains(pos));
 
     // 内容底色只铺「音轨行 + 添加行」的高度（与 上一代 的可滚动内容同高），
     // 面板其余区域仍透出面板底色——否则整块面板会比 上一代 多一层底色。
@@ -161,9 +177,12 @@ fn show_header(ui: &mut egui::Ui, content: Rect, model: &SidebarModel) -> Rect {
     );
     ui.painter().rect_filled(background, 0, theme::base_bg());
 
-    Rect::from_min_max(
-        egui::pos2(list_left, list_top),
-        egui::pos2(list_right, content.bottom()),
+    (
+        Rect::from_min_max(
+            egui::pos2(list_left, list_top),
+            egui::pos2(list_right, content.bottom()),
+        ),
+        backdrop_secondary_pressed,
     )
 }
 
@@ -195,6 +214,7 @@ fn show_rows(
     let mut reorder_started: Option<usize> = None;
     let mut reorder_dragging: Option<usize> = None;
     let mut reorder_ended = false;
+    let mut secondary_pressed_on_row = false;
     let output = egui::ScrollArea::vertical()
         .id_salt("lumino-track-list")
         .auto_shrink([false, false])
@@ -228,15 +248,27 @@ fn show_rows(
                             continue;
                         };
                         let response = track_row(viewport_ui, track, icons, model.solo_tip);
-                        if response.drag_started() {
+                        // 排序拖拽只认主键：副键按下即开菜单（见 row.rs），
+                        // 若仍按 any-button 判定，持键漂移会把右键转成排序拖拽。
+                        if response.drag_started_by(egui::PointerButton::Primary) {
                             reorder_started = Some(track.id);
                         }
-                        if response.dragged() {
+                        if response.dragged_by(egui::PointerButton::Primary) {
                             reorder_dragging = Some(track.id);
                         }
-                        if response.drag_stopped() {
+                        if response.drag_stopped_by(egui::PointerButton::Primary) {
                             reorder_ended = true;
                             reorder_dragging = Some(track.id);
+                        }
+                        if viewport_ui
+                            .ctx()
+                            .input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary))
+                            && viewport_ui
+                                .ctx()
+                                .input(|i| i.pointer.interact_pos())
+                                .is_some_and(|pos| response.rect.contains(pos))
+                        {
+                            secondary_pressed_on_row = true;
                         }
                     }
                     if add_visible {
@@ -254,6 +286,7 @@ fn show_rows(
         reorder_started,
         reorder_dragging,
         reorder_ended,
+        secondary_pressed_on_row,
     }
 }
 

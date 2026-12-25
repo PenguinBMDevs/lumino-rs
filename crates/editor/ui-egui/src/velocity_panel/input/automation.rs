@@ -53,7 +53,9 @@ pub(in crate::velocity_panel) fn handle(
     let pos = ui.ctx().input(|i| i.pointer.latest_pos())?;
     let pressed = ui.ctx().input(|i| i.pointer.primary_pressed());
     let released = ui.ctx().input(|i| i.pointer.primary_released());
-    let right_clicked = ui.ctx().input(|i| i.pointer.secondary_clicked());
+    // 右键删除认按下帧（不用松开帧 secondary_clicked）：理由同 handle_tempo——
+    // 刷新帧抢先结算按下后，松开判定会被持键漂移/时长作废。
+    let right_clicked = ui.ctx().input(|i| i.pointer.secondary_pressed());
     let down = ui.ctx().input(|i| i.pointer.primary_down());
     let local = Vec2::new(pos.x - rect.left(), pos.y - rect.top());
     let in_canvas = rect.contains(pos) && local.y > RESIZE_HANDLE;

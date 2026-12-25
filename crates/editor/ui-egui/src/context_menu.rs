@@ -240,15 +240,19 @@ fn anim_alpha(now: f64, opened_at: f64) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
-/// 内置重开探测：可用区内的副键单击（按下+松开整次在区内）。
+/// 内置重开探测：可用区内的副键按下（本帧 `secondary_pressed`）。
 ///
-/// 只认松开帧的 `secondary_clicked`；开菜单的那一次右键在本帧菜单出现
-/// 之前已被下层消费，不会被本帧重放（与外点关闭同理）。
+/// 不认松开帧的 `secondary_clicked`：宿主的刷新帧会在按下后立刻结算一帧
+/// （`about_to_wait` 排空补帧 / 播放期连续重绘），松开判定随即要跨帧满足
+/// egui 的按压时长（0.8s）与漂移（6pt）门槛——持键稍偏即被作废，表现为
+/// 「右键有时不开菜单」。按下帧判定与画布右键开菜单（宿主按下直连）同口径，
+/// 对刷新帧插入免疫。开菜单那一次右键的按下若在本帧菜单出现之前已被下层
+/// 消费，不会被重放（锚点覆盖同位，见 `show` 的指纹重置）；与外点关闭同理。
 fn secondary_reopen_pos(ctx: &egui::Context, available: Rect) -> Option<Pos2> {
     ctx.input(|input| {
         input
             .pointer
-            .secondary_clicked()
+            .secondary_pressed()
             .then(|| input.pointer.interact_pos())
             .flatten()
             .filter(|pos| available.contains(*pos))

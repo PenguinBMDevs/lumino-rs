@@ -73,7 +73,19 @@ fn handle_row_clicks(
     if response.clicked() && !click_in_solo {
         panel_action::push_action(ui.ctx(), SidebarPanelAction::SelectTrack(track.id));
     }
-    if response.secondary_clicked() {
+    // 右键开菜单认按下帧（不用 response.secondary_clicked）：宿主刷新帧会抢先
+    // 把「仅按下」结算成帧，松开判定跨帧受漂移（6pt）/时长（0.8s）门槛约束，
+    // 持键稍偏就被作废且转成拖拽排序——表现为右键时灵时不灵（与画布同口径）。
+    // 落在 S 命中区时不触发（该区右键与旧语义一致：无动作）。
+    let secondary_pressed = ui
+        .ctx()
+        .input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary))
+        && ui
+            .ctx()
+            .input(|i| i.pointer.interact_pos())
+            .is_some_and(|pos| rect.contains(pos))
+        && !click_in_solo;
+    if secondary_pressed {
         // 右键由 egui 接管（原同位行按钮已不存在）。
         panel_action::push_action(ui.ctx(), SidebarPanelAction::OpenTrackMenu(track.id));
     }

@@ -301,7 +301,9 @@ pub(super) fn handle_tempo(
     let height = rect.height();
     let pos = ui.ctx().input(|i| i.pointer.latest_pos())?;
     let pressed = ui.ctx().input(|i| i.pointer.primary_pressed());
-    let right_clicked = ui.ctx().input(|i| i.pointer.secondary_clicked());
+    // 右键删除认按下帧（不用松开帧 secondary_clicked）：刷新帧会抢先结算按下，
+    // 松开判定跨帧受持键时长/漂移门槛约束，会吞掉部分右键（与画布开菜单同口径）。
+    let right_clicked = ui.ctx().input(|i| i.pointer.secondary_pressed());
     let released = ui.ctx().input(|i| i.pointer.primary_released());
     let down = ui.ctx().input(|i| i.pointer.primary_down());
     let local = Vec2::new(pos.x - rect.left(), pos.y - rect.top());
