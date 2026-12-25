@@ -15,6 +15,7 @@ use super::super::super::model::{
 };
 use super::super::{RightSidebarAction, push_action};
 
+mod cc_menu;
 mod cells;
 use super::{left_text, right_text};
 use crate::theme;
@@ -168,6 +169,8 @@ pub(super) fn show_table(
     }
     // 类型选择器在表格之后绘制（通用模板前景浮层；状态为视图瞬态）。
     cells::draw_type_selector(ui, available, model, icons);
+    // CC 选择菜单同层之后绘制（velocity 式弹层；与选择器互斥打开）。
+    cc_menu::draw_cc_menu(ui, available, model);
 }
 
 fn column_layout(left: f32, right: f32) -> ColumnLayout {
@@ -244,7 +247,8 @@ fn show_rows(
                 let menu_open = model.context_menu.is_some();
                 // 格编辑/类型选择器打开期间整行输入抑制（提交由格内处理）。
                 let suppressed = cells::cell_edit_active(ui.ctx(), model.view_key)
-                    || cells::type_selector_active(ui.ctx(), model.view_key);
+                    || cells::type_selector_active(ui.ctx(), model.view_key)
+                    || cc_menu::cc_menu_active(ui.ctx(), model.view_key);
                 let hit = cells::show_row(
                     ui,
                     rect,

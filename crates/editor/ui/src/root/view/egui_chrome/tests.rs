@@ -300,7 +300,7 @@ fn right_sidebar_model_follows_visibility_and_active_panel() {
     root.right_sidebar.active_panel = crate::right_sidebar::RightSidebarPanel::Materials;
     let right = root.egui_chrome_model().right_sidebar.expect("仍应接管");
     assert_eq!(right.active, Some(RightSidebarPanelKind::Materials));
-    assert!((right.total_width() - 248.0).abs() < f32::EPSILON);
+    assert!((right.total_width() - 398.0).abs() < f32::EPSILON);
 
     // 卷帘关闭后 上一代 不渲染右侧栏，叠加层同步退出。
     root.sidebar.piano_roll_visible = false;

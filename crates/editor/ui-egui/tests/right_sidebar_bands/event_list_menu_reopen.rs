@@ -208,6 +208,11 @@ fn editable_note_model() -> EventListPanelModel {
     let mut model = event_list_model();
     let note = model.rows[0].note.expect("首行应为音符行");
     let cell = |text: &str, field: EventListDetailField, max: i32| EventListDetailCellModel {
+        label: match field {
+            EventListDetailField::Key => "key".to_owned(),
+            EventListDetailField::Velocity => "vel".to_owned(),
+            _ => "gate".to_owned(),
+        },
         text: text.to_owned(),
         field: Some(field),
         min: 0,
@@ -291,6 +296,80 @@ fn event_list_detail_double_click_edits_key_cell() {
     };
     assert_eq!(*field, EventListDetailField::Key, "应提交 key 格");
     assert_eq!(*value, 127, "键入 6099 应被格上限钳为 127");
+}
+
+/// 可编辑 CC 行模型（首行改造成 CC 号/值两格 + 三角入口）。
+fn cc_editable_model() -> EventListPanelModel {
+    use lumino_ui_egui::chrome::{
+        EventListDetailField, EventListEditableKind, EventListRowAnchorModel, EventListRowRef,
+    };
+    let mut model = event_list_model();
+    let cell = |label: &str, text: &str, field: EventListDetailField| EventListDetailCellModel {
+        label: label.to_owned(),
+        text: text.to_owned(),
+        field: Some(field),
+        min: 0,
+        max: 127,
+    };
+    model.rows[0].kind = "CC".to_owned();
+    model.rows[0].cells = vec![
+        cell("CC", "7", EventListDetailField::CcNumber),
+        cell("val", "64", EventListDetailField::CcValue),
+    ];
+    model.rows[0].note = None;
+    model.rows[0].editable_kind = Some(EventListEditableKind::Cc);
+    model.rows[0].allow_bend = true;
+    model.rows[0].row_ref = EventListRowRef::Cc {
+        track: 1,
+        channel: 0,
+        tick: 384,
+        controller: 7,
+        value: 64,
+    };
+    model.rows[0].anchor = EventListRowAnchorModel {
+        tick: 384,
+        track: Some(1),
+        channel: 0,
+        kind_rank: 1,
+        secondary: 64,
+        duration: 0,
+    };
+    model
+}
+
+/// CC 号格三角：点击展开 CC 选择菜单（紧凑弹层），点 CC3 回传改号动作。
+/// 选视口内完全可见的 CC3（CC7 中心落在 220 高视口裁剪边外，egui 不算命中）。
+#[test]
+fn event_list_cc_triangle_opens_menu_and_dispatches_number() {
+    use lumino_ui_egui::chrome::EventListDetailField;
+    let (mut harness, actions) = harness(event_list_chrome(cc_editable_model()));
+    let tri = ctx_rect(&harness, "event-list:row:0:cell-tri").expect("CC 号格应有三角入口矩形");
+    assert!(
+        ctx_rect(&harness, "event-list:cc-menu:panel").is_none(),
+        "未点击三角时菜单不应出现"
+    );
+    click(&mut harness, tri.center());
+    let panel = ctx_rect(&harness, "event-list:cc-menu:panel").expect("点击三角应展开 CC 菜单");
+    assert!(
+        panel.width() <= 224.0 && panel.height() <= 228.0,
+        "弹层应为力度面板式紧凑尺寸，实际 {panel:?}"
+    );
+    // 跑两帧让 Area 度过 sizing pass（弹层矩形稳定后 item 坐标才准）。
+    harness.run();
+    harness.run();
+    let item = ctx_rect(&harness, "event-list:cc-menu:item:3").expect("菜单应含 CC3 项");
+    move_to(&mut harness, item.center());
+    click(&mut harness, item.center());
+    let borrowed = actions.borrow().clone();
+    let Some(RightSidebarAction::EventListDetailCellEdited { field, value, .. }) = borrowed.last()
+    else {
+        panic!("点 CC3 应回传改号动作，实际: {borrowed:?}");
+    };
+    assert_eq!(
+        (*field, *value),
+        (EventListDetailField::CcNumber, 3),
+        "应回传 CcNumber=3"
+    );
 }
 
 /// 键盘路径：↓↓ 到「插入」父项、Enter 只展开（不回传动作），子菜单内

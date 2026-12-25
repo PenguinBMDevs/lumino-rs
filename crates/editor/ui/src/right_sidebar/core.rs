@@ -10,8 +10,8 @@ use crate::right_sidebar::material::MaterialLibrary;
 
 /// 右侧栏图标栏宽度（固定，与左侧栏路由栏一致）
 pub const ROUTE_BAR_WIDTH: f32 = 48.0;
-/// 右侧栏面板默认宽度（与左侧栏面板一致）
-pub const DEFAULT_PANEL_WIDTH: f32 = 200.0;
+/// 右侧栏面板默认宽度（事件列表分格编辑需要更宽的详情区，故宽于左栏默认）
+pub const DEFAULT_PANEL_WIDTH: f32 = 350.0;
 /// 右侧栏面板最小宽度
 pub const MIN_PANEL_WIDTH: f32 = 150.0;
 /// 右侧栏面板最大宽度

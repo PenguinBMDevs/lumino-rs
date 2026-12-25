@@ -328,6 +328,16 @@ fn test_merge_notes_automation_and_program_change_with_filters() {
     assert_eq!(texts(0), vec!["60", "100", "240"]);
     assert_eq!(texts(2), vec!["7", "64"]);
     assert_eq!(texts(3), vec!["program=5 ch=1"]);
+    let labels = |row: usize| -> Vec<&str> {
+        model.rows[row]
+            .cells
+            .iter()
+            .map(|cell| cell.label.as_str())
+            .collect()
+    };
+    assert_eq!(labels(0), vec!["key", "vel", "gate"], "音符格应带类别小字");
+    assert_eq!(labels(2), vec!["CC", "val"], "CC 格应带类别小字");
+    assert_eq!(labels(3), vec![""], "只读整文本格无类别小字");
     assert_eq!(model.rows[0].track, Some(0));
     state.set_filter_field(EventListFilterField::ProgramChange, false);
     let filtered = state.panel_model(make_input(&data, &tracks, 0));

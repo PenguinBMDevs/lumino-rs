@@ -284,7 +284,7 @@ fn paint_detail_cells(
             );
         }
         let Some(field) = cell.field else {
-            paint_cell_text(ui, cell_rect, &cell.text, theme::text());
+            paint_cell_text(ui, cell_rect, &cell.label, &cell.text, theme::text(), 4.0);
             continue;
         };
         editable_rects.push(cell_rect);
@@ -292,7 +292,19 @@ fn paint_detail_cells(
             paint_cell_editor(ui, cell_rect, edit, cell.min, cell.max);
             continue;
         }
-        paint_cell_text(ui, cell_rect, &cell.text, theme::text());
+        let right_inset = if field == EventListDetailField::CcNumber {
+            CC_TRI_W + 6.0
+        } else {
+            4.0
+        };
+        paint_cell_text(
+            ui,
+            cell_rect,
+            &cell.label,
+            &cell.text,
+            theme::text(),
+            right_inset,
+        );
         if active_edit.is_none() && !ctx.menu_open && !ctx.suppressed {
             let cell_resp = ui.interact(
                 cell_rect,
@@ -315,23 +327,46 @@ fn paint_detail_cells(
                 ui.ctx().request_repaint();
             }
         }
+        // CC 号格右侧下拉三角（后注册压住格双击）：点击展开 CC 选择菜单。
+        if field == EventListDetailField::CcNumber {
+            super::cc_menu::paint_cc_triangle(ui, cell_rect, ctx, cell_index, row, &cell.text);
+        }
     }
     editable_rects
 }
 
-/// 格内文本：数字右对齐（跨行同列对齐），只读整文本左对齐由 field 区分；
-/// 空壳未填格为空串，直接跳过绘制。
-fn paint_cell_text(ui: &mut Ui, cell_rect: Rect, text: &str, color: Color32) {
+/// CC 号格右侧下拉三角宽度（方框入口，数字右界须让出此宽 + 间隙）。
+pub(super) const CC_TRI_W: f32 = 16.0;
+
+/// 格内文本：左侧小类别标签（弱化小字）+ 数值右对齐（跨行同列对齐）；
+/// 空壳未填格只画标签（text 为空跳过数值），只读整文本无标签整段右对齐。
+fn paint_cell_text(
+    ui: &mut Ui,
+    cell_rect: Rect,
+    label: &str,
+    text: &str,
+    color: Color32,
+    right_inset: f32,
+) {
+    if !label.is_empty() {
+        ui.painter().text(
+            Pos2::new(cell_rect.left() + 4.0, cell_rect.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            FontId::proportional(theme::font::SMALL),
+            theme::text_muted(),
+        );
+    }
     if text.is_empty() {
         return;
     }
     right_text(
         ui,
-        cell_rect.right() - 4.0,
+        cell_rect.right() - right_inset,
         cell_rect.center().y,
         text,
         color,
-        (cell_rect.width() - 8.0).max(1.0),
+        (cell_rect.width() - right_inset - 8.0).max(1.0),
     );
 }
 
@@ -393,7 +428,7 @@ fn paint_cell_editor(ui: &mut Ui, cell_rect: Rect, edit: &CellEditState, min: i3
 }
 
 /// 格文本解析：去空白；CC 号格容忍 `CC`/`cc` 前缀；其余须纯整数。
-fn parse_cell_value(text: &str, field: EventListDetailField) -> Option<i32> {
+pub(super) fn parse_cell_value(text: &str, field: EventListDetailField) -> Option<i32> {
     let trimmed = text.trim();
     let digits = if field == EventListDetailField::CcNumber {
         trimmed

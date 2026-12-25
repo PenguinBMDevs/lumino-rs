@@ -36,6 +36,7 @@ impl RightSidebar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::right_sidebar::core::DEFAULT_PANEL_WIDTH;
 
     /// 按下手柄：锚点 = 当前光标 X，基准宽度 = 当前面板宽度
     #[test]
@@ -46,6 +47,12 @@ mod tests {
         assert!(sb.is_resizing);
         assert_eq!(sb.resize_start_x, 1030.0);
         assert_eq!(sb.resize_start_width, 260.0);
+    }
+
+    /// 默认宽度 350（事件列表分格编辑需要更宽的详情区，2026-12-25 定版）
+    #[test]
+    fn test_default_panel_width_is_350() {
+        assert_eq!(RightSidebar::new().panel_width, 350.0);
     }
 
     /// 鼠标左移（X 减小）→ 面板变宽（右侧栏方向与左侧栏相反）
@@ -114,6 +121,7 @@ mod tests {
     #[test]
     fn test_second_drag_refreshes_anchor() {
         let mut sb = RightSidebar::new();
+        sb.panel_width = 200.0;
         // 第一次拖拽：从 1030 左移 60 → 260
         sb.start_resize(1030.0);
         sb.update_resize_position(970.0);
@@ -126,8 +134,8 @@ mod tests {
     }
 
     /// 回归：锚点必须由 start_resize 初始化，直接置 is_resizing 会以
-    /// 初始值 0.0/200.0 计算增量（旧 BUG 路径：右侧栏手柄在窗口右端时
-    /// 增量深度为负 → 面板瞬间回撤并卡死在最小宽度）。
+    /// 初始值 0.0/DEFAULT_PANEL_WIDTH 计算增量（旧 BUG 路径：右侧栏手柄在
+    /// 窗口右端时增量深度为负 → 面板瞬间回撤并卡死在最小宽度）。
     #[test]
     fn test_resize_requires_start_anchor() {
         // 旧 BUG 路径：仅标记 is_resizing，未调用 start_resize
@@ -140,6 +148,6 @@ mod tests {
         let mut fixed = RightSidebar::new();
         fixed.start_resize(1032.0);
         fixed.update_resize_position(1032.0 - 50.0);
-        assert_eq!(fixed.panel_width, 200.0 + 50.0);
+        assert_eq!(fixed.panel_width, DEFAULT_PANEL_WIDTH + 50.0);
     }
 }

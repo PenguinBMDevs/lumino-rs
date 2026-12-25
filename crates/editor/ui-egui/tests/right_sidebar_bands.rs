@@ -339,6 +339,7 @@ fn event_list_filter_items() -> Vec<EventListFilterItemModel> {
 /// 测试用只读详情格（整文本一格）。
 fn text_cell(text: &str) -> EventListDetailCellModel {
     EventListDetailCellModel {
+        label: String::new(),
         text: text.to_owned(),
         field: None,
         min: 0,

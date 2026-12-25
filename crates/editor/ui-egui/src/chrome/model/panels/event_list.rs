@@ -117,7 +117,9 @@ pub enum EventListDetailField {
 /// 详情列的一格（音符为 key/vel/gate、CC 为号/值、Bend 为一格；其它事件一格整文本）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventListDetailCellModel {
-    /// 格内显示文本（空壳未填格为空串）。
+    /// 格内左侧小类别文字（如 key/vel/gate/CC/val/Bend；空串 = 无标签整文本）。
+    pub label: String,
+    /// 格内显示文本（空壳未填格为空串；可编辑格为纯数字/带符号数）。
     pub text: String,
     /// 可编辑字段（只读格为 `None`，双击不进编辑）。
     pub field: Option<EventListDetailField>,

@@ -200,9 +200,10 @@ fn simple_parts(text: String, kind: EventKind, lang: Language, channel: u8) -> R
     }
 }
 
-/// 只读格（field=None，双击不进编辑）。
+/// 只读格（field=None，双击不进编辑；无类别标签）。
 fn readonly_cell(text: String) -> EventListDetailCellModel {
     EventListDetailCellModel {
+        label: String::new(),
         text,
         field: None,
         min: 0,
@@ -210,14 +211,16 @@ fn readonly_cell(text: String) -> EventListDetailCellModel {
     }
 }
 
-/// 可编辑格（未填的空壳格 text 为空串）。
+/// 可编辑格（左侧小类别文字由 `label` 给出；未填的空壳格 text 为空串）。
 fn editable_cell(
     value: Option<i32>,
     field: EventListDetailField,
+    label: &str,
     min: i32,
     max: i32,
 ) -> EventListDetailCellModel {
     EventListDetailCellModel {
+        label: label.to_string(),
         text: value.map_or_else(String::new, |value| value.to_string()),
         field: Some(field),
         min,
@@ -233,9 +236,9 @@ fn note_cells(
     max_key: u16,
 ) -> Vec<EventListDetailCellModel> {
     vec![
-        editable_cell(key, EventListDetailField::Key, 0, i32::from(max_key)),
-        editable_cell(velocity, EventListDetailField::Velocity, 0, 127),
-        editable_cell(gate, EventListDetailField::Gate, 1, i32::MAX),
+        editable_cell(key, EventListDetailField::Key, "key", 0, i32::from(max_key)),
+        editable_cell(velocity, EventListDetailField::Velocity, "vel", 0, 127),
+        editable_cell(gate, EventListDetailField::Gate, "gate", 1, i32::MAX),
     ]
 }
 
@@ -257,12 +260,14 @@ fn automation_parts(
                     editable_cell(
                         Some(i32::from(*controller)),
                         EventListDetailField::CcNumber,
+                        "CC",
                         0,
                         127,
                     ),
                     editable_cell(
                         Some(i32::from(value)),
                         EventListDetailField::CcValue,
+                        "val",
                         i32::from(lo),
                         i32::from(hi),
                     ),
@@ -290,6 +295,7 @@ fn automation_parts(
                 cells: vec![editable_cell(
                     Some(signed),
                     EventListDetailField::BendValue,
+                    "Bend",
                     -8192,
                     8191,
                 )],
@@ -330,10 +336,17 @@ fn shell_parts(shell: &ShellRow, lang: Language, max_key: u16) -> RowParts {
             let (lo, hi) = cc_value_range(controller);
             (
                 vec![
-                    editable_cell(shell.cc_number, EventListDetailField::CcNumber, 0, 127),
+                    editable_cell(
+                        shell.cc_number,
+                        EventListDetailField::CcNumber,
+                        "CC",
+                        0,
+                        127,
+                    ),
                     editable_cell(
                         shell.cc_value,
                         EventListDetailField::CcValue,
+                        "val",
                         i32::from(lo),
                         i32::from(hi),
                     ),
@@ -346,6 +359,7 @@ fn shell_parts(shell: &ShellRow, lang: Language, max_key: u16) -> RowParts {
             vec![editable_cell(
                 shell.bend_value,
                 EventListDetailField::BendValue,
+                "Bend",
                 -8192,
                 8191,
             )],
